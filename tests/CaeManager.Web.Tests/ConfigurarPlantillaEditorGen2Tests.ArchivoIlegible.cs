@@ -19,6 +19,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Plantillas.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -106,7 +107,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var guardado = new GuardadoConApunte(almacenamiento,
             new TenantActualFijoFalso(almacenamiento.TenantPropietarioId), new RegistroArchivosPendientesFalso());
         var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, guardado, medidor,
-            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
         async Task<object> Agregar(AgregarVersionPlantillaCommand comando) => await handler.Handle(comando, CancellationToken.None);
         return (new MediatorFalso
         {

@@ -63,6 +63,15 @@
   <data name="HoyFecha" xml:space="preserve">
     <value>Avui: {0}</value>
   </data>
+  <data name="DescargarEvacuacion" xml:space="preserve">
+    <value>Descarregar llista d'evacuació</value>
+  </data>
+  <data name="AvisoEvacuacion" xml:space="preserve">
+    <value>La llista d'evacuació només inclou qui té una entrada registrada, no s'actualitza automàticament i no autoritza entrades.</value>
+  </data>
+  <data name="EvacuacionNoDescargada" xml:space="preserve">
+    <value>No s'ha descarregat la llista d'evacuació. Pot ser que el teu accés actual no ho permeti o que hagi canviat mentre es generava. Torna-ho a provar.</value>
+  </data>
   <data name="IndicadoresCentro" xml:space="preserve">
     <value>Indicadors del Centre</value>
   </data>
@@ -326,6 +335,9 @@
   </data>
   <data name="BuscadorCentrosPlaceholder" xml:space="preserve">
     <value>Filtrar: Centre o Client</value>
+  </data>
+  <data name="FiltroTodas" xml:space="preserve">
+    <value>Totes</value>
   </data>
   <data name="FiltroTodos" xml:space="preserve">
     <value>Tots</value>

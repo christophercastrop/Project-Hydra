@@ -276,8 +276,8 @@ public interface IMicrosoft365GraphClient
     /// </summary>
     string ConstruirPayloadRecuperacion(IReadOnlyList<string> mensajeIds);
 
-    /// <summary>Puro parseo del payload de notificación de Graph — sin llamada de red. Devuelve los Ids de mensaje a los que hay que ir a buscar el contenido real.</summary>
-    IReadOnlyList<string> ExtraerMensajeIdsDeNotificacion(string payloadJson);
+    /// <summary>Puro parseo del payload de notificación de Graph — sin llamada de red. Devuelve una entrada por aviso. Un Id nulo indica que hay que recuperar el hueco del buzón.</summary>
+    IReadOnlyList<string?> ExtraerMensajeIdsDeNotificacion(string payloadJson);
 
     /// <summary>
     /// Puro parseo, sin llamada de red — el <c>clientState</c> que Graph
@@ -323,7 +323,7 @@ public static class CodigosErrorMicrosoft365
     /// <summary>
     /// Graph respondió 200 al leer un mensaje, pero sin alguno de los campos obligatorios: remitente
     /// (<c>from.emailAddress.address</c>), fecha de recepción, <c>conversationId</c>, cuerpo (<c>body.content</c>, que
-    /// puede ser vacío pero no faltar) y la lista de adjuntos pedida con <c>$expand</c> (vacía si no hay), con
+    /// puede ser vacío pero no faltar) y la lista completa de adjuntos pedida con <c>$expand</c> (sin continuación), con
     /// <c>id</c> en cada adjunto. No se inventa ninguno: el evento espera, sin gastar intentos, y no se marca procesado.
     /// Un adjunto sin <c>name</c> no hace incompleto el mensaje: se lee con un nombre por defecto.
     /// </summary>

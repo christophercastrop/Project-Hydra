@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
@@ -86,7 +87,7 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         var entradaA = await EntrarAsync(_tceX, _usuarioX, _a, A(8));
         // Dos salidas sobre la misma entrada abierta, la más tardía guardada primero: cuenta la primera en el tiempo.
         await SalirAsync(_tceX, _usuarioX, entradaA, A(17));
-        await SalirAsync(_tceX, _usuarioX, entradaA, A(16, 5));
+        await SalirAsync(_tceX, _usuarioX, entradaA, A(16, 5), MedioRegistroAcceso.Manual);
         var entradaB = (await EntrarAsync(_tceX, _usuarioX, _b, A(9))).Id;
         // El mismo Trabajador entra en Y antes de la salida de X en A, y sale de Y entre medias: nada de Y cruza a X.
         var entradaY = await EntrarAsync(_tceY, _usuarioY, _y, A(7));
@@ -100,8 +101,9 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         deX.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc, i.Centro, i.EmpresaContratista, i.Trabajador)).Should().Equal(
             (entradaB, (DateTime?)null, "Planta sur", "Otra contratista S.L.", "Ana Pérez"),
             (entradaA.Id, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
+        deX.Ingresos.Elementos.Select(i => i.SalidaSinCarne).Should().Equal([false, true], "la salida que cierra la fila es la registrada sin carné");
         deY.Ingresos.Elementos.Should().ContainSingle()
-            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
+            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && !i.SalidaSinCarne && i.Centro == "Nave de Y");
     }
 
     [Fact]
@@ -121,7 +123,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         var registro = new RegistroExportacionService(actor,
             new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
         var handler = new ObtenerListaEvacuacionDelCentroQueryHandler(puerta, new Mediator(servicios), contexto,
-            new InvalidadorAlcanceInerte(), usuario, actor, new TenantActualAmbiental { TenantId = _tceX.Id }, registro, TimeProvider.System);
+            new InvalidadorAlcanceInerte(), usuario, actor, new TenantActualAmbiental { TenantId = _tceX.Id }, registro, TimeProvider.System,
+            new NombresParaEvacuacion(contexto), new AlcanceDatosServiceFalso());
 
         await using (var externa = await contexto.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead))
         {
@@ -327,6 +330,7 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
+        observador.LecturasPorLote.Should().Equal(2, 2, 2);
     }
 
     [Fact]
@@ -390,6 +394,41 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task La_pagina_y_ambos_recuentos_conservan_la_misma_instantanea_si_hay_una_salida_concurrente(
+        int pagina)
+    {
+        var entrada = await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        var porteria = new AlTerminarElPrimerLote(async () =>
+        {
+            await SalirAsync(_tceX, _usuarioX, entrada, A(9));
+            var nueva = await EntrarAsync(_tceX, _usuarioX, _a, A(11));
+            await SalirAsync(_tceX, _usuarioX, nueva, A(12));
+        });
+        await using var contexto = Contexto(_tceX.Id, _usuarioX, porteria);
+        var consulta = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia, Pagina: pagina, TamanoPagina: 1);
+        var resultado = await new ObtenerBitacoraIngresosQueryHandler(contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+            new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen)).Handle(consulta, default);
+
+        porteria.Hecho.Should().BeTrue("la escritura se confirmó después de la primera lectura");
+        (resultado.Ingresos.TotalElementos, resultado.EntradasSinSalida).Should().Be((1, 1));
+        if (pagina == 1)
+        {
+            var fila = resultado.Ingresos.Elementos.Should().ContainSingle().Which;
+            fila.EntradaId.Should().Be(entrada.Id);
+            fila.SalidaUtc.Should().BeNull();
+        }
+        else
+            resultado.Ingresos.Elementos.Should().BeEmpty();
+
+        var posterior = await ConsultarAsync(_tceX, _usuarioX, consulta);
+        (posterior.Ingresos.TotalElementos, posterior.EntradasSinSalida).Should().Be((2, 0));
+        posterior.Ingresos.Elementos.Should().ContainSingle().Which.SalidaUtc.Should().NotBeNull();
+    }
+
     [Fact]
     public async Task Sin_paginar_lo_que_la_porteria_confirma_entre_dos_lotes_no_repite_ni_cierra_ninguna_fila()
     {
@@ -449,12 +488,16 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     private sealed class LecturasDeIngresos : DbCommandInterceptor
     {
         public List<int> Lecturas { get; } = [];
+        public List<int> LecturasPorLote { get; } = [];
 
         public override InterceptionResult DataReaderDisposing(
             DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
         {
             if (command.CommandText.Contains("RegistrosAcceso", StringComparison.Ordinal))
+            {
                 Lecturas.Add(eventData.ReadCount);
+                LecturasPorLote.Add(Regex.Matches(command.CommandText, "FROM (?:[a-z_]+\\.)?\"RegistrosAcceso\"").Count);
+            }
             return base.DataReaderDisposing(command, eventData, result);
         }
     }
@@ -520,11 +563,12 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     // La salida sobre la entrada abierta que la abre, del mismo Trabajador y Tenant TEC (AF-06b).
-    private async Task SalirAsync(Tenant tce, Guid usuario, RegistroAcceso entrada, DateTime ocurridoEnUtc)
+    private async Task SalirAsync(
+        Tenant tce, Guid usuario, RegistroAcceso entrada, DateTime ocurridoEnUtc, MedioRegistroAcceso medio = MedioRegistroAcceso.PorteriaWeb)
     {
         await using var contexto = Contexto(tce.Id, usuario);
         contexto.RegistrosAcceso.Add(RegistroAcceso.RegistrarSalida(
-            entrada, MedioRegistroAcceso.PorteriaWeb,
+            entrada, medio,
             new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
             VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, DateTime.UtcNow, usuario, null, Guid.NewGuid()));
         await contexto.SaveChangesAsync();

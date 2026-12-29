@@ -54,6 +54,76 @@ public class PlantillaRequisitosTests
     }
 
     [Fact]
+    public void Un_documento_solo_para_un_Centro_se_pide_unicamente_en_la_plantilla_de_un_Centro()
+    {
+        var delCentro = Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro };
+        PlantillaRequisitos[] deOtraCosa =
+        [
+            PlantillaRequisitos.ParaActividad(new ActividadCatalogo("actividad-prueba", "Actividad de prueba")),
+            PlantillaRequisitos.ParaRiesgo(RiesgoCatalogo.Nuevo("riesgo-prueba", "Riesgo de prueba")),
+            PlantillaRequisitos.ParaPuesto(PuestoCatalogo.Nuevo("montaje", "Montaje")),
+        ];
+
+        foreach (var plantilla in deOtraCosa)
+        {
+            FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null, delCentro)).Should().Throw<ArgumentException>();
+            plantilla.AnadirRequisito(Tipo(), null, Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoTce })
+                .AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
+        }
+        DeCentro().AnadirRequisito(Tipo(), null, delCentro).AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
+    }
+
+    /// <summary>
+    /// Lo aceptado cuenta desde que se añadió el requisito específico (CA-16): uno ya añadido no pasa a específico por ninguna de las
+    /// formas de editar, y editar otra cosa no cambia cuándo se añadió.
+    /// </summary>
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.EspecificoTce, false)]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, AmbitoDocumentoRequisito.EspecificoCentro, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, AmbitoDocumentoRequisito.GeneralTec, true)]
+    public void Un_requisito_ya_anadido_conserva_su_ambito_o_pasa_a_general(
+        AmbitoDocumentoRequisito tenia, AmbitoDocumentoRequisito pide, bool admite)
+    {
+        var ediciones = new Func<PlantillaRequisitos, Guid, TipoDocumento, AtributosRequisito, bool>[]
+        {
+            (p, id, t, a) => { p.EditarRequisito(id, t, null, a); return true; },
+            (p, id, t, a) => p.EditarRequisitoParaAltasPosteriores(id, t, null, a),
+            (p, id, t, a) => p.EditarRequisitoTambienParaExistentes(id, t, null, a),
+        };
+        foreach (var editar in ediciones)
+        {
+            var plantilla = DeCentro();
+            var tipo = Tipo();
+            var requisito = plantilla.AnadirRequisito(tipo, null, Basicos with { AmbitoDocumento = tenia });
+            var anadido = requisito.CreadoEnUtc;
+
+            var edicion = FluentActions.Invoking(() =>
+                editar(plantilla, requisito.Id, tipo, Basicos with { AmbitoDocumento = pide, Criterio = "Otro criterio" }));
+
+            if (admite)
+                edicion.Should().NotThrow();
+            else
+                edicion.Should().Throw<ArgumentException>();
+            requisito.AmbitoDocumento.Should().Be(admite ? pide : tenia);
+            requisito.CreadoEnUtc.Should().Be(anadido);
+            requisito.AnadidoEnUtc.Should().Be(anadido);
+        }
+    }
+
+    [Fact]
+    public void Saber_que_se_anadio_antes_no_adelanta_desde_cuando_cuenta_lo_aceptado_para_un_especifico()
+    {
+        var requisito = DeCentro().AnadirRequisito(
+            Tipo(), null, Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro });
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.AnadidoEnUtc))!
+            .SetValue(requisito, requisito.CreadoEnUtc.AddYears(-1));
+
+        new RequisitoEnCapa(requisito, TipoPlantillaRequisitos.DeCentro).PideEspecificoDesdeUtc.Should().Be(requisito.CreadoEnUtc);
+    }
+
+    [Fact]
     public void Cada_fabrica_fija_su_tipo_y_una_sola_referencia()
     {
         var actividad = new ActividadCatalogo("actividad-prueba", "Actividad de prueba");
@@ -418,6 +488,125 @@ public class PlantillaRequisitosTests
         requisito.ToleranciaDias.Should().Be(30, "lo fijado no se reescribe");
         requisito.ToleranciaEfectiva(tipo).Should().Be(0, "un seguro nunca tiene tolerancia (R-6)");
         FluentActions.Invoking(() => requisito.ToleranciaEfectiva(Tipo())).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void El_agregado_no_admite_duplicar_una_base_N1_rebajada_ni_retirarla()
+    {
+        var plantilla = DeCentro();
+        var norma = new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1);
+        var fila = plantilla.AnadirRequisito(Tipo(), norma, ConBase);
+        var version = plantilla.Version;
+
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), norma, ConBase with { BloqueaAcceso = false }))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => plantilla.RetirarRequisito(fila.Id)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => plantilla.Retirar()).Should().Throw<InvalidOperationException>();
+        plantilla.Requisitos.Should().ContainSingle();
+        plantilla.Version.Should().Be(version);
+        fila.Activo.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Ni_editar_ni_duplicar_un_N1_con_bloqueo_permite_reducir_lo_que_exige()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo(grupo: GrupoTipoDocumento.RelacionLaboral);
+        var norma = new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1);
+        var exigencia = ConBase with
+        {
+            ModoVigencia = ModoVigenciaRequisito.Fija,
+            VigenciaMeses = 6,
+            ToleranciaDias = 2,
+            AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
+            BloqueaPago = true
+        };
+        var fila = plantilla.AnadirRequisito(tipo, norma, exigencia);
+        var version = plantilla.Version;
+
+        foreach (var rebaja in new[]
+        {
+            exigencia with { VigenciaMeses = 7 },
+            exigencia with { ModoVigencia = ModoVigenciaRequisito.SinVencimiento, VigenciaMeses = null, ToleranciaDias = null },
+            exigencia with { ToleranciaDias = 3 },
+            exigencia with { TiposContratacion = TiposContratacion.Autonomo },
+            exigencia with { AmbitoDocumento = AmbitoDocumentoRequisito.GeneralTec },
+            exigencia with { BloqueaPago = false }
+        })
+        {
+            FluentActions.Invoking(() => plantilla.EditarRequisito(fila.Id, tipo, norma, rebaja)).Should().Throw<InvalidOperationException>();
+            FluentActions.Invoking(() => plantilla.EditarRequisitoParaAltasPosteriores(fila.Id, tipo, norma, rebaja))
+                .Should().Throw<InvalidOperationException>();
+            FluentActions.Invoking(() => plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, rebaja))
+                .Should().Throw<InvalidOperationException>();
+            FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(grupo: GrupoTipoDocumento.RelacionLaboral), norma, rebaja))
+                .Should().Throw<InvalidOperationException>();
+        }
+        plantilla.Version.Should().Be(version);
+        plantilla.Requisitos.Should().ContainSingle();
+        fila.VigenciaMeses.Should().Be(6);
+        fila.TiposContratacion.Should().Be(TiposContratacion.Todos);
+        plantilla.EditarRequisitoParaAltasPosteriores(fila.Id, tipo, norma, exigencia with { VigenciaMeses = 3, ToleranciaDias = 0 })
+            .Should().BeTrue();
+        fila.VigenciaMeses.Should().Be(3);
+        fila.ToleranciaDias.Should().BeNull();
+    }
+
+    [Fact]
+    public void Un_N1_de_Empresa_no_excluye_por_pais_a_quien_ya_estaba_obligado()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo(AmbitoAplicacion.Empresa, grupo: null);
+        var norma = new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1);
+        var nacionales = ConBase with { SePideA = DestinatarioRequisito.Nacionales };
+        var fila = plantilla.AnadirRequisito(tipo, norma, nacionales);
+        plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, ConBase).Should().BeTrue();
+        FluentActions.Invoking(() => plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, nacionales))
+            .Should().Throw<InvalidOperationException>();
+        fila.SePideA.Should().Be(DestinatarioRequisito.Todos);
+    }
+
+    [Fact]
+    public void Extender_sin_cambios_no_sustituye_una_revision_N1_mas_exigente_que_aun_rige()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var norma = new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1);
+        var actual = ConBase with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12 };
+        var fila = plantilla.AnadirRequisito(tipo, norma, actual);
+        var anterior = RevisionRequisito.AntesDeEditar(fila, 1, false) with { VigenciaMeses = 3 };
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.HistorialEdiciones))!
+            .SetValue(fila, new HistorialRequisito([anterior]));
+        var version = plantilla.Version;
+
+        FluentActions.Invoking(() => plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, actual))
+            .Should().Throw<InvalidOperationException>();
+        plantilla.Version.Should().Be(version);
+        fila.HistorialEdiciones.ParaContrato(fila, 1).VigenciaMeses.Should().Be(3);
+        plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, actual with { VigenciaMeses = 2 })
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void Cada_edicion_de_un_N1_antiguo_en_aviso_exige_bloqueo_y_permite_endurecer()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var norma = new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1);
+        var fila = plantilla.AnadirRequisito(tipo, norma, ConBase);
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.BloqueaAcceso))!.SetValue(fila, false);
+        var aviso = ConBase with { BloqueaAcceso = false, Criterio = "Otro criterio" };
+        var version = plantilla.Version;
+
+        FluentActions.Invoking(() => plantilla.EditarRequisito(fila.Id, tipo, norma, aviso)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => plantilla.EditarRequisitoParaAltasPosteriores(fila.Id, tipo, norma, aviso))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, aviso))
+            .Should().Throw<InvalidOperationException>();
+        plantilla.Version.Should().Be(version);
+        fila.BloqueaAcceso.Should().BeFalse();
+        plantilla.EditarRequisitoTambienParaExistentes(fila.Id, tipo, norma, ConBase).Should().BeTrue();
+        fila.BloqueaAcceso.Should().BeTrue();
     }
 
     [Fact]

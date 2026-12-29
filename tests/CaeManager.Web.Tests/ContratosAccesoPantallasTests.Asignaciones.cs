@@ -640,8 +640,9 @@ public partial class ContratosAccesoPantallasTests
     [InlineData("excepción")]
     [InlineData("exceso")]
     [InlineData("contexto")]
+    [InlineData("centro")]
     [InlineData("fallo")]
-    public async Task El_bloque_distingue_la_incertidumbre_del_fallo_y_solo_se_detiene_por_contexto(string caso)
+    public async Task El_bloque_distingue_la_incertidumbre_del_fallo_y_solo_se_detiene_por_contexto_o_Centro_de_baja(string caso)
     {
         var ana = Asignacion("Ana");
         var eva = Asignacion("Eva", dias: 1);
@@ -656,6 +657,7 @@ public partial class ContratosAccesoPantallasTests
                     "excepción" => throw new InvalidOperationException("detalle interno"),
                     "exceso" => DecisionAsignacionTrabajadorErrores.SuperaCupo,
                     "contexto" => Error.Crear("Contexto.SeleccionObsoleta", "Contexto anterior"),
+                    "centro" => DecisionAsignacionTrabajadorErrores.CentroDeBaja,
                     _ => Error.Crear("Asignacion.OtroFallo", "Revisa los datos."),
                 })),
         };
@@ -664,7 +666,7 @@ public partial class ContratosAccesoPantallasTests
         await PulsarAsignacionAsync(cut, "Confirmar 3 asignaciones");
         await PulsarAsignacionAsync(cut, "Confirmar 3 asignaciones", Dialogo);
 
-        var parar = caso == "contexto";
+        var parar = caso is "contexto" or "centro";
         var enviadas = mediador.Enviadas.OfType<DecidirAsignacionTrabajadorCommand>().ToArray();
         enviadas.Select(c => c.AsignacionId).Should().Equal(parar
             ? new[] { ana.AsignacionId, eva.AsignacionId } : new[] { ana.AsignacionId, eva.AsignacionId, sara.AsignacionId });
@@ -687,6 +689,8 @@ public partial class ContratosAccesoPantallasTests
                 .And.Contain("No se ha guardado esta decisión");
             cut.FindAll($"{Panel} tbody button:not([disabled]), {Panel} input").Should().BeEmpty();
         }
+        else if (caso == "centro")
+            alerta.Should().Contain("El Centro de este contrato está de baja").And.Contain("sí rechazarlos").And.NotContain("Eva Sanz");
         else
             alerta.Should().Contain("Eva Sanz").And.Contain("No se ha cambiado nada").And.Contain("Revisa los datos.");
     }

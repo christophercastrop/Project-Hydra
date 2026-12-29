@@ -1,4 +1,8 @@
+using CaeManager.Domain.Blindaje42;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Domain.Subcontratas;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.FileStorage;
 using FluentAssertions;
@@ -17,7 +21,7 @@ namespace CaeManager.Web.Tests;
 public class ReferenciasArchivoEnLaComposicionTests
 {
     [Fact]
-    public void La_reparacion_creada_desde_la_composicion_real_recoge_la_clave_de_la_evidencia_Inbound()
+    public void La_reparacion_creada_desde_la_composicion_real_recoge_las_claves_de_cada_modulo()
     {
         var servicios = new ServiceCollection();
         servicios.AddInfrastructure(new ConfigurationBuilder().Build(), new EntornoFalso());
@@ -28,7 +32,9 @@ public class ReferenciasArchivoEnLaComposicionTests
         var reparacion = ReparacionAdjuntosTemporales.Crear(scope.ServiceProvider, db);
 
         reparacion.CamposAportados.Select(c => (c.Entidad, c.Campo))
-            .Should().Contain((typeof(EvidenciaInbound), "ArchivoUrl"));
+            .Should().Contain([(typeof(EvidenciaInbound), "ArchivoUrl"), (typeof(VersionInformacionCentro), "ArchivoUrl"),
+                (typeof(AdjuntoMensaje), "ArchivoUrl"), (typeof(SolicitudCertificacionTgss), "EvidenciaArchivoRuta"),
+                (typeof(VerificacionExternaSubcontrata), "EvidenciaArchivoRuta")]);
     }
 
     /// <summary>
@@ -114,7 +120,7 @@ public class ReferenciasArchivoEnLaComposicionTests
     }
 
     /// <summary>
-    /// La composición real declara una sola vez, con Inbound, y cada módulo declarado aporta su contribución, una sola vez. El proyecto
+    /// La composición real declara una sola vez y cada módulo declarado aporta su contribución una sola vez. El proyecto
     /// no expone un <c>WebApplicationFactory</c>: el contenedor se arma con <c>AddInfrastructure</c>, y el barrido de
     /// <c>src</c> de abajo fija que ninguna otra pieza de la composición (Program.cs incluido) registra la declaración ni
     /// contribuciones.
@@ -127,7 +133,7 @@ public class ReferenciasArchivoEnLaComposicionTests
         using var proveedor = servicios.BuildServiceProvider();
 
         var declaracion = proveedor.GetServices<ModulosConReferenciasArchivo>().Should().ContainSingle().Subject;
-        declaracion.Modulos.Should().Contain("Inbound");
+        declaracion.Modulos.Should().BeEquivalentTo("Outbound", "Inbound");
         var aportan = proveedor.GetServices<IContribucionReferenciasArchivo>().Select(c => c.Modulo).ToList();
         declaracion.Modulos.Should().OnlyContain(m => aportan.Contains(m));
         aportan.Should().OnlyHaveUniqueItems("cada módulo aporta una sola vez");
@@ -171,25 +177,74 @@ public class ReferenciasArchivoEnLaComposicionTests
         while (dir is not null && !File.Exists(Path.Combine(dir, "CaeManager.slnx")))
             dir = Path.GetDirectoryName(dir);
         dir.Should().NotBeNull("se necesita la raíz del repositorio para leer src");
-        var mencion = new System.Text.RegularExpressions.Regex(
-            @"\b(ModulosConReferenciasArchivo|IContribucionReferenciasArchivo)\b");
-
-        var menciones = Directory.EnumerateFiles(Path.Combine(dir!, "src"), "*.cs", SearchOption.AllDirectories)
+        var fuentes = Directory.EnumerateFiles(Path.Combine(dir!, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(dir!, f).Replace('\\', '/'))
             .Where(f => !f.Contains("/obj/") && !f.Contains("/bin/"))
-            .Select(f => (Fichero: f, Veces: mencion.Matches(File.ReadAllText(Path.Combine(dir!, f))).Count))
-            .Where(m => m.Veces > 0)
-            .ToDictionary(m => m.Fichero, m => m.Veces);
+            .Select(f => (Fichero: f, Texto: File.ReadAllText(Path.Combine(dir!, f))))
+            .Where(f => Mencion.IsMatch(f.Texto))
+            .ToDictionary(f => f.Fichero, f => f.Texto);
 
-        menciones.Keys.Should().BeEquivalentTo(
+        var servicios = new ServiceCollection();
+        servicios.AddInfrastructure(new ConfigurationBuilder().Build(), new EntornoFalso());
+        using var proveedor = servicios.BuildServiceProvider();
+        var modulos = proveedor.GetServices<ModulosConReferenciasArchivo>().Single().Modulos;
+        modulos.Should().BeEquivalentTo("Outbound", "Inbound");
+        var composicion = fuentes[Composicion];
+        fuentes.Remove(Composicion);
+        foreach (var modulo in modulos)
+        {
+            var ruta = $"src/CaeManager.Infrastructure/{modulo}/FileStorage/ReferenciasArchivo{modulo}.cs";
+            SoloImplementa(fuentes[ruta], modulo).Should().BeTrue(ruta);
+            fuentes.Remove(ruta);
+        }
+        SoloRegistrosDeclarados(composicion, modulos).Should().BeTrue();
+        fuentes.Keys.Should().BeEquivalentTo(
             "src/CaeManager.Infrastructure/FileStorage/ContribucionReferenciasArchivo.cs",
-            "src/CaeManager.Infrastructure/FileStorage/ReparacionAdjuntosTemporales.cs",
-            "src/CaeManager.Infrastructure/Inbound/FileStorage/ReferenciasArchivoInbound.cs",
-            "src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs");
-        menciones["src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs"]
-            .Should().Be(2, "la composición registra una declaración y la contribución de Inbound, nada más");
-        menciones["src/CaeManager.Infrastructure/Inbound/FileStorage/ReferenciasArchivoInbound.cs"]
-            .Should().Be(1, "Inbound solo implementa la contribución; no la registra");
+            "src/CaeManager.Infrastructure/FileStorage/ReparacionAdjuntosTemporales.cs");
+    }
+
+    private const string Composicion =
+        "src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs";
+    private static readonly System.Text.RegularExpressions.Regex Mencion = new(
+        @"\b(ModulosConReferenciasArchivo|IContribucionReferenciasArchivo)\b");
+
+    private static bool SoloImplementa(string texto, string modulo) =>
+        Mencion.Matches(texto).Count == 1
+        && texto.Contains($"public sealed class ReferenciasArchivo{modulo} : IContribucionReferenciasArchivo", StringComparison.Ordinal);
+
+    private static bool SoloRegistrosDeclarados(string texto, IReadOnlyCollection<string> modulos)
+    {
+        // Exigir el registro exacto de cada módulo y agotar todas las menciones. Cualquier otra forma de registro
+        // que nombre el puerto deja una mención sobrante, también si se reparte entre varias líneas.
+        const string declaracion = "services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(";
+        foreach (var modulo in modulos)
+        {
+            var registro = new System.Text.RegularExpressions.Regex(
+                @"\bservices\.AddSingleton<CaeManager\.Infrastructure\.FileStorage\.IContribucionReferenciasArchivo,\s*"
+                + $@"CaeManager\.Infrastructure\.{modulo}\.FileStorage\.ReferenciasArchivo{modulo}>\(\);");
+            if (registro.Matches(texto).Count != 1)
+                return false;
+            texto = registro.Replace(texto, string.Empty, 1);
+        }
+        return texto.Contains(declaracion, StringComparison.Ordinal) && Mencion.Matches(texto).Count == 1;
+    }
+
+    [Fact]
+    public void El_barrido_detecta_un_registro_duplicado_ausente_o_en_el_modulo()
+    {
+        const string declaracion = "services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo([\"Inbound\"]));";
+        const string registro = "services.AddSingleton<CaeManager.Infrastructure.FileStorage.IContribucionReferenciasArchivo,\n"
+            + "CaeManager.Infrastructure.Inbound.FileStorage.ReferenciasArchivoInbound>();";
+        const string clase = "public sealed class ReferenciasArchivoInbound : IContribucionReferenciasArchivo";
+
+        SoloRegistrosDeclarados(declaracion + registro, ["Inbound"]).Should().BeTrue();
+        SoloRegistrosDeclarados(declaracion + registro + registro, ["Inbound"]).Should().BeFalse();
+        SoloRegistrosDeclarados(declaracion, ["Inbound"]).Should().BeFalse();
+        SoloRegistrosDeclarados(registro, ["Inbound"]).Should().BeFalse();
+        SoloRegistrosDeclarados(declaracion + registro, ["Outbound"]).Should().BeFalse();
+        SoloImplementa(clase, "Inbound").Should().BeTrue();
+        SoloImplementa(clase + " { " + registro + " }", "Inbound").Should().BeFalse();
+        SoloImplementa(registro, "Inbound").Should().BeFalse();
     }
 
     private sealed class EntornoFalso : Microsoft.Extensions.Hosting.IHostEnvironment

@@ -390,6 +390,37 @@ public class BuzonGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Reintentar_conserva_la_referencia_y_un_cambio_de_carpeta_obliga_a_volver_al_principio()
+    {
+        var escenario = new Escenario();
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        escenario.Carpetas[ConexionAId] = [new("entrada", "Entrada", null, 0, 26)];
+        var primero = Mensaje("Primero", "entrada");
+        escenario.Mensajes[(ConexionAId, "entrada", 1)] = [primero];
+        var intentos = 0;
+        escenario.Interceptar = (p, _) => p is ObtenerMensajesCarpetaQuery { Pagina: 2 }
+            ? Task.FromResult<object?>(Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(Error.Crear(
+                ++intentos == 1 ? "Prueba" : ObtenerMensajesCarpetaQuery.CarpetaCambiada, "Lectura interrumpida")))
+            : null;
+        var (cut, mediador) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+        await ElegirCarpeta(cut, "Entrada");
+
+        await PulsarPaginador(cut, "Siguiente");
+        await cut.Find(".buzon-mensajes button").ClickAsync(new MouseEventArgs());
+        escenario.Mensajes[(ConexionAId, "entrada", 1)] = [Mensaje("Nuevo", "entrada")];
+        await cut.Find(".buzon-mensajes button").ClickAsync(new MouseEventArgs());
+
+        var consultas = mediador.Enviados.OfType<ObtenerMensajesCarpetaQuery>().ToList();
+        consultas.Select(q => q.Pagina).Should().Equal(1, 2, 2, 1);
+        consultas[1].UltimoMensajeVistoId.Should().Be(primero.MensajeExternoId);
+        consultas[1].Vistos.Should().Be(1);
+        consultas[2].Should().Be(consultas[1]);
+        consultas[3].UltimoMensajeVistoId.Should().BeNull();
+        AsuntosVisibles(cut).Should().Equal("Nuevo");
+    }
+
+    [Fact]
     public async Task Una_pagina_vacia_posterior_conserva_el_paginador_y_desactiva_Siguiente_sin_inventar_un_total()
     {
         var escenario = new Escenario();
@@ -1013,10 +1044,42 @@ public class BuzonGen2Tests : BunitContext
         mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle().Which.Adjuntos.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task Mientras_se_envia_no_se_edita_el_mensaje_y_si_falla_se_recupera_entero()
+    {
+        var respuesta = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var escenario = new Escenario { Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand ? respuesta.Task : null };
+        var (cut, _) = await RenderizarConRedactarAbiertoAsync(escenario);
+        await EscribirDestinatarioAsync(cut);
+        var asunto = cut.FindAll(".drawer-panel input.campo-input")[1];
+        await asunto.InputAsync("Revisión");
+        await asunto.BlurAsync();
+        await cut.Find(".drawer-panel textarea").InputAsync("Adjunto el documento.");
+        await cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new ArchivoNavegadorFalso("formato.pdf", [1, 2, 3])])));
+
+        void ComprobarEdicion(bool deshabilitada) =>
+            cut.FindAll(".drawer-panel input.campo-input, .drawer-panel textarea, .drawer-panel .bandeja-adjunto-quitar")
+                .Should().HaveCount(4).And.OnlyContain(c => c.HasAttribute("disabled") == deshabilitada);
+
+        ComprobarEdicion(false);
+        var envio = BotonDeEnvio(cut, "Enviar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => ComprobarEdicion(true));
+        respuesta.SetResult(Result.Fallo<Guid>(Error.Crear("Prueba.Fallo", "No salió.")));
+        await envio;
+        ComprobarEdicion(false);
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Para (separados por coma)")
+            .Instance.Valor.Should().Be("destinatario@example.invalid");
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Asunto").Instance.Valor.Should().Be("Revisión");
+        cut.FindComponent<CampoTextarea>().Instance.Valor.Should().Be("Adjunto el documento.");
+        cut.Find(".bandeja-adjunto-nombre").TextContent.Should().Be("formato.pdf");
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task El_envio_que_termina_con_otro_mensaje_delante_no_lo_cierra_ni_lo_ensucia(bool falla)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task El_envio_que_termina_con_otro_mensaje_delante_no_lo_cierra_ni_lo_ensucia(bool falla, bool validacion)
     {
         var respuesta = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var escenario = new Escenario { Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand ? respuesta.Task : null };
@@ -1028,6 +1091,7 @@ public class BuzonGen2Tests : BunitContext
         object? Llamar(string metodo, params object?[] args) => typeof(Buzon).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
         await cut.InvokeAsync(() => Llamar("AbrirRedactar"));
         cut.Render();
+        var anterior = cut.FindComponents<DrawerFormulario>().Single(f => f.Instance.Titulo == "Redactar mensaje").Instance;
         await EscribirDestinatarioAsync(cut);
         var envio = BotonEnviar().ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.FindComponent<InputFile>().Find("input").HasAttribute("disabled").Should().BeTrue("lo elegido ahora no iría en el mensaje"));
@@ -1037,11 +1101,20 @@ public class BuzonGen2Tests : BunitContext
         BotonEnviar().HasAttribute("disabled").Should().BeTrue();
         BotonEnviar().HasAttribute("aria-busy").Should().BeFalse("el envío pendiente corresponde al mensaje anterior");
         BotonEnviar().GetAttribute("title").Should().Be("El mensaje anterior todavía se está enviando.");
-        respuesta.SetResult(falla ? Result.Fallo<Guid>(Error.Crear("Prueba.Fallo", "No salió.")) : Result.Exito(Guid.NewGuid()));
+        if (validacion)
+        {
+            var comando = mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Single();
+            var errores = new EnviarMensajeNuevoCommandValidator().Validate(comando).Errors;
+            errores.Should().NotBeEmpty();
+            respuesta.SetException(new FluentValidation.ValidationException(errores));
+        }
+        else
+            respuesta.SetResult(falla ? Result.Fallo<Guid>(Error.Crear("Prueba.Fallo", "No salió.")) : Result.Exito(Guid.NewGuid()));
         await envio;
         cut.Render();
 
         var formulario = cut.FindComponents<DrawerFormulario>().Single(f => f.Instance.Titulo == "Redactar mensaje").Instance;
+        formulario.Should().NotBeSameAs(anterior, "el envío pendiente pertenece al formulario anterior");
         formulario.Visible.Should().BeTrue();
         formulario.Guardando.Should().BeFalse();
         formulario.MensajeError.Should().BeNull();

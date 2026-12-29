@@ -502,7 +502,7 @@
     <value>Sense avisos de venciment. L’automatització està inactiva.</value>
   </data>
   <data name="Cobertura" xml:space="preserve">
-    <value>Només s’avisa sobre requisits de l’Empresa contractista. Se n’exclouen els requisits de Treballadors, els documents que revelen dades de salut i les pujades a contractes amb més d’una Participació.</value>
+    <value>Només s’avisa sobre requisits de l’Empresa contractista. Se n’exclouen els requisits de Treballadors, els documents protegits com a dada de salut i les pujades a contractes amb més d’una Participació. També hi estan protegits els requisits escrits a mà en una plantilla: la plantilla diu quins en queden fora.</value>
   </data>
   <data name="FalloTecnico" xml:space="preserve">
     <value>S’ha produït un error tècnic. Torna a carregar les regles d’aquí a uns minuts.</value>

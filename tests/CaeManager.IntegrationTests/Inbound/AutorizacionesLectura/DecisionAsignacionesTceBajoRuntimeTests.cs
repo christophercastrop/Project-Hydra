@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
@@ -951,6 +952,36 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Con_el_Centro_de_baja_no_se_confirma_pero_si_se_rechaza()
+    {
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."Centros" SET "EstaEliminado" = true, "EliminadoEnUtc" = now() WHERE "Id" = (SELECT "CentroId" FROM public."ContratosAcceso" WHERE "Id" = @id)""",
+            _contrato);
+
+        var confirmar = new DecidirAsignacionTrabajadorCommand(
+            _contrato, _ana, DecisionAsignacionTrabajador.Confirmar, await EstadoVistoAsync());
+        (await HandlerAsync(h => h.Handle(confirmar, default)))
+            .Error.Should().Be(DecisionAsignacionTrabajadorErrores.CentroDeBaja);
+        (await EstadoAsync(_ana)).Estado.Should().Be("PendienteDeConfirmar");
+        (await AuditoriasAsync(_tce.Id)).Should().Be(0);
+
+        var rechazar = new DecidirAsignacionTrabajadorCommand(
+            _contrato, _ana, DecisionAsignacionTrabajador.Rechazar, await EstadoVistoAsync());
+        (await HandlerAsync(h => h.Handle(rechazar, default)))
+            .Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
+
+        async Task<EstadoAsignacionTrabajadorContrato> EstadoVistoAsync()
+        {
+            await using var contexto = Contexto(_tce.Id, _gestorTce);
+            var consulta = new ObtenerAsignacionesContratoAccesoQueryHandler(
+                contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(), new LectorAsignacionesContratoTceEnBase(contexto));
+            var filas = await consulta.Handle(new ObtenerAsignacionesContratoAccesoQuery(_contrato), CancellationToken.None);
+            filas.Should().NotBeNull();
+            return filas!.Single(f => f.AsignacionId == _ana).Estado;
+        }
+    }
+
+    [Fact]
     public async Task Sin_la_linea_Inbound_vigente_del_Tenant_TCE_la_base_niega_sin_cambiar_ni_auditar()
     {
         await EjecutarComoPropietarioAsync(
@@ -1076,7 +1107,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             decisor = new DecisorQueRetiraLaCartera(decisor, cartera);
         var handler = new DecidirAsignacionTrabajadorCommandHandler(
             new PuertaQuePermite(), (IAlcanceDatosService?)cartera ?? new AlcanceDatosServiceFalso(), new SinSesionPrivilegiada(),
-            new ActorFijo(ActorAuditoria.Normal(_gestorTce)), new ContratoAccesoRepository(contexto), decisor, auditoria,
+            new ActorFijo(ActorAuditoria.Normal(_gestorTce)), new ContratoAccesoRepository(contexto), contexto, decisor, auditoria,
             new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
         return await accion(handler);
     }
@@ -1123,6 +1154,9 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
             Actual.ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(equipo, cancellationToken);
         public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => Actual.OperaDesdeElLadoDeGestionAsync(cancellationToken);
+
+        public Task<IReadOnlyCollection<Guid>> ObtenerDocumentoIdsHechosParaOtroClienteAsync(CancellationToken cancellationToken = default) =>
+            Actual.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken);
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsVisiblesAsync(cancellationToken);
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsParaGestionAsync(cancellationToken);
         public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);

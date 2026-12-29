@@ -77,6 +77,7 @@ public class ContratoAccesoAutorizacionTests
 
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly List<EvidenciaInbound> _evidencias = [];
+    private readonly HashSet<Guid> _centrosDeBaja = [];
 
     /// <summary>Hoy es dos días antes del inicio del contrato: Cancelar todavía cabe.</summary>
     private static readonly TimeProvider AntesDelInicio = new RelojFijo(new DateTimeOffset(2026, 2, 27, 9, 0, 0, TimeSpan.Zero));
@@ -87,7 +88,7 @@ public class ContratoAccesoAutorizacionTests
     private CerrarContratoAccesoCommandHandler Cerrar(TimeProvider reloj, BandejaSalidaFalsa bandeja,
         AlcanceDatosServiceFalso? cartera = null) =>
         new(_repositorio, cartera ?? new(false, [_cliente.Id], centroIdsVisibles: [_centro.Id]), _unitOfWork,
-            new AutorizacionInboundQuePermite(), bandeja, reloj, new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte());
+            new AutorizacionInboundQuePermite(), bandeja, reloj, new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), ConsultasDeEdicion());
 
     private ActualizarContratoAccesoCommandHandler Actualizar(AlcanceDatosServiceFalso alcance, bool notasVisibles = true) =>
         new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), AntesDelInicio, new AutorizacionInboundQuePermite(),
@@ -98,6 +99,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var consultas = new ContratosAccesoQueryContextFalso();
         consultas.ListaContratos.AddRange(_repositorio.Contratos);
+        consultas.CentrosDeBaja.UnionWith(_centrosDeBaja);
         return consultas;
     }
 
@@ -971,7 +973,7 @@ public class ContratoAccesoAutorizacionTests
         var tx = new TransaccionDeComandoFalsa();
         var invalidador = new InvalidadorAlcanceInerte();
         var cierre = new CerrarContratoAccesoCommandHandler(_repositorio, cartera, _unitOfWork,
-            new PierdeGestionAlEsperar(), bandeja, DespuesDelInicio, tx, invalidador);
+            new PierdeGestionAlEsperar(), bandeja, DespuesDelInicio, tx, invalidador, ConsultasDeEdicion());
         (await cierre.Handle(new(contrato.Id, Inicio.AddDays(5), contrato.Version), default))
             .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         var consultas = new ContratosAccesoQueryContextFalso();
@@ -1008,7 +1010,7 @@ public class ContratoAccesoAutorizacionTests
         var bandeja = new BandejaSalidaFalsa();
         var handler = new CerrarContratoAccesoCommandHandler(_repositorio, cartera, _unitOfWork,
             new AutorizacionInboundQuePermite(), bandeja, DespuesDelInicio, new TransaccionDeComandoFalsa(),
-            new RetiraCentroAlReleer(centros));
+            new RetiraCentroAlReleer(centros), ConsultasDeEdicion());
         var orden = new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5), contrato.Version);
         (await handler.Handle(orden, default)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
         (await Cerrar(DespuesDelInicio, bandeja, new(ladoDeGestion: false)).Handle(orden, default))
@@ -1028,6 +1030,81 @@ public class ContratoAccesoAutorizacionTests
             if (++_lecturas == 2)
                 centros.Clear();
         }
+    }
+
+    /// <summary>
+    /// La baja quita el Centro de los visibles de una cartera. Finalizar sigue al alcance de quien lo veía por su Cliente
+    /// empresarial, y de nadie más.
+    /// </summary>
+    [Theory]
+    [InlineData("su Cliente empresarial", true)]
+    [InlineData("otro Cliente empresarial", false)]
+    [InlineData("sin cartera", false)]
+    [InlineData("usuario de portal", false)]
+    [InlineData("Centro vigente que no ve", false)]
+    [InlineData("Comunicaciones acotadas", false)]
+    public async Task Con_el_Centro_de_baja_finaliza_solo_quien_lo_veia_antes(string quien, bool finaliza)
+    {
+        var contrato = ContratoExistente();
+        if (quien != "Centro vigente que no ve")
+            _centrosDeBaja.Add(_centro.Id);
+        Guid[] clientes = quien switch { "otro Cliente empresarial" => [_otroCliente.Id], "sin cartera" => [], _ => [_cliente.Id] };
+        var bandeja = new BandejaSalidaFalsa();
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(quien == "Comunicaciones acotadas");
+
+        var resultado = await Cerrar(DespuesDelInicio, bandeja,
+                new(false, clientes, centroIdsVisibles: [], ladoDeGestion: quien != "usuario de portal"))
+            .Handle(new(contrato.Id, Inicio.AddDays(5), contrato.Version), default);
+
+        resultado.EsExitoso.Should().Be(finaliza);
+        if (!finaliza)
+            resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.FechaCierreReal.HasValue.Should().Be(finaliza);
+        bandeja.Registrados.Should().HaveCount(finaliza ? 1 : 0);
+        _unitOfWork.VecesGuardado.Should().Be(finaliza ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Con_el_Centro_de_baja_perder_la_cartera_durante_la_espera_impide_finalizar()
+    {
+        var contrato = ContratoExistente();
+        _centrosDeBaja.Add(_centro.Id);
+        var clientes = new List<Guid> { _cliente.Id };
+        var bandeja = new BandejaSalidaFalsa();
+        var handler = new CerrarContratoAccesoCommandHandler(_repositorio, new AlcanceDatosServiceFalso(false, clientes, centroIdsVisibles: []),
+            _unitOfWork, new AutorizacionInboundQuePermite(), bandeja, DespuesDelInicio, new TransaccionDeComandoFalsa(),
+            new RetiraCentroAlReleer(clientes), ConsultasDeEdicion());
+
+        (await handler.Handle(new(contrato.Id, Inicio.AddDays(5), contrato.Version), default)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+
+        clientes.Should().BeEmpty();
+        contrato.FechaCierreReal.Should().BeNull();
+        bandeja.Registrados.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Lo que no termina nada sigue negado con la misma cartera que sí puede finalizar.</summary>
+    [Fact]
+    public async Task Con_el_Centro_de_baja_esa_cartera_no_edita_no_renueva_ni_cambia_la_suspension()
+    {
+        var contrato = ContratoExistente();
+        _centrosDeBaja.Add(_centro.Id);
+        AlcanceDatosServiceFalso Cartera() => new(false, [_cliente.Id], centroIdsVisibles: []);
+        var version = contrato.Version;
+
+        (await Actualizar(Cartera()).Handle(new(contrato.Id, Inicio.AddDays(90), CambioNotasContrato.Fijar("Otra nota"), version), default))
+            .Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        (await FijarCondiciones(Cartera()).Handle(new(contrato.Id, ConCupo, version), default))
+            .Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        (await Renovar(Cartera()).Handle(new(contrato.Id, Inicio.AddDays(90), version), default))
+            .Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        foreach (var accion in new[] { AccionSuspensionContrato.Suspender, AccionSuspensionContrato.Reanudar })
+            (await new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(), Cartera(), _unitOfWork,
+                    new CurrentUserServiceFalso(_usuario), new AutorizacionInboundQuePermite(), new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa())
+                .Handle(new(contrato.Id, accion, version), default)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+
+        contrato.Version.Should().Be(version);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

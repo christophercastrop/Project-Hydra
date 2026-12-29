@@ -65,6 +65,9 @@ public class AuditoriaExtraccionIa : EntidadConTenant
     public const string ProveedorCache = "cache";
     public const string ProveedorNinguno = "ninguno";
 
+    /// <summary><see cref="Incidencias"/> de una lectura que se canceló: cómo se la distingue de la que falló.</summary>
+    public const string IncidenciaInterrumpida = "La lectura se interrumpió antes de terminar.";
+
     /// <summary><see cref="TipoEsperado"/> de la detección de altas y bajas de personal, que no da una confianza.</summary>
     public const string TipoListadoDePersonal = "Listado de personal (altas y bajas)";
 

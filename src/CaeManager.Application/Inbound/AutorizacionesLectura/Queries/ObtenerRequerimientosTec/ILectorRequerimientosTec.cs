@@ -144,6 +144,12 @@ public sealed record RequisitoTecDto(
     /// </summary>
     public const string CapaExigenciaContrato = "ExigenciaContrato";
 
+    /// <summary>
+    /// El Tenant TCE ha dado de baja el Centro del contrato (<c>app_inbound_tec_estado_centros()</c>). El requisito se sigue
+    /// leyendo para poder consultar lo entregado, pero ya no se pide ni admite una subida.
+    /// </summary>
+    public bool CentroEliminado { get; init; }
+
     /// <summary>Si un «No aplica» vigente quita este nivel a ese Trabajador en el contrato.</summary>
     public bool NoAplicaA(Guid trabajadorId) => NoAplicaSujetoIds?.Contains(trabajadorId) == true;
 }

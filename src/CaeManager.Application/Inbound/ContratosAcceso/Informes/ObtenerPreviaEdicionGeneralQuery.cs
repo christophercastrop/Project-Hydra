@@ -150,7 +150,7 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
 
         var corte = reloj.GetUtcNow().UtcDateTime;
         var hoy = DiaDeNegocio.De(corte);
-        var universo = Afectados(plantilla, hoy);
+        var universo = ContratosDePlantilla.Abiertos(contratos, plantilla, hoy);
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(universo, alcanceDatos, usuario, ct);
         var centros = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(ct);
         if (centros is not null)
@@ -190,27 +190,6 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
             })
         }));
         return new(new(ids.Length, originales.Count, hoy, Convert.ToHexStringLower(huella)), id, propietario, ids, originales);
-    }
-
-    private IQueryable<ContratoAcceso> Afectados(PlantillaRequisitos plantilla, DateOnly hoy)
-    {
-        // Vencer no equivale a cerrar. Una ampliación de vigencia puede recuperar las evidencias.
-        // CandidatosAsync impide aplicar la edición si un original reutilizable no se puede cotejar hoy.
-        var abiertos = contratos.ContratosAcceso.Where(c => c.Estado != EstadoContratoAcceso.Cancelado
-            && c.Estado != EstadoContratoAcceso.Rechazado && (c.FechaCierreReal == null || c.FechaCierreReal >= hoy)
-            && (c.FechaFin == null || c.FechaFin >= hoy
-                || c.FechaCierreReal == null && (c.Estado == EstadoContratoAcceso.Activo || c.Estado == EstadoContratoAcceso.Suspendido)));
-        return plantilla.Tipo switch
-        {
-            TipoPlantillaRequisitos.DeCentro => abiertos.Where(c => c.CentroId == plantilla.CentroId),
-            TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => abiertos.Where(c => c.ClienteEmpresarialId == plantilla.ClienteEmpresarialId),
-            TipoPlantillaRequisitos.PorActividad => abiertos.Where(c => contratos.ActividadesContrato.Any(a =>
-                a.ContratoAccesoId == c.Id && a.ActividadId == plantilla.ActividadId
-                && !(a.CerradaEnUtc != null && a.VigenteHasta == null) && (a.VigenteHasta == null || a.VigenteHasta >= hoy))),
-            TipoPlantillaRequisitos.PorRiesgo => abiertos.Where(c => contratos.RiesgosContrato.Any(r =>
-                r.ContratoAccesoId == c.Id && r.Validado && r.RiesgoId == plantilla.RiesgoId)),
-            _ => throw new InvalidOperationException("La plantilla no admite una edición general.")
-        };
     }
 
     private async Task<List<Original>?> CandidatosAsync(List<ContratoAcceso> filas, RequisitoPlantilla propuesto,

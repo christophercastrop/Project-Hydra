@@ -246,7 +246,9 @@ public class DecisionesTenantTecHandlersTests
                 new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default)).Error,
             "asignar en lote" => (await Lote(usuario).Handle(
                 new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id]), default)).Error,
-            "retirar" => (await Retirar(usuario).Handle(new RetirarTrabajadorContratoAccesoCommand(asignada.Id), default)).Error,
+            "retirar" => (await Retirar(usuario).Handle(
+                new RetirarTrabajadorContratoAccesoCommand(asignada.Id,
+                    EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)).Error,
             _ => (await Par(usuario).Handle(new DecidirTenantTceCommand(_tenantTce, decision == "confirmar el par"), default)).Error,
         };
 
@@ -414,6 +416,82 @@ public class DecisionesTenantTecHandlersTests
     }
 
     // ── Decidir el par ────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("cuenta")]
+    [InlineData("propietario")]
+    [InlineData("otro par")]
+    [InlineData("contrato nuevo")]
+    [InlineData("sustitución")]
+    [InlineData("revocación")]
+    [InlineData("rechazo")]
+    public async Task El_aviso_de_Inicio_no_decide_ante_un_cambio_tras_la_ultima_lectura(string cambio)
+    {
+        var usuario = Admin();
+        var visto = (await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Single();
+        switch (cambio)
+        {
+            case "cuenta": usuario = Admin(); break;
+            case "propietario": visto = visto with { TenantTecId = Guid.NewGuid() }; break;
+            case "otro par": visto = visto with { TenantTceId = _otroTce }; break;
+            case "contrato nuevo": _lector.Contratos.Add(Contrato(_tenantTce, "PendienteDeConfirmar")); break;
+            case "sustitución": _lector.Contratos[1] = _pendiente with { ContratoAccesoId = Guid.NewGuid() }; break;
+            case "revocación":
+                _repositorio.Revocaciones.Add(RevocacionLecturaTenantTce.Revocar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+                break;
+            case "rechazo":
+                (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default)).EsExitoso.Should().BeTrue();
+                break;
+        }
+
+        var respuesta = await Par(usuario).Handle(new DecidirTenantTceCommand(_tenantTce, true) { AvisoVisto = visto }, default);
+
+        respuesta.Error.Codigo.Should().Be(DecisionesTenantTecErrores.DecididoALaVez.Codigo);
+        _repositorio.Confirmaciones.Should().HaveCount(cambio == "rechazo" ? 1 : 0);
+        if (cambio == "rechazo")
+            _repositorio.Confirmaciones.Single().Estado.Should().Be(EstadoConfirmacionTenantTce.Rechazado);
+        _decisor.Llamadas.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("sin cambios")]
+    [InlineData("otro Centro")]
+    [InlineData("ya decidido")]
+    public async Task Desde_Inicio_solo_se_aceptan_los_pendientes_vistos_y_se_deshace_si_cambian_al_decidir(string caso)
+    {
+        var usuario = Admin();
+        _lector.Contratos.Add(Contrato(_tenantTce, "PendienteDeConfirmar") with { FechaFin = new DateOnly(2026, 1, 2) });
+        _lector.Contratos.Add(Contrato(_tenantTce, "PendienteDeConfirmar") with { FechaCierreReal = new DateOnly(2026, 1, 3) });
+        var visto = (await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Single();
+        visto.Contratos.Should().HaveCount(3);
+        _lector.Contratos.Reverse();
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = caso == "ya decidido"
+            ? ResultadoDecisionContratoTec.NadaQueDecidir : ResultadoDecisionContratoTec.Aceptado;
+        _decisor.ALaVez = () =>
+        {
+            var id = _decisor.Llamadas.Last().Contrato;
+            var indice = _lector.Contratos.FindIndex(c => c.ContratoAccesoId == id);
+            var fila = _lector.Contratos[indice];
+            _lector.Contratos[indice] = fila with { Estado = "Activo", CentroId = caso == "otro Centro" ? Guid.NewGuid() : fila.CentroId };
+        };
+
+        var respuesta = await Par(usuario).Handle(new DecidirTenantTceCommand(_tenantTce, true) { AvisoVisto = visto }, default);
+
+        if (caso == "sin cambios")
+        {
+            respuesta.Valor.ContratosAceptados.Should().Be(2);
+            _decisor.Llamadas.Select(l => l.Contrato).Should().BeEquivalentTo([_pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId]);
+            _transaccion.Confirmadas.Should().Be(1);
+        }
+        else
+        {
+            respuesta.Error.Codigo.Should().Be(DecisionesTenantTecErrores.DecididoALaVez.Codigo);
+            _transaccion.Confirmadas.Should().Be(0);
+            _transaccion.Deshechas.Should().Be(1);
+        }
+    }
 
     [Fact]
     public async Task Confirmar_el_par_acepta_los_contratos_que_esperan_y_salta_el_que_ya_no_espera()
@@ -703,11 +781,15 @@ public class DecisionesTenantTecHandlersTests
             _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
         _repositorio.Asignaciones.Add(asignacion);
 
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid()), default))
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo);
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default)).EsExitoso.Should().BeTrue();
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(asignacion.Id,
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)).EsExitoso.Should().BeTrue();
         asignacion.EstaVigente.Should().BeFalse();
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default))
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(asignacion.Id, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo);
     }
 
@@ -720,17 +802,64 @@ public class DecisionesTenantTecHandlersTests
         _repositorio.Asignaciones.Add(asignacion);
         _repositorio.EnTransaccion = () => _transaccion.Ejecutadas > _transaccion.Confirmadas + _transaccion.Deshechas;
 
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default)).EsExitoso.Should().BeTrue();
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(asignacion.Id,
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)).EsExitoso.Should().BeTrue();
 
         // La emisión de la credencial toma el mismo cerrojo compartido: sin él, podría guardarse con la asignación ya retirada.
         _repositorio.Bloqueos.Should().Equal([(_activo.ContratoAccesoId, trabajador, false, true)]);
         _transaccion.Confirmadas.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, EstadoAsignacionTrabajadorContrato.Confirmada)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, EstadoAsignacionTrabajadorContrato.Rechazada)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, EstadoAsignacionTrabajadorContrato.Rechazada)]
+    public async Task Retirar_descarta_la_confirmacion_anterior_a_una_decision_concurrente(
+        EstadoAsignacionTrabajadorContrato visto, EstadoAsignacionTrabajadorContrato actual)
+    {
+        var fila = Asignada(Guid.NewGuid(), _tenantPropio);
+        ConEstado(fila, visto);
+        _repositorio.AlReleer = a => ConEstado(a, actual);
+
+        var resultado = await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(fila.Id, visto), default);
+
+        resultado.Error.Should().Be(RetirarTrabajadorContratoAccesoCommand.EstadoCambiado);
+        fila.Estado.Should().Be(actual);
+        fila.EstaVigente.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_relectura_distingue_la_retirada_previa_de_la_fila_que_ya_no_se_encuentra(bool retirada)
+    {
+        var fila = Asignada(Guid.NewGuid(), _tenantPropio);
+        _repositorio.AlReleer = a =>
+        {
+            if (retirada)
+                a.Retirar(Guid.NewGuid(), DateTime.UtcNow);
+            else
+                _repositorio.Asignaciones.Remove(a);
+        };
+
+        var comando = new RetirarTrabajadorContratoAccesoCommand(fila.Id, fila.Estado);
+        var resultado = await Retirar().Handle(comando, default);
+
+        resultado.Error.Should().Be(retirada
+            ? DecisionesTenantTecErrores.YaRetirada
+            : DecisionesTenantTecErrores.AsignacionNoEncontrada);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
     [Fact]
     public async Task Retirar_sin_asignacion_vigente_no_toma_el_cerrojo()
     {
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid()), default))
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo);
 
         _repositorio.Bloqueos.Should().BeEmpty();
@@ -744,7 +873,8 @@ public class DecisionesTenantTecHandlersTests
         _repositorio.Asignaciones.Add(asignacion);
         _unitOfWork.LanzarAlGuardar = new DbUpdateException("carrera", new ExcepcionPostgresFalsa("23514"));
 
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default))
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(asignacion.Id, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo, "el disparador no deja retirar dos veces");
 
         _descarte.VecesDescartado.Should().Be(1);
@@ -768,6 +898,18 @@ public class DecisionesTenantTecHandlersTests
         (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, confirmar), default)).EsExitoso.Should().BeTrue();
         _decisor.Llamadas.Should().BeEmpty("el contrato ya estaba activo");
         SinAvisos(await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+    }
+
+    [Fact]
+    public async Task El_aviso_no_ofrece_un_contrato_con_el_Centro_de_baja()
+    {
+        _lector.Contratos.Clear();
+        _lector.Contratos.AddRange([_activo, _pendiente with { CentroEliminado = true }]);
+
+        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
+
+        aviso.Contratos.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_activo.ContratoAccesoId);
+        aviso.TienePendientes.Should().BeFalse();
     }
 
     [Fact]
@@ -1229,7 +1371,9 @@ public class DecisionesTenantTecHandlersTests
             .Should().BeEquivalentTo([(_tenantTce, confirmada.Id, true, confirmada.AsignadaEnUtc),
                 (_tenantTce, pendiente.Id, false, pendiente.AsignadaEnUtc)]);
 
-        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(confirmada.Id), default)).EsExitoso.Should().BeTrue();
+        (await Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(confirmada.Id,
+                EstadoAsignacionTrabajadorContrato.Confirmada), default)).EsExitoso.Should().BeTrue();
         (await SinContratoVisibleAsync()).Should().ContainSingle().Which.AsignacionId.Should().Be(pendiente.Id);
     }
 
@@ -1347,7 +1491,7 @@ public class DecisionesTenantTecHandlersTests
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, _repositorio, _decisor, _auditoria, _transaccion,
-            _unitOfWork, _descarte, TimeProvider.System);
+            _unitOfWork, _descarte, TimeProvider.System, new ConfirmacionesFalsas(_repositorio));
 
     private AsignarTrabajadorContratoAccesoCommandHandler Asignar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
@@ -1376,7 +1520,9 @@ public class DecisionesTenantTecHandlersTests
             new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, Guid.NewGuid()), default)).Error,
         (await Lote(usuario, puerta, actor).Handle(
             new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [Guid.NewGuid()]), default)).Error,
-        (await Retirar(usuario, puerta, actor).Handle(new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid()), default)).Error,
+        (await Retirar(usuario, puerta, actor).Handle(
+            new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid(),
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)).Error,
     ];
 
     private void AssertNadaEscritoNiLeido()
@@ -1427,6 +1573,16 @@ public class DecisionesTenantTecHandlersTests
         public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Asignaciones.FirstOrDefault(a => a.Id == asignacionId));
 
+        public Action<AsignacionTrabajadorContratoAcceso>? AlReleer { get; set; }
+
+        public Task<AsignacionTrabajadorContratoAcceso?> ReleerParaRetirarAsync(
+            AsignacionTrabajadorContratoAcceso asignacion, CancellationToken cancellationToken = default)
+        {
+            Bloqueos.Should().Contain(b => b.ContratoAccesoId == asignacion.ContratoAccesoId && b.TrabajadorId == asignacion.TrabajadorId);
+            AlReleer?.Invoke(asignacion);
+            return ObtenerAsignacionPorIdAsync(asignacion.Id, cancellationToken);
+        }
+
         public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) => Asignaciones.Add(asignacion);
 
         public Func<bool> EnTransaccion { get; set; } = () => false;
@@ -1470,6 +1626,9 @@ public class DecisionesTenantTecHandlersTests
 
         public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             Task.FromResult((Asignables ?? Contratos.Select(c => c.ContratoAccesoId).ToHashSet()).Contains(contratoAccesoId));
+
+        public Task<PlazasDelContratoTec> PlazasDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Aquí no se restaura.");
     }
 
     private sealed class DecisorFalso : IDecisorContratoAccesoTec

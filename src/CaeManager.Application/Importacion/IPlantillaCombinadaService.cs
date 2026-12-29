@@ -1,3 +1,5 @@
+using CaeManager.Application.Empresas;
+
 namespace CaeManager.Application.Importacion;
 
 /// <summary>
@@ -16,5 +18,6 @@ public interface IPlantillaCombinadaService
     /// asociaciones, mismas filas). Null (autoridad Total) analiza contra todo lo que existe en el Tenant.
     /// </param>
     Task<PlanImportacionCombinadaDto> AnalizarAsync(
-        Stream archivo, ExistentesEnAmbito? ambito, CancellationToken cancellationToken = default);
+        Stream archivo, ExistentesEnAmbito? ambito, CancellationToken cancellationToken = default,
+        CatalogoIdentidadesEmpresa? identidades = null);
 }

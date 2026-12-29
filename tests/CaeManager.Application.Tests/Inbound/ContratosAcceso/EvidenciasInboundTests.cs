@@ -107,7 +107,7 @@ public partial class EvidenciasInboundTests
         new(_contratos, PlantillasLeidas(), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
             _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
-            new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
+            new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos, _descarte);
 
     private ValidarEvidenciaInboundCommandHandler Revalidar(ActorAuditoria? actor = null) =>
         new(_repositorio, _contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _unidad,
@@ -680,6 +680,27 @@ public partial class EvidenciasInboundTests
             "sin el original (sustituido, revocado o fuera de la autorización) no se sabe quién lo subió");
         evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_el_Centro_dado_de_baja_no_se_vuelve_a_validar(bool mientrasEsperaElDocumento)
+    {
+        var evidencia = await RechazadaAsync();
+        if (mientrasEsperaElDocumento)
+            _serializacionFechas.AntesDeBloquear = () => _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        else
+            _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+        if (!mientrasEsperaElDocumento)
+            _lector.Llamadas.Should().BeEmpty("se responde antes de leer el otro Tenant");
     }
 
     [Fact]

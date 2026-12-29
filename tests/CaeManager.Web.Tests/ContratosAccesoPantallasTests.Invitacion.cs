@@ -102,6 +102,31 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData("es-ES", MotivoSinInvitacionAltaTec.EmpresaFuera, null, "ya no está en el contrato de acceso")]
+    [InlineData("ca-ES", MotivoSinInvitacionAltaTec.EmpresaFuera, null, "ja no és al contracte d’accés")]
+    [InlineData("es-ES", MotivoSinInvitacionAltaTec.SinIdentificacionFiscal, null, "no tiene una identificación fiscal válida o no puedes verla")]
+    [InlineData("ca-ES", MotivoSinInvitacionAltaTec.SinIdentificacionFiscal, EstadoInvitacionAltaTecInbound.Pendiente, "no té una identificació fiscal vàlida o no la pots veure")]
+    [InlineData("es-ES", MotivoSinInvitacionAltaTec.SinIdentificacionFiscal, EstadoInvitacionAltaTecInbound.Fallida, "no tiene una identificación fiscal válida o no puedes verla")]
+    public void Si_no_se_puede_invitar_la_ficha_dice_que_falta(
+        string cultura, MotivoSinInvitacionAltaTec motivo, EstadoInvitacionAltaTecInbound? estado, string texto)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        var cut = DetalleSinVincular(ConInvitacion(new(estado, estado is null ? null : Guid.NewGuid(), false, false, Habilitada: true, motivo)));
+        cut.Find($"{Invitacion} [role=note]").TextContent.Should().Contain(texto);
+        cut.FindAll($"{Invitacion} button").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, true)]
+    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, true)]
+    [InlineData(null, false)]
+    public void El_motivo_no_se_dice_si_la_invitacion_ya_salio_o_la_opcion_esta_apagada(EstadoInvitacionAltaTecInbound? estado, bool habilitada)
+    {
+        var cut = DetalleSinVincular(ConInvitacion(new(estado, Guid.NewGuid(), true, false, habilitada, MotivoSinInvitacionAltaTec.EmpresaFuera)));
+        cut.FindAll($"{Invitacion} [role=note]").Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Una_invitacion_pendiente_sin_posibilidad_de_envio_no_se_muestra(bool habilitada)

@@ -343,6 +343,75 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dos_personas_con_el_mismo_nombre_y_distinto_DNI_solo_sale_la_de_la_entrada_elegida()
+    {
+        var otra = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(_tecT.Id, Guid.NewGuid(), "Ana Pérez", "87654321X"), _gestor, DateTime.UtcNow, serieAnterior: null);
+        otra.SujetoDocumentoIdentidad.Should().NotBe(_credencial.SujetoDocumentoIdentidad);
+        await using (var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
+        {
+            gestion.CredencialesAcceso.Add(otra);
+            await gestion.SaveChangesAsync();
+        }
+
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var primera = Entrada(_asignado, Guid.NewGuid());
+        var segunda = RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _asignado,
+            new RegistroAcceso.Sujeto(otra.Id, _tecT.Id, otra.TrabajadorOrigenId, otra.SujetoNombre),
+            VeredictoRegistroAcceso.Autorizado, primera.OcurridoEnUtc, primera.OcurridoEnUtc, _portero, null, Guid.NewGuid());
+        puesto.RegistrosAcceso.AddRange(primera, segunda);
+        await puesto.SaveChangesAsync();
+
+        var lista = await ListaDePorteriaAsync(puesto);
+        lista.Presentes.Select(p => p.Trabajador).Should().Equal("Ana Pérez", "Ana Pérez");
+        var elegida = lista.Presentes.Single(p => p.EntradaParaSalidaManualId == segunda.Id);
+        (await SalidaManual(puesto, _asignado.CentroId, elegida.EntradaParaSalidaManualId!.Value)).EsExitoso.Should().BeTrue();
+
+        var salida = await puesto.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Salida);
+        salida.TrabajadorOrigenId.Should().Be(otra.TrabajadorOrigenId);
+        salida.CredencialId.Should().Be(otra.Id);
+        (await ListaDePorteriaAsync(puesto)).Presentes.Single().EntradaParaSalidaManualId.Should().Be(primera.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_lista_desactualizada_no_cierra_una_estancia_tras_la_salida_o_la_reentrada(bool vuelve)
+    {
+        await SembrarEntradaAsync();
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var mostrada = (await ListaDePorteriaAsync(puesto)).Presentes.Single().EntradaParaSalidaManualId!.Value;
+        await using var otro = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        (await SalidaManual(otro, _asignado.CentroId, mostrada)).EsExitoso.Should().BeTrue();
+        Guid? vigente = null;
+        if (vuelve)
+        {
+            var salida = await otro.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Salida);
+            var nueva = RegistroAcceso.RegistrarEnPorteria(salida, TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+                _asignado, new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, _portero, Guid.NewGuid(), null);
+            otro.RegistrosAcceso.Add(nueva);
+            await otro.SaveChangesAsync();
+            vigente = nueva.Id;
+        }
+
+        (await SalidaManual(puesto, _asignado.CentroId, mostrada)).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        (await puesto.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(1);
+        var actual = await ListaDePorteriaAsync(puesto);
+        actual.Presentes.Should().HaveCount(vuelve ? 1 : 0);
+        (actual.Presentes.SingleOrDefault()?.EntradaParaSalidaManualId).Should().Be(vigente);
+    }
+
+    private Task<PresentesAhoraDto> ListaDePorteriaAsync(CaeManagerDbContext puesto)
+    {
+        var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        var consulta = new ObtenerPresentesAhoraEnPorteriaQueryHandler(puesto, puesto, puesto,
+            new UsuarioControlAccesoCentroRepository(puesto), new AlcanceDatosServiceFalso(centroIds: []), usuario, new AutorizacionInbound(usuario));
+        return consulta.Handle(new ObtenerPresentesAhoraEnPorteriaQuery(_asignado.CentroId), CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Salida_manual_recupera_la_confirmacion_perdida_con_una_unica_traza_del_actor_real()
     {
         await SembrarEntradaAsync();

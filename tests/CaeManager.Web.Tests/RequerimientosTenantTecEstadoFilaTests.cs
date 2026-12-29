@@ -120,23 +120,34 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
     [Theory]
     [InlineData(VigenciaRequerimientoTec.Vigente, "es-ES", "Validado", "Vigente", null)]
-    [InlineData(VigenciaRequerimientoTec.Proximo, "es-ES", "Validado", "Por vencer", "advertencia")]
-    [InlineData(VigenciaRequerimientoTec.Urgente, "es-ES", "Validado", "Por vencer", "peligro")]
+    [InlineData(VigenciaRequerimientoTec.Proximo, "es-ES", "Validado", "Por vencer", "exito")]
+    [InlineData(VigenciaRequerimientoTec.Urgente, "es-ES", "Validado", "Por vencer", "exito")]
     [InlineData(VigenciaRequerimientoTec.Vencido, "es-ES", "Vencido", "Validado", "peligro")]
     [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "es-ES", "Vencido · en tolerancia", "Validado", "tolerancia")]
     [InlineData(VigenciaRequerimientoTec.SinVigencia, "es-ES", "Validado", "Sin vigencia", "advertencia")]
     [InlineData(VigenciaRequerimientoTec.Vigente, "ca-ES", "Validat", "Vigent", null)]
-    [InlineData(VigenciaRequerimientoTec.Proximo, "ca-ES", "Validat", "Per vèncer", "advertencia")]
-    [InlineData(VigenciaRequerimientoTec.Urgente, "ca-ES", "Validat", "Per vèncer", "peligro")]
+    [InlineData(VigenciaRequerimientoTec.Proximo, "ca-ES", "Validat", "Per vèncer", "exito")]
+    [InlineData(VigenciaRequerimientoTec.Urgente, "ca-ES", "Validat", "Per vèncer", "exito")]
     [InlineData(VigenciaRequerimientoTec.Vencido, "ca-ES", "Vençut", "Validat", "peligro")]
     [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "ca-ES", "Vençut · en tolerància", "Validat", "tolerancia")]
     [InlineData(VigenciaRequerimientoTec.SinVigencia, "ca-ES", "Validat", "Sense vigència", "advertencia")]
-    public void La_vigencia_va_con_la_fecha_y_tiñe_el_Validado_que_pide_atencion(
+    public void La_vigencia_acompaña_a_la_fecha_y_solo_la_proxima_tiene_segunda_pastilla(
         VigenciaRequerimientoTec vigencia, string cultura, string estado, string linea, string? tono) => EnCultura(cultura, () =>
     {
         var cut = Pantalla(Fila(vigencia: vigencia));
 
         DebePintar(CeldaEstado(cut), estado, tono);
+        var avisos = CeldaEstado(cut).QuerySelectorAll("[data-por-vencer]");
+        if (vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente)
+        {
+            var aviso = avisos.Should().ContainSingle().Which;
+            aviso.TextContent.Trim().Should().Be(linea);
+            aviso.ClassList.Should().Contain("badge-advertencia");
+        }
+        else
+        {
+            avisos.Should().BeEmpty();
+        }
         CeldaVence(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be(linea);
     });
 
@@ -235,12 +246,26 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         cut.Find("tbody tr").Attributes.Should().NotContain(a => a.Name.StartsWith("blazor:onclick"));
         cut.Find("tbody .req-accion button").Click();
 
-        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}/subir");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos?gestionar={fila.Id}");
+        cut.WaitForAssertion(() => cut.Find(".sub-gestion .sub-zona").Should().NotBeNull());
         cut.FindAll("[role=dialog]").Should().BeEmpty("Gestionar navega a la subida; no abre el detalle");
     }
 
+    [Theory]
+    [InlineData(0, "Vence hoy")]
+    [InlineData(1, "Vence mañana")]
+    [InlineData(12, "Vence en 12 días")]
+    public void La_fecha_proxima_cuenta_dias_y_la_ficha_omite_una_sola_vigencia(int dias, string esperado)
+    {
+        var hasta = CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(dias);
+        var cut = Pantalla(Fila(vigencia: VigenciaRequerimientoTec.Proximo, hasta: hasta) with { Vigencias = 1 });
+        CeldaVence(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be(esperado);
+        cut.Find("tbody .req-nombre").Click();
+        cut.Find("[role=dialog] .seccion-lectura").TextContent.Should().Contain("hasta").And.NotContain("1 vigencias");
+    }
+
     [Fact]
-    public void Pulsar_la_fila_abre_el_detalle_con_el_mismo_estado_unico_en_modo_lectura()
+    public void Pulsar_la_fila_abre_el_detalle_con_validacion_y_aviso_de_vigencia()
     {
         var cut = Pantalla(Fila(vigencia: VigenciaRequerimientoTec.Proximo, hasta: new DateOnly(2027, 3, 4)));
 
@@ -248,7 +273,9 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
         var seccion = cut.Find("[role=dialog] .seccion-lectura");
         seccion.QuerySelectorAll(".estado-fila").Should().ContainSingle();
-        seccion.TextContent.Should().Contain("Validado").And.Contain("Por vencer · hasta 04/03/2027")
+        seccion.QuerySelector(".badge-exito")!.TextContent.Trim().Should().Be("Validado");
+        seccion.QuerySelector(".badge-advertencia")!.TextContent.Trim().Should().Be("Por vencer");
+        seccion.TextContent.Should().Contain("hasta 04/03/2027 · 2 vigencias")
             .And.Contain(Cliente).And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
     }
 

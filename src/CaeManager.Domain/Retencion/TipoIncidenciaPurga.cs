@@ -13,5 +13,8 @@ namespace CaeManager.Domain.Retencion;
 public enum TipoIncidenciaPurga
 {
     /// <summary>No se pudo eliminar el archivo del almacenamiento externo.</summary>
-    FalloEliminacionArchivo
+    FalloEliminacionArchivo,
+
+    /// <summary>El archivo se conserva porque otro registro lo usa. El registro de la incidencia sí se anonimizó.</summary>
+    ArchivoEnUso
 }

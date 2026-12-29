@@ -82,6 +82,9 @@ public sealed record DocumentoPorValidar(
     /// <summary>Sustituye a un documento ya validado del mismo requerimiento, que cuenta mientras siga vigente.</summary>
     public bool EsNuevaVersion { get; init; }
 
+    /// <summary>Hay otra subida posterior aún pendiente del mismo Trabajador y requisito en el contrato de acceso.</summary>
+    internal bool HayOtraMasReciente { get; init; }
+
     /// <summary>Identificadores para acotar la cola a un Trabajador en un Centro; no se pintan.</summary>
     public Guid ContratoAccesoId { get; init; }
 
@@ -230,7 +233,10 @@ public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Exp
 /// B-31. Sin <paramref name="Deshacible"/> (certificados de solo conclusión) el veredicto ya es firme: la pantalla no ofrece
 /// Deshacer. Con <paramref name="SeAplicaSolo"/>, el servidor lo aplica aunque se cierre la validación.
 /// </summary>
-public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true, bool SeAplicaSolo = false);
+public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true, bool SeAplicaSolo = false)
+{
+    public DateTimeOffset? EfectivoDesdeUtc { get; init; }
+}
 
 /// <summary>En qué quedó un veredicto al vencer su plazo de Deshacer, leído del servidor.</summary>
 public enum AplicacionVeredicto

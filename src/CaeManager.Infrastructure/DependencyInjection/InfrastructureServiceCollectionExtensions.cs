@@ -141,6 +141,7 @@ public static class InfrastructureServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Persistence.ContextoRls.FirmanteContextoRls>>()));
         // Sin estado y sin dependencias: una sola instancia sirve.
         services.AddSingleton<ConcurrenciaOptimistaInterceptor>();
+        services.AddScoped<TomaDeArchivoApuntadoInterceptor>();
 
         // La identidad administrativa del arranque, distinta de la del trafico
         // normal (ver FabricaContextoDeBootstrap).
@@ -878,8 +879,6 @@ public static class InfrastructureServiceCollectionExtensions
             SerializacionFechasDocumentoOriginal>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IProteccionLoteInbound,
             ProteccionLoteInbound>();
-        // IN-43b: el perfil de los Trabajadores del contrato que lee el Tenant TCE, app_inbound_perfiles_del_contrato, fuera de transacción.
-        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorPerfilesInbound, LectorPerfilesInboundEnBase>();
         // Señal sin datos X-3 (B-12): app_inbound_senalar, la emite el Tenant TEC tras subir un Documento o declarar un perfil.
         services.AddScoped<CaeManager.Application.Inbound.Senales.ISenalizadorInbound, CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase>();
         services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Infrastructure.Inbound.Senales.SuscriptorSenalesInbound>();
@@ -927,12 +926,20 @@ public static class InfrastructureServiceCollectionExtensions
         // ADR-013, mecanismo 10: al restaurar un Trabajador, Inbound impide que supere el límite de un contrato de acceso.
         services.AddScoped<CaeManager.Application.Trabajadores.IReglaAlRestaurarTrabajador,
             CaeManager.Application.Inbound.ConsentimientoLectura.PlazasAlRestaurarTrabajador>();
-        // ADR-013, mecanismo 10 (K-17): Inbound aporta sus claves de archivo a los barridos del Núcleo. La declaración de
+        // ADR-013, mecanismo 10 (K-17): Outbound e Inbound aportan sus claves de archivo a los barridos del Núcleo. La declaración de
         // módulos hace que la reparación de adjuntos falle cerrada si a uno le falta su contribución.
         services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(
-            [CaeManager.Infrastructure.Inbound.FileStorage.ReferenciasArchivoInbound.NombreDelModulo]));
+            [CaeManager.Infrastructure.Outbound.FileStorage.ReferenciasArchivoOutbound.NombreDelModulo,
+                CaeManager.Infrastructure.Inbound.FileStorage.ReferenciasArchivoInbound.NombreDelModulo]));
+        services.AddSingleton<CaeManager.Infrastructure.FileStorage.IContribucionReferenciasArchivo,
+            CaeManager.Infrastructure.Outbound.FileStorage.ReferenciasArchivoOutbound>();
         services.AddSingleton<CaeManager.Infrastructure.FileStorage.IContribucionReferenciasArchivo,
             CaeManager.Infrastructure.Inbound.FileStorage.ReferenciasArchivoInbound>();
+        // Archivos apuntados que nadie referencia (#2123): solo cuenta, y apagado de serie.
+        services.Configure<RecuentoArchivosSinDuenoOptions>(
+            configuration.GetSection(RecuentoArchivosSinDuenoOptions.SeccionConfiguracion));
+        services.AddScoped<RecuentoArchivosSinDueno>();
+        services.AddHostedService<RecuentoArchivosSinDuenoHostedService>();
         // Lectura inversa X-2 (demo Inbound, P0b): el veredicto de los Tenants TCE sobre los Documentos del Tenant TEC del
         // contexto firmado (LecturaVeredictosTecPorAsignacion). Lo consume ObtenerRequerimientosTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.ILectorVeredictosTec, LectorVeredictosTecEnBase>();

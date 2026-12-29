@@ -125,7 +125,13 @@ public class RegistrarEntradaCommandValidator : SolicitudRegistroAccesoValidator
 
 public class RegistrarSalidaCommandValidator : SolicitudRegistroAccesoValidator<RegistrarSalidaCommand>
 {
-    public RegistrarSalidaCommandValidator() => RuleFor(c => c.EntradaId).NotEmpty();
+    public RegistrarSalidaCommandValidator()
+    {
+        RuleFor(c => c.EntradaId).NotEmpty();
+        // La bitácora rotula «Salida sin carné» por este medio: solo la escribe RegistrarSalidaManualCommand.
+        RuleFor(c => c.Medio).NotEqual(MedioRegistroAcceso.Manual)
+            .WithMessage("Una salida manual se registra como salida sin carné, no con un carné.");
+    }
 }
 
 public class RegistrarEntradaCommandHandler(

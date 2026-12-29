@@ -192,16 +192,15 @@ public static class ConectarMicrosoft365Endpoints
     /// <c>InternalsVisibleTo</c> en CaeManager.Web).
     /// </summary>
     public static string RedireccionTrasConectar(Result<Guid> resultado) =>
-        resultado.EsExitoso
-            ? "/integraciones?conectado=true"
-            : resultado.Error.Codigo is ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectado
-                or ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectadoEnEstaOrganizacion
-                ? RedireccionYaConectado
-                : resultado.Error.Codigo == ConectarBuzonMicrosoft365CommandHandler.CodigoAltaCompartidaEnPausa
-                    ? RedireccionCompartidosEnPausa
-                    : resultado.Error.Codigo == ConectarBuzonMicrosoft365CommandHandler.CodigoSoloAdministrador
-                        ? RedireccionSoloAdministrador
-                        : RedireccionSuscripcion;
+        resultado.EsExitoso ? "/integraciones?conectado=true" : resultado.Error.Codigo switch
+        {
+            ConectarBuzonMicrosoft365CommandHandler.CodigoNombreOcupado
+                or ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectado
+                or ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectadoEnEstaOrganizacion => RedireccionYaConectado,
+            ConectarBuzonMicrosoft365CommandHandler.CodigoAltaCompartidaEnPausa => RedireccionCompartidosEnPausa,
+            ConectarBuzonMicrosoft365CommandHandler.CodigoSoloAdministrador => RedireccionSoloAdministrador,
+            _ => RedireccionSuscripcion
+        };
 
     /// <summary>
     /// A dónde vuelve el callback cuando falla la preparación del alta (<see cref="AltaBuzonMicrosoft365Service"/>). Se clasifica

@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Tenants.Commands.GuardarLogoTenant;
@@ -87,10 +88,10 @@ public class GuardarLogoTenantCommandHandler(
             tenant.EstablecerLogo(claveNueva, version, DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch
+        catch (Exception ex)
         {
-            // Conflicto de concurrencia (otra subida ganó) o cualquier otro fallo: el blob recién
-            // escrito no lo referencia nadie. ConcurrenciaBehavior traduce el conflicto a resultado.
+            // Conflicto de concurrencia (otra subida ganó) o cualquier otro fallo. ConcurrenciaBehavior traduce el
+            // conflicto a resultado.
             // La entidad sigue rastreada: sin restaurar, otro guardado del mismo contexto persistiría una
             // referencia al blob que se acaba de borrar (revisión Codex ronda 1).
             tenant.RestaurarLogo(claveAnterior, versionAnterior, actualizadoAnterior);
@@ -98,7 +99,10 @@ public class GuardarLogoTenantCommandHandler(
             // obsoleto y el contexto (vive lo que el circuito) seguiría fallando en todo guardado posterior,
             // con los registros de auditoría añadidos aún pendientes (revisión Codex ronda 2).
             descarteCambios.DescartarCambiosPendientes();
-            await BorrarEnMejorEsfuerzoAsync(claveNueva, tenantId);
+            // Solo se borra el blob recién escrito si la base rechazó el guardado. Cualquier otro fallo puede llegar con el
+            // COMMIT ya confirmado, y entonces ese blob es el logo del Tenant.
+            if (ex is DbUpdateException)
+                await BorrarSiNoEsElLogoAsync(claveNueva, tenantId);
             throw;
         }
 
@@ -115,6 +119,31 @@ public class GuardarLogoTenantCommandHandler(
     /// </summary>
     internal static string VersionDe(byte[] png, string claveBlob) =>
         Convert.ToHexStringLower(SHA256.HashData([.. png, .. System.Text.Encoding.UTF8.GetBytes(claveBlob)]))[..Tenant.LongitudLogoVersion];
+
+    /// <summary>
+    /// Un COMMIT confirmado cuya respuesta se pierde se reintenta y choca con su propia versión: antes de borrar se pregunta
+    /// a la base si el logo guardado es este. Si lo es, o no se puede comprobar, se conserva.
+    /// </summary>
+    private async Task BorrarSiNoEsElLogoAsync(string clave, Guid tenantId)
+    {
+        try
+        {
+            if (await tenantRepository.PodriaUsarLogoAsync(tenantId, clave, CancellationToken.None))
+            {
+                logger.LogWarning(
+                    "El guardado del logo del Tenant {TenantId} falló, pero puede estar guardado: su archivo se conserva.", tenantId);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("No se pudo comprobar el logo guardado del Tenant {TenantId} ({TipoExcepcion}): su archivo se conserva.",
+                tenantId, ex.GetType().Name);
+            return;
+        }
+
+        await BorrarEnMejorEsfuerzoAsync(clave, tenantId);
+    }
 
     private async Task BorrarEnMejorEsfuerzoAsync(string clave, Guid tenantId)
     {

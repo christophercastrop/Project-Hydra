@@ -425,6 +425,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
 
+        cut.Find(".sub-archivos").HasAttribute("hidden").Should().BeTrue();
         cut.Find(".sub-zona input").HasAttribute("multiple").Should().BeTrue();
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("zip", "datos.zip"));
@@ -570,6 +571,133 @@ public sealed class InboundTenantTecTests : BunitContext
 
     // Con varios archivos hay que confirmar que son páginas de un mismo documento.
     private static void ConfirmarMismoDocumento(IRenderedComponent<IComponent> cut) => cut.Find("#sub-mismo-documento").Change(true);
+
+    private IRenderedComponent<Requerimientos> Gestion(Guid id, RequerimientosDoble lista, SubidaDoble subida)
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/requerimientos?gestionar={id}");
+        return Render<Requerimientos>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Gestion_destaca_el_vencimiento_y_solo_la_emision_conocida(bool conOriginal)
+    {
+        var fila = Datos()[2] with
+        {
+            HayDocumento = true,
+            Vigencias = 1,
+            Vigencia = VigenciaRequerimientoTec.Proximo,
+            Original = conOriginal ? new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+            {
+                Fechas = new FechasDelOriginalTec(DateTime.UtcNow, new DateOnly(2026, 3, 4))
+            } : null
+        };
+        var cut = Gestion(fila.Id, new RequerimientosDoble(true, [fila]),
+            new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+
+        cut.Find(".det-estado .req-pastillas [data-por-vencer]").TextContent.Should().Be("Por vencer");
+        var fechas = cut.FindAll(".det-fechas dd").Select(e => e.TextContent).ToArray();
+        fechas.Should().Equal(conOriginal ? new[] { "04/03/2026", "04/03/2027" } : new[] { "04/03/2027" });
+        cut.Find(".det-estado").TextContent.Should().NotContain("hasta 04/03/2027");
+    }
+
+    [Fact]
+    public void Gestion_conserva_el_aviso_de_vigencia_sin_confirmar_aunque_haya_fecha_de_emision()
+    {
+        var fila = Datos()[2] with
+        {
+            HayDocumento = true,
+            Vigencias = 1,
+            Vigencia = VigenciaRequerimientoTec.SinVigencia,
+            Hasta = null,
+            Original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+            {
+                Fechas = new FechasDelOriginalTec(DateTime.UtcNow, new DateOnly(2026, 3, 4))
+            }
+        };
+        var cut = Gestion(fila.Id, new RequerimientosDoble(true, [fila]),
+            new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+
+        cut.Find(".det-fechas dd").TextContent.Should().Be("04/03/2026");
+        cut.Find(".det-estado").TextContent.Should().Contain("Validado").And.Contain("Sin vigencia");
+    }
+
+    [Fact]
+    public void Gestion_explicita_una_sola_vez_la_entrega_del_documento_propio_del_Centro()
+    {
+        var fila = Datos()[0] with
+        {
+            Accion = AccionRequerimientoTec.Ninguna,
+            AdmiteSubida = false,
+            Impedimento = ImpedimentoSubidaTec.DocumentoDelCentro
+        };
+        var cut = Gestion(fila.Id, new RequerimientosDoble(true, [fila]),
+            new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+
+        cut.FindAll("[data-impedimento-subida]").Should().ContainSingle();
+        cut.Find(".sub-archivo [data-impedimento-subida]").TextContent.Should()
+            .Be("Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.");
+        cut.Markup.Should().NotContain("No hay que subir ningún documento.");
+        cut.FindAll("[data-subir-gestion], input[type=file]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Gestion_reune_motivo_criterio_y_archivo_sin_otra_lectura()
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = Gestion(RechazadoId, lista, new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        cut.Find("h1").TextContent.Should().Contain("Gestionar requerimiento");
+        cut.Find(".det-estado").TextContent.Should().Contain("Documento ilegible").And.Contain("Rechazado");
+        cut.Find(".det-criterio").TextContent.Should().Contain("Certificado con resultado");
+        cut.Find(".sub-archivo .sub-zona").Should().NotBeNull();
+        cut.FindAll(".det-datos-gestion .sub-accion").Should().BeEmpty();
+        cut.Find(".sub-gestion > .sub-accion [data-subir-gestion]");
+        cut.FindAll(".det-datos-gestion .det-estado + .sub-fechas .sub-campos input").Should().HaveCount(2);
+        cut.FindAll("[role=dialog], .req-tabla, .det-historial, iframe").Should().BeEmpty();
+        lista.Lecturas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Gestion_mantiene_el_aviso_de_salud_las_comprobaciones_y_la_subida()
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        var cut = Gestion(PendienteId, new RequerimientosDoble(true, Datos()), subida);
+        cut.Find(".aviso-certificado-aptitud").Should().NotBeNull();
+        cut.Find("[data-subir-gestion]").HasAttribute("disabled").Should().BeTrue();
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        EscribirEmision(cut);
+        await cut.Find("[data-subir-gestion]").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-hecho").Should().NotBeNull();
+        subida.Envios.Should().Be(1);
+        subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("aptitud.pdf");
+    }
+
+    [Fact]
+    public async Task Cambiar_de_requerimiento_con_cambios_pregunta_y_permite_seguir()
+    {
+        var cut = Gestion(PendienteId, new RequerimientosDoble(true, Datos()),
+            new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        cut.Find("textarea").Input("Pendiente de enviar");
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/requerimientos?gestionar={RechazadoId}"));
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().ContainSingle());
+        navegacion.Uri.Should().EndWith($"?gestionar={PendienteId}");
+        await Boton(cut, "Seguir editando").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+        cut.Find(".aviso-certificado-aptitud").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Gestion_no_ofrece_subida_si_el_identificador_no_esta_en_la_lectura()
+    {
+        var cut = Gestion(Guid.NewGuid(), new RequerimientosDoble(true, Datos()),
+            new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        cut.FindAll(".req-barra-gestion, .sub-gestion, input[type=file], [data-subir-gestion]").Should().BeEmpty();
+        cut.Find("[data-volver-requerimientos]").Should().NotBeNull();
+    }
 
     private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
     {
@@ -1048,7 +1176,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [Fact]
     public void SubirDocumento_un_error_con_motivo_del_servidor_pinta_ese_motivo_y_no_el_generico()
     {
-        const string motivo = "Tu catálogo no tiene un tipo de documento activo llamado \"Aptitud médica\" para este sujeto: pide a Soporte TALVEG que lo añada.";
+        const string motivo = "Falta el tipo de documento \"Aptitud médica\" en tu catálogo y crearlo a mano no serviría para subirlo. Pregunta al Cliente cómo entregarlo.";
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: motivo));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
@@ -1645,8 +1773,10 @@ public sealed class InboundTenantTecTests : BunitContext
         // Antes de la recarga la pantalla no ofrece subir la siguiente: su «Gestionar» abre la ficha, sin «Subir documento».
         var antes = Render<Requerimientos>();
         antes.Find($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Click();
-        antes.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim())
-            .Should().Contain("Cerrar").And.NotContain("Subir documento");
+        antes.WaitForAssertion(() => antes.Find(".req-barra-gestion").TextContent.Should().Contain(siguiente.Nombre));
+        antes.Find("[data-volver-requerimientos]").GetAttribute("href").Should().Be("/inbound/requerimientos");
+        antes.FindAll("[data-subir-gestion], .sub-zona").Should().BeEmpty();
+        await antes.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/requerimientos"));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
             InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
@@ -2571,9 +2701,9 @@ public sealed class InboundTenantTecTests : BunitContext
             return falla ? throw new InvalidOperationException("lectura caída (simulada)") : Task.FromResult<IReadOnlyList<AvisoContratoTec>>(pendientes ?? []);
         }
 
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default)
         {
-            Llamadas.Add($"confirmar:{clienteEmpresarialId}");
+            Llamadas.Add($"confirmar:{aviso.ClienteEmpresarialId}");
             return incierta
                 ? throw new ConfirmacionDeComandoInciertaException(new TimeoutException())
                 : Task.FromResult(ResultadoAccionTec.Hecho);
@@ -2646,7 +2776,8 @@ public sealed class InboundTenantTecTests : BunitContext
 
         var texto = cut.Find("[role=dialog]").TextContent;
         texto.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
-        texto.Should().Contain("Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos.");
+        texto.Should().Contain("Al confirmar, también aceptas todos sus contratos de acceso pendientes. Los siguientes quedarán activos automáticamente.")
+            .And.Contain("Si la autorización de lectura está vigente, este Cliente podrá leer los documentos generales de tu Empresa");
         texto.Should().Contain("Planta Zaragoza Norte");
         texto.Should().Contain("Ya tienes 5 de 7 documentos de la Empresa que pide.");
         BotonesDelAviso(cut).Should().Contain(["Más tarde", "Confirmar"]);

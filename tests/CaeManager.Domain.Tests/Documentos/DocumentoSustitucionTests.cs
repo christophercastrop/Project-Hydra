@@ -527,4 +527,23 @@ public class DocumentoSustitucionTests
         porExpresion.Should().ContainSingle().Which.Should().BeSameAs(operativo);
         todos.Where(DocumentoOperativo.Es).Should().Equal(porExpresion);
     }
+
+    [Fact]
+    public void Los_operativos_son_los_generales_y_los_hechos_para_un_Tenant_TCE_se_piden_expresamente()
+    {
+        var trabajador = Guid.NewGuid();
+        var general = DeTrabajador(trabajador);
+        Documento Especifico() => Documento.DeTrabajador(trabajador, general.TipoDocumentoId, general.FechaEmision, VigenciaDocumento.NoCaduca,
+            destinatario: new DestinatarioDocumento(Guid.NewGuid()));
+        var especifico = Especifico();
+        var retirado = Especifico();
+        retirado.MarcarComoEliminado(Guid.NewGuid());
+        var todos = new[] { general, especifico, retirado }.AsQueryable();
+
+        todos.Operativos().Should().Equal(general);
+        todos.OperativosConEspecificos(incluirlos: false).Should().Equal(general);
+        todos.OperativosConEspecificos(incluirlos: true).Should().Equal(general, especifico);
+        DocumentoOperativo.Es(especifico).Should().BeTrue("está en uso, sea para quien sea");
+        DocumentoOperativo.Es(retirado).Should().BeFalse();
+    }
 }

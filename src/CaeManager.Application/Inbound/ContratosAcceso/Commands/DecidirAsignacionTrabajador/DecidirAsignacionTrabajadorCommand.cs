@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Auditoria;
@@ -85,6 +86,11 @@ public static class DecisionAsignacionTrabajadorErrores
         "AsignacionTrabajador.SuperaCupo",
         "La empresa de este Trabajador ha llegado a su límite de Trabajadores en el contrato de acceso. Podrás confirmar a este Trabajador cuando quede una plaza o amplíes el límite.");
 
+    /// <summary>Solo al confirmar: con el Centro de baja no entra nadie nuevo, pero se puede rechazar.</summary>
+    public static readonly Error CentroDeBaja = Error.Crear(
+        "AsignacionTrabajador.CentroDeBaja",
+        "El Centro de este contrato de acceso está de baja: no se pueden confirmar Trabajadores, pero sí rechazarlos. Para confirmarlos, restaura antes el Centro.");
+
     public static readonly Error YaRechazada = Error.Crear(
         "AsignacionTrabajador.YaRechazada",
         "Esta asignación ya está rechazada y no se puede confirmar: la empresa contratista tiene que volver a asignar al trabajador.");
@@ -126,6 +132,8 @@ public static class DecisionAsignacionTrabajadorErrores
 /// que quedaron bloqueados. Si se pierde la visibilidad, el intento se deshace. Solo se indica
 /// <c>CambioDeEquipo</c> si una incorporación permitiría decidir al repetir el intento con el equipo actual.
 /// En otro caso se devuelve <c>NoEncontrada</c>.
+/// Con esas dos relecturas va la del Centro (<see cref="RecepcionDelCentro"/>): de baja, no se confirma y sí se rechaza. No se
+/// bloquea: una baja que se confirme después de la última lectura equivale a haber confirmado antes al Trabajador.
 /// Hasta el COMMIT aún puede expirar la Asignación de Cartera interna o cerrarse la Asignación de Operación.
 /// Hoy ninguna vía de producción toma el exclusivo para cerrar la Asignación de Cartera interna del Tenant TCE.
 /// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).
@@ -142,6 +150,7 @@ public class DecidirAsignacionTrabajadorCommandHandler(
     ISesionPrivilegiadaActual sesionPrivilegiada,
     IActorAuditoria actorAuditoria,
     IContratoAccesoRepository repositorio,
+    IContratosAccesoQueryContext contratosContext,
     IDecisorAsignacionTrabajadorTce decisor,
     IRegistroAccesoDatoSensibleRepository auditoria,
     ITransaccionDeComando transaccion,
@@ -185,7 +194,11 @@ public class DecidirAsignacionTrabajadorCommandHandler(
                 invalidadorAlcance.Invalidar();
                 var equipo = new EquipoBloqueado(actor.ActorRealUsuarioId, bloqueados);
                 if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct, equipo))
-                    return null;
+                {
+                    return confirmar && !await RecepcionDelCentro.AbiertaAsync(contrato.Id, contratosContext, ct)
+                        ? DecisionAsignacionTrabajadorErrores.CentroDeBaja
+                        : null;
+                }
                 if (!equipo.HayIncorporaciones)
                     return DecisionAsignacionTrabajadorErrores.NoEncontrada;
 

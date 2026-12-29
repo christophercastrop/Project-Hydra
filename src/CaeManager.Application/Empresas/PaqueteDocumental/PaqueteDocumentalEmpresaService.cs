@@ -4,6 +4,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Empresas.Queries.ObtenerClientesDeEmpresa;
+using CaeManager.Application.Plantillas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
@@ -16,11 +17,15 @@ namespace CaeManager.Application.Empresas.PaqueteDocumental;
 /// <summary>Un Cliente empresarial para el que se puede preparar el paquete: el «Para» del diálogo.</summary>
 public sealed record DestinoPaqueteEmpresaDto(Guid ClienteEmpresarialId, string RazonSocial);
 
-/// <summary>Un documento que ese Cliente empresarial exige y no puede viajar: falta, o solo hay copias vencidas.</summary>
+/// <summary>
+/// Un documento que ese Cliente empresarial exige y no puede viajar: falta, solo hay copias vencidas o solo hay copias hechas para otro. Sin
+/// Cliente empresarial de destino, solo lo que se hizo para uno concreto.
+/// </summary>
 /// <param name="TipoDocumento">Nombre del Tipo de documento.</param>
 /// <param name="Trabajador">Nombre y apellidos del Trabajador, o <c>null</c> si es un documento de la Empresa.</param>
 /// <param name="VencidoEl">Vencimiento de la última copia vencida; <c>null</c> si no hay ninguna (falta).</param>
-public sealed record FaltaPaqueteEmpresaDto(string TipoDocumento, string? Trabajador, DateOnly? VencidoEl);
+/// <param name="HechoParaOtroCliente">Hay copia, pero se generó para otro Cliente empresarial o para un Centro que ya no se puede leer: no viaja a este.</param>
+public sealed record FaltaPaqueteEmpresaDto(string TipoDocumento, string? Trabajador, DateOnly? VencidoEl, bool HechoParaOtroCliente = false);
 
 /// <summary>
 /// Lo que el diálogo «Preparar paquete documental» dice antes de generar (maqueta «Mapa Dia a Dia TALVEG.dc.html» § C):
@@ -59,6 +64,11 @@ public sealed record PaqueteEmpresaZip(string NombreArchivo, byte[] Contenido, I
 /// Asignación activa (<see cref="ICalculoEstadoCentroService"/>, el mismo universo que el cumplimiento). Lo exigido sin
 /// copia vigente son las faltas; lo vigente que ese Cliente no pide, «no los pide este Cliente». Sin destino
 /// («Todo lo vigente») entra todo lo vigente.
+/// </para>
+///
+/// <para>
+/// <b>Lo generado para un Cliente empresarial concreto</b> (<see cref="DocumentosHechosParaOtroCliente"/>) solo viaja en el paquete de ese
+/// Cliente: ni en el de otro ni en «Todo lo vigente», que no se sabe para quién es. Si no hay otra copia, se dice en la lista de faltas.
 /// </para>
 ///
 /// <para>
@@ -107,6 +117,7 @@ public class PaqueteDocumentalEmpresaService(
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IAsignacionesQueryContext asignacionesContext,
     ICentrosQueryContext centrosContext,
+    IPlantillasQueryContext plantillasContext,
     ICalculoEstadoCentroService calculoEstadoCentro,
     IFileStorageService almacenamiento,
     IAlcanceDatosService alcanceDatos,
@@ -120,7 +131,8 @@ public class PaqueteDocumentalEmpresaService(
         IReadOnlyDictionary<Guid, TrabajadorDelPaquete> Trabajadores,
         IReadOnlyList<ArmadoPaqueteDocumental.Candidato> Candidatos,
         ArmadoPaqueteDocumental.Seleccion Seleccion,
-        IReadOnlySet<(Guid? TrabajadorId, Guid TipoDocumentoId)>? Exigidos);
+        IReadOnlySet<(Guid? TrabajadorId, Guid TipoDocumentoId)>? Exigidos,
+        IReadOnlySet<(Guid? TrabajadorId, Guid TipoDocumentoId)> HechosParaOtroCliente);
 
     public async Task<IReadOnlyList<DestinoPaqueteEmpresaDto>> ObtenerDestinosAsync(Guid empresaId, CancellationToken cancellationToken) =>
         await ClientesVigentesDeEmpresas.De(empresasContext, [empresaId])
@@ -134,10 +146,7 @@ public class PaqueteDocumentalEmpresaService(
         var universo = await CargarAsync(empresaId, clienteEmpresarialId, cancellationToken);
         var gruposVigentes = universo.Seleccion.Enviar.Select(Clave).ToHashSet();
 
-        if (universo.Exigidos is null)
-            return new ResumenPaqueteEmpresaDto(universo.RazonSocial, destinos, null, gruposVigentes.Count, 0, 0, []);
-
-        var faltan = universo.Exigidos.Where(par => !gruposVigentes.Contains(par)).ToList();
+        var faltan = (universo.Exigidos ?? universo.HechosParaOtroCliente).Where(par => !gruposVigentes.Contains(par)).ToList();
         var tipos = await NombresTipoAsync(faltan.Select(f => f.TipoDocumentoId), cancellationToken);
         var lista = faltan
             .Select(par => new FaltaPaqueteEmpresaDto(
@@ -146,9 +155,13 @@ public class PaqueteDocumentalEmpresaService(
                 universo.Candidatos
                     .Where(c => c.TrabajadorId == par.TrabajadorId && c.TipoDocumentoId == par.TipoDocumentoId && c.FechaVencimiento is not null)
                     .Select(c => c.FechaVencimiento)
-                    .Max()))
+                    .Max(),
+                universo.HechosParaOtroCliente.Contains(par)))
             .OrderBy(f => f.Trabajador is null ? 0 : 1).ThenBy(f => f.Trabajador).ThenBy(f => f.TipoDocumento)
             .ToList();
+
+        if (universo.Exigidos is null)
+            return new ResumenPaqueteEmpresaDto(universo.RazonSocial, destinos, null, gruposVigentes.Count, faltan.Count, 0, lista);
 
         var incluye = gruposVigentes.Count(universo.Exigidos.Contains);
         return new ResumenPaqueteEmpresaDto(
@@ -249,9 +262,9 @@ public class PaqueteDocumentalEmpresaService(
 
     private async Task<Universo> CargarAsync(Guid empresaId, Guid? clienteEmpresarialId, CancellationToken cancellationToken)
     {
-        var razonSocial = await empresasContext.Empresas
+        var empresa = await empresasContext.Empresas
             .Where(e => e.Id == empresaId)
-            .Select(e => e.RazonSocial)
+            .Select(e => new { e.RazonSocial, e.TenantId })
             .FirstAsync(cancellationToken);
 
         // Sus propios Trabajadores (los de la pestaña Trabajadores), recortados al alcance de quien prepara el paquete: el
@@ -273,13 +286,20 @@ public class PaqueteDocumentalEmpresaService(
                 d.Id, d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
             .ToListAsync(cancellationToken);
 
+        // Antes de elegir la copia: si no, la más reciente podría ser la de otro Cliente empresarial y taparía la buena.
+        var deOtro = await DocumentosHechosParaOtroCliente.FiltrarAsync(
+            plantillasContext, centrosContext, trabajadoresContext, documentosContext, empresa.TenantId,
+            candidatos.Select(c => c.Id), clienteEmpresarialId, cancellationToken);
+        var hechosParaOtro = candidatos.Where(c => deOtro.Contains(c.Id)).Select(c => (c.TrabajadorId, c.TipoDocumentoId)).ToHashSet();
+        candidatos.RemoveAll(c => deOtro.Contains(c.Id));
+
         var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, DiaDeNegocio.Hoy());
 
         var exigidos = clienteEmpresarialId is { } destinoId
             ? await ExigidosPorClienteAsync(empresaId, destinoId, trabajadorIds, cancellationToken)
             : null;
 
-        return new Universo(razonSocial, trabajadores, candidatos, seleccion, exigidos);
+        return new Universo(empresa.RazonSocial, trabajadores, candidatos, seleccion, exigidos, hechosParaOtro);
     }
 
     /// <summary>

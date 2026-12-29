@@ -41,6 +41,9 @@ public record ResponderConversacionCommand(
     /// que llama al handler directamente. La puerta vuelve a comprobar su vigencia justo antes de enviar.
     /// </summary>
     internal PropuestaRecordatorioConversacion? Recordatorio { get; init; }
+
+    /// <summary>Solo para un recordatorio por Graph. Confirma la reserva propia en la puerta de entrega.</summary>
+    internal Func<CancellationToken, Task<Result>>? IniciarEnvioReservado { get; init; }
 }
 
 public class ResponderConversacionCommandValidator : AbstractValidator<ResponderConversacionCommand>
@@ -258,6 +261,18 @@ public class ResponderConversacionCommandHandler(
             {
                 await registroSalida.RegistrarSalidaAsync(
                     OrigenSalidaComunicacion.Respuesta, conexion.Id, [destino.Direccion], copia: null, request.Adjuntos, ct);
+                if (request.Recordatorio is not null)
+                {
+                    if (!await PuedeSalirAsync(ct)) return false;
+                    if (request.IniciarEnvioReservado is not { } iniciar) return false;
+
+                    var inicio = await iniciar(ct);
+                    if (inicio.EsFallido)
+                    {
+                        motivo = inicio.Error;
+                        return false;
+                    }
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

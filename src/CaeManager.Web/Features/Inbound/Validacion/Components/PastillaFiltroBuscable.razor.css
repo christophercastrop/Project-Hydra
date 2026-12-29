@@ -1,19 +1,35 @@
-.pfb { position: relative; display: inline-block; }
+.pfb { display: inline-block; min-width: 0; max-width: 100%; }
 .pfb-disparador {
-    display: inline-flex; align-items: center; gap: var(--space-2);
+    display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%;
     height: 32px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: 999px;
     background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer;
 }
 .pfb-disparador:hover { background: var(--color-surface-subtle); }
 .pfb-activa { border-color: var(--color-primary-500); background: var(--color-surface-subtle); }
 .pfb-etiqueta { font-weight: 500; }
-.pfb-valor { color: var(--color-primary-500); font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfb-valor { color: var(--color-primary-500); font-weight: 600; min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pfb-flecha { color: var(--color-text-muted); font-size: 11px; }
 .pfb-fondo { position: fixed; inset: 0; z-index: 40; background: transparent; }
+/* En móvil y sin anclas CSS, el panel queda centrado bajo la fila de filtros. */
 .pfb-panel {
-    position: absolute; z-index: 41; top: calc(100% + 4px); left: 0; min-width: 240px; max-width: 320px;
+    position: absolute; z-index: 41; top: calc(100% + 4px); inset-inline: 0; margin-inline: auto;
+    box-sizing: border-box; width: max-content; min-width: min(240px, 100%); max-width: min(320px, 100%); overflow-wrap: anywhere;
     background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); padding: var(--space-2);
+}
+/* Cada pastilla tiene su propia ancla. Si el panel no cabe a la derecha, alinea los extremos derechos.
+   Limitar la altura deja sitio para invertir también la apertura vertical en ventanas bajas. */
+@media (width > 640px) {
+    @supports (anchor-scope: --pfb) and (position-anchor: --pfb) and (position-try-fallbacks: flip-inline) {
+        .pfb { anchor-scope: --pfb; }
+        .pfb-disparador { anchor-name: --pfb; }
+        .pfb-panel {
+            position: fixed; position-anchor: --pfb;
+            top: calc(anchor(bottom) + 4px); left: anchor(left); right: auto; margin-inline: 0;
+            max-height: calc(50dvh - 24px); overflow-y: auto;
+            position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+        }
+    }
 }
 .pfb-buscar {
     width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; margin-bottom: var(--space-2);

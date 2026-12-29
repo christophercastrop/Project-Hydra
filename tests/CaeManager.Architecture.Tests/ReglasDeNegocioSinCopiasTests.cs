@@ -380,6 +380,7 @@ public class ReglasDeNegocioSinCopiasTests
     /// <summary>
     /// Un lector de la fuente <c>Documentos</c> (<c>IDocumentosQueryContext</c>, parámetro <c>documentosContext</c> o
     /// <c>dbContext</c>) que NO filtra los operativos en la misma línea: ni <c>.Operativos()</c>, ni
+    /// <c>.OperativosConEspecificos(…)</c> (con su propia lista abajo), ni
     /// <c>.Where(DocumentoOperativo.Expresion)</c>, ni <c>.Reclamables(hoy)</c> ni <c>.SinConfirmarSinFecha()</c> (que lo
     /// aplican por dentro: las dos formas de <c>VentanaReclamacion</c>). Un documento
     /// sustituido es historial (D5): no cuenta para estado, alertas, bloqueo, faltantes, paquete ni cifras. Cada lector
@@ -387,7 +388,7 @@ public class ReglasDeNegocioSinCopiasTests
     /// es rojo hasta que filtre o se declare a conciencia.
     /// </summary>
     private static readonly Regex PatronLectorDeDocumentosSinFiltroOperativo = new(
-        @"\b\w*(?:[Cc]ontext|[Cc]ontexto|[Dd]b)\s*\.\s*Documentos\b(?!\s*\.\s*(?:Operativos\s*\(|Reclamables\s*\(|SinConfirmarSinFecha\s*\(|Where\s*\(\s*DocumentoOperativo\s*\.\s*Expresion))",
+        @"\b\w*(?:[Cc]ontext|[Cc]ontexto|[Dd]b)\s*\.\s*Documentos\b(?!\s*\.\s*(?:Operativos\s*\(|OperativosConEspecificos\s*\(|Reclamables\s*\(|SinConfirmarSinFecha\s*\(|Where\s*\(\s*DocumentoOperativo\s*\.\s*Expresion))",
         RegexOptions.Compiled);
 
     /// <summary>
@@ -427,7 +428,7 @@ public class ReglasDeNegocioSinCopiasTests
         // Documento 360: el documento por Id (ya autorizado por ObtenerDocumentoPorIdQuery) y, en la pestaña Versiones, el historial
         // de versiones del mismo propietario y tipo, incluidas las sustituidas.
         ["src/CaeManager.Application/Documentos/Queries/ObtenerFichaDocumento360/ObtenerFichaDocumento360Query.cs"] = 2,
-        ["src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs"] = 5,
+        ["src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs"] = 1,
         // «No aplica», selector de respaldo: la versión del mismo día de cada candidato se numera con el historial del mismo
         // propietario, tipo y emisión, sustituidas incluidas, como el nombre de descarga (_vN). Los candidatos sí son operativos.
         // RespaldoNoAplica.Historial lee ese historial en el mismo fichero que el criterio de los candidatos.
@@ -446,6 +447,9 @@ public class ReglasDeNegocioSinCopiasTests
         // nombran el Documento, sea o no operativo hoy, porque habla de lo que se reclamó y no del estado actual.
         // Y si el Documento que se pidió sigue constando, operativo o no: sin él no se sabe a quién se reclamó.
         ["src/CaeManager.Application/Reclamaciones/DestinoDeReclamacionesEnviadasService.cs"] = 4,
+
+        // Solo la cadena de sustituciones para identificar al Cliente empresarial de destino. Con los operativos saldría vacía.
+        ["src/CaeManager.Application/Documentos/PaqueteDocumental/DocumentosHechosParaOtroCliente.cs"] = 1,
 
         // --- Auditoría: quién accedió a qué documento, sea o no operativo hoy. ---
         ["src/CaeManager.Application/Auditoria/Queries/ObtenerAccesosDocumentosSensiblesQuery.cs"] = 1,
@@ -495,6 +499,50 @@ public class ReglasDeNegocioSinCopiasTests
             "un lector de Documentos decide estado, alertas, bloqueo, faltantes, paquete o cifras sobre los operativos: " +
             "`.Operativos()` (o `.Where(DocumentoOperativo.Expresion)`). Si el lector ignora a propósito el historial " +
             "(auditoría, purga, resolución por Id, actividad), se declara aquí con su motivo");
+    }
+
+    /// <summary>
+    /// Quién lee los operativos sin quitar los específicos (<c>Documento.Destinatario</c>), que se hicieron para un Tenant TCE. Uno nuevo
+    /// es rojo hasta que se declare: contar, reclamar, acreditar o entregar a un tercero un específico es enseñárselo a quien no es, o dar
+    /// por cumplido lo que no lo está. Por eso <c>.Operativos()</c> da solo los generales.
+    /// </summary>
+    private static readonly Regex PatronOperativosConEspecificos = new(@"\.\s*OperativosConEspecificos\s*\(", RegexOptions.Compiled);
+
+    private static readonly Dictionary<string, int> LectoresDeEspecificos = new()
+    {
+        // --- El Tenant propietario ve lo suyo, con el alcance de quien mira (el rol Cliente, no). ---
+        ["src/CaeManager.Application/Documentos/Queries/ObtenerDocumentos/ObtenerDocumentosQuery.cs"] = 2,
+        ["src/CaeManager.Application/Documentos/LectorDocumentosLegibles.cs"] = 1,
+        // Una persona elige a mano qué une; los roles que pueden no incluyen al rol Cliente.
+        ["src/CaeManager.Application/HerramientasPdf/ListarDocumentosParaUnirQuery.cs"] = 1,
+
+        // --- Un documento por su Id: si sigue en uso, y qué se leyó de él. ---
+        ["src/CaeManager.Application/Documentos/Verificacion/VerificacionIaDocumentoService.cs"] = 1,
+        ["src/CaeManager.Application/Documentos/ValidacionOficial/ValidacionDocumentoOficialService.cs"] = 1,
+        ["src/CaeManager.Application/Gestiones/Queries/GestionesAutomaticas/GestionesAutomaticasQueries.cs"] = 1,
+        ["src/CaeManager.Application/Trabajadores/Deteccion/DeteccionTrabajadoresService.cs"] = 2,
+        ["src/CaeManager.Application/Trabajadores/Queries/ObtenerAnalisisFallidosPorEmpresa/ObtenerAnalisisFallidosPorEmpresaQuery.cs"] = 1,
+        ["src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs"] = 1,
+    };
+
+    [Fact]
+    public void La_lectura_con_especificos_queda_vigilada_al_separarla_del_historial()
+    {
+        const string generales = "var consulta = documentosContext.Documentos.Operativos();";
+        const string especificos = "var consulta = documentosContext.Documentos.OperativosConEspecificos(true);";
+        EsCodigoQueCasa(generales, PatronOperativosConEspecificos).Should().BeFalse();
+        EsCodigoQueCasa(especificos, PatronLectorDeDocumentosSinFiltroOperativo).Should().BeFalse();
+        EsCodigoQueCasa(especificos, PatronOperativosConEspecificos).Should().BeTrue();
+        EsCodigoQueCasa("documentosContext.Documentos.IgnoreQueryFilters()", PatronLectorDeDocumentosSinFiltroOperativo)
+            .Should().BeTrue("incluir las versiones de baja sigue necesitando revisión");
+    }
+
+    [Fact]
+    public void Solo_quien_se_declara_lee_documentos_especificos()
+    {
+        Divergencias(LectoresDeEspecificos, ContarPorFichero(PatronOperativosConEspecificos)).Should().BeEmpty(
+            "`.OperativosConEspecificos(…)` incluye documentos hechos para un Tenant TCE; lo que cuenta cumplimiento, reclama, acredita o " +
+            "entrega a un tercero usa `.Operativos()`. Si es una pantalla del Tenant propietario o una lectura por Id, se declara aquí");
     }
 
     // ---------- 8. Elegir el documento efectivo: un solo orden ----------
@@ -598,6 +646,7 @@ public class ReglasDeNegocioSinCopiasTests
             "        var x = await documentosContext.Documentos.Operativos()",
             "            from documento in documentosContext.Documentos.Operativos()",
             "        var y = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)",
+            "            from documento in documentosContext.Documentos.OperativosConEspecificos(veEspecificos)",
             "            from documento in documentosContext.Documentos.Reclamables(hoy)",
             "            from documento in documentosContext.Documentos.SinConfirmarSinFecha()",
             "        // documentosContext.Documentos sin filtro",
@@ -824,6 +873,7 @@ public class ReglasDeNegocioSinCopiasTests
         foreach (var ruta in LecturasDeLaFilaBloqueante.Keys
                      .Concat(ComparacionesDeSustitucionDeclaradas.Keys)
                      .Concat(LectoresDeDocumentosSinFiltroOperativo.Keys)
+                     .Concat(LectoresDeEspecificos.Keys)
                      .Concat(VentanaNoEsLaDeReclamacion.Keys)
                      .Concat(OrdenDeGravedadDeOtraPregunta.Keys)
                      .Concat(UmbralesDeVigenciaReimplementadosEnSql.Keys)
@@ -866,7 +916,7 @@ public class ReglasDeNegocioSinCopiasTests
             "IEvaluacionDeAccesoPorCentroService, que aplica el alcance del usuario");
     }
 
-    private static List<string> Divergencias(Dictionary<string, int> esperado, Dictionary<string, int> medido) =>
+    internal static List<string> Divergencias(Dictionary<string, int> esperado, Dictionary<string, int> medido) =>
         esperado.Keys.Union(medido.Keys)
             .Select(ruta => (Ruta: ruta, Esperado: esperado.GetValueOrDefault(ruta), Medido: medido.GetValueOrDefault(ruta)))
             .Where(x => x.Esperado != x.Medido)
@@ -874,7 +924,7 @@ public class ReglasDeNegocioSinCopiasTests
             .Select(x => $"{x.Ruta}: esperado {x.Esperado}, medido {x.Medido}")
             .ToList();
 
-    private static bool EsCodigoQueCasa(string linea, Regex patron)
+    internal static bool EsCodigoQueCasa(string linea, Regex patron)
     {
         var contenido = linea.TrimStart();
         if (contenido.StartsWith("//", StringComparison.Ordinal)
@@ -889,7 +939,7 @@ public class ReglasDeNegocioSinCopiasTests
         return patron.IsMatch(linea);
     }
 
-    private static Dictionary<string, int> ContarPorFichero(Regex patron)
+    internal static Dictionary<string, int> ContarPorFichero(Regex patron)
     {
         var raiz = RaizDelRepositorio();
         var directorio = Path.Combine(raiz, "src");
@@ -909,7 +959,7 @@ public class ReglasDeNegocioSinCopiasTests
             .ToDictionary(x => x.Ruta, x => x.Cuenta);
     }
 
-    private static string RaizDelRepositorio()
+    internal static string RaizDelRepositorio()
     {
         var actual = new DirectoryInfo(AppContext.BaseDirectory);
 

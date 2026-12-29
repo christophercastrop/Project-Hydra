@@ -271,6 +271,7 @@ area Infrastructure.AlertasOperativas    = Outbound    provisional  # § 3: cuad
 area Infrastructure.Importacion          = Outbound    provisional  # § 3: idem
 area Infrastructure.VigilanciaNormativa  = Outbound    provisional  # § 3: idem
 area Infrastructure.Comunicaciones       = Outbound    provisional  # § 3: a confirmar con el aviso de B-31
+area Infrastructure.Outbound             = Outbound                 # ADR-013, mecanismo 10: lo que Outbound aporta a los puertos del Núcleo
 area Infrastructure.Inbound              = Inbound                  # § 4.7 y M1: Inbound/Persistence (configuraciones y repositorios) e Inbound/Autorizacion
 area Infrastructure.Facturacion          = Facturacion reservada    # análisis de módulos § 5.2: Infrastructure/Facturacion/Persistence
 area Infrastructure.DependencyInjection  = Composicion

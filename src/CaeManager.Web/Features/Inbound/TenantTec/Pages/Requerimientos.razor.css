@@ -126,3 +126,58 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
 }
+
+.req-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.req-barra-gestion,
+.req-recorrido {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.req-barra-gestion {
+    padding: var(--space-3) var(--space-4);
+    border: var(--border-default);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    background: var(--color-surface);
+    overflow-wrap: anywhere;
+}
+
+.req-recorrido {
+    margin-inline-start: auto;
+    font: var(--font-caption);
+    gap: var(--space-2);
+}
+
+@media (min-width: 1000px) {
+    .contenedor-pagina:has(.req-barra-gestion) {
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        height: 100%;
+        min-height: 0;
+        padding: var(--space-3) var(--space-4);
+    }
+}
+
+.req-pastillas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.req-barra-gestion strong {
+    font: var(--font-heading-sm);
+}
+
+.req-barra-gestion strong + span {
+    border-inline-start: var(--border-default);
+    padding-inline-start: var(--space-3);
+}

@@ -12,8 +12,9 @@ namespace CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWh
 
 /// <summary>Texto libre — WhatsApp no lleva HTML; el composer del chat envía texto plano.</summary>
 [AreaDelEncargo("Comunicaciones")]
+/// <param name="VersionVista">Versión del hilo que se veía al activar el envío.</param>
 /// <param name="RespuestaSugeridaId">La sugerencia de Vega que insertó el redactor, si la hay; la valida el servidor (issue #2007).</param>
-public record ResponderConversacionWhatsAppCommand(Guid ConversacionId, string Texto, Guid? RespuestaSugeridaId = null) : ICommand;
+public record ResponderConversacionWhatsAppCommand(Guid ConversacionId, string Texto, Guid VersionVista, Guid? RespuestaSugeridaId = null) : ICommand;
 
 public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<ResponderConversacionWhatsAppCommand>
 {
@@ -26,6 +27,7 @@ public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<R
             .Must(texto => texto is null || VariablesPlantillaRespuesta.Pendientes(texto).Count == 0)
             .WithMessage("Completa las variables de la plantilla antes de enviar.");
         RuleFor(c => c.ConversacionId).NotEmpty().WithMessage("La respuesta debe pertenecer a una conversación.");
+        RuleFor(c => c.VersionVista).NotEmpty().WithMessage("Falta la versión de la conversación a la que se responde.");
         RuleFor(c => c.Texto).NotEmpty().WithMessage("La respuesta no puede estar vacía.")
             .MaximumLength(LongitudMaximaTexto).WithMessage($"Un mensaje de WhatsApp no puede superar {LongitudMaximaTexto} caracteres.");
     }
@@ -81,6 +83,10 @@ public class ResponderConversacionWhatsAppCommandHandler(
         if (puerta.EsFallido)
             return Result.Fallo(puerta.Error);
         var conversacion = puerta.Valor;
+        // La puerta comprueba los cambios posteriores a esta lectura. También importa lo que se vio antes de abrirla.
+        if (conversacion.Version != request.VersionVista)
+            return Result.Fallo(PuertaEnvioConversacion.CambioAntesDeEnviar);
+
         // La puerta ya exige los dos en esta vía.
         var telefono = conversacion.TelefonoContacto!;
         var conexionId = conversacion.ConexionIntegracionId!.Value;

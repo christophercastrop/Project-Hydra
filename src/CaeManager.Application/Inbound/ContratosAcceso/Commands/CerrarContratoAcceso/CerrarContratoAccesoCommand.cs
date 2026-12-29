@@ -31,7 +31,8 @@ public class CerrarContratoAccesoCommandValidator : AbstractValidator<CerrarCont
 
 public class CerrarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
-    IBandejaSalidaEventos bandejaSalida, TimeProvider reloj, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador)
+    IBandejaSalidaEventos bandejaSalida, TimeProvider reloj, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador,
+    IContratosAccesoQueryContext consultas)
     : IRequestHandler<CerrarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(CerrarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -45,7 +46,7 @@ public class CerrarContratoAccesoCommandHandler(
     private async Task<Result> FinalizarAsync(CerrarContratoAccesoCommand request, CancellationToken cancellationToken)
     {
         var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(
-            request.Id, repositorio, alcanceDatos, invalidador, cancellationToken);
+            request.Id, repositorio, alcanceDatos, invalidador, cancellationToken, paraTerminar: consultas);
         if (contrato is null)
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))

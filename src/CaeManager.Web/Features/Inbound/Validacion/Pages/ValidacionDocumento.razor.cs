@@ -187,7 +187,7 @@ public partial class ValidacionDocumento : IDisposable
             : [.. _doc.DatosAVerificar.Where(d => d.Resultado != ResultadoLectura.Correcto).Select(d => (d.Etiqueta, d.Nota ?? TextoIa(d.Resultado), d.Resultado)),
                .. _doc.Chequeos.Where(c => c.Resultado != ResultadoLectura.Correcto).Select(c => (c.Etiqueta, c.Detalle ?? TextoIa(c.Resultado), c.Resultado))];
 
-    private string TituloPagina => $"{TextosValidacion["Validacion"]} — {Marca.Nombre}";
+    private string TituloPagina => $"{TextosValidacion["ValidarDocumento"]} — {Marca.Nombre}";
     private string TextoBotonCriterio => _criterioExpandido ? TextosValidacion["VerMenos"] : TextosValidacion["VerTodo"];
 
     private string TextoEntidad(EntidadValidable entidad) => LogicaValidacionInbound.Texto(entidad, TextosValidacion);
@@ -344,6 +344,14 @@ public partial class ValidacionDocumento : IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender)
+        {
+            // El elemento mide el texto en el navegador, también al cambiar de documento o de ancho.
+            // Si el módulo no carga, el botón sigue disponible para abrir cualquier criterio.
+            try { await JsCriterio.InvokeVoidAsync("import", "./js/criterio-validacion.js"); }
+            catch (Exception ex) when (ex is JSDisconnectedException or JSException) { }
+        }
+
         if (_llevarAlFormulario)
         {
             _llevarAlFormulario = false;
@@ -1119,7 +1127,15 @@ public partial class ValidacionDocumento : IDisposable
         _plazos[decision.Veredicto.VeredictoId] = plazo;
         try
         {
-            await Task.Delay(PlazoAplicacion, Reloj, plazo.Token);
+            var espera = decision.Veredicto.EfectivoDesdeUtc is { } fin
+                ? fin.AddSeconds(1) - Reloj.GetUtcNow()
+                : PlazoAplicacion;
+            // Aunque la respuesta ya llegue vencida, primero se termina de registrar la decisión en pantalla.
+            if (espera > TimeSpan.Zero)
+                await Task.Delay(espera, Reloj, plazo.Token);
+            else
+                await Task.Yield();
+            plazo.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException)
         {

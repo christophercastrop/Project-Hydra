@@ -15,12 +15,15 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
 {
     public async Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default)
     {
-        var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);
+        var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT v.*, v.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_contratos_vinculados() v").ToListAsync(cancellationToken);
 
         return filas
             .Select(f => new ContratoVinculadoTecDto(
                 f.ContratoAccesoId, f.TenantTceId, f.NombreTce, f.CentroId, f.CentroNombre, f.Estado, f.FechaInicio, f.FechaFin,
-                f.FechaCierreReal))
+                f.FechaCierreReal)
+            {
+                CentroEliminado = f.CentroEliminado
+            })
             .ToList();
     }
 
@@ -50,6 +53,22 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
         return await dbContext.Database.SqlQuery<LimiteTrabajadoresSuperado>($"SELECT * FROM app_inbound_tec_limites_superados({contratoAccesoId}, {trabajadores})").ToListAsync(cancellationToken);
     }
 
+    /// <remarks>
+    /// La primera llamada toma el candado del contrato aunque no admita asignaciones. Si no las admite,
+    /// una única lectura decide si ocupa plazas y si su Centro está de baja.
+    /// </remarks>
+    public async Task<PlazasDelContratoTec> PlazasDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
+    {
+        if (await ContratoAdmiteAsignacionesAsync(contratoAccesoId, cancellationToken))
+            return PlazasDelContratoTec.Cuentan;
+
+        var bajas = await dbContext.Database.SqlQuery<bool>($"SELECT s.\"CentroEliminado\" AS \"Value\" FROM app_inbound_tec_estado_centros() s WHERE s.\"ContratoAccesoId\" = {contratoAccesoId} AND s.\"OcupaPlazas\"").ToListAsync(cancellationToken);
+        if (bajas.Count == 0)
+            return PlazasDelContratoTec.NoCuentan;
+
+        return bajas.Single() ? PlazasDelContratoTec.CuentanConCentroDeBaja : PlazasDelContratoTec.Cuentan;
+    }
+
     private sealed class FilaParticipacionVigente
     {
         public Guid ContratoAccesoId { get; init; }
@@ -68,5 +87,6 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
         public DateOnly FechaInicio { get; init; }
         public DateOnly? FechaFin { get; init; }
         public DateOnly? FechaCierreReal { get; init; }
+        public bool CentroEliminado { get; init; }
     }
 }

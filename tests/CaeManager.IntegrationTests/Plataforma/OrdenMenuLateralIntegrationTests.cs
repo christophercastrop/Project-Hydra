@@ -218,6 +218,7 @@ public class OrdenMenuLateralIntegrationTests : IAsyncLifetime
             servicios.AddScoped<TenantRlsConnectionInterceptor>();
             servicios.AddSingleton(BaseDatosPostgresDePruebas.FirmanteContextoRls);
             servicios.AddSingleton<ConcurrenciaOptimistaInterceptor>();
+            servicios.AddScoped<TomaDeArchivoApuntadoInterceptor>();
             servicios.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.DetectorCambiosEstadoInterceptor>();
             servicios.AddSingleton<CaeManager.Application.EstadoMaterializado.Frescura.INotificadorEstadoTenant,
                 CaeManager.Application.EstadoMaterializado.Frescura.NotificadorEstadoTenant>();

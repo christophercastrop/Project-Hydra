@@ -82,7 +82,8 @@ public class RechazarEvidenciaInboundCommandHandler(
 /// contratista por <see cref="ILectorDocumentosInbound"/>, con el <c>DocumentoOrigenId</c> de la evidencia. Si el original
 /// ya no es visible (sustituido, revocado, fuera de la autorización), no se puede comprobar quién lo subió y se falla
 /// cerrado con <see cref="EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar"/>. Las fechas vistas deben coincidir con
-/// las del original y con las de la evidencia. La lectura deja su traza fuera de la transacción que guarda el veredicto.
+/// las del original y con las de la evidencia. Con el Centro dado de baja no se vuelve a validar (<see cref="RecepcionDelCentro"/>);
+/// rechazar sí se admite, porque solo restringe. La lectura deja su traza fuera de la transacción que guarda el veredicto.
 /// </summary>
 public class ValidarEvidenciaInboundCommandHandler(
     IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
@@ -98,6 +99,7 @@ public class ValidarEvidenciaInboundCommandHandler(
         var evidencia = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, cancellationToken);
         if (evidencia is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
                 evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
+            || !await RecepcionDelCentro.AbiertaAsync(evidencia.ContratoAccesoId, contratosContext, cancellationToken)
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
         // Un certificado de aptitud no se vuelve a validar, tenga conclusión o no: Rechazado, puede estar retirado a la espera de otro.
@@ -121,7 +123,8 @@ public class ValidarEvidenciaInboundCommandHandler(
             {
                 var vigente = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, ct);
                 if (vigente is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
-                        vigente.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct))
+                        vigente.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
+                    || !await RecepcionDelCentro.AbiertaAsync(vigente.ContratoAccesoId, contratosContext, ct))
                     return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
                 if (vigente.Estado != EstadoEvidenciaInbound.Rechazada)
                     return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);

@@ -346,6 +346,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(grupo).ToContainTextAsync(Demo.Cliente, new() { Timeout = EsperaMs });
         await Expect(grupo).ToContainTextAsync("Cliente nuevo: sin confirmar");
         await grupo.GetByRole(AriaRole.Button, new() { Name = "Confirmar al Cliente y aceptar sus contratos pendientes", Exact = true }).ClickAsync();
+        await Expect(contratista.GetByRole(AriaRole.Dialog)).ToContainTextAsync(Demo.Cliente);
+        await contratista.GetByRole(AriaRole.Button, new() { Name = "Confirmar y aceptar", Exact = true }).ClickAsync();
         await EsperarAvisoAsync(contratista, $"Has confirmado a {Demo.Cliente}.");
         await EsperarEstadoVisibleAsync(grupo, "Confirmado");
         await Expect(contratista.Locator($"tr[data-contrato='{contrato}'][data-estado=Activo]")).ToContainTextAsync(Demo.Centro);

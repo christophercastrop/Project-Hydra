@@ -134,6 +134,28 @@ public sealed class ActividadContrato : EntidadBase
         !EstaAnulada && (VigenteDesde is null || VigenteDesde <= fecha) && (VigenteHasta is null || fecha <= VigenteHasta);
 
     /// <summary>
+    /// Desde cuándo está en el contrato la Actividad de <paramref name="cuenta"/>, sin interrupción: quitarla y volver a añadirla
+    /// desde el día siguiente no la corta. Es cuando se añadió la primera de esa serie.
+    /// </summary>
+    public static DateTime AnadidaDesdeUtc(ActividadContrato cuenta, IEnumerable<ActividadContrato> delContrato)
+    {
+        ArgumentNullException.ThrowIfNull(cuenta);
+        ArgumentNullException.ThrowIfNull(delContrato);
+        var primera = cuenta;
+        foreach (var anterior in delContrato
+                     .Where(a => a.ContratoAccesoId == cuenta.ContratoAccesoId && a.ActividadId == cuenta.ActividadId
+                         && a.VigenteHasta is not null && a.VigenteHasta < cuenta.VigenteDesde)
+                     .OrderByDescending(a => a.VigenteHasta))
+        {
+            if (anterior.VigenteHasta!.Value.AddDays(1) != primera.VigenteDesde)
+                break;
+            primera = anterior;
+        }
+
+        return primera.CreadoEnUtc;
+    }
+
+    /// <summary>
     /// Quitar la Actividad del contrato con su último día (D-2): hoy o una fecha futura, nunca pasada ni anterior a su primer
     /// día efectivo (<see cref="PrimerDiaEfectivo"/>), que puede ser el inicio del contrato. Una que aún no ha empezado no se
     /// cierra antes de empezar: se anula (<see cref="Anular"/>). Se cierra una sola vez, con motivo, quién y cuándo.

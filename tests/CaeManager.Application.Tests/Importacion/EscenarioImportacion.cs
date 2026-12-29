@@ -1,6 +1,7 @@
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Importacion;
 using CaeManager.Application.Importacion.Commands.EjecutarImportacion;
 using CaeManager.Application.Plataforma;
@@ -159,6 +160,12 @@ internal sealed class EscenarioImportacion
 
     /// <summary>Límite de D-P11; sin asignar, el de un Tenant sin Producto Contratado P.</summary>
     public CaeManager.Application.Empresas.ILimiteEmpresaPropia? Limite { get; set; }
+
+    public LimiteEmpresaPropiaEnElPlan LimiteEnElPlan(ILimiteEmpresaPropia limite) => new(
+        limite,
+        new AutorizacionEscrituraEfectiva(
+            new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador"), new SesionPrivilegiadaAusente(), new TenantActualFalso()),
+        EmpresaRepositorio);
 
     public RecorteDeAnalisisAlAmbito Recorte(string? rol, IAlcanceDatosService alcance) => new(
         new AutorizacionEscrituraEfectiva(

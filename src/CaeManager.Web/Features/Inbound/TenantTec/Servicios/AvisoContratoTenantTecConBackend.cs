@@ -42,11 +42,14 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutori
         return avisos.EsExitoso ? avisos.Valor.Select(Traducir).ToList() : [];
     }
 
-    /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
-    public async Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        (await mediator.Send(new DecidirTenantTceCommand(clienteEmpresarialId, Confirmar: true), ct)).EsExitoso
-            ? ResultadoAccionTec.Hecho
-            : ResultadoAccionTec.Error;
+    public async Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default)
+    {
+        if (aviso.Lectura is not { TienePendientes: true } lectura || lectura.TenantTceId != aviso.ClienteEmpresarialId)
+            return ResultadoAccionTec.Error;
+
+        var comando = new DecidirTenantTceCommand(lectura.TenantTceId, Confirmar: true) { AvisoVisto = lectura };
+        return (await mediator.Send(comando, ct)).EsExitoso ? ResultadoAccionTec.Hecho : ResultadoAccionTec.Error;
+    }
 
     private AvisoContratoTec Traducir(AvisoContratoNuevoDto aviso)
     {
@@ -75,7 +78,10 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutori
                 .ToList(),
             DocumentosAportados: null,
             DocumentosPedidos: null,
-            TienePendientes: aviso.TienePendientes);
+            TienePendientes: aviso.TienePendientes)
+        {
+            Lectura = aviso with { Contratos = aviso.Contratos.ToArray() },
+        };
     }
 
     private string Vigencia(DateOnly inicio, DateOnly? fin) => fin is { } hasta

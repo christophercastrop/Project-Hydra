@@ -1,8 +1,10 @@
 .vd-mut { color: var(--color-text-muted); }
-.vd ::deep .acciones-cabecera { flex-wrap: wrap; }
+.vd { max-width: none; padding: var(--space-3) var(--space-4); overflow-wrap: anywhere; }
+.vd ::deep .cabecera-pagina { margin-bottom: var(--space-2); }
+.vd ::deep .titulo-pagina { font: var(--font-heading-lg); }
 /* Pegado arriba: los botones de decidir están abajo y el plazo es de segundos. Por encima del visor, que también se pega. */
 .vd-avisos { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-2); }
-.vd-posicion { font-size: 13px; color: var(--color-text-muted); }
+
 .vd-h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .vd-h3 { margin: 0 0 var(--space-2); font-size: 13px; font-weight: 600; }
 .vd-enlace { padding: 0; border: 0; background: none; color: var(--color-primary-500); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
@@ -13,7 +15,10 @@
     border-radius: var(--radius-sm); font: inherit; font-size: 13px; background: var(--color-bg); color: var(--color-text);
 }
 .vd-area { resize: vertical; }
-.vd-motivos { display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--space-2); }
+.vd-motivos { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin-bottom: var(--space-2); }
+@container decision (min-width: 340px) {
+    .vd-motivos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .vd-motivo {
     display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; text-align: left; cursor: pointer;
     border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); font: inherit; font-size: 13px;
@@ -23,16 +28,37 @@
 .vd-motivo:disabled { cursor: not-allowed; opacity: 0.6; }
 .vd-conclusiones { margin: 0; padding: 0; border: 0; min-width: 0; }
 
-.vd-resumen { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); font-size: 13px; }
-.vd-pendientes { position: relative; margin-left: auto; }
-.vd-pendientes-boton {
-    height: 32px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
-    background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer;
+.vd-barra {
+    --vd-control: calc(var(--space-10) + var(--space-1));
+    display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2);
 }
+.vd-pendientes { position: relative; flex: 1; min-width: 0; }
+.vd-pendientes-boton {
+    display: flex; align-items: center; text-align: left; width: 100%; min-height: var(--vd-control);
+    padding: var(--space-1) var(--space-3); gap: var(--space-2); cursor: pointer;
+    background: var(--color-surface); color: var(--color-text); font: var(--font-body-md);
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
+}
+.vd-pendientes-boton:hover { border-color: var(--color-primary-500); }
+.vd-lectura { flex: none; max-width: 20%; overflow: hidden; }
+.vd-requerimiento, .vd-titular, .vd-entidad, .vd-empresa, .vd-centros {
+    min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.vd-requerimiento { font: var(--font-heading-sm); }
+.vd-titular { font-weight: 600; }
+.vd-entidad { flex: none; }
+.vd-titular, .vd-entidad, .vd-empresa, .vd-centros {
+    border-left: 1px solid var(--color-border-strong); padding-left: var(--space-2);
+}
+.vd-posicion { margin-left: auto; font: var(--font-body-sm); white-space: nowrap; color: var(--color-text-muted); }
+.vd-barra ::deep .vd-flecha { flex: none; width: var(--vd-control); min-height: var(--vd-control); padding: 0; }
+.vd-barra ::deep .vd-anterior-doc svg { transform: rotate(90deg); }
+.vd-barra ::deep .vd-siguiente-doc svg { transform: rotate(-90deg); }
 .vd-pendientes-panel {
-    position: absolute; right: 0; z-index: 30; top: calc(100% + 4px); width: min(760px, 90vw); max-height: 60vh; overflow: auto;
+    position: absolute; z-index: 30; top: calc(100% + var(--space-1)); width: 100%; max-height: 60dvh;
+    box-sizing: border-box; overflow: auto; overflow-wrap: normal;
     padding: var(--space-2); background: var(--color-surface); border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-overlay);
 }
 .vd-filtros-entidad { display: flex; gap: 4px; margin: var(--space-2) 0; }
 .vd-tabla-pendientes { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -46,28 +72,35 @@
 }
 .vd-chip-activo { border-color: var(--color-primary-500); color: var(--color-primary-500); font-weight: 600; background: var(--color-surface-subtle); }
 
-/* El documento, a la izquierda y a todo el alto; a la derecha, los datos de la ficha y, debajo, la decisión. */
-/* Con posición propia: el aviso solo para lectores, que es absoluto, se queda dentro de la página en vez de alargar el documento. */
-.vd-columnas { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-2); align-items: start; }
-
-.vd-visor, .vd-datos, .vd-lateral { border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); padding: var(--space-2); }
-.vd-datos, .vd-lateral { display: flex; flex-direction: column; gap: var(--space-2); }
-.vd-visor { grid-row: 1 / span 2; position: sticky; top: 0; display: flex; flex-direction: column; box-sizing: border-box; height: calc(100dvh - 240px); min-height: 420px; overflow: auto; }
+.vd-columnas {
+    position: relative; display: grid; gap: var(--space-2);
+    grid-template-columns: minmax(0, 1fr) clamp(220px, 19vw, 400px) clamp(300px, 25vw, 480px);
+    grid-template-rows: minmax(0, 1fr);
+}
+.vd-visor, .vd-datos, .vd-lateral {
+    min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column;
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+    background: var(--color-surface); padding: var(--space-2);
+}
+.vd-datos, .vd-lateral, .vd-decision-scroll { gap: var(--space-2); }
+.vd-decision-scroll { display: flex; flex-direction: column; }
+.vd-visor { overflow: auto; }
+.vd-visor-barra, .vd-pagina, .vd-datos > *, .vd-decision-scroll > * { flex: none; }
 .vd-visor-barra { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: 12px; margin-bottom: var(--space-2); }
-.vd-archivo { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-archivo { font: var(--font-label-md); }
 .vd-leyenda { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-muted); }
 /* La leyenda repite el trazo de las marcas, no solo su color: continuo si es correcto, discontinuo si hay error. */
 .vd-punto { width: 18px; height: 12px; box-sizing: border-box; border: 2px solid; border-radius: 2px; display: inline-block; }
 .vd-punto-ok { border-color: var(--color-success-500); }
 .vd-punto-error { border-color: var(--color-danger-500); border-style: dashed; }
-.vd-descargar { margin-left: auto; color: var(--color-primary-500); font-size: 13px; }
+.vd-visor-barra ::deep .vd-descargar { margin-left: auto; max-width: 100%; white-space: normal; }
 .vd-anterior { display: flex; justify-content: space-between; gap: var(--space-2); padding: 8px 10px; margin-bottom: var(--space-2); border-radius: var(--radius-sm); background: var(--color-warning-50); color: var(--color-warning-700); font-size: 13px; }
 .vd-sin-paginas { padding: var(--space-2); text-align: center; }
 .vd-pagina { position: relative; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--color-bg); }
 .vd-pagina img { display: block; width: 100%; height: auto; }
 .vd-caja { position: absolute; border: 2px solid; border-radius: 2px; pointer-events: auto; }
-.vd-caja-ok { border-color: var(--color-success-500); background: rgba(34, 197, 94, 0.12); }
-.vd-caja-error { border-color: var(--color-danger-500); border-style: dashed; background: rgba(239, 68, 68, 0.12); }
+.vd-caja-ok { border-color: var(--color-success-500); background: color-mix(in srgb, var(--color-success-500) 12%, transparent); }
+.vd-caja-error { border-color: var(--color-danger-500); border-style: dashed; background: color-mix(in srgb, var(--color-danger-500) 12%, transparent); }
 .vd-caja-nombre {
     position: absolute; left: -2px; bottom: 100%; padding: 0 4px; white-space: nowrap; font: var(--font-body-sm); font-weight: 600;
     background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border-control); border-radius: var(--radius-sm);
@@ -75,13 +108,15 @@
 .vd-caja-nombre-debajo { bottom: auto; top: 100%; }
 .vd-caja-nombre-derecha { left: auto; right: -2px; }
 
+.vd-criterio[data-cabe] .vd-enlace { display: none; }
 .vd-criterio p { margin: 4px 0; font-size: 13px; }
 .vd-criterio .vd-criterio-ausente { color: var(--color-text-muted); font-style: italic; }
 .vd-recortado { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vd-chips-leidos { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
-.vd-tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-2); }
+.vd-tarjetas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .vd-dato { padding: 10px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); font-size: 13px; }
-.vd-dato header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.vd-dato header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-bottom: var(--space-1); }
+.vd-valor-ficha { font: var(--font-heading-sm); }
 .vd-dato-error { border-color: var(--color-danger-500); background: var(--color-danger-50); }
 .vd-dato-aviso { border-color: var(--color-warning-500); background: var(--color-warning-50); }
 .vd-estado { font-size: 12px; font-weight: 600; }
@@ -103,16 +138,28 @@
 .vd-bloque { padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border-strong); }
 .vd-bloque:last-of-type { border-bottom: 0; }
 .vd-formulario:focus { outline: none; }
-.vd-valor { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
-.vd-contexto { display: grid; gap: 6px; margin: 0; font-size: 13px; }
-.vd-contexto-fechas { grid-template-columns: 1fr 1fr; }
-.vd-contexto dt { font-size: 12px; color: var(--color-text-muted); }
+.vd-lateral {
+    /* Medir el ancho de la columna antes del relleno y de la barra de desplazamiento. */
+    container: decision / inline-size;
+    padding-inline: 0; border: 0; outline: 1px solid var(--color-border-strong); outline-offset: -1px;
+}
+.vd-decision-scroll, .vd-pie-decision { padding-inline: var(--space-2); }
+.vd-contratista p { margin: 0; font: var(--font-label-md); }
+.vd-contratista .vd-valor { font: var(--font-heading-sm); }
+.vd-contexto { display: grid; gap: var(--space-2); margin: 0; font: var(--font-body-md); }
+@container decision (min-width: 280px) {
+    .vd-contexto:not(.vd-contexto-fechas) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.vd-contexto dt { font: var(--font-body-sm); color: var(--color-text-muted); }
 .vd-contexto dd { margin: 0; }
+.vd-contexto-fechas dd { font: var(--font-heading-md); font-weight: 600; }
 .vd-destino { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0; }
 .vd-aviso-propio { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-warning-50); color: var(--color-warning-700); font-size: 13px; }
 .vd-nota-version { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-surface-subtle); font-size: 13px; }
 .vd-nota-version p { margin: 4px 0 0; }
 
+.vd-motivos-decision:empty { display: none; }
+.vd-motivos-decision { display: grid; gap: var(--space-1); }
 .vd-acciones { display: flex; flex-direction: column; gap: var(--space-2); }
 .vd-solo-lectores { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .vd-ayuda { margin: 0; font-size: 13px; font-weight: 500; color: var(--color-text-muted); }
@@ -121,12 +168,12 @@
 .vd-ayuda-aviso { color: var(--color-warning-700); }
 .vd-propuesta { padding: 10px; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-sm); font-size: 13px; }
 .vd-propuesta p { margin: 0 0 4px; }
-.vd-botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.vd-motivo-botones { flex: 0 0 100%; }
 .vd-frontera { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-surface-subtle); font-size: 12px; }
 .vd-frontera p { margin: 4px 0 0; }
 .vd-pie { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
-.vd-siguiente { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.vd-pie .vd-destino, .vd-pie .vd-enlace { flex: 1; font: var(--font-body-sm); }
+.vd-pie .vd-enlace { text-align: right; }
+.vd-siguiente { display: block; font: var(--font-body-sm); }
 
 .vd-confirma-lista { margin: 0 0 var(--space-2); padding-left: 18px; font-size: 13px; }
 .vd-atajos { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0; font-size: 13px; }
@@ -137,13 +184,68 @@
 }
 .vd-atajos-visor { margin: var(--space-2) 0 0; font-size: 13px; }
 
-/* Los botones no se pierden de vista aunque la decisión sea más larga que la pantalla. Sin caja propia, la sección deja que se
-   peguen al borde inferior durante todo el recorrido de la columna. */
-.vd-acciones { display: contents; }
-/* A la derecha, el hueco del botón de Vega, que aquí se queda en su círculo (BotonAsistenteIa.razor.css). */
-.vd-botones { position: sticky; bottom: 0; z-index: 1; padding: var(--space-2) 56px var(--space-2) 0; background: var(--color-surface); border-top: 1px solid var(--color-border-strong); }
+.vd-botones {
+    display: flex; flex-direction: column; gap: var(--space-1);
+    background: var(--color-surface); border-top: 1px solid var(--color-border-strong);
+    padding-block: var(--space-2);
+}
+.vd-botones ::deep .boton { white-space: normal; max-width: 100%; padding-inline: var(--space-2); }
 
-@media (max-width: 1100px) {
-    .vd-columnas { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-    .vd-visor { grid-row: auto; position: static; height: 55dvh; min-height: 280px; }
+@media (pointer: coarse) {
+    /* En los formularios la instrucción explica la combinación de teclas. La ayuda del motivo sigue visible. */
+    .vd-formulario ~ .vd-acciones .vd-instruccion { display: none; }
+}
+
+@media screen and (min-width: 1000px) {
+    /* main.contenido ya mide el alto libre, también cuando hay avisos en la aplicación.
+       Solo se acota la vista con documento. Los estados de error y fin conservan su flujo. */
+    .vd:has(.vd-columnas) {
+        display: flex; flex-direction: column; box-sizing: border-box; height: 100%; min-height: 0; overflow: clip;
+    }
+    .vd-avisos { flex: none; max-height: 20%; overflow: auto; }
+    .vd-barra { flex: none; }
+    .vd-columnas { flex: 1; min-height: 0; }
+    .vd-datos, .vd-decision-scroll { overflow: auto; min-height: 0; }
+    .vd-decision-scroll { flex: 1; }
+    /* En escritorio, el formulario y el texto ya desplazan en su propio hueco. Los márgenes
+       que calcula el foco para los avisos y botones fijos solo hacen falta en móvil. */
+    .vd-formulario, .vd-formulario textarea { scroll-margin-block: var(--space-2) !important; }
+    /* Se conserva la reserva del círculo de Vega en la esquina inferior. */
+    .vd-pie-decision { flex: none; max-height: 80%; overflow: auto; padding-right: calc(var(--space-12) + var(--space-2)); }
+}
+
+@media (width < 1000px) {
+    .vd { padding: var(--space-2); }
+    .vd:has(.vd-botones) {
+        --vd-reserva: min(45dvh, calc(2 * var(--space-24) + env(safe-area-inset-bottom)));
+        padding-bottom: var(--vd-reserva);
+    }
+    /* La barra fija queda fuera del contenedor que mide los campos. */
+    .vd-lateral { container-type: normal; }
+    .vd-decision-scroll { container: decision / inline-size; }
+    .vd ::deep .titulo-pagina { font: var(--font-heading-md); }
+    .vd-columnas { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+    .vd-visor { height: 55dvh; }
+    .vd-empresa, .vd-centros { display: none; }
+    .vd-pendientes-boton {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+        padding: var(--space-1); gap: var(--space-1);
+    }
+    .vd-lectura { grid-column: 1; max-width: 100%; }
+    .vd-posicion { grid-area: 1 / 2; }
+    .vd-pendientes-boton ::deep svg { grid-area: 1 / 3; }
+    .vd-requerimiento { grid-column: 1 / -1; }
+    .vd-titular { border: 0; padding: 0; }
+    .vd-entidad { grid-column: 2 / -1; font: var(--font-body-sm); }
+    .vd-pie-decision { display: contents; }
+    .vd-pie, .vd-siguiente { padding-inline: var(--space-2); padding-right: calc(var(--space-12) + var(--space-2)); }
+    .vd-botones {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+        position: fixed; inset-inline: 0; bottom: 0; z-index: 1;
+        box-sizing: border-box; max-height: var(--vd-reserva); overflow: auto;
+        padding-inline: var(--space-2) var(--space-16);
+        padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+    }
+    .vd-motivos-decision, .vd-botones ::deep button:first-of-type:nth-last-of-type(3) { grid-column: 1 / -1; }
+    .vd-botones ::deep .boton { padding: var(--space-1); font: var(--font-label-md); }
 }

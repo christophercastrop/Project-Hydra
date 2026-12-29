@@ -7,16 +7,17 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<AvisoContratoNuevo> Registro
 @inject IServiceProvider Servicios
+@implements IDisposable
 
 @* Aviso de contratos de acceso de un Cliente empresarial cuyo par con el Tenant TEC está sin decidir. Quien lo engancha decide
    dónde y cuándo se muestra (AvisoContratoNuevoAlInicio, desde el Inicio). Confirmar confirma el par con
    DecidirTenantTceCommand (B-09b); el aviso no ofrece Rechazar (ver el shortcut del pie). *@
 @if (Aviso is { } a)
 {
-    <Modal Visible="Visible" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande"
+    <Modal Visible="Visible" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande" OperacionEnCurso="_enviando"
            Titulo="@(a.Contratos == 1 ? Textos["AvTituloUno", a.Cliente] : Textos["AvTitulo", a.Cliente, a.Contratos])"
            Subtitulo="@(a is { Fecha: { } fecha, Por: { } por } ? Textos["AvFechaPor", PresentacionTenantTec.Fecha(fecha), por].Value : null)"
-           Aviso="@(_error is null ? null : AvisoDeError)">
+           Aviso="@(_error is null && !ListaCambiada ? null : AvisoDeError)">
         <ChildContent>
             <div class="av-cuerpo">
                 <div class="av-insignia">
@@ -26,6 +27,7 @@
 
                 <div role="note" class="av-nota">
                     <span><strong>@Textos["AvNotaB"]</strong>@Textos["AvNotaC"]<a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.</span>
+                    <p>@Textos["McConfirmarLectura"]</p>
                 </div>
 
                 @* Lo que la lectura vinculada no da (null) no se enseña: una fila vacía o un cero afirmarían algo falso. *@
@@ -110,6 +112,7 @@
 
 @code {
     private bool _enviando;
+    private bool _retirado;
     private string? _error;
     private bool _incierta;
     private Guid? _clienteDelAviso;
@@ -117,6 +120,8 @@
     [Parameter] public AvisoContratoTec? Aviso { get; set; }
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public bool ListaCambiada { get; set; }
+    [Parameter] public Func<AvisoContratoTec, Task<bool>>? Revalidar { get; set; }
 
     /// <summary>La persona ha confirmado el par con el Tenant TCE del aviso.</summary>
     [Parameter] public EventCallback OnConfirmado { get; set; }
@@ -137,7 +142,9 @@
         _incierta = false;
     }
 
-    private RenderFragment AvisoDeError => @<span role="alert">@_error</span>;
+    public void Dispose() => _retirado = true;
+
+    private RenderFragment AvisoDeError => @<span role="alert">@(_error ?? Textos["AvListaCambiada"].Value)</span>;
 
     private string? TextoDocumentos(AvisoContratoTec a) =>
         a is not { DocumentosAportados: { } aportados, DocumentosPedidos: { } pedidos } ? null
@@ -145,7 +152,7 @@
 
     private async Task ConfirmarAsync(AvisoContratoTec aviso)
     {
-        if (_enviando || _incierta)
+        if (_retirado || !Visible || !aviso.TienePendientes || !ReferenceEquals(aviso, Aviso) || _enviando || _incierta)
         {
             return;
         }
@@ -154,7 +161,14 @@
         _error = null;
         try
         {
-            var resultado = await Avisos.ConfirmarAsync(aviso.ClienteEmpresarialId);
+            if (Revalidar is not null && !await Revalidar(aviso))
+                return;
+            if (_retirado || !Visible || !ReferenceEquals(aviso, Aviso))
+                return;
+
+            var resultado = await EnviarAsync(aviso);
+            if (_retirado || !ReferenceEquals(aviso, Aviso))
+                return;
             if (resultado == ResultadoAccionTec.Hecho)
             {
                 await OnConfirmado.InvokeAsync();
@@ -162,6 +176,9 @@
             }
             else
             {
+                // Una decisión concurrente puede haber retirado el aviso después de la comprobación previa.
+                if (Revalidar is not null && !await Revalidar(aviso))
+                    return;
                 _error = Textos["AvError"];
             }
         }
@@ -181,10 +198,24 @@
         finally
         {
             _enviando = false;
+        }
+    }
+
+    private async Task<ResultadoAccionTec> EnviarAsync(AvisoContratoTec aviso)
+    {
+        try
+        {
+            return await Avisos.ConfirmarAsync(aviso);
+        }
+        finally
+        {
             // Confirmar el par acepta los contratos pendientes: con la Vista rápida abierta por la URL, lo que enseña puede haber
             // cambiado, también si el resultado no se conoce.
-            Servicios.GetService<ContextWorkspaceService>()?.RefrescarVistaRapidaDeContratoRecibido();
-            await OnPuedeHaberCambiado.InvokeAsync();
+            if (!_retirado)
+            {
+                Servicios.GetService<ContextWorkspaceService>()?.RefrescarVistaRapidaDeContratoRecibido();
+                await OnPuedeHaberCambiado.InvokeAsync();
+            }
         }
     }
 }

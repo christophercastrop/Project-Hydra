@@ -36,6 +36,19 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
 
     public Guid PlantillaId { get; private set; }
 
+    /// <summary>
+    /// Desde cuándo cuenta lo aceptado si pide un documento específico: lo aceptado antes no lo acredita
+    /// (<see cref="RequisitoEnCapa.PideEspecificoDesdeUtc"/>, CA-16). Es cuándo se añadió a la plantilla, salvo en los que ya existían
+    /// al guardarse esta fecha, que cuentan desde entonces. Editarlo no lo cambia.
+    /// </summary>
+    public DateTime CreadoEnUtc { get; private set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Cuándo se añadió de verdad a la plantilla; nulo si no consta. No decide qué acredita un documento específico: eso es
+    /// <see cref="CreadoEnUtc"/>.
+    /// </summary>
+    public DateTime? AnadidoEnUtc { get; private set; }
+
     /// <summary>Tipo de documento del Tenant TCE que acredita el requisito. Fijo: cambiarlo es otro requisito.</summary>
     public Guid TipoDocumentoId { get; private set; }
 
@@ -128,6 +141,7 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
 
     internal RequisitoPlantilla(PlantillaRequisitos plantilla, TipoDocumento tipo, RequisitoBase? requisitoBase, AtributosRequisito atributos)
     {
+        AnadidoEnUtc = CreadoEnUtc;
         PlantillaId = plantilla.Id;
         TipoDocumentoId = tipo.Id;
         Entidad = EntidadDe(tipo);
@@ -163,7 +177,12 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
         Aplicar(plantilla, tipo, requisitoBase, atributos, adopta: false);
     }
 
-    internal void Retirar() => Activo = false;
+    internal void Retirar()
+    {
+        if (NivelOrigen == NivelExigencia.N1)
+            throw new InvalidOperationException("No se puede retirar un requisito N1.");
+        Activo = false;
+    }
 
     internal bool EditarConHistorial(PlantillaRequisitos plantilla, TipoDocumento tipo,
         RequisitoBase? requisitoBase, AtributosRequisito atributos, bool tambienExistentes)
@@ -172,6 +191,20 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
         propuesta.Editar(plantilla, tipo, requisitoBase, atributos);
         if (propuesta.NivelOrigen != NivelOrigen)
             throw new InvalidOperationException("El nivel de origen es común a los ajustes y excepciones de los contratos existentes.");
+
+        // Extender sin cambiar la fila actual también sustituye versiones anteriores. A igual
+        // corte solo la primera revisión del grupo puede regir para algún contrato.
+        if (tambienExistentes && NivelOrigen == NivelExigencia.N1)
+        {
+            var revisiones = HistorialEdiciones.Revisiones;
+            for (var i = revisiones.Length - 1; i >= 0 && !revisiones[i].TambienExistentes; --i)
+            {
+                if (i > 0 && !revisiones[i - 1].TambienExistentes
+                    && revisiones[i - 1].HastaAltaInclusive == revisiones[i].HastaAltaInclusive)
+                    continue;
+                ConAtributosAnteriores(revisiones[i]).ExigirConservarN1(propuesta);
+            }
+        }
 
         // Comparar valores ya normalizados. La igualdad de ImmutableArray solo compara la referencia.
         var antes = RevisionRequisito.AntesDeEditar(this, 0, false);
@@ -304,6 +337,15 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
             throw new ArgumentException("Una referencia normativa acompaña a una base normativa citada.", nameof(atributos.ReferenciaNormativa));
 
         var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
+        // Lo aceptado cuenta desde que se añade un requisito específico (RequisitoEnCapa.PideEspecificoDesdeUtc): si uno ya añadido
+        // cambiara a específico, contaría lo aceptado cuando pedía otro documento.
+        if (ambito != AmbitoDocumentoRequisito.GeneralTec && (adopta
+                ? ambito == AmbitoDocumentoRequisito.EspecificoCentro && plantilla.Tipo != TipoPlantillaRequisitos.DeCentro
+                : ambito != AmbitoDocumento))
+            throw new ArgumentException(adopta
+                ? "Un documento solo para un Centro se pide en la plantilla de ese Centro."
+                : "Un requisito ya añadido conserva su ámbito o pasa a general: para pedir uno específico se añade otro requisito.",
+                nameof(atributos.AmbitoDocumento));
 
         var mesesAtras = atributos.PeriodoLiquidacionSombra is { } cambio ? cambio.MesesAtras : MesesAtrasLiquidacionSombra;
         if (mesesAtras is < 0 or > AtributosRequisito.VigenciaMaximaMeses)
@@ -315,13 +357,28 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
             throw new ArgumentException("El periodo de liquidación solo se configura para RNT o RLC de Empresa de ámbito general del Tenant TEC.",
                 nameof(atributos.PeriodoLiquidacionSombra));
 
-        // Lo que exige la ley (N1) no deja de bloquear el acceso al editarlo, se edite por donde se edite.
-        if (!adopta && BloqueaAcceso && !atributos.BloqueaAcceso && NivelDe(origen, requisitoBase) == NivelExigencia.N1)
+        // Se comprueba también al copiar y al editar una fila antigua que solo avisaba.
+        var nivel = NivelDe(origen, requisitoBase);
+        if (!adopta && NivelOrigen == NivelExigencia.N1 && nivel != NivelExigencia.N1)
+            throw new InvalidOperationException("Un requisito N1 conserva su nivel.");
+        if (nivel == NivelExigencia.N1 && !atributos.BloqueaAcceso)
             throw new InvalidOperationException("Lo que exige la ley no deja de ser obligatorio.");
+
+        if (nivel == NivelExigencia.N1)
+        {
+            var propuesta = new AtributosInclusionRequisito(modo, atributos.VigenciaMeses, tolerancia,
+                atributos.BloqueaAcceso, contratacion, atributos.BloqueaPago ?? BloqueaPago, criterio, ambito);
+            if (!adopta && NivelOrigen == NivelExigencia.N1)
+                ExigirConservarN1(propuesta, sePideA);
+            if (adopta && requisitoBase is not null)
+                foreach (var anterior in plantilla.Requisitos.Where(r => r.Activo && r.NivelOrigen == NivelExigencia.N1
+                    && r.RequisitoBaseId == requisitoBase.Id && r.Entidad == entidad))
+                    anterior.ExigirConservarN1(propuesta, sePideA);
+        }
 
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
-        NivelOrigen = NivelDe(origen, requisitoBase);
+        NivelOrigen = nivel;
         BaseNormativa = baseNormativa;
         ReferenciaNormativa = referencia;
         BloqueaPago = atributos.BloqueaPago ?? BloqueaPago;
@@ -337,6 +394,27 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
         _equivalencias = equivalencias;
         AmbitoDocumento = ambito;
     }
+
+    private void ExigirConservarN1(RequisitoPlantilla propuesta) =>
+        ExigirConservarN1(new AtributosInclusionRequisito(propuesta.ModoVigencia, propuesta.VigenciaMeses,
+            propuesta.ToleranciaDias, propuesta.BloqueaAcceso, propuesta.TiposContratacion, propuesta.BloqueaPago,
+            propuesta.Criterio, propuesta.AmbitoDocumento), propuesta.SePideA);
+
+    private void ExigirConservarN1(AtributosInclusionRequisito propuesta, DestinatarioRequisito destinatarios)
+    {
+        if (!ConservaExigenciaN1(propuesta)
+            || Entidad == EntidadRequisito.Empresa && destinatarios != DestinatarioRequisito.Todos && destinatarios != SePideA)
+            throw new InvalidOperationException("Un requisito N1 solo se puede mantener o endurecer.");
+    }
+
+    /// <summary>Una inclusión por contrato se pide a la Empresa con independencia de su país.</summary>
+    public bool ConservaExigenciaN1(AtributosInclusionRequisito propuesta) =>
+        propuesta.BloqueaAcceso && (!BloqueaPago || propuesta.BloqueaPago)
+        && (Entidad != EntidadRequisito.Trabajador || (propuesta.TiposContratacion & TiposContratacion) == TiposContratacion)
+        && (AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec || propuesta.AmbitoDocumento == AmbitoDocumento)
+        && (propuesta.ToleranciaDias ?? 0) <= (ToleranciaDias ?? 0)
+        && new VigenciaNivel(propuesta.ModoVigencia, propuesta.VigenciaMeses)
+            .AlMenosTanExigenteQue(new VigenciaNivel(ModoVigencia, VigenciaMeses));
 
     /// <summary>
     /// El origen dice con qué autoridad se pide, y está prohibido exagerarlo («llamar ley a una práctica del sector», ver

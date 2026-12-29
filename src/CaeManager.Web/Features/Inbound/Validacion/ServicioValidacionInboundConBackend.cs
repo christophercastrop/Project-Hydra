@@ -135,7 +135,15 @@ public sealed class ServicioValidacionInboundConBackend(
             logger.LogError(error, "No se pudieron aplicar los veredictos Inbound vencidos antes de leer la cola de validación.");
         }
         var pendientes = await mediator.Send(new ObtenerColaValidacionInboundQuery(), cancellationToken);
-        var documentos = pendientes.Select(p => AFila(IdDeFila(p.ContratoAccesoId, p.DocumentoOrigenId), p)).ToList();
+        // S1. Solo se comparan las filas de esta lectura autorizada, antes de filtrar y paginar.
+        // El nombre no identifica ni al Trabajador ni al requisito. Un certificado nunca genera el aviso.
+        var ultimas = pendientes
+            .Where(p => !p.SoloConclusionAptitud && p.TrabajadorId.HasValue && p.TipoDocumentoId.HasValue)
+            .GroupBy(p => (p.ContratoAccesoId, p.TrabajadorId, p.TipoDocumentoId))
+            .ToDictionary(g => g.Key, g => g.Max(p => p.SubidoUtc));
+        var documentos = pendientes.Select(p => AFila(IdDeFila(p.ContratoAccesoId, p.DocumentoOrigenId), p,
+            !p.SoloConclusionAptitud && ultimas.TryGetValue((p.ContratoAccesoId, p.TrabajadorId, p.TipoDocumentoId), out var ultima)
+                && ultima > p.SubidoUtc)).ToList();
         // Sin lote (B-27) ni recuento del día.
         var pagina = LogicaValidacionInbound.Paginar(new ColaValidacion(documentos,
             HechosHoy: 0, TopeLote: 0, MuestraUnoDeCada: 1), consulta, TimeProvider.System.GetUtcNow());
@@ -462,18 +470,24 @@ public sealed class ServicioValidacionInboundConBackend(
             _veredictos[resultado.Valor] = veredicto;
         return RespuestaValidacion<VeredictoRegistrado>.Correcta(
             new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud,
-                SeAplicaSolo: seAplicaSolo));
+                SeAplicaSolo: seAplicaSolo)
+            {
+                EfectivoDesdeUtc = (resultado as ResultadoVeredictoInbound)?.EfectivoDesdeUtc
+            });
     }
 
-    // Lo mismo que toma AplicacionDecisionesInboundHostedService: solo Validar, y solo de quien es del Tenant propietario. Lo demás
-    // se aplica al volver a la cola, y así se dice.
+    // Lo mismo que toma AplicacionDecisionesInboundHostedService: solo Validar, solo de quien es del Tenant propietario y solo
+    // si su sesión trae el sello de seguridad. Lo demás se aplica al volver a la cola, y así se dice.
     private async Task<bool> SeAplicaSoloAsync(DocumentoPendienteInboundDto fila, RechazoInicialEvidenciaInbound? rechazo) =>
         opciones.Value.AplicarEnServidor && !fila.SoloConclusionAptitud && rechazo is null
-        && await usuarioActual.ObtenerPapelActivoAsync() == PapelActivo.TenantDeOrigen;
+        && await usuarioActual.ObtenerPapelActivoAsync() == PapelActivo.TenantDeOrigen
+        && await usuarioActual.ObtenerHuellaSelloDeLaSesionAsync() is not null;
 
-    // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
+    // Estos fallos se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
     private string MensajeDeFallo(Error error, bool soloConclusion)
     {
+        // Con la pantalla ya abierta: lo cerró otra persona, se perdió el acceso o el Centro se dio de baja. No se dice cuál.
+        if (error == EvidenciaInboundErrores.NoEncontrada) return textos["DecisionNoEncontrada"];
         if (error == EvidenciaInboundErrores.EmisionFutura) return textos["EmisionFutura"];
         if (error == EvidenciaInboundErrores.ValidaLoQueSubio) return textos["SubidoPorTi"];
         if (error == EvidenciaInboundErrores.CertificadoSinTipoPropio) return textos["CertificadoSinTipoPropio"];
@@ -496,13 +510,14 @@ public sealed class ServicioValidacionInboundConBackend(
     private static EntidadValidable Entidad(DocumentoPendienteInboundDto fila) =>
         fila.TrabajadorId is null ? EntidadValidable.Empresa : EntidadValidable.Trabajador;
 
-    private DocumentoPorValidar AFila(Guid id, DocumentoPendienteInboundDto fila) =>
+    private DocumentoPorValidar AFila(Guid id, DocumentoPendienteInboundDto fila, bool hayOtraMasReciente) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
             fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, fila.FechaEmision, fila.FechaVencimiento,
             ResultadoLectura.SinDetectar, DatosAfectados: 0, Propio: fila.SubidoPorQuienValida)
         {
             EsNuevaVersion = fila.NuevaVersionEnRevision,
+            HayOtraMasReciente = hayOtraMasReciente,
             ContratoAccesoId = fila.ContratoAccesoId,
             TrabajadorId = fila.TrabajadorId
         };

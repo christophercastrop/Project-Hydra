@@ -27,7 +27,8 @@ public class AperturaArchivoInboundAutoridadTests
 
         ObtenerArchivoInboundQueryHandler Apertura(Guid clienteEmpresarialVisible) =>
             new(contratos, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarialVisible]),
-                usuario, lector, originales, new AutorizacionInboundQuePermite());
+                usuario, lector, originales, new AutorizacionInboundQuePermite(),
+                new SinDecisionesInboundFalso(), new SinDecisionesInboundFalso());
 
         // La visibilidad efectiva ya está resuelta. No se deduce de la ausencia de Asignación de Cartera.
         (await Apertura(Guid.NewGuid()).Handle(consulta, CancellationToken.None)).Should().BeNull();

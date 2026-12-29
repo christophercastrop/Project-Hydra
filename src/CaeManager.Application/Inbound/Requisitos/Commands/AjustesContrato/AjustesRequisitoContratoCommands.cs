@@ -247,6 +247,8 @@ public class CrearAjusteRequisitoContratoCommandHandler(
                 {
                     ajuste = AjusteRequisitoContrato.Incluir(
                         contrato.Id, tipo, request.Atributos!, request.Motivo, usuarioId, request.VigenteDesde, request.VigenteHasta, hoy);
+                    if (await RequisitosN1DelContrato.RebajaAlIncluirAsync(plantillas, contratosContext, contrato, tipo.Id, request.Atributos!, ct))
+                        return Result.Fallo(AjusteRequisitoContratoErrores.Invalido("La inclusión rebajaría un requisito obligatorio."));
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
                 {
@@ -339,6 +341,15 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
                 tipo = await tipos.ObtenerPorIdAsync(ajuste.TipoDocumentoId!.Value, ct);
                 if (tipo is null)
                     return Result.Fallo(PlantillaRequisitosErrores.TipoDocumentoNoEncontrado);
+                try
+                {
+                    if (await RequisitosN1DelContrato.RebajaAlIncluirAsync(plantillas, contratosContext, contrato, tipo.Id, request.Atributos!, ct))
+                        return Result.Fallo(AjusteRequisitoContratoErrores.Invalido("La inclusión rebajaría un requisito obligatorio."));
+                }
+                catch (ArgumentException ex)
+                {
+                    return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(ex.Message));
+                }
             }
 
             var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
@@ -407,12 +418,12 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
             AjusteRequisitoContrato sustituto;
             try
             {
-                ajuste.Retirar(hoy);
                 sustituto = modifica
                     ? AjusteRequisitoContrato.Modificar(
                         ajuste.ContratoAccesoId, requisito!, tipo!, request.Valores!, request.Motivo, usuarioId, manana, hasta, hoy)
                     : AjusteRequisitoContrato.Incluir(
                         ajuste.ContratoAccesoId, tipo!, request.Atributos!, request.Motivo, usuarioId, manana, hasta, hoy);
+                ajuste.Retirar(hoy);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
@@ -481,6 +492,8 @@ public class AcabarAjusteRequisitoContratoCommandHandler(
             var alarga = finNuevo is { } nuevo ? finActual is { } actual && nuevo > actual : finActual is not null;
             if (alarga && AjustesContrato.ExigirAjustable(contrato, ajuste.VigenteDesde, request.UltimoDia) is { } noAjustable)
                 return Result.Fallo(noAjustable);
+            if (alarga && await ajustes.RebajaAlProrrogarAsync(contrato, ajuste, ct))
+                return Result.Fallo(AjusteRequisitoContratoErrores.Invalido("La prórroga rebajaría un requisito obligatorio."));
 
             try
             {

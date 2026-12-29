@@ -1,13 +1,13 @@
 @page "/inbound/centros"
-@* Entrada «Mis centros» del menú de Valida. La maqueta no trae un listado propio (la tarjeta 14 es la ficha de un Centro): este listado
-   reúne los Centros que tienen contratos de acceso (B-05) y los de la propia organización, aunque todavía no tengan ninguno, y abre su
-   ficha. «Crear centro» solo se ofrece a quien el alta admitiría (issue 748). *@
+@* Configuración del Cliente empresarial. El listado incluye los Centros con contratos de acceso y los de la propia
+   organización aunque aún no tengan contratos. El alta solo se ofrece a quien puede crear un Centro. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
 @using CaeManager.Application.Inbound.CentrosPropios
 @using CaeManager.Web.Features.Inbound.CentroInbound.Components
 @using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
+@using CaeManager.Web.Features.Inbound.Validacion.Components
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentroInbound> Textos
@@ -42,15 +42,15 @@
         @* Mismo marcado que BarraFiltros en modo pastillas (list-page.css), como en Contratos de acceso: sin «Filtros guardados»,
            que esta pantalla todavía no admite. *@
         <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
-            <div class="barra-filtros-pastillas-fila">
+            <div class="barra-filtros-pastillas-fila filtros-configuracion-inbound">
                 <div class="barra-filtros-buscador-pantalla">
                     <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
                     <CampoTexto Placeholder="@Textos["BuscadorCentrosPlaceholder"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v ?? string.Empty"
                                 aria-label="@Textos["BuscadorCentrosPlaceholder"]" data-filtro-pantalla="" />
                 </div>
-                <PastillaFiltro Etiqueta="@Textos["Cliente"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_cliente"
+                <PastillaFiltroBuscable Etiqueta="@Textos["Cliente"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_cliente"
                                 ValorChanged="v => _cliente = v" Opciones="OpcionesCliente" />
-                <PastillaFiltro Etiqueta="@Textos["EmpresaContratista"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_empresa"
+                <PastillaFiltroBuscable Etiqueta="@Textos["EmpresaContratista"]" TextoTodos="@Textos["FiltroTodas"]" Valor="@_empresa"
                                 ValorChanged="v => _empresa = v" Opciones="OpcionesEmpresa" />
             </div>
 

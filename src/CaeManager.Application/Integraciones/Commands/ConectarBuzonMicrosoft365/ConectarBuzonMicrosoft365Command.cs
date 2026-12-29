@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Application.Integraciones.Commands.ConectarBuzonMicrosoft365;
 
 /// <summary>
-/// Persiste una conexión nueva a un buzón de Microsoft 365 ya consentido —
+/// Da de alta o reconecta un buzón de Microsoft 365 ya consentido —
 /// el canje de "code" por tokens ocurre en el endpoint del callback OAuth
 /// (Web), antes de construir este Command, porque necesita el
 /// <c>redirectUri</c> exacto de la petición HTTP entrante. Este Command
@@ -47,6 +47,9 @@ public record ConectarBuzonMicrosoft365Command(
     : ICommand<Guid>
 {
     public bool EsBuzonCompartido => DirectorioEntraId is not null;
+
+    // El contrato de entrada conserva el nombre histórico del Id de Empresa en posición de Cliente empresarial.
+    internal Guid? ClienteEmpresarialId => ClienteId;
 }
 
 public class ConectarBuzonMicrosoft365CommandValidator : AbstractValidator<ConectarBuzonMicrosoft365Command>
@@ -69,6 +72,10 @@ public class ConectarBuzonMicrosoft365CommandValidator : AbstractValidator<Conec
     }
 }
 
+/// <summary>Conflicto del nombre de conexión dentro del Tenant propietario, distinto de la reclamación global.</summary>
+public sealed class NombreConexionOcupadoException(DbUpdateException causa)
+    : DbUpdateException("Ya existe una conexión con ese nombre.", causa);
+
 public class ConectarBuzonMicrosoft365CommandHandler(
     IConexionIntegracionRepository conexionRepositorio,
     ICredencialIntegracionRepository credencialRepositorio,
@@ -81,10 +88,16 @@ public class ConectarBuzonMicrosoft365CommandHandler(
     IDirectorioUsuariosService directorioUsuarios,
     IMicrosoft365GraphClient graphClient,
     ITenantActual tenantActual,
+    ICerrojoVerificacionBuzon cerrojo,
+    SuscripcionAlRehabilitarService suscripciones,
+    IDescarteCambiosPendientes descarteCambios,
     ILogger<ConectarBuzonMicrosoft365CommandHandler> logger)
     : IRequestHandler<ConectarBuzonMicrosoft365Command, Result<Guid>>
 {
     public const string CodigoBuzonYaConectado = "Integraciones.Microsoft365.BuzonYaConectado";
+    public const string CodigoNombreOcupado = "Integraciones.Microsoft365.NombreOcupado";
+    private static Result<Guid> NombreOcupado() => Result.Fallo<Guid>(Error.Crear(
+        CodigoNombreOcupado, "Ya existe una conexión con ese nombre. Revisa las conexiones de la organización."));
 
     /// <summary>Sin rol efectivo Administrador: el mismo código que Desconectar, Reactivar, Reparar y Fijar responsable.</summary>
     public const string CodigoSoloAdministrador = DesconectarBuzon.DesconectarBuzonCommandHandler.CodigoSoloAdministrador;
@@ -105,7 +118,7 @@ public class ConectarBuzonMicrosoft365CommandHandler(
                 CodigoSoloAdministrador, "Solo el Administrador puede conectar un buzón."));
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
-        if (request.ClienteId is { } clienteId)
+        if (request.ClienteEmpresarialId is { } clienteId)
         {
             var cliente = await empresaRepositorio.ObtenerPorIdAsync(clienteId, cancellationToken);
             if (cliente is null || !await alcanceDatos.ClienteVisibleAsync(cliente.Id, cancellationToken))
@@ -113,7 +126,9 @@ public class ConectarBuzonMicrosoft365CommandHandler(
         }
 
         if (request.GestorPropietarioId is { } gestorId && !await directorioUsuarios.EsVisibleEnTenantActualAsync(gestorId, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Integraciones.Microsoft365.GestorNoVisible", "El gestor elegido no pertenece a esta organización."));
+            return Result.Fallo<Guid>(Error.Crear(
+                "Integraciones.Microsoft365.GestorNoVisible",
+                "El Gestor CAE elegido no pertenece a esta organización."));
 
         // La conexión aún no está guardada: TenantSelladoInterceptor solo
         // estampa TenantId en el SaveChangesAsync de más abajo, así que la
@@ -122,43 +137,46 @@ public class ConectarBuzonMicrosoft365CommandHandler(
         if (tenantActual.TenantId is not { } tenantId)
             return Result.Fallo<Guid>(Error.Crear("Integraciones.Microsoft365.TenantNoResuelto", "No se pudo determinar la organización actual."));
 
-        // Sin esta comprobación, repetir el flujo OAuth para un buzón que el
-        // propio Tenant ya tiene conectado chocaría contra el índice único
-        // GLOBAL de ReclamacionBuzonIntegracion (por diseño, ni siquiera
-        // reconoce a su propio dueño) y devolvería el mensaje de "otra
-        // organización" — engañoso cuando la organización es la misma.
-        //
-        // Excluye Deshabilitada (hallazgo P2, revisión Codex sobre PR #820):
-        // DesconectarBuzonCommand libera la reclamación pero NO borra la
-        // ConexionIntegracion — queda Deshabilitada. Bloquear también ese
-        // caso impediría reconectar desde cero esa dirección. Reactivar es la
-        // otra vía: renueva la suscripción de Graph guardada o, si ya no
-        // existe, crea una nueva (SuscripcionAlRehabilitarService), pero exige
-        // la identidad del buzón guardada y que siga respondiendo la misma.
+        // Una conexión activa bloquea también los alias. La desconexión libera la
+        // reclamación, pero conserva la fila, su nombre y los datos de su ámbito.
         var buzonNormalizado = request.BuzonEmail.Trim().ToLowerInvariant();
         var identidad = request.IdentidadBuzon;
-        if (await queryContext.ConexionesIntegracion.AnyAsync(
-                c => (c.BuzonEmail.ToLower() == buzonNormalizado || c.IdentidadBuzon == identidad) &&
-                     c.Estado != EstadoConexionIntegracion.Deshabilitada,
-                cancellationToken))
+        var nombre = request.Nombre.Trim();
+        var existentes = await queryContext.ConexionesIntegracion.AsNoTracking()
+            .Where(c => c.BuzonEmail.ToLower() == buzonNormalizado || c.IdentidadBuzon == identidad || c.Nombre == nombre)
+            .ToListAsync(cancellationToken);
+        if (existentes.Any(c => c.Estado != EstadoConexionIntegracion.Deshabilitada &&
+                (c.BuzonEmail.ToLowerInvariant() == buzonNormalizado || c.IdentidadBuzon == identidad)))
             return Result.Fallo<Guid>(Error.Crear(
                 CodigoBuzonYaConectadoEnEstaOrganizacion,
                 "Ya tienes una conexión con este buzón en esta organización. Desconéctala antes de volver a conectarla."));
+
+        // Nunca elegir entre historiales distintos por el orden de lectura.
+        var candidatas = existentes.Where(c => MismaConexion(c, request, tenantId)).ToList();
+        if (candidatas.Count > 1 || existentes.Any(c => c.Nombre == nombre && !candidatas.Contains(c)))
+            return NombreOcupado();
+        if (candidatas.Count == 1)
+        {
+            var id = candidatas[0].Id;
+            Result<Guid>? resultado = null;
+            if (!await cerrojo.IntentarEjecutarAsync(id,
+                    async ct => resultado = await ReconectarAsync(id, request, tenantId, ct), cancellationToken))
+                return Result.Fallo<Guid>(Error.Crear(ReactivarConexion.ReactivarConexionCommandHandler.CodigoVerificacionEnCurso,
+                    "Ya estamos comprobando este buzón. Inténtalo de nuevo en unos segundos."));
+            return resultado!;
+        }
 
         ConexionIntegracion conexion;
         if (request.DirectorioEntraId is { } directorioEntraId)
         {
             conexion = ConexionIntegracion.CrearBuzonCompartido(
                 request.BuzonEmail, request.Nombre, directorioEntraId, request.ConsentidoPorUsuarioId!.Value);
-            conexionRepositorio.Agregar(conexion);
         }
         else
         {
             conexion = new ConexionIntegracion(
-                request.BuzonEmail, request.Nombre, request.ClienteId, gestorPropietarioId: request.GestorPropietarioId,
+                request.BuzonEmail, request.Nombre, request.ClienteEmpresarialId, gestorPropietarioId: request.GestorPropietarioId,
                 consentidoPorUsuarioId: request.ConsentidoPorUsuarioId);
-            conexionRepositorio.Agregar(conexion);
-            credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, request.RefreshToken!));
         }
 
         conexion.FijarIdentidadBuzon(identidad);
@@ -178,20 +196,77 @@ public class ConectarBuzonMicrosoft365CommandHandler(
             return Result.Fallo<Guid>(suscripcionResultado.Error);
 
         var graphSubscriptionId = suscripcionResultado.Valor.GraphSubscriptionId;
-        suscripcionRepositorio.Agregar(new SuscripcionWebhook(
-            conexion.Id, graphSubscriptionId, clientState, suscripcionResultado.Valor.FechaExpiracionUtc));
+        return await GuardarAltaAsync(conexion, request, tenantId, graphSubscriptionId, () =>
+        {
+            conexionRepositorio.Agregar(conexion);
+            if (!conexion.EsBuzonCompartido)
+                credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, request.RefreshToken!));
+            suscripcionRepositorio.Agregar(new SuscripcionWebhook(
+                conexion.Id, graphSubscriptionId, clientState, suscripcionResultado.Valor.FechaExpiracionUtc));
+        }, cancellationToken);
+    }
 
-        // Unicidad global del buzón (incremento 1 de PROPUESTA-BUZONES-COMPARTIDOS-M365
-        // § 5.4): sin esta reclamación, el mismo buzón podía conectarse en dos
-        // Tenants a la vez, con la misma dirección o con un alias suyo.
-        // Un compartido entra además en la guarda transitoria (ReclamacionBuzonIntegracion.CuentaParaGuardaTransitoria).
-        reclamacionRepositorio.Reclamar(new ReclamacionBuzonIntegracion(
-            request.BuzonEmail, identidad, tenantId, conexion.Id, DateTime.UtcNow, esBuzonCompartido: conexion.EsBuzonCompartido));
+    private static bool MismaConexion(ConexionIntegracion conexion, ConectarBuzonMicrosoft365Command request, Guid tenantId) =>
+        conexion.TenantId == tenantId && !conexion.EstaEliminado &&
+        conexion.Estado == EstadoConexionIntegracion.Deshabilitada &&
+        conexion.Proveedor == ProveedorIntegracion.Microsoft365 &&
+        !string.IsNullOrWhiteSpace(request.IdentidadBuzon) && conexion.IdentidadBuzon == request.IdentidadBuzon &&
+        string.Equals(conexion.BuzonEmail, request.BuzonEmail.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        conexion.ClienteId == request.ClienteEmpresarialId && conexion.GestorPropietarioId == request.GestorPropietarioId &&
+        conexion.EsBuzonCompartido == request.EsBuzonCompartido &&
+        (request.DirectorioEntraId is null
+            ? conexion.DirectorioEntraId is null
+            : Guid.TryParse(request.DirectorioEntraId, out var directorio) && conexion.DirectorioEntraId == directorio.ToString("D"));
 
+    private async Task<Result<Guid>> ReconectarAsync(
+        Guid id, ConectarBuzonMicrosoft365Command request, Guid tenantId, CancellationToken ct)
+    {
+        if (await currentUserService.ObtenerRolEfectivoAsync() != "Administrador")
+            return Result.Fallo<Guid>(Error.Crear(CodigoSoloAdministrador, "Solo el Administrador puede conectar un buzón."));
+
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(id, ct);
+        if (conexion is null || tenantActual.TenantId != tenantId || !MismaConexion(conexion, request, tenantId)
+            || !await DesconectarBuzon.DesconectarBuzonCommandHandler.ConexionVisibleAsync(alcanceDatos, conexion, ct))
+            return NombreOcupado();
+
+        // El alta ya comprobó la identidad con el token recién consentido. Desconectar
+        // pudo borrar la suscripción de Graph aunque siga existiendo la fila local.
+        var credencial = conexion.EsBuzonCompartido ? null : await credencialRepositorio.ObtenerPorConexionAsync(id, ct);
+        var vigente = await suscripciones.AsegurarAsync(conexion, request.AccessToken, ct);
+        if (vigente.EsFallido)
+            return Result.Fallo<Guid>(vigente.Error);
+
+        return await GuardarAltaAsync(conexion, request, tenantId, vigente.Valor.GraphSubscriptionId, () =>
+        {
+            if (credencial is not null)
+            {
+                credencial.ActualizarRefreshToken(request.RefreshToken!);
+                // El alta no conoce la caducidad. Forzar el canje antes del siguiente uso.
+                credencial.ActualizarAccessTokenCacheado(request.AccessToken, DateTime.UtcNow);
+            }
+            else if (!conexion.EsBuzonCompartido)
+                credencialRepositorio.Agregar(new CredencialIntegracion(id, request.RefreshToken!));
+            conexion.Rehabilitar();
+            conexion.MarcarIdentidadVerificada(DateTime.UtcNow);
+        }, ct);
+    }
+
+    private async Task<Result<Guid>> GuardarAltaAsync(ConexionIntegracion conexion, ConectarBuzonMicrosoft365Command request,
+        Guid tenantId, string graphSubscriptionId, Action prepararCambios, CancellationToken cancellationToken)
+    {
         ResultadoReclamacionBuzon resultadoReclamacion;
         try
         {
+            prepararCambios();
+            reclamacionRepositorio.Reclamar(new ReclamacionBuzonIntegracion(
+                conexion.BuzonEmail, conexion.IdentidadBuzon, tenantId, conexion.Id, DateTime.UtcNow,
+                esBuzonCompartido: conexion.EsBuzonCompartido));
             resultadoReclamacion = await reclamacionRepositorio.GuardarCambiosSiBuzonLibreAsync(cancellationToken);
+        }
+        catch (NombreConexionOcupadoException)
+        {
+            await CompensarSuscripcionHuerfanaAsync(graphSubscriptionId);
+            return NombreOcupado();
         }
         catch
         {
@@ -219,9 +294,15 @@ public class ConectarBuzonMicrosoft365CommandHandler(
         // EnviarNuevoMensajeAsync.
         async Task CompensarSuscripcionHuerfanaAsync(string graphSubscriptionId)
         {
+            descarteCambios.DescartarCambiosPendientes();
             try
             {
-                await graphClient.EliminarSuscripcionAsync(request.AccessToken, graphSubscriptionId, cancellationToken);
+                var eliminacion = await graphClient.EliminarSuscripcionAsync(
+                    request.AccessToken, graphSubscriptionId, CancellationToken.None);
+                if (eliminacion.EsFallido)
+                    logger.LogWarning(
+                        "No se pudo eliminar la suscripción huérfana {SubscriptionId} al conectar el buzón.",
+                        graphSubscriptionId);
             }
             catch (Exception exCompensacion)
             {

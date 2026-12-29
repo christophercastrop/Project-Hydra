@@ -18,6 +18,7 @@
 @using CaeManager.Domain.Inbound.Requisitos
 @using CaeManager.Domain.Trabajadores
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using static CaeManager.Web.Features.Inbound.Configuracion.Components.DialogoAjusteRequisitoContrato
 @using CaeManager.Web.Features.Inbound.Plantillas
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
@@ -27,6 +28,7 @@
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
 @inject TimeProvider Reloj
+@inject IStringLocalizer<TextosActividadesContrato> TextosActividades
 @inject IStringLocalizer<TextosNoAplica> Textos
 @inject IStringLocalizer<TextosAjustesContrato> Ajustes
 @inject IStringLocalizer<TextosPlantillasRequisitos> TextosPlantillas
@@ -48,6 +50,11 @@ else if (_datos is null || (_datos.Requisitos.Count == 0 && _datos.Inclusiones.C
 else
 {
     var datos = _datos;
+    @if (datos.Requisitos.Any(r => r.ActividadSinIdentificar))
+    {
+        <p role="status">@TextosPlantillas["ActividadSinIdentificar"]</p>
+        <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarCatalogoAsync" Deshabilitado="@GuardandoOtra">@Textos["Reintentar"]</Boton>
+    }
     <table class="tabla-datos prc-tabla" aria-label="@Textos["TablaEtiqueta"]" data-pieza="tabla-requerimientos">
         <thead><tr>
             <th scope="col">@Textos["ColRequisito"]</th>
@@ -70,23 +77,24 @@ else
                 <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
                 <td>@Capa(r)</td>
                 <td>
+                    @if (r.SinActividadHoy)
+                    {
+                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoSinActividadHoy"]</Badge>
+                    }
                     @if (r.ExcluidoPorPais)
                     {
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Ajustes["ExcluidoPorPais"]</Badge>
                     }
-                    else if (TodoElContrato(r) is not null)
+                    else if (!r.SinActividadHoy && TodoElContrato(r) is not null)
                     {
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoNoExigido"]</Badge>
                     }
-                    else if (r.SinActividadHoy)
-                    {
-                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoSinActividadHoy"]</Badge>
-                    }
-                    else
+                    else if (!r.SinActividadHoy)
                     {
                         <span class="inbound-secundario">@Textos["EstadoSeExige"]</span>
-                        @if (r.NivelHoy is { } nivel)
+                        @if (r.NivelHoy is { } nivelHoy)
                         {
+                            var nivel = NivelParaMostrar(r.Entidad, nivelHoy);
                             <div class="na-ayuda" data-pieza="nivel-hoy">@Condiciones(nivel)</div>
                             @if (Conjunto(nivel) is { } resumen)
                             {
@@ -96,7 +104,7 @@ else
                     }
                 </td>
                 <td class="prc-acciones">
-                    @if (_puedeGestionar)
+                    @if (_puedeGestionar && !r.ActividadSinIdentificar)
                     {
                         <SoloConEscritura>
                             @if (TodoElContrato(r) is null)
@@ -130,7 +138,7 @@ else
                     <td colspan="5">@DetalleAjuste(datos, ajuste, r, null)</td>
                 </tr>
             }
-            @if (_form is { } f && f.RequisitoId == r.RequisitoId)
+            @if (_form is { } f && f.RequisitoId == r.RequisitoId && !r.ActividadSinIdentificar)
             {
                 <tr class="prc-na" data-pieza="fila-no-aplica">
                     <td colspan="5">
@@ -266,12 +274,19 @@ else
     </table>
 }
 
+@if (!_cargando && _form is { } borrador
+    && _datos?.Requisitos.Any(r => r.RequisitoId == borrador.RequisitoId && !r.ActividadSinIdentificar) != true)
+{
+    <Boton Variante="VarianteBoton.Secundario" OnClick="Descartar" Deshabilitado="@GuardandoOtra">@Textos["BotonDescartar"]</Boton>
+}
+
 @if (!_cargando && _datos is { } lectura && PuedeAjustar)
 {
     <SoloConEscritura>
         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="incluir-requisito"
                OnClick="() => AbrirAjuste(Operacion.Incluir)">@Ajustes["Incluir"]</Boton>
-        @if (_edicion is { } edicion)
+        @if (_edicion is { } edicion && (edicion.Fila is null
+            || lectura.Requisitos.Any(r => r.RequisitoId == edicion.Fila.RequisitoId && !r.ActividadSinIdentificar)))
         {
             var visita = _visita;
             <DialogoAjusteRequisitoContrato @key="_edicionId" Datos="lectura" Edicion="edicion"
@@ -310,11 +325,20 @@ else
     private long _edicionId;
     private string? _avisoAjuste;
 
-    private bool PuedeAjustar => _puedeGestionar && !Cerrado && _form is null;
+    private bool PuedeAjustar => _puedeGestionar && !Cerrado && !GuardandoOtra;
+
+    private bool PuedeAjustarFila(RequisitoNoAplicaContratoDto fila) =>
+        PuedeAjustar && _form?.RequisitoId != fila.RequisitoId && !fila.ActividadSinIdentificar;
 
     private bool PuedeCrearAjuste(RequisitoNoAplicaContratoDto r, DateOnly hoy) =>
-        PuedeAjustar && !r.ExcluidoPorPais && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
+        PuedeAjustarFila(r) && !r.ExcluidoPorPais && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
         && !r.Ajustes.Any(a => a.VigenteDesde <= hoy && a.VigenteHasta is null);
+
+    // Los documentos de vehículos y máquinas no bloquean la entrada, aunque se haya registrado el bloqueo.
+    private static NivelContratoDto NivelParaMostrar(EntidadRequisito entidad, NivelContratoDto nivel) =>
+        entidad == EntidadRequisito.VehiculoOMaquina
+            ? nivel with { BloqueaAcceso = false, BloqueaAccesoConjunto = nivel.BloqueaAccesoConjunto.HasValue ? false : null }
+            : nivel;
 
     private string Bloqueo(bool bloquea) => bloquea ? Ajustes["Bloquea"] : Ajustes["NoBloquea"];
 
@@ -360,10 +384,18 @@ else
                         @Ajustes["Hasta", MascaraFecha.Formatear(fin)]
                     }
                 </span>
-                <span>@(inclusion?.NivelHoy is { } nivel ? Condiciones(nivel) : Ajustes["Valores", Cambios(a, inclusion?.Entidad)].Value)</span>
-                @if (Conjunto(inclusion?.NivelHoy) is { } resumen)
+                @if (inclusion?.NivelHoy is { } nivelHoy)
                 {
-                    <span>@resumen</span>
+                    var nivel = NivelParaMostrar(inclusion.Entidad, nivelHoy);
+                    <span>@Condiciones(nivel)</span>
+                    @if (Conjunto(nivel) is { } resumen)
+                    {
+                        <span>@resumen</span>
+                    }
+                }
+                else
+                {
+                    <span>@Ajustes["Valores", Cambios(a, inclusion?.Entidad)]</span>
                 }
                 @if (a.Atributos is { BloqueaPago: true })
                 {
@@ -371,7 +403,7 @@ else
                 }
             </div>
             <span class="na-ayuda">@a.Motivo</span>
-            @if (PuedeAjustar)
+            @if (fila is null ? PuedeAjustar : PuedeAjustarFila(fila))
             {
                 <SoloConEscritura>
                     <div class="na-fila">
@@ -399,6 +431,9 @@ else
     private void AbrirAjuste(Operacion accion, RequisitoNoAplicaContratoDto? fila = null,
         InclusionContratoDto? inclusion = null, AjusteContratoDto? ajuste = null)
     {
+        if (fila is null ? !PuedeAjustar : !PuedeAjustarFila(fila)) return;
+        if (fila is { ActividadId: not null, CapaNombre: null })
+            fila = fila with { CapaNombre = Capa(fila) };
         _avisoAjuste = null;
         _edicionId++;
         _edicion = new Solicitud(accion, fila, inclusion, ajuste);
@@ -442,10 +477,16 @@ else
 
         _visita++;
         _cargadoDe = ContratoId;
+        _form = null;
         _edicion = null;
         _avisoAjuste = null;
         return CargarAsync(conEsqueleto: true);
     }
+
+    // Durante el reintento la lectura ocupa el contexto del circuito. Conservamos
+    // el borrador y retiramos las acciones de escritura hasta tener la respuesta.
+    private Task ReintentarCatalogoAsync() =>
+        _cargando || GuardandoOtra ? Task.CompletedTask : CargarAsync(conEsqueleto: true);
 
     private async Task CargarAsync(bool conEsqueleto)
     {
@@ -453,11 +494,7 @@ else
         var contratoId = ContratoId;
         _finSolicitado = FechaFin;
         _error = null;
-        if (conEsqueleto)
-        {
-            _cargando = true;
-            _form = null;
-        }
+        if (conEsqueleto) _cargando = true;
         try
         {
             // El DbContext del circuito admite una sola lectura. Solo la última publica el par completo, incluso en A → B → A.
@@ -510,7 +547,9 @@ else
     private string Capa(RequisitoNoAplicaContratoDto r)
     {
         var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)].Value;
-        return r.CapaNombre is { } nombre ? $"{capa} · {nombre}" : capa;
+        if (r.CapaNombre is { } nombre) return $"{capa} · {nombre}";
+        return r.ActividadId is { } id && !r.ActividadSinIdentificar
+            ? TextosActividades["FueraCatalogo", id].Value : capa;
     }
 
     private string ConRequisito(string accion, RequisitoNoAplicaContratoDto r) => $"{accion} · {r.TipoDocumentoNombre} · {Capa(r)}";
@@ -569,13 +608,13 @@ else
 
     private void AbrirMarcar(RequisitoNoAplicaContratoDto r)
     {
-        if (!PuedeMarcar(r) || _datos is null || GuardandoOtra) return;
+        if (r.ActividadSinIdentificar || !PuedeMarcar(r) || _datos is null || GuardandoOtra) return;
         _form = new Formulario { RequisitoId = r.RequisitoId, Desde = _datos.Hoy };
     }
 
     private void AbrirEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
     {
-        if (Cerrado || GuardandoOtra) return;
+        if (r.ActividadSinIdentificar || Cerrado || GuardandoOtra) return;
         _form = FormularioDeEdicion(r, e);
     }
 
@@ -745,7 +784,7 @@ else
         if (!f.EsIndividual && aviso is null && _datos is not null)
         {
             if (!guardado) return Textos["PieVeraComo", Empresa];
-            return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.CapaNombre is null ? r.TipoDocumentoNombre : $"{r.TipoDocumentoNombre} · {Capa(r)}"];
+            return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.CapaNombre is null && r.ActividadId is null ? r.TipoDocumentoNombre : $"{r.TipoDocumentoNombre} · {Capa(r)}"];
         }
 
         var capa = Capa(r);
@@ -803,7 +842,8 @@ else
 
     private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)
     {
-        if (_form is not { } f || Falta(f) is not null) return;
+        if (_cargando || GuardandoOtra || _form is not { } f || f.RequisitoId != r.RequisitoId || Falta(f) is not null) return;
+        if (_datos?.Requisitos.Any(fila => fila.RequisitoId == f.RequisitoId && !fila.ActividadSinIdentificar) != true) return;
 
         // Cambiar el fin conserva la visita. Salir del contrato y volver al mismo abre otra.
         var visita = _visita;

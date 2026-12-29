@@ -125,6 +125,22 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
         ComprobarMotivoEnmascarado(registro.DatosAntes!);
     }
 
+    [Fact]
+    public void El_alta_de_una_decision_no_copia_en_claro_la_huella_del_sello()
+    {
+        var huella = HuellaSelloSeguridad.De("sello-de-la-sesion");
+        using var contexto = CrearContexto();
+        contexto.Add(VeredictoInbound.Validar(
+            new VeredictoInbound.Objeto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid(), new DateOnly(2026, 11, 1), null),
+            ViaVeredictoInbound.Manual, Guid.NewGuid(), new DateTime(2026, 12, 10, 18, 0, 0, DateTimeKind.Utc), selloAutorSha256: huella));
+
+        var registro = Registros(contexto).Should().ContainSingle(r => r.EntidadTipo == nameof(VeredictoInbound)).Subject;
+
+        registro.DatosDespues.Should().NotContain(huella);
+        using var datos = JsonDocument.Parse(registro.DatosDespues!);
+        datos.RootElement.GetProperty(nameof(VeredictoInbound.SelloAutorSha256)).GetString().Should().Be("***");
+    }
+
     private static void ComprobarMotivoEnmascarado(string json)
     {
         json.Should().NotContain(MotivoVeredicto);

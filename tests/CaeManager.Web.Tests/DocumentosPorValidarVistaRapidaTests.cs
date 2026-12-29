@@ -209,17 +209,24 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     }
 
     [Fact]
-    public void El_nombre_del_titular_va_encima_de_las_fechas_del_documento()
+    public void La_fila_conserva_el_identificador_completo_y_las_fechas_siguen_en_orden_en_la_vista_rapida()
     {
-        ConCola(Fila(IdA));
+        var documento = Fila(IdA, "Ana Pérez de la Fuente Fernández", propio: true);
+        ConCola(documento);
+        var cut = Lista();
+        var fila = cut.Find("tr[data-documento]");
+        fila.QuerySelector(".dpv-identidad a.dpv-titular")!.GetAttribute("title").Should().Be(documento.Titular);
+        fila.QuerySelector(".dpv-identidad a + .dpv-identificador")!.TextContent.Should().Be("12345678Z");
+        fila.QuerySelector(".dpv-empresa")!.GetAttribute("title").Should().Be("Montajes Ebro");
+        fila.QuerySelector(".dpv-centro")!.GetAttribute("title").Should().Be("Planta Norte, Planta Sur");
+        fila.QuerySelectorAll("td[data-etiqueta]").Select(c => c.GetAttribute("data-etiqueta"))
+            .Should().Equal("Empresa contratista", "Centro", "Subido");
+        fila.TextContent.Should().Contain("Lo subiste tú").And.NotContainAny("Emisión", "Vencimiento", "10/01/2026", "11/02/2027");
 
-        var cut = Render<DocumentosPorValidar>();
-        var celda = cut.Find("a.dpv-titular").ParentElement!.TextContent;
-
-        celda.IndexOf("Ana Pérez", StringComparison.Ordinal).Should().BeGreaterThanOrEqualTo(0)
-            .And.BeLessThan(celda.IndexOf("Emisión", StringComparison.Ordinal));
-        celda.IndexOf("Emisión", StringComparison.Ordinal).Should()
-            .BeLessThan(celda.IndexOf("Vencimiento", StringComparison.Ordinal));
+        var campos = Panel(IdA).FindAll(".campo-info").Select(c => c.TextContent).ToList();
+        campos.FindIndex(c => c.Contains(documento.Titular)).Should().BeGreaterThanOrEqualTo(0)
+            .And.BeLessThan(campos.FindIndex(c => c.Contains("Emisión")));
+        campos.FindIndex(c => c.Contains("Emisión")).Should().BeLessThan(campos.FindIndex(c => c.Contains("Vencimiento")));
     }
 
     // El rótulo de la columna ya dice «Empresa contratista»: debajo del nombre solo va un rol que diga otra cosa.

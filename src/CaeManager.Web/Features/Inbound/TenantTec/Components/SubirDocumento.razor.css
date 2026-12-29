@@ -50,7 +50,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    margin-bottom: 8px;
+    margin-bottom: 0;
     padding: var(--space-2) var(--space-4);
     border: var(--border-default);
     border-color: var(--color-border-control);
@@ -86,7 +86,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    margin: 12px 0;
+    margin: var(--space-3) 0;
 }
 
 .sub-comentarios {
@@ -145,4 +145,164 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+}
+
+.sub-contenido {
+    display: contents;
+}
+
+.sub-gestion {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-areas:
+        "archivo criterio estado"
+        "archivo criterio accion";
+    background: var(--color-surface);
+    border: var(--border-default);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    overflow-wrap: anywhere;
+}
+
+.sub-gestion .sub-archivo,
+.sub-gestion .sub-fechas,
+.sub-gestion .sub-accion,
+.sub-gestion ::deep .det-estado,
+.sub-gestion ::deep .det-criterio {
+    min-width: 0;
+    padding: var(--space-4);
+}
+
+.sub-gestion .sub-archivo {
+    grid-area: archivo;
+    background: var(--color-surface-subtle);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+}
+
+.sub-gestion [data-documento-sustituido],
+.sub-gestion [data-aviso-sustituye-pendiente],
+.sub-gestion [data-aviso-sustitucion] {
+    order: 1;
+}
+
+.sub-gestion .sub-zona {
+    background: var(--color-surface);
+    padding: var(--space-5) var(--space-3);
+    margin-block: var(--space-3);
+}
+
+.sub-gestion ::deep .seccion-lectura-rejilla {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+}
+
+.sub-gestion ::deep .dato-rejilla-valor {
+    margin-bottom: var(--space-2);
+}
+
+.sub-gestion ::deep .det-criterio {
+    border-inline: var(--border-default);
+}
+
+.sub-gestion .sub-fechas {
+    grid-area: fechas;
+    padding-block: 0;
+}
+
+.sub-gestion .sub-campos {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+}
+
+.sub-gestion .sub-accion {
+    grid-area: accion;
+    padding-right: var(--space-16);
+    background: var(--color-surface);
+    border-top: var(--border-default);
+}
+
+.sub-gestion .sub-accion ::deep .boton {
+    max-width: 100%;
+    padding-inline: var(--space-2);
+    white-space: normal;
+}
+
+.sub-gestion .sub-hecho {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding: var(--space-5);
+}
+
+@media (min-width: 1000px) {
+    .sub-gestion {
+        flex: 1;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr) auto;
+    }
+
+    .sub-gestion ::deep .det-datos-gestion {
+        grid-area: estado;
+        min-height: 0;
+        overflow: auto;
+    }
+
+    .sub-gestion .sub-archivo,
+    .sub-gestion .sub-hecho,
+    .sub-gestion ::deep .det-criterio {
+        overflow: auto;
+    }
+}
+
+@media (max-width: 999px) {
+    .sub-gestion ::deep .det-datos-gestion {
+        display: contents;
+    }
+
+    .sub-gestion:has(.sub-accion) {
+        --sub-reserva: min(40dvh, calc(var(--space-24) + env(safe-area-inset-bottom)));
+        padding-bottom: var(--sub-reserva);
+    }
+
+    .sub-gestion .sub-accion {
+        position: fixed;
+        inset-inline: 0;
+        bottom: 0;
+        z-index: 1;
+        max-height: var(--sub-reserva);
+        overflow: auto;
+        box-sizing: border-box;
+        padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    }
+
+    .sub-gestion {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "estado" "criterio" "archivo" "fechas" "accion";
+    }
+
+    .sub-gestion ::deep .det-criterio {
+        border-inline: 0;
+        border-top: var(--border-default);
+    }
+}
+
+/* Una etiqueta de espera más corta o un mensaje de espera larga no desplazan Cancelar. */
+.sub-panel ::deep .drawer-pie .boton-espera {
+    width: calc(2 * var(--space-24));
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sub-panel ::deep .drawer-pie .boton-espera-fila,
+.sub-panel ::deep .drawer-pie .boton-espera-boton {
+    width: 100%;
+    white-space: normal;
+}
+
+@media (max-width: 640px) {
+    .sub-panel ::deep .drawer-pie {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }

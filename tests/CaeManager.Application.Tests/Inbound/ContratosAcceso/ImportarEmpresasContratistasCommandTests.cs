@@ -239,6 +239,20 @@ public class ImportarEmpresasContratistasCommandTests
         existente.RazonSocial.Should().Be("Excavaciones Ebro S.L.");
     }
 
+    [Theory]
+    [InlineData("b-10.380.186", CifLibre)]
+    [InlineData("1234567-l", "01234567L")]
+    public async Task Una_identificacion_escrita_con_separadores_o_sin_el_cero_inicial_se_da_de_alta_una_sola_vez(string escrito, string guardado)
+    {
+        var resultado = await ImportarAsync(filas: [new(2, escrito, "Montajes Moncayo S.L."), new(3, guardado, "Repetida S.L.")]);
+
+        var filas = resultado.Valor.Filas;
+        filas[0].Resultado.Should().Be(ResultadoFilaEmpresaContratista.Creada);
+        filas[0].Cif.Should().Be(escrito, "el informe conserva lo que dice el fichero");
+        filas[1].Motivo.Should().Be("Esta identificación fiscal ya está en la fila 2 de este fichero.");
+        _repositorio.Empresas.Should().ContainSingle().Which.Cif.Should().Be(guardado);
+    }
+
     [Fact]
     public async Task Una_fila_rechazada_no_reserva_su_CIF_y_la_siguiente_con_ese_CIF_se_da_de_alta()
     {

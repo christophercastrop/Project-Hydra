@@ -1,3 +1,5 @@
+using CaeManager.Application.Common.Archivos;
+
 namespace CaeManager.Application.Common;
 
 /// <summary>
@@ -97,6 +99,23 @@ public interface IFileStorageService
         catch (FileNotFoundException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Como <see cref="ExisteAsync"/>, pero distingue «no está» de «no se ha podido mirar»: con el almacén sin montar o sin
+    /// permiso, <see cref="ExisteAsync"/> responde que no está. No lanza por un fallo del almacén. Esta implementación por
+    /// defecto, que solo usan los dobles de prueba, traduce <see cref="ExisteAsync"/>.
+    /// </summary>
+    async Task<DisponibilidadArchivo> ConsultarDisponibilidadAsync(string identificador, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await ExisteAsync(identificador, cancellationToken) ? DisponibilidadArchivo.Disponible : DisponibilidadArchivo.Ausente;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            return DisponibilidadArchivo.SinComprobar;
         }
     }
 

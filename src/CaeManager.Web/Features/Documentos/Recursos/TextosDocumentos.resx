@@ -148,6 +148,12 @@
   <data name="RecBotonSinContacto" xml:space="preserve">
     <value>No hay ningún contacto en la agenda al que reclamar. Añade uno con «Añadir contacto».</value>
   </data>
+  <data name="ExcelColumnaDestinatario" xml:space="preserve">
+    <value>Destinatario</value>
+  </data>
+  <data name="ExcelHechoParaUno" xml:space="preserve">
+    <value>Hecho para un Centro o Cliente concreto</value>
+  </data>
   <data name="RecBotonMarcaDestinatario" xml:space="preserve">
     <value>Marca al menos un destinatario en «Se solicita a».</value>
   </data>

@@ -219,7 +219,7 @@
                 string.IsNullOrWhiteSpace(_nota) ? null : _nota, _versionDelModal));
             if (resultado.EsFallido)
             {
-                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                if (resultado.Error.Codigo is not (CaeManager.Application.Common.ConcurrenciaOptimista.CodigoConflicto or CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo))
                 {
                     _errorServidor = resultado.Error.Mensaje;
                     return;
@@ -256,7 +256,7 @@
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                if (resultado.Error.Codigo is CaeManager.Application.Common.ConcurrenciaOptimista.CodigoConflicto or CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo)
                     await OnCambio.InvokeAsync();
                 return;
             }
@@ -288,6 +288,8 @@
         if (resultado.EsFallido)
         {
             ToastService.MostrarError(resultado.Error);
+            if (resultado.Error.Codigo is CaeManager.Application.Common.ConcurrenciaOptimista.CodigoConflicto or CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo)
+                await OnCambio.InvokeAsync();
             return;
         }
 

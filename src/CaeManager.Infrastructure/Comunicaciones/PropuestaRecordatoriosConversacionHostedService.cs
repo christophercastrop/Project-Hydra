@@ -160,7 +160,8 @@ public class PropuestaRecordatoriosConversacionHostedService(
                         && c.EstadoDesdeUtc <= limiteGrueso
                         && !dbContext.PropuestasRecordatorioConversacion.Any(
                             p => p.ConversacionId == c.Id
-                                 && (p.EsperaDesdeUtc == c.EstadoDesdeUtc || p.Estado == EstadoPropuestaRecordatorio.Pendiente)))
+                                 && (p.EsperaDesdeUtc == c.EstadoDesdeUtc || p.Estado == EstadoPropuestaRecordatorio.Pendiente
+                                     || p.Estado == EstadoPropuestaRecordatorio.Reservada)))
             .ConAQuienResponder(dbContext.Mensajes);
 
         var propuestas = 0;
@@ -195,14 +196,19 @@ public class PropuestaRecordatoriosConversacionHostedService(
     }
 
     /// <summary>
+    /// Recupera la misma propuesta si caducó su reserva y sigue la espera. Nunca envía un correo.
     /// Las propuestas Pendientes cuya conversación ya no está en la misma espera (o ya no existe) se descartan y se guardan una
     /// a una: la respuesta llegó, o alguien cambió el estado. Devuelve cuántas se guardaron y cuántas quedan para el pase siguiente.
     /// </summary>
     private static async Task<(int Descartadas, int Aplazadas)> DescartarLasQueYaNoAplicanAsync(
         CaeManagerDbContext dbContext, IConversacionRepository conversaciones, DateTime ahoraUtc, CancellationToken stoppingToken)
     {
+        // Tras un intervalo de sondeo sin llegar a la puerta de entrega, la reserva se puede recuperar.
+        // Las Aprobadas, incluidas las antiguas, pudieron salir y nunca se vuelven a ofrecer por antigüedad.
+        var limiteReserva = ahoraUtc - IntervaloSondeo;
         var pendientes = dbContext.PropuestasRecordatorioConversacion
-            .Where(p => p.Estado == EstadoPropuestaRecordatorio.Pendiente);
+            .Where(p => p.Estado == EstadoPropuestaRecordatorio.Pendiente ||
+                (p.Estado == EstadoPropuestaRecordatorio.Reservada && p.ResueltaEnUtc <= limiteReserva));
 
         var descartadas = 0;
         var aplazadas = 0;
@@ -218,19 +224,22 @@ public class PropuestaRecordatoriosConversacionHostedService(
             foreach (var propuesta in propuestas)
             {
                 var conversacion = porId.GetValueOrDefault(propuesta.ConversacionId);
-                if (conversacion is not null && propuesta.SigueVigentePara(conversacion))
+                var vigente = conversacion is not null && propuesta.SigueVigentePara(conversacion);
+                if (propuesta.Estado == EstadoPropuestaRecordatorio.Reservada)
+                    propuesta.LiberarTrasEnvioFallido();
+                else if (vigente)
                     continue;
 
-                if (propuesta.Descartar(ahoraUtc).EsFallido)
+                if (!vigente && propuesta.Descartar(ahoraUtc).EsFallido)
                     continue;
 
                 // Si la conversación ya no existe, no hay versión que comparar.
                 if (conversacion is not null)
                     conversaciones.ExigirMismaVersionAlGuardar(conversacion);
-                if (await GuardarSiNadieLaCambioAsync(dbContext, stoppingToken))
-                    descartadas++;
-                else
+                if (!await GuardarSiNadieLaCambioAsync(dbContext, stoppingToken))
                     aplazadas++;
+                else if (!vigente)
+                    descartadas++;
             }
 
             // También para la fase de propuestas, que vuelve a leer: EF no reemplazaría los valores de lo ya rastreado.

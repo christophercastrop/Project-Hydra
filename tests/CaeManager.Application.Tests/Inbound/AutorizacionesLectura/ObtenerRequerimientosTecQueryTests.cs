@@ -133,7 +133,8 @@ public partial class ObtenerRequerimientosTecQueryTests
         var niveles = _requisitos.Where(n => n.BloqueaAcceso).Select(n => new NivelRequisitoExigido(
             [new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(n.ModoVigencia), n.VigenciaMeses)],
             n.TipoDocumentoNombre, admiteTolerancia ? n.ToleranciaDias ?? 0 : 0, RevelaSalud: false, new HashSet<Guid> { tipo },
-            new HashSet<Guid>())).ToList();
+            new HashSet<Guid>())
+        { AceptadaDesdeUtc = null }).ToList();
         return ValoradorRequisitoInbound.Evaluar(
             [new(_requisitos[0].TipoDocumentoNombre, tipo, niveles)], evidencias, _hoy, SujetoDelRequisitoInbound.Trabajador)
             .Single().Resultado;
@@ -953,6 +954,22 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task El_requerimiento_de_un_Trabajador_de_una_Empresa_subcontratista_lleva_esa_Empresa_empleadora()
+    {
+        _requisitos.Add(Requisito("Formación en altura"));
+        var subcontratista = Empresa.CrearComoSubcontrata("Andamios Ribera S.L.", cif: null, nivelServicio: "Gestionada");
+        var nuria = Trabajador.DeSubcontrata(subcontratista.Id, "Nuria", "Lasa Vidal", "11111111H");
+        _empresas.ListaEmpresas.Add(subcontratista);
+        _trabajadores.ListaTrabajadores.Add(nuria);
+        Asignar(trabajadores: [nuria]);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.SujetoId.Should().Be(nuria.Id);
+        fila.EmpresaNombre.Should().Be("Andamios Ribera S.L.");
+    }
+
+    [Fact]
     public async Task Un_requisito_incluido_en_el_contrato_se_pide_como_los_de_plantilla()
     {
         // Segundo corte de X-2: el nivel de un «Incluir» llega con el id del ajuste y la capa de exigencia del contrato.
@@ -1665,6 +1682,21 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         fila.ProblemaTipoPropio.Should().Be(esperado);
         fila.AdmiteSubida.Should().Be(esperado is null);
+    }
+
+    [Theory]
+    [InlineData("Manejo de plataformas", SujetoRequerimientoTec.Trabajador, ProblemaTipoPropioTec.Falta)]
+    [InlineData("Informe médico", SujetoRequerimientoTec.Trabajador, ProblemaTipoPropioTec.FaltaSinRemedioPropio)]
+    [InlineData("Seguro de responsabilidad civil", SujetoRequerimientoTec.Empresa, ProblemaTipoPropioTec.FaltaSinRemedioPropio)]
+    public void Si_falta_el_tipo_solo_se_dice_que_se_puede_crear_cuando_serviria_para_subir(
+        string nombre, SujetoRequerimientoTec sujeto, ProblemaTipoPropioTec esperado)
+    {
+        CriterioSubidaRequerimientoTec.ProblemaDelTipo([], nombre, sujeto).Should().Be(esperado);
+
+        var mensaje = CriterioSubidaRequerimientoTec.ResolverTipoPropio([], nombre, sujeto).Error.Mensaje;
+        mensaje.Should().NotContain("Soporte TALVEG").And.Contain(esperado == ProblemaTipoPropioTec.Falta
+            ? "Un Administrador puede crearlo en Tipos de documento, con ese mismo nombre y para Trabajador."
+            : "crearlo a mano no serviría para subirlo");
     }
 
     [Fact]

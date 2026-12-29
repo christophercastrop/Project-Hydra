@@ -57,14 +57,14 @@ public class GestionarParticipacionesContratoAccesoTests
         new RetirarParticipacionContratoAccesoCommandHandler(
             _repositorio, alcance ?? _cartera, _unidadDeTrabajo, new CurrentUserServiceFalso(_usuario),
             new TenantActualFijo(tenant ?? _tenant), _reloj, new AutorizacionInboundQuePermite(),
-            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), _consultas)
         .Handle(new(_contrato.Id, participacionId, fechaRetirada, version ?? _contrato.Version), CancellationToken.None);
 
     private Task<Result> AnularAsync(Guid participacionId, IAlcanceDatosService? alcance = null, Guid? tenant = null, Guid? version = null) =>
         new AnularParticipacionContratoAccesoCommandHandler(
             _repositorio, alcance ?? _cartera, _unidadDeTrabajo, new CurrentUserServiceFalso(_usuario),
             new TenantActualFijo(tenant ?? _tenant), _reloj, new AutorizacionInboundQuePermite(),
-            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), _consultas)
         .Handle(new(_contrato.Id, participacionId, version ?? _contrato.Version), CancellationToken.None);
 
     [Fact]
@@ -209,6 +209,31 @@ public class GestionarParticipacionesContratoAccesoTests
         _unidadDeTrabajo.VecesGuardado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_Centro_de_baja_retira_o_anula_solo_quien_lo_veia_antes(bool anular)
+    {
+        var participacion = _contrato.AnadirParticipacion(_segundaContratista.Id, _hoy.AddDays(anular ? 1 : -1));
+        AlcanceDatosServiceFalso Cartera(Guid clienteEmpresarial) => new(tieneAccesoTotal: false,
+            clienteIdsVisibles: [clienteEmpresarial], centroIdsVisibles: []);
+        Task<Result> Terminar(Guid clienteEmpresarial, Guid? tenant = null) => anular
+            ? AnularAsync(participacion.Id, Cartera(clienteEmpresarial), tenant)
+            : RetirarAsync(participacion.Id, _hoy, Cartera(clienteEmpresarial), tenant);
+
+        (await Terminar(_contrato.ClienteEmpresarialId)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado, "el Centro está vigente y no lo ve");
+        _consultas.CentrosDeBaja.Add(_contrato.CentroId);
+        (await Terminar(Guid.NewGuid())).Error.Should().Be(ContratoAccesoErrores.NoEncontrado, "es de otro Cliente empresarial");
+        (await Terminar(_contrato.ClienteEmpresarialId, Guid.NewGuid())).Error.Should().Be(ContratoAccesoErrores.NoEncontrado, "es de otro Tenant");
+        participacion.EstaActiva.Should().BeTrue();
+        _unidadDeTrabajo.VecesGuardado.Should().Be(0);
+
+        (await Terminar(_contrato.ClienteEmpresarialId)).EsExitoso.Should().BeTrue();
+
+        participacion.Estado.Should().Be(anular ? EstadoParticipacionContrato.Anulada : EstadoParticipacionContrato.Retirada);
+        _unidadDeTrabajo.VecesGuardado.Should().Be(1);
+    }
+
     [Fact]
     public async Task Anular_la_ultima_participacion_activa_se_rechaza()
     {
@@ -221,7 +246,7 @@ public class GestionarParticipacionesContratoAccesoTests
         var resultado = await new AnularParticipacionContratoAccesoCommandHandler(
                 _repositorio, _cartera, _unidadDeTrabajo, new CurrentUserServiceFalso(_usuario),
                 new TenantActualFijo(_tenant), _reloj, new AutorizacionInboundQuePermite(),
-                new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
+                new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), _consultas)
             .Handle(new(contratoFuturo.Id, participacion.Id, contratoFuturo.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");

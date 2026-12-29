@@ -238,28 +238,30 @@ public class BuscarGlobalQueryHandler(
         CancellationToken cancellationToken)
     {
         var esCif = DocumentoBuscado.Analizar(terminoBuscado) is { Tipo: CaeManager.Domain.Common.TipoIdentificacion.NifEmpresa, EsValido: true };
-        var comoClientes = await empresasContext.Empresas.Where(e => e.EsCritico != null)
+        var comoClientes = empresasContext.Empresas.Where(e => e.EsCritico != null)
             .Where(c => clienteIdsVisibles == null || clienteIdsVisibles.Contains(c.Id))
             .Where(c => esCif ? c.Cif != null && c.Cif == terminoBuscado : TextoDeBusqueda.Contiene(c.RazonSocial, terminoBuscado))
             .OrderBy(c => c.RazonSocial)
             .Take(MargenPorOrigen)
-            .Select(c => new { c.Id, c.RazonSocial })
-            .ToListAsync(cancellationToken);
+            .Select(c => new { c.Id, c.RazonSocial, Listado = "clientes" });
 
-        var comoSubcontratas = await empresasContext.Empresas.Where(e => e.NivelServicio != null)
+        var comoSubcontratas = empresasContext.Empresas.Where(e => e.NivelServicio != null)
             .Where(s => subcontrataIdsVisibles == null || subcontrataIdsVisibles.Contains(s.Id))
             .Where(s => esCif ? s.Cif != null && s.Cif == terminoBuscado : TextoDeBusqueda.Contiene(s.RazonSocial, terminoBuscado))
             .OrderBy(s => s.RazonSocial)
             .Take(MargenPorOrigen)
-            .Select(s => new { s.Id, s.RazonSocial })
-            .ToListAsync(cancellationToken);
+            .Select(s => new { s.Id, s.RazonSocial, Listado = "subcontratas" });
 
-        var comoEmpresas = await empresasContext.Empresas
+        var comoEmpresas = empresasContext.Empresas
             .Where(e => empresaIdsVisibles == null || empresaIdsVisibles.Contains(e.Id))
             .Where(e => esCif ? e.Cif != null && e.Cif == terminoBuscado : TextoDeBusqueda.Contiene(e.RazonSocial, terminoBuscado))
             .OrderBy(e => e.RazonSocial)
             .Take(MargenPorOrigen)
-            .Select(e => new { e.Id, e.RazonSocial })
+            .Select(e => new { e.Id, e.RazonSocial, Listado = "empresas" });
+
+        // UNION ALL conserva todos los papeles de una Empresa. Cada rama recorta por su propia
+        // cartera y su propio límite antes de la unión. El orden de registro se fija después.
+        var porListado = await comoClientes.Concat(comoSubcontratas).Concat(comoEmpresas)
             .ToListAsync(cancellationToken);
 
         var papelesPorEmpresa = new Dictionary<Guid, (string RazonSocial, List<string> Papeles, string Listado)>();
@@ -276,14 +278,14 @@ public class BuscarGlobalQueryHandler(
         // gana el destino) el papel con nombre: Cliente, luego Subcontrata,
         // luego la visibilidad "sin papel" — cada uno garantizado por el
         // WHERE que ya lo trajo aquí.
-        void Registrar(IEnumerable<(Guid Id, string RazonSocial)> filas, string? papel, string listado)
+        void Registrar(string? papel, string listado)
         {
-            foreach (var (id, razonSocial) in filas)
+            foreach (var fila in porListado.Where(f => f.Listado == listado))
             {
-                if (!papelesPorEmpresa.TryGetValue(id, out var entrada))
+                if (!papelesPorEmpresa.TryGetValue(fila.Id, out var entrada))
                 {
-                    entrada = (razonSocial, [], listado);
-                    papelesPorEmpresa[id] = entrada;
+                    entrada = (fila.RazonSocial, [], listado);
+                    papelesPorEmpresa[fila.Id] = entrada;
                 }
 
                 if (papel is not null && !entrada.Papeles.Contains(papel))
@@ -291,9 +293,9 @@ public class BuscarGlobalQueryHandler(
             }
         }
 
-        Registrar(comoClientes.Select(c => (c.Id, c.RazonSocial)), "Cliente", "clientes");
-        Registrar(comoSubcontratas.Select(s => (s.Id, s.RazonSocial)), "Subcontrata", "subcontratas");
-        Registrar(comoEmpresas.Select(e => (e.Id, e.RazonSocial)), null, "empresas");
+        Registrar("Cliente", "clientes");
+        Registrar("Subcontrata", "subcontratas");
+        Registrar(null, "empresas");
 
         var empresas = papelesPorEmpresa
             .OrderBy(kv => kv.Value.RazonSocial, StringComparer.Ordinal)
@@ -325,10 +327,13 @@ public class BuscarGlobalQueryHandler(
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         var vehiculoIdsVisibles = await alcanceDatos.ObtenerVehiculoIdsVisiblesAsync(cancellationToken);
+        var (veEspecificos, ajenos) = await alcanceDatos.RestriccionesDelListadoAsync(cancellationToken);
+        var documentosLegibles = documentosContext.Documentos.Where(d => !ajenos.Contains(d.Id));
 
+        // Un específico solo puede ser de un Trabajador o de una Empresa.
         var deTrabajador =
-            from documento in documentosContext.Documentos
-            where documento.TrabajadorId != null
+            from documento in documentosLegibles
+            where documento.TrabajadorId != null && (veEspecificos || documento.DestinatarioTenantTceId == null)
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
@@ -336,7 +341,7 @@ public class BuscarGlobalQueryHandler(
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = trabajador.Nombre + " " + trabajador.Apellidos };
 
         var deCliente =
-            from documento in documentosContext.Documentos
+            from documento in documentosLegibles
             where documento.ClienteId != null
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(documento.ClienteId!.Value)
             // Documento.ClienteId apunta a Empresas desde el repunteo de FKs de
@@ -348,8 +353,8 @@ public class BuscarGlobalQueryHandler(
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = cliente.RazonSocial };
 
         var deEmpresa =
-            from documento in documentosContext.Documentos
-            where documento.EmpresaId != null
+            from documento in documentosLegibles
+            where documento.EmpresaId != null && (veEspecificos || documento.DestinatarioTenantTceId == null)
             where empresaIdsVisibles == null || empresaIdsVisibles.Contains(documento.EmpresaId!.Value)
             join empresa in empresasContext.Empresas on documento.EmpresaId!.Value equals empresa.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
@@ -357,7 +362,7 @@ public class BuscarGlobalQueryHandler(
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = empresa.RazonSocial };
 
         var deVehiculo =
-            from documento in documentosContext.Documentos
+            from documento in documentosLegibles
             where documento.VehiculoId != null
             where vehiculoIdsVisibles == null || vehiculoIdsVisibles.Contains(documento.VehiculoId!.Value)
             join vehiculo in vehiculosContext.Vehiculos on documento.VehiculoId!.Value equals vehiculo.Id
@@ -366,7 +371,7 @@ public class BuscarGlobalQueryHandler(
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = vehiculo.Nombre + " (" + vehiculo.NumeroPlaca + ")" };
 
         var deProyecto =
-            from documento in documentosContext.Documentos
+            from documento in documentosLegibles
             where documento.ProyectoId != null
             join proyecto in proyectosContext.Proyectos on documento.ProyectoId!.Value equals proyecto.Id
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(proyecto.ClienteId)

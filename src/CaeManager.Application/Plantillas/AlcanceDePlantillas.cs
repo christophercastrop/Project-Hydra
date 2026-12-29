@@ -33,7 +33,7 @@ public static class AlcanceDePlantillas
     /// constructor, para que EF pueda seguir filtrando sobre la proyección.
     /// </summary>
     private static readonly Expression<Func<PlantillaDocumento, CoordenadasPlantilla>> Coordenadas =
-        p => new CoordenadasPlantilla { Id = p.Id, CentroId = p.CentroId, ClienteEmpresarialId = p.ClienteId };
+        p => new CoordenadasPlantilla { Id = p.Id, CentroId = p.CentroId, ClienteEmpresarialId = p.ClienteId, Origen = p.Origen };
 
     private static readonly Func<PlantillaDocumento, CoordenadasPlantilla> CoordenadasEnMemoria = Coordenadas.Compile();
 
@@ -76,6 +76,9 @@ public static class AlcanceDePlantillas
 /// <summary>Las coordenadas de una <see cref="PlantillaDocumento"/> que deciden su Asignación de Cartera.</summary>
 public sealed class CoordenadasPlantilla
 {
+    /// <summary>El origen determina si se conocen los campos al comprobar el destino del documento generado.</summary>
+    internal OrigenPlantilla Origen { get; init; }
+
     public Guid Id { get; init; }
     public Guid? CentroId { get; init; }
     public Guid? ClienteEmpresarialId { get; init; }

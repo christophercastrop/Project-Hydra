@@ -448,6 +448,17 @@
         </div>
     }
 
+    @* En el DOM desde que se abre: un lector de pantalla solo anuncia lo que cambia dentro de una región viva que ya estaba. *@
+    @if (_sugerenciaVisitaResumen is not null)
+    {
+        <div role="status" data-pieza="centro-de-otro-cliente">
+            @if (CentroDeOtroCliente)
+            {
+                <div class="alerta-info">@Textos["AvisoCentroDeOtroCliente"]</div>
+            }
+        </div>
+    }
+
     <CampoTexto Etiqueta="@Textos["EtiquetaFechaInicio"]" Type="date" Valor="@_fechaInicio" ValorChanged="v => _fechaInicio = v" />
     <CampoTexto Etiqueta="@Textos["EtiquetaFechaFin"]" Type="date" Valor="@_fechaFin" ValorChanged="AlCambiarFechaFinAsync" />
     <CampoTexto Etiqueta="@Textos["EtiquetaHoraEntrada"]" Type="time"

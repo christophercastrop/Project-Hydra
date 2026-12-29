@@ -898,6 +898,8 @@ public partial class ComprobarCredencialTests
         deSalida.Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), Guid.Empty)).IsValid.Should().BeFalse("la salida dice qué entrada cierra");
         deSalida.Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), Guid.NewGuid(), MedioRegistroAcceso.LectorTercero))
             .IsValid.Should().BeFalse("el lector de tercero registra por su propia vía (AF-13a)");
+        deSalida.Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), Guid.NewGuid(), MedioRegistroAcceso.Manual))
+            .IsValid.Should().BeFalse("la salida sin carné tiene su propia orden");
     }
 
     // ---------------------------------------------------------------- Montaje

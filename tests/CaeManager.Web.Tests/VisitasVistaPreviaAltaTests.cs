@@ -8,6 +8,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorre
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Visitas.AltaDeVisita;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
+using CaeManager.Application.Visitas.Queries.ConvieneComprobarPaqueteDeVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerPlanAltaVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
@@ -35,6 +36,7 @@ public class VisitasVistaPreviaAltaTests : BunitContext
     private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
     private static readonly Guid Centro = Guid.NewGuid();
     private static readonly Guid OtroCentro = Guid.NewGuid();
+    private static readonly Guid ClienteA = Guid.NewGuid();
     private static readonly Guid Trabajador = Guid.NewGuid();
     private static readonly Guid TipoPrl = Guid.NewGuid();
     private static readonly Guid TipoMedico = Guid.NewGuid();
@@ -71,8 +73,16 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         /// <summary>Si se informa, la lista de asignados de ese Centro no responde hasta que el test la libere.</summary>
         public (Guid CentroId, TaskCompletionSource<bool> Puerta)? AsignadosRetenidos { get; set; }
 
+        public Guid ClienteDelOtroCentro { get; init; } = ClienteA;
+
         /// <summary>La sugerencia desde la que se abre el alta, si se abre desde una.</summary>
         public SugerenciaVisitaPrefillDto? Sugerencia { get; init; }
+
+        /// <summary>La Visita que ya nació de la sugerencia, si quien mira la alcanza.</summary>
+        public bool YaHayVisitaDeLaSugerencia { get; set; }
+
+        /// <summary>No consta que el paquete documental de esa Visita saliera.</summary>
+        public bool ConvieneComprobarElPaquete { get; init; }
 
         private static Task<T> Respuesta<T>(object? valor) => Task.FromResult((T)valor!);
 
@@ -94,8 +104,8 @@ public class VisitasVistaPreviaAltaTests : BunitContext
 
                 case ObtenerCentrosParaSelectorQuery:
                     return Respuesta<TResponse>((IReadOnlyList<CentroSelectorDto>)[
-                        new CentroSelectorDto(Centro, "Planta Norte", "Cliente A", "Empresa A"),
-                        new CentroSelectorDto(OtroCentro, "Planta Sur", "Cliente A", "Empresa A")]);
+                        new CentroSelectorDto(Centro, "Planta Norte", "Cliente A", "Empresa A", ClienteA),
+                        new CentroSelectorDto(OtroCentro, "Planta Sur", ClienteDelOtroCentro == ClienteA ? "Cliente A" : "Cliente B", "Empresa A", ClienteDelOtroCentro)]);
 
                 case ObtenerTrabajadoresParaSelectorQuery:
                     return Respuesta<TResponse>((IReadOnlyList<TrabajadorSelectorDto>)[TrabajadorSelectorFalso.Crear(Trabajador, "Ana García Ruiz")]);
@@ -105,6 +115,12 @@ public class VisitasVistaPreviaAltaTests : BunitContext
                     return AsignadosRetenidos is { } retenidos && retenidos.CentroId == asignados.CentroId
                         ? EsperarAsignados<TResponse>(retenidos.Puerta.Task, lista)
                         : Respuesta<TResponse>(lista);
+
+                case ConvieneComprobarPaqueteDeVisitaQuery:
+                    return Respuesta<TResponse>(ConvieneComprobarElPaquete);
+
+                case ObtenerVisitaPorIdQuery deSugerencia when deSugerencia.Id == Sugerencia?.Id && !YaHayVisitaDeLaSugerencia:
+                    return Respuesta<TResponse>(null);
 
                 case ObtenerVisitaPorIdQuery edicion:
                     return Respuesta<TResponse>(new VisitaDetalleDto(
@@ -235,7 +251,7 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         var mediator = new MediatorAlta
         {
             Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
-            Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy.AddDays(1), Hoy.AddDays(2), "Piden visita"),
+            Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy.AddDays(1), Hoy.AddDays(2), "Piden visita", ClienteA),
             RechazoAlCrear = Error.Crear("Visita.ConversacionCambiada", Mensaje),
         };
         var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia.Id}");
@@ -267,6 +283,122 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         });
         cut.FindAll(".drawer-panel").Should().BeEmpty("la Visita está creada: el formulario se cierra");
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be("Visita creada correctamente.");
+    }
+
+    private const string AvisoCentroDeOtroCliente =
+        "Este centro no es del cliente de la conversación. La visita se creará sin enviar el paquete documental a esa conversación ni enlazarla con ella, y la solicitud quedará atendida.";
+
+    /// <summary>Lo que pasará con la conversación se dice antes de guardar, y al guardar se dice que no se ha enviado.</summary>
+    [Fact]
+    public async Task Al_elegir_un_centro_de_otro_cliente_que_el_de_la_conversacion_se_avisa_y_la_visita_nace_sin_ella()
+    {
+        var mediator = new MediatorAlta
+        {
+            Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
+            Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy.AddDays(1), Hoy.AddDays(2), "Piden visita", ClienteA),
+            ClienteDelOtroCentro = Guid.NewGuid(),
+        };
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia.Id}");
+        await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+        cut.Find("[data-pieza=centro-de-otro-cliente]").TextContent.Trim().Should().BeEmpty("control: el centro propuesto es de su cliente");
+
+        await cut.Find(".drawer-panel select").ChangeAsync(new ChangeEventArgs { Value = OtroCentro.ToString() });
+        cut.Find("[data-pieza=centro-de-otro-cliente]").TextContent.Trim().Should().Be(AvisoCentroDeOtroCliente);
+        await GuardarAsync(cut);
+
+        mediator.Creaciones.Should().ContainSingle().Which.SinSuConversacion.Should().BeTrue();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(
+            "Visita creada. El paquete documental no se ha enviado a la conversación: envíalo desde la visita.");
+    }
+
+    /// <summary>La conversación cambió de cliente con el formulario abierto: la pantalla no lo sabía y el servidor no crea nada hasta que se diga.</summary>
+    [Fact]
+    public async Task Si_es_el_servidor_quien_dice_que_el_centro_es_de_otro_cliente_se_avisa_y_guardar_otra_vez_lo_acepta()
+    {
+        var mediator = new MediatorAlta
+        {
+            Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
+            Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy.AddDays(1), Hoy.AddDays(2), "Piden visita", ClienteA),
+            RechazoAlCrear = Error.Crear(CrearVisitaCommandHandler.CodigoCentroDeOtroCliente, "Este centro no es del cliente de la conversación."),
+        };
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia.Id}");
+        await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+        await GuardarAsync(cut);
+        cut.Find("[data-pieza=centro-de-otro-cliente]").TextContent.Trim().Should().Be(AvisoCentroDeOtroCliente);
+
+        mediator.RechazoAlCrear = null;
+        await GuardarAsync(cut);
+
+        mediator.Creaciones.Select(c => c.SinSuConversacion).Should().Equal(false, true);
+    }
+
+    private const string YaCreada = "Ya había una visita creada desde esta solicitud: es esta. No se ha creado otra.";
+
+    private const string CompruebaElPaquete =
+        " Comprueba en la visita si su paquete documental se envió a la conversación y, si falta, envíalo desde ahí.";
+
+    private static MediatorAlta DesdeSugerencia(bool yaHayVisita = false, Error? rechazo = null, bool compruebaElPaquete = false) => new()
+    {
+        ConvieneComprobarElPaquete = compruebaElPaquete,
+        Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
+        Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy.AddDays(1), Hoy.AddDays(2), "Piden visita", ClienteA),
+        YaHayVisitaDeLaSugerencia = yaHayVisita,
+        RechazoAlCrear = rechazo,
+    };
+
+    private static readonly Error RechazoYaCreada = Error.Crear(
+        CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia, "Ya se creó una visita desde esta solicitud. No se ha creado otra.");
+
+    /// <summary>Otra persona la creó con este formulario abierto: guardar lleva a esa Visita y dice que lo escrito no se ha guardado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_otra_persona_ya_creo_la_visita_de_la_sugerencia_guardar_ensena_la_ya_creada(bool compruebaElPaquete)
+    {
+        var mediator = DesdeSugerencia(rechazo: RechazoYaCreada, compruebaElPaquete: compruebaElPaquete);
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia!.Id}");
+        await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+        mediator.YaHayVisitaDeLaSugerencia = true;
+
+        await GuardarAsync(cut);
+
+        new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath.Should().Be($"/visitas/{mediator.Sugerencia.Id}");
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which;
+        (aviso.Mensaje, aviso.Tono).Should().Be((
+            "Ya había una visita creada desde esta solicitud: es esta. No se ha creado otra y lo que habías escrito en el formulario no se ha guardado."
+            + (compruebaElPaquete ? CompruebaElPaquete : ""), TonoToast.Info));
+        cut.FindAll(".drawer-panel").Should().BeEmpty("el formulario se cierra");
+        mediator.Creaciones.Should().ContainSingle();
+    }
+
+    /// <summary>Si no alcanza esa Visita (o es anterior a que compartieran Id), se queda en el formulario con el motivo.</summary>
+    [Fact]
+    public async Task Si_no_alcanza_la_visita_ya_creada_se_dice_en_el_formulario_sin_navegar()
+    {
+        var mediator = DesdeSugerencia(rechazo: RechazoYaCreada);
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia!.Id}");
+        await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+
+        await GuardarAsync(cut);
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain(RechazoYaCreada.Mensaje);
+        new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath.Should().Be("/visitas");
+    }
+
+    /// <summary>También quien la guardó, se quedó sin conexión y vuelve a abrir la sugerencia: puede no saber que el paquete no salió.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Al_abrir_una_sugerencia_que_ya_tiene_visita_se_ensena_la_visita_y_no_el_formulario(bool compruebaElPaquete)
+    {
+        var mediator = DesdeSugerencia(yaHayVisita: true, compruebaElPaquete: compruebaElPaquete);
+
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia!.Id}");
+
+        new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath.Should().Be($"/visitas/{mediator.Sugerencia.Id}");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should()
+            .Be(YaCreada + (compruebaElPaquete ? CompruebaElPaquete : ""));
+        cut.FindAll(".drawer-panel").Should().BeEmpty();
     }
 
     private static IElement BotonGuardar(IRenderedComponent<Visitas> cut) => cut.Find(".drawer-pie .boton-primario");

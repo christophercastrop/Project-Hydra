@@ -742,7 +742,7 @@ public partial class VisitasGen2Tests : BunitContext
     {
         var (cut, _) = await AbrirCajonPorCorreoAsync(
             Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", new byte[16],
-                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], [new("Formación 60h", "Luis Perez")]))),
+                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], [new("Formación 60h", "Luis Perez")], []))),
             vencidos: [new("Seguro RC", "Montajes Demo SL"), new("Entrega de EPI", "Ana Garcia")]);
 
         cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
@@ -865,7 +865,7 @@ public partial class VisitasGen2Tests : BunitContext
     {
         var (cut, mediator) = await AbrirCajonPorCorreoAsync(
             Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", new byte[16],
-                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], []))));
+                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], [], []))));
         mediator.SinBuzon = true;
 
         await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());

@@ -8,8 +8,12 @@ namespace CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 
 /// <summary>Historial de una carpeta del buzón real — ver <c>ObtenerEstructuraBuzonQuery</c> sobre por qué esto llama a Graph en vivo y por qué guarda la credencial renovada pese a ser una consulta.</summary>
 [AreaDelEncargo("Integraciones")]
-public record ObtenerMensajesCarpetaQuery(Guid ConexionIntegracionId, string CarpetaExternoId, int Pagina = 1)
-    : IRequest<Result<IReadOnlyList<MensajeResumenGraphDto>>>;
+public record ObtenerMensajesCarpetaQuery(
+    Guid ConexionIntegracionId, string CarpetaExternoId, int Pagina = 1, int Vistos = 0, string? UltimoMensajeVistoId = null)
+    : IRequest<Result<IReadOnlyList<MensajeResumenGraphDto>>>
+{
+    public const string CarpetaCambiada = "Integraciones.Microsoft365.CarpetaCambiada";
+}
 
 public class ObtenerMensajesCarpetaQueryHandler(
     IConexionIntegracionRepository conexionRepositorio, AccesoGraphService accesoGraph, IMicrosoft365GraphClient graphClient,
@@ -51,8 +55,20 @@ public class ObtenerMensajesCarpetaQueryHandler(
         if (!await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, cancellationToken))
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(ErroresBuzonSinVerificar.Crear());
 
-        var skip = (Math.Max(1, request.Pagina) - 1) * TamanoPagina;
-        return await graphClient.ListarMensajesAsync(
-            tokenResultado.Valor, BuzonGraph.De(conexion), request.CarpetaExternoId, TamanoPagina, skip, cancellationToken);
+        // Graph aplica el desplazamiento sobre la carpeta actual. Hay que volver a encontrar el último correo
+        // mostrado en su posición, también al reintentar. Una página corta cuenta solo las filas recibidas.
+        var solape = request.Pagina > 1 ? 1 : 0;
+        var resultado = await graphClient.ListarMensajesAsync(
+            tokenResultado.Valor, BuzonGraph.De(conexion), request.CarpetaExternoId, TamanoPagina + solape,
+            solape == 0 ? 0 : Math.Max(1, request.Vistos) - 1, cancellationToken);
+        if (resultado.EsFallido || solape == 0)
+            return resultado;
+
+        if (request.Vistos < 1 || resultado.Valor.Count == 0 ||
+            !string.Equals(resultado.Valor[0].MensajeExternoId, request.UltimoMensajeVistoId, StringComparison.Ordinal))
+            return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(Error.Crear(
+                ObtenerMensajesCarpetaQuery.CarpetaCambiada, "La carpeta ha cambiado. Al reintentar verás la primera página."));
+
+        return Result.Exito<IReadOnlyList<MensajeResumenGraphDto>>([.. resultado.Valor.Skip(1)]);
     }
 }

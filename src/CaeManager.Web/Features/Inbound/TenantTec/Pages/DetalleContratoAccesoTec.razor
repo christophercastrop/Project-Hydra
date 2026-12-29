@@ -18,7 +18,7 @@
 
 @* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tablero 2.1 (contrato de acceso con «Asignar
    Trabajadores»), y maqueta «Retirar un Trabajador del contrato» (tablero 4: «Retirar asignación» en la fila). Lo que el Tenant TEC todavía no puede leer no se pinta: el máximo del contrato (tarjeta «Trabajadores
-   asignados» y aviso de 2.3), «Requisitos del Centro», la columna «Acceso hoy» y las pestañas distintas de Trabajadores. *@
+   asignados» y aviso de 2.3), «Requisitos del Centro», la columna «Acceso hoy» y las pestañas de Vehículos y Subcontratas. *@
 <LimiteDeErrores Pagina="this">
 <PageTitle>@TituloPagina — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{TituloPagina} — {Marca.Nombre}")" />
@@ -44,25 +44,32 @@
     else
     {
         var d = _detalle;
+        var sinAsignaciones = d.Asignaciones.Count == 0;
+        var asignarEnVacio = sinAsignaciones && d.PuedeAsignar && d.Estado == EstadoContratoTec.Activo && _seccion == Trabajadores;
         var version = _versionDialogo;
+        RenderFragment botonAsignar = @<Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_cargando || d.Estado != EstadoContratoTec.Activo)"
+                                              OnClick="AbrirAsignar">@Textos["AcAsignarTrabajadores"]</Boton>;
         <CabeceraPagina Titulo="@d.Centro">
             <Descripcion>
                 <span>@d.Cliente · <span class="ct-cifras">@Vigencia(d)</span></span>
                 <Badge Tono="TonoBadge.Neutro">@TextoEstado(d.Estado)</Badge>
+                @if (d.Pendientes > 0)
+                {
+                    <span data-pendientes title="@Textos["AcTarjetaPendientesDetalle"]">
+                        @(d.Pendientes == 1 ? Textos["AcUnaPendiente"] : Textos["AcVariasPendientes", d.Pendientes])
+                    </span>
+                }
             </Descripcion>
             <Acciones>
                 <div class="ct-acciones-cabecera">
-                    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" Cargando="_cargando"
-                           OnClick="RecargarAsync">@Textos["McRecargarContrato"]</Boton>
                     @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo) o con un contrato
                        que no admite asignaciones (Participación retirada o anulada, contrato cerrado), sin la acción. *@
-                    @if (d.PuedeAsignar)
+                    @if (d.PuedeAsignar && !(sinAsignaciones && d.Estado == EstadoContratoTec.Finalizado) && !asignarEnVacio)
                     {
                         @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. Es una
                            restricción de pantalla (decisión de la coordinación, hueco declarado en la PR #483): los Commands también
                            admiten Pendiente de confirmar y Suspendido, pero la maqueta no tiene la acción habilitada en esos estados. *@
-                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_cargando || d.Estado != EstadoContratoTec.Activo)"
-                               OnClick="AbrirAsignar">@Textos["AcAsignarTrabajadores"]</Boton>
+                        @botonAsignar
                         @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)
                         {
                             <span class="ct-motivo" data-acepta-antes>@Textos["AcAceptaAntes"]</span>
@@ -72,95 +79,119 @@
             </Acciones>
         </CabeceraPagina>
 
-        <div class="ct-metricas">
-            <TarjetaMetrica Etiqueta="@Textos["AcTarjetaPendientes"]" Valor="@d.Pendientes.ToString()"
-                            Pista="@Textos["AcTarjetaPendientesDetalle"]" />
-        </div>
-
-        @* Tablero 4: quien no es Administrador con su propia cuenta ve «Retirar asignación» deshabilitado y el motivo escrito. La
-           autoridad real es la del Command: esto solo decide qué enseña la pantalla. *@
-        @if (!_puedeRetirar && d.Asignaciones.Any(a => !a.Rechazada))
-        {
-            <div class="ct-nota" role="note" id="@IdMotivoRetirar" data-sin-autoridad-retirar>
-                <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@(_autoridadNoComprobada ? Textos["RaAutoridadNoComprobada"].Value : SoloAdministrador(d))</span>
-            </div>
-        }
-
-        <section class="ct-lista" aria-label="@Textos["AcSeccionAsignados"]">
-            <table class="tabla-datos">
-                <thead>
-                    <tr>
-                        <th scope="col">@Textos["AcColTrabajador"]</th>
-                        <th scope="col">@Textos["AcColDocumento"]</th>
-                        <th scope="col">@Textos["AcColEmpresa"]</th>
-                        <th scope="col">@Textos["AcColAsignacion"]</th>
-                        <th scope="col">@Textos["McColAcciones"]</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var a in d.Asignaciones)
-                    {
-                        <tr @key="a.AsignacionId" data-asignacion="@a.AsignacionId">
-                            <td class="ct-principal">@a.Trabajador
-                                @if (!string.IsNullOrWhiteSpace(a.Puesto))
-                                {
-                                    <span class="ct-secundaria">@a.Puesto</span>
-                                }
-                            </td>
-                            <td class="ct-cifras">@Documento(a)</td>
-                            <td data-empresa>@a.Empresa</td>
-                            <td>
-                                @if (a.Rechazada)
-                                {
-                                    <Badge Tono="TonoBadge.Peligro">@Textos["RaRechazada"]</Badge>
-                                    @if (a.RechazadaEl is { } rechazadaEl)
-                                    {
-                                        <span class="ct-secundaria">@Textos["RaRechazadaEl", PresentacionTenantTec.Fecha(rechazadaEl)]</span>
-                                    }
-                                }
-                                else if (a.Confirmada)
-                                {
-                                    <span class="ct-secundaria">@Textos["AcAsignado"]</span>
-                                }
-                                else
-                                {
-                                    <Badge Tono="TonoBadge.Neutro">@Textos["AcPendienteConfirmar"]</Badge>
-                                }
-                            </td>
-                            <td class="ct-acciones">
-                                @if (a.Rechazada)
-                                {
-                                    @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar.
-                                       Sin «Asignar Trabajadores» disponible, tampoco mientras se recarga, no se recomienda. *@
-                                    if (!_cargando && AsignarDisponible(d))
-                                    {
-                                        <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
-                                    }
-                                }
-                                else
-                                {
-                                    <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-retirar"
-                                           Deshabilitado="@(_cargando || !_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
-                                           aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
-                                           OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+        <div class="ct-pie">
             @if (_cargadoA is { } hora)
             {
-                <div class="ct-pie"><span>@Textos["McDatosDeLas", hora.ToString("HH:mm")]</span></div>
+                <span>@Textos["McDatosDeLas", hora.ToString("HH:mm")]</span>
             }
-        </section>
+            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="RecargaBloqueada" Cargando="_cargando"
+                   OnClick="RecargarAsync" aria-label="@Textos["McRecargarContrato"]" title="@Textos["McRecargarContrato"]">
+                <Icono Nombre="girar" Tamano="TamanoIcono.Pequeno" />
+            </Boton>
+        </div>
 
-        @if (!_cargando)
-        {
-            var claves = new ClavesDeHermanos();
-            <PlanDocumentalContratoTec @key="claves.De((_generacion, d))" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId"
-                                       Documentos="d.Asignaciones.ToDictionary(a => a.AsignacionId, Documento)" />
-        }
+        <Pestanas Definiciones="Secciones" PestanaActiva="@_seccion" PestanaActivaChanged="v => _seccion = v"
+                  EtiquetaGrupo="@d.Centro" Envolver="true">
+            <div hidden="@(_seccion != Trabajadores)">
+                @* Tablero 4: quien no es Administrador con su propia cuenta ve «Retirar asignación» deshabilitado y el motivo escrito. La
+                   autoridad real es la del Command: esto solo decide qué enseña la pantalla. *@
+                @if (!_puedeRetirar && d.Asignaciones.Any(a => !a.Rechazada))
+                {
+                    <div class="ct-nota" role="note" id="@IdMotivoRetirar" data-sin-autoridad-retirar>
+                        <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@(_autoridadNoComprobada ? Textos["RaAutoridadNoComprobada"].Value : SoloAdministrador(d))</span>
+                    </div>
+                }
+
+                <section class="ct-lista" aria-label="@Textos["AcSeccionAsignados"]">
+                    @if (sinAsignaciones)
+                    {
+                        @if (asignarEnVacio)
+                        {
+                            <EstadoVacio NombreIcono="trabajadores" Titulo="@Textos["AcSinAsignaciones"]" Descripcion="@Textos["AcAyudaAsignar"]">
+                                <Accion>@botonAsignar</Accion>
+                            </EstadoVacio>
+                        }
+                        else
+                        {
+                            <EstadoVacio NombreIcono="trabajadores" Titulo="@Textos["AcSinAsignaciones"]" />
+                        }
+                    }
+                    else
+                    {
+                        <table class="tabla-datos ct-tabla">
+                            <thead>
+                                <tr>
+                                    <th scope="col">@Textos["AcColTrabajador"]</th>
+                                    <th scope="col">@Textos["AcColDocumento"]</th>
+                                    <th scope="col">@Textos["AcColEmpresa"]</th>
+                                    <th scope="col">@Textos["AcColAsignacion"]</th>
+                                    <th scope="col">@Textos["McColAcciones"]</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var a in d.Asignaciones)
+                                {
+                                    <tr @key="a.AsignacionId" data-asignacion="@a.AsignacionId">
+                                        <td class="ct-principal">@a.Trabajador
+                                            @if (!string.IsNullOrWhiteSpace(a.Puesto))
+                                            {
+                                                <span class="ct-secundaria">@a.Puesto</span>
+                                            }
+                                        </td>
+                                        <td class="ct-cifras" data-etiqueta="@Textos["AcColDocumento"]">@Documento(a)</td>
+                                        <td data-empresa data-etiqueta="@Textos["AcColEmpresa"]">@a.Empresa</td>
+                                        <td data-etiqueta="@Textos["AcColAsignacion"]">
+                                            @if (a.Rechazada)
+                                            {
+                                                <Badge Tono="TonoBadge.Peligro">@Textos["RaRechazada"]</Badge>
+                                                @if (a.RechazadaEl is { } rechazadaEl)
+                                                {
+                                                    <span class="ct-secundaria">@Textos["RaRechazadaEl", PresentacionTenantTec.Fecha(rechazadaEl)]</span>
+                                                }
+                                            }
+                                            else if (a.Confirmada)
+                                            {
+                                                <span class="ct-secundaria">@Textos["AcAsignado"]</span>
+                                            }
+                                            else
+                                            {
+                                                <Badge Tono="TonoBadge.Neutro">@Textos["AcPendienteConfirmar"]</Badge>
+                                            }
+                                        </td>
+                                        <td class="ct-acciones">
+                                            @if (a.Rechazada)
+                                            {
+                                                @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar. *@
+                                                if (!_cargando && AsignarDisponible(d))
+                                                {
+                                                    <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-retirar"
+                                                       Deshabilitado="@(_cargando || !_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
+                                                       aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
+                                                       OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </section>
+            </div>
+            @* Mantener el plan montado conserva la selección y evita releerlo al alternar las pestañas. *@
+            <div hidden="@(_seccion == Trabajadores)">
+                @if (!_cargando)
+                {
+                    var claves = new ClavesDeHermanos();
+                    <PlanDocumentalContratoTec @key="claves.De((_generacion, d))" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId"
+                                               Documentos="d.Asignaciones.ToDictionary(a => a.AsignacionId, Documento)" />
+                }
+            </div>
+        </Pestanas>
 
         @if (d.PuedeAsignar)
         {
@@ -177,6 +208,14 @@
     private const string RutaLista = "/inbound/mis-contratos-acceso";
 
     [Parameter] public Guid ContratoAccesoId { get; set; }
+
+    private const string Trabajadores = "trabajadores";
+    private string _seccion = Trabajadores;
+    private IReadOnlyList<PestanaDefinicion> Secciones =>
+    [
+        new(Trabajadores, Textos["AcPestanaTrabajadores"]),
+        new("requisitos", Textos["AcPestanaRequisitos"]),
+    ];
 
     private DetalleContratoTec? _detalle;
     private bool _cargando = true;
@@ -468,7 +507,7 @@
             RespuestaRetiradaTec? respuesta = null;
             try
             {
-                respuesta = await Asignaciones.RetirarAsync(actualFila.AsignacionId);
+                respuesta = await Asignaciones.RetirarAsync(fila);
             }
             catch (Exception excepcion)
             {
@@ -520,6 +559,9 @@
                         ? Textos["RaExitoConfirmada", fila.Trabajador, detalle.Cliente]
                         : Textos["RaExitoPendiente", fila.Trabajador],
                     TonoToast.Exito);
+                break;
+            case ResultadoRetiradaTec.EstadoCambiado:
+                Mostrar(Textos["RaConflictoRetirada"], TonoToast.Info);
                 break;
             case ResultadoRetiradaTec.YaRetirada:
                 Mostrar(Textos["RaYaRetirada"], TonoToast.Info);

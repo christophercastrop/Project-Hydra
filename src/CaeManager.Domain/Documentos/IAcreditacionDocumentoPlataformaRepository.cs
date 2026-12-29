@@ -2,6 +2,9 @@ namespace CaeManager.Domain.Documentos;
 
 public interface IAcreditacionDocumentoPlataformaRepository
 {
+    /// <summary>Serializa las anotaciones de envío de una versión sustituida hasta confirmar la transacción.</summary>
+    Task BloquearEnvioDeVersionSustituidaAsync(Guid tenantId, Guid acreditacionId, CancellationToken cancellationToken);
+
     Task<AcreditacionDocumentoPlataforma?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -27,12 +30,6 @@ public interface IAcreditacionDocumentoPlataformaRepository
     /// con los valores releídos de la base.
     /// </summary>
     Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerVigentesPorCanalActualizadasAsync(Guid canalGestionDocumentalId, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// El próximo guardado comprueba que nadie ha cambiado esta acreditación desde que se leyó, aunque de ella no cambie
-    /// nada. Si otra persona la cambió, el guardado entero falla por concurrencia.
-    /// </summary>
-    void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion);
 
     /// <summary>
     /// Las acreditaciones del Documento agregadas en esta unidad de trabajo y todavía sin guardar: las que el acto en

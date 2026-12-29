@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,22 @@ public class PlantillaRequisitosRepository(CaeManagerDbContext dbContext) : IPla
         if (plantilla is not null)
             await dbContext.RecargarColeccionAsync(plantilla, p => p.Requisitos, cancellationToken);
         return plantilla;
+    }
+
+    public async Task<bool> HayContratosAbiertosAsync(PlantillaRequisitos plantilla, DateOnly hoy, CancellationToken cancellationToken)
+    {
+        // La retirada no inserta revalidaciones. Solo comparte el bloqueo del orden de alta.
+        _ = await RevalidacionInboundRepository.BloquearOrdenAltaAsync(dbContext, plantilla.TenantId, cancellationToken);
+        if (plantilla.Tipo is TipoPlantillaRequisitos.PorActividad or TipoPlantillaRequisitos.PorRiesgo)
+        {
+            // Una Actividad o un riesgo pueden estar a punto de vincularse a cualquier contrato abierto.
+            // Esperar al FOR SHARE de esos cambios antes de consultar los vínculos en otra sentencia.
+            var ids = await ContratosDePlantilla.AbiertosDelTenant(dbContext, hoy).Select(c => c.Id).ToArrayAsync(cancellationToken);
+            if (ids.Length > 0 && !await RevalidacionInboundRepository.BloquearContratosAsync(
+                    dbContext, plantilla.TenantId, ids, cancellationToken))
+                return true;
+        }
+        return await ContratosDePlantilla.Abiertos(dbContext, plantilla, hoy).AnyAsync(cancellationToken);
     }
 
     public Task<bool> ExisteActivaAsync(TipoPlantillaRequisitos tipo, Guid referenciaId, CancellationToken cancellationToken = default)

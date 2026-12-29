@@ -1,3 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
+using CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
 using CaeManager.Application.Documentos.Commands.MarcarAcreditacionNoRequerida;
@@ -544,6 +548,42 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
             fila.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir, "la acreditación del historial no cambia");
             (await _propietario.Documentos.AsNoTracking().SingleAsync(d => d.Id == _propio.Documento)).SustituidoEnUtc
                 .Should().NotBeNull("control: la renovación de la otra sesión sí se confirmó");
+        }
+    }
+
+    [Fact]
+    public async Task Una_renovacion_confirmada_tras_la_guarda_de_una_anotacion_deshace_lo_ya_guardado()
+    {
+        await NacerComoPropietarioAsync(_tenantSesion, _propio.Documento);
+        Guid vista;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+            vista = (await _propietario.AcreditacionesDocumentoPlataforma.AsNoTracking().SingleAsync(a => a.Id == _propio.Acreditacion)).Version;
+
+        await using var runtime = CrearRuntime();
+        var documentos = new OtraSesionAlBloquearElDocumento(new DocumentoRepository(runtime), antes: async () =>
+        {
+            await using var renovacion = CrearRuntime();
+            await RenovacionConArchivoAsync(renovacion, await renovacion.Documentos.SingleAsync(d => d.Id == _propio.Documento), _propio.Canal);
+        });
+        var acreditaciones = new AcreditacionDocumentoPlataformaRepository(runtime);
+        var handler = new MarcarAcreditacionSubidaCommandHandler(
+            acreditaciones, documentos, Alcance(runtime), runtime, runtime, runtime);
+        var comprobacion = new HistorialDeAcreditacionBehavior<MarcarAcreditacionSubidaCommand, Result>(new ServiceCollection()
+            .AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(runtime))
+            .AddSingleton<IAcreditacionDocumentoPlataformaRepository>(acreditaciones)
+            .AddSingleton<IDocumentoRepository>(documentos)
+            .BuildServiceProvider());
+        var orden = new MarcarAcreditacionSubidaCommand(_propio.Acreditacion, vista);
+
+        var resultado = await comprobacion.Handle(orden, ct => handler.Handle(orden, ct), CancellationToken.None);
+
+        documentos.Bloqueos.Should().Be(1, "control del instrumento: la renovación se confirmó tras la guarda, antes del bloqueo");
+        resultado.Error.Codigo.Should().Be("Documento.EnHistorial");
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            var fila = await _propietario.AcreditacionesDocumentoPlataforma.AsNoTracking().SingleAsync(a => a.Id == _propio.Acreditacion);
+            fila.Version.Should().Be(vista, "lo guardado se deshizo con la transacción");
+            fila.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
         }
     }
 

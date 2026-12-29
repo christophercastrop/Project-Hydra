@@ -127,11 +127,19 @@ public partial class ContratoAccesoDetalle
     private bool PuedeInvitar => PuedeVincular && _puedeEscribir && InvitacionAltaUi.PuedeEnviar(_invitacion);
 
     private string BotonInvitacion => Textos[InvitacionAltaUi.ClaveBoton(_invitacion)];
-    private bool FaltaContacto => PuedeVincular && InvitacionAltaUi.FaltaContacto(_invitacion);
+    private string? MotivoSinInvitacion =>
+        PuedeVincular && InvitacionAltaUi.ClaveMotivo(_invitacion) is { } clave ? Textos[clave].Value : null;
     private bool MostrarInvitacion => _puedeEscribir
-        && (_avisoInvitacion is not null || PuedeInvitar || FaltaContacto || EstadoInvitacion is not null);
+        && (_avisoInvitacion is not null || PuedeInvitar || MotivoSinInvitacion is not null || EstadoInvitacion is not null);
 
     private string? EstadoInvitacion => InvitacionAltaUi.ClaveEstado(_invitacion, PuedeInvitar) is { } clave ? Textos[clave].Value : null;
+
+    // El diálogo de vincular solo tiene un hueco para lo que se sabe de la invitación.
+    private string? EstadoYMotivoInvitacion => (EstadoInvitacion, MotivoSinInvitacion) switch
+    {
+        ({ } estado, { } motivo) => $"{estado} {motivo}",
+        var (estado, motivo) => estado ?? motivo,
+    };
 
     private bool PuedeRenovar => _fila is { } f && ContratoAccesoUi.PuedeRenovar(f.Contrato);
 

@@ -13,7 +13,7 @@ public sealed record TextosCarnePdf(
 /// <summary>Los textos propios de las dos caras de la tarjeta y la indicación para recortarla.</summary>
 public sealed record TextosTarjetaCarne(
     string Nombre, string AccesoHasta, string CentrosYFin, Func<int, string> VariosCentros,
-    string EmpresaContratista, string LlevaDocumento, string Pie, string Recortar);
+    string EmpresaEmpleadora, string LlevaDocumento, string Pie, string Recortar);
 
 /// <summary>
 /// El nombre de la persona no cabe entero en la tarjeta. Es una protección: con la longitud que admite el dominio siempre cabe. Antes

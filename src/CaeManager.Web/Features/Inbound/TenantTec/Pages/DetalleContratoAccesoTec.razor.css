@@ -27,12 +27,6 @@
     font: var(--font-caption);
 }
 
-.ct-metricas {
-    display: flex;
-    gap: var(--space-4);
-    margin: var(--space-4) 0;
-}
-
 .ct-lista {
     display: flex;
     flex-direction: column;
@@ -56,6 +50,8 @@
 }
 
 .ct-pie {
+    align-items: center;
+    gap: var(--space-2);
     display: flex;
     justify-content: flex-end;
     color: var(--color-text-muted);
@@ -94,4 +90,41 @@
     background-color: transparent;
     transform: none;
     text-decoration: underline;
+}
+
+@media (max-width: 767px) {
+    .ct-tabla thead {
+        position: absolute;
+        clip-path: inset(50%);
+        overflow: hidden;
+        width: 0;
+        height: 0;
+    }
+
+    .ct-tabla tbody {
+        display: block;
+    }
+
+    .ct-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+        padding: var(--space-3);
+        border-bottom: var(--border-default);
+    }
+
+    .ct-tabla tbody td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .ct-tabla tbody td[data-etiqueta]::before {
+        content: attr(data-etiqueta);
+        display: block;
+        font: var(--font-caption);
+        color: var(--color-text-muted);
+    }
 }

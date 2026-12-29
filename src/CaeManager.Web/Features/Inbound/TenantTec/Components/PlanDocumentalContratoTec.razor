@@ -1,3 +1,4 @@
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using System.Globalization
 @using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
 @using CaeManager.Application.Inbound.FormulariosCentro
@@ -75,28 +76,46 @@
                 }
                 else
                 {
-                    <ul>
-                        @foreach (var tarea in sujeto.Requerimientos)
-                        {
-                            <li @key="tarea.RequerimientoId">
-                                <a href="@($"/inbound/requerimientos?detalle={tarea.RequerimientoId}")">@tarea.TipoDocumento</a>
-                                <Badge Tono="TonoBadge.Neutro">@TextoTarea(tarea.Tarea)</Badge>
-                                @foreach (var opcion in tarea.Formularios.Where(o => !o.Colectivo))
+                    var hayAcciones = sujeto.Requerimientos.Any(t => t.Formularios.Any(o => o is { Colectivo: false }));
+                    <table class="tabla-datos plan-tabla" aria-label="@Etiqueta(sujeto)">
+                        <thead>
+                            <tr>
+                                <th scope="col">@Textos["ReqColDocumento"]</th>
+                                <th scope="col">@Textos["ReqColEstado"]</th>
+                                @if (hayAcciones)
                                 {
-                                    var texto = Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "PlanDescargarIndividual" : "PlanDescargar", Idioma(opcion)].Value;
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@($"{texto}: {tarea.TipoDocumento}, {Etiqueta(sujeto)}")"
-                                           Deshabilitado="_descargando" Cargando="@(_descargando && _tareaAviso == tarea && _opcionAviso == opcion)"
-                                           OnClick="() => DescargarIndividualAsync(sujeto, tarea, opcion)">
-                                        @texto
-                                    </Boton>
+                                    <th scope="col">@Textos["McColAcciones"]</th>
                                 }
-                                @if (_tareaAviso == tarea && _aviso is not null)
-                                {
-                                    <span class="aviso" role="status">@_aviso</span>
-                                }
-                            </li>
-                        }
-                    </ul>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var tarea in sujeto.Requerimientos)
+                            {
+                                <tr @key="tarea.RequerimientoId">
+                                    <td><a href="@($"/inbound/requerimientos?detalle={tarea.RequerimientoId}")">@tarea.TipoDocumento</a></td>
+                                    <td><Badge Tono="PresentacionTenantTec.TonoEstado(EstadoDe(tarea.Tarea))">@TextoTarea(tarea.Tarea)</Badge></td>
+                                    @if (hayAcciones)
+                                    {
+                                        <td>
+                                            @foreach (var opcion in tarea.Formularios.Where(o => !o.Colectivo))
+                                            {
+                                                var texto = Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "PlanDescargarIndividual" : "PlanDescargar", Idioma(opcion)].Value;
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@($"{texto}: {tarea.TipoDocumento}, {Etiqueta(sujeto)}")"
+                                                       Deshabilitado="_descargando" Cargando="@(_descargando && _tareaAviso == tarea && _opcionAviso == opcion)"
+                                                       OnClick="() => DescargarIndividualAsync(sujeto, tarea, opcion)">
+                                                    @texto
+                                                </Boton>
+                                            }
+                                            @if (_tareaAviso == tarea && _aviso is not null)
+                                            {
+                                                <span class="aviso" role="status">@_aviso</span>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 }
             </article>
         }
@@ -160,6 +179,17 @@
             _cargando = false;
         }
     }
+
+    // La tarea expresa lo que se debe hacer. Solo se traduce para elegir el tono visual.
+    private static EstadoRequerimientoTec EstadoDe(TareaDocumentalTec tarea) => tarea switch
+    {
+        TareaDocumentalTec.Validado => EstadoRequerimientoTec.Validado,
+        TareaDocumentalTec.PendienteDeValidar => EstadoRequerimientoTec.PendienteDeValidar,
+        TareaDocumentalTec.GuardadoSinEntrega => EstadoRequerimientoTec.Guardado,
+        TareaDocumentalTec.Corregir => EstadoRequerimientoTec.Rechazado,
+        TareaDocumentalTec.Completar => EstadoRequerimientoTec.Incompleto,
+        _ => EstadoRequerimientoTec.PendienteDeSubir,
+    };
 
     private string TextoTarea(TareaDocumentalTec tarea) => Textos[tarea switch
     {

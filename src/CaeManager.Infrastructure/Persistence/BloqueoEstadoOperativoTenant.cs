@@ -14,7 +14,15 @@ public class BloqueoEstadoOperativoTenant(CaeManagerDbContext dbContext) : IBloq
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException("El candado del estado operativo del Tenant exige una transacción en curso.");
 
-        var clave = Espacio + tenantId;
+        return CandadoTransaccionalDeTenant.TomarAsync(dbContext, Espacio + tenantId, cancellationToken);
+    }
+}
+
+/// <summary>Los bloqueos conservan espacios de claves distintos y duran hasta el cierre de la transacción.</summary>
+internal static class CandadoTransaccionalDeTenant
+{
+    internal static Task TomarAsync(CaeManagerDbContext dbContext, string clave, CancellationToken cancellationToken)
+    {
         return dbContext.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
     }

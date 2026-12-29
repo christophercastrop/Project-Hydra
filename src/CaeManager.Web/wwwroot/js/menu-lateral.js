@@ -51,7 +51,13 @@ function leerEstados() {
     return (datos && typeof datos === 'object' && !Array.isArray(datos)) ? datos : {};
 }
 
+// enFichaValidacion se define en menu-lateral-inicio.js. Al pasar de documento se conserva la elección
+// temporal. Al salir de la ficha se vuelve a leer la preferencia del menú general.
+let compactoFicha = true;
+
 function esCompacto() {
+    if (enFichaValidacion()) return compactoFicha;
+    compactoFicha = true;
     try {
         return localStorage.getItem(CLAVE_COMPACTO) === '1';
     } catch {
@@ -155,11 +161,24 @@ function vaciarBusqueda() {
     aplicarGrupos();
 }
 
+// En móvil Configuración es una tira horizontal. Desplazar solo la tira, sin mover la página ni el foco.
+function mostrarApartadoActivo() {
+    const panel = document.querySelector('.panel-configuracion');
+    if (!panel || panel.scrollWidth <= panel.clientWidth) return;
+    const activo = panel.querySelector('[aria-current="page"]');
+    if (!activo) return;
+    const entrada = activo.getBoundingClientRect();
+    const visible = panel.getBoundingClientRect();
+    if (entrada.left < visible.left) panel.scrollLeft += entrada.left - visible.left;
+    else if (entrada.right > visible.right) panel.scrollLeft += entrada.right - visible.right;
+}
+
 function refrescarTodo() {
     aplicarCompacto();
     menus().forEach(aplicarFiltro);
     aplicarGrupos();
     actualizarTooltips();
+    mostrarApartadoActivo();
 }
 
 // capture:true -- el evento "toggle" de <details> no burbujea en todos los
@@ -188,7 +207,8 @@ document.addEventListener('click', function (evento) {
 
     const compactar = evento.target.closest?.('[data-menu-compactar]');
     if (compactar) {
-        guardar(CLAVE_COMPACTO, esCompacto() ? '0' : '1');
+        if (enFichaValidacion()) compactoFicha = !compactoFicha;
+        else guardar(CLAVE_COMPACTO, esCompacto() ? '0' : '1');
         // El campo de búsqueda desaparece en modo compacto: no puede quedar un filtro invisible activo.
         vaciarBusqueda();
         aplicarCompacto();
@@ -237,11 +257,17 @@ document.addEventListener('keydown', function (evento) {
 });
 
 window.addEventListener('resize', actualizarTooltips);
+window.addEventListener('resize', mostrarApartadoActivo);
 
 // El menú del cajón móvil nace dentro de un circuito interactivo: ningún evento de navegación
 // avisa de que acaba de aparecer, así que se vigila su alta en el DOM.
 let pendiente = 0;
 new MutationObserver(function (cambios) {
+    // El panel interactivo puede aparecer después de la navegación o cambiar de apartado sin recrearse.
+    if (cambios.some(c => c.target.closest?.('.panel-configuracion') ||
+        [...c.addedNodes].some(n => n.matches?.('.panel-configuracion') || n.querySelector?.('.panel-configuracion')))) {
+        mostrarApartadoActivo();
+    }
     const nuevo = cambios.some(c => [...c.addedNodes].some(n =>
         n.nodeType === 1 && (n.matches('.nav-principal') || n.querySelector('.nav-principal'))));
     // El contador interactivo puede aparecer, cambiar de cifra o desaparecer sin navegación.
@@ -253,7 +279,7 @@ new MutationObserver(function (cambios) {
         pendiente = 0;
         refrescarTodo();
     });
-}).observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-label'] });
+}).observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-label', 'aria-current'] });
 
 refrescarTodo();
 

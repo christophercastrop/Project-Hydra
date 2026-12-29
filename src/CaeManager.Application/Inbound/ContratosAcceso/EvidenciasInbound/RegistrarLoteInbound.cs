@@ -47,6 +47,7 @@ public partial class RegistrarVeredictoInboundCommandHandler
         if (preparados.Values.Any(p => p.Archivo != comun.Archivo || p.Documento != comun.Documento))
             return denegado;
 
+        var sello = await currentUser.ObtenerHuellaSelloDeLaSesionAsync();
         return await serializacionFechas.EjecutarAsync<Result<Guid>>(apertura.ContratoId, apertura.DocumentoId,
             comun.Archivo.ArchivoUrl, ComprobarCarteraAsync, async (listado, bloqueado, dentro) =>
             {
@@ -110,18 +111,19 @@ public partial class RegistrarVeredictoInboundCommandHandler
                 }
 
                 var ahora = reloj.GetUtcNow().UtcDateTime;
-                var ids = new List<Guid>();
+                var filas = new List<VeredictoInbound>();
                 foreach (var elemento in elementos)
                 {
                     var objeto = new VeredictoInbound.Objeto(elemento.ContratoAccesoId, comun.TenantOrigen,
                         apertura.DocumentoId, apertura.Huella, request.TipoDocumentoId, bloqueado.FechaEmision, bloqueado.FechaVencimiento);
-                    var fila = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Lote, apertura.UsuarioId, ahora);
+                    var fila = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Lote, apertura.UsuarioId, ahora, selloAutorSha256: sello);
                     await veredictos.AgregarAsync(fila, dentro);
-                    ids.Add(fila.Id);
+                    filas.Add(fila);
                 }
-                var comprobante = proteccion.Proteger(new ConjuntoVeredictosInbound(apertura.UsuarioId, elementos[0].TenantTceId, ids.ToArray()));
+                var comprobante = proteccion.Proteger(new ConjuntoVeredictosInbound(
+                    apertura.UsuarioId, elementos[0].TenantTceId, filas.Select(f => f.Id).ToArray()));
                 await unitOfWork.SaveChangesAsync(dentro);
-                return new ResultadoLoteInbound(ids[0], comprobante);
+                return new ResultadoLoteInbound(filas[0].Id, comprobante, filas[0].EfectivoDesdeUtc);
             }, ct);
 
         async Task<Result<Guid>?> ComprobarCarteraAsync(CancellationToken token)
@@ -131,7 +133,8 @@ public partial class RegistrarVeredictoInboundCommandHandler
                 if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, token)
                     || await currentUser.ObtenerUsuarioActualIdAsync() != apertura.UsuarioId
                     || await GuardaD12.HayImpersonacionAsync(actorAuditoria)
-                    || !await LecturaInboundAutoridad.PuedeLeerAsync(id, contratosContext, alcanceDatos, currentUser, token))
+                    || !await LecturaInboundAutoridad.PuedeLeerAsync(id, contratosContext, alcanceDatos, currentUser, token)
+                    || !await RecepcionDelCentro.AbiertaAsync(id, contratosContext, token))
                     return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
             }
             return null;

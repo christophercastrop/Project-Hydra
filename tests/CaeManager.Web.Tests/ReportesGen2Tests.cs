@@ -250,6 +250,81 @@ public class ReportesGen2Tests : BunitContext
 
     // ---------------------------------------------------------------- generar
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Si_falla_un_selector_no_se_genera_ni_descarga_un_informe_mas_amplio(
+        bool fallaCliente, bool asignaciones)
+    {
+        var escenario = new Escenario();
+        escenario.Interceptar = q => (fallaCliente ? q is ObtenerClientesParaSelectorQuery : q is ObtenerCentrosParaSelectorQuery)
+            ? Task.FromException<object?>(new InvalidOperationException()) : null;
+        var (cut, mediador) = Renderizar(escenario, $"reportes?clienteId={ClienteA}&centroId={CentroA1}");
+        if (asignaciones) await ElegirInforme(cut, "Asignaciones activas");
+
+        await Generar(cut);
+        mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Should().BeEmpty();
+        mediador.Enviados.OfType<GenerarInformeAsignacionesQuery>().Should().BeEmpty();
+        mediador.Enviados.OfType<RegistrarHistorialInformeCommand>().Should().BeEmpty();
+        Descargas(cut).Should().BeEmpty();
+        Navegacion.Uri.Should().Contain($"centroId={CentroA1}");
+
+        escenario.Interceptar = _ => null;
+        await cut.Find("[role=alert] .estado-vacio-accion button").ClickAsync(new MouseEventArgs());
+
+        if (asignaciones)
+            mediador.Enviados.OfType<GenerarInformeAsignacionesQuery>().Should().ContainSingle()
+                .Which.Should().Be(new GenerarInformeAsignacionesQuery(ClienteA, CentroA1));
+        else
+            mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Should().ContainSingle()
+                .Which.Should().Be(new GenerarInformeVigenciaQuery(ClienteA, CentroA1, true));
+        Descargas(cut).Should().HaveCount(2).And.OnlyContain(url =>
+            url.Contains($"clienteId={ClienteA}") && url.Contains($"centroId={CentroA1}"));
+    }
+
+    [Fact]
+    public async Task Otro_enlace_en_la_misma_pagina_retira_las_descargas_anteriores_hasta_validar_el_Centro()
+    {
+        var escenario = new Escenario();
+        var (cut, mediador) = Renderizar(escenario);
+        await Generar(cut);
+        Descargas(cut).Should().HaveCount(2);
+
+        escenario.Interceptar = q => q is ObtenerCentrosParaSelectorQuery
+            ? Task.FromException<object?>(new InvalidOperationException()) : null;
+        await cut.InvokeAsync(() => Navegacion.NavigateTo($"reportes?clienteId={ClienteA}&centroId={CentroA1}"));
+        cut.WaitForAssertion(() => Descargas(cut).Should().BeEmpty());
+        await Generar(cut);
+        mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Should().ContainSingle();
+        mediador.Enviados.OfType<RegistrarHistorialInformeCommand>().Should().ContainSingle();
+
+        escenario.Interceptar = _ => null;
+        await Generar(cut);
+        mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Last().Should()
+            .Be(new GenerarInformeVigenciaQuery(ClienteA, CentroA1, true));
+        Descargas(cut).Should().HaveCount(2).And.OnlyContain(url =>
+            url.Contains($"clienteId={ClienteA}") && url.Contains($"centroId={CentroA1}"));
+    }
+
+    [Fact]
+    public async Task Generar_mientras_se_valida_el_Centro_del_enlace_no_pide_todos_los_Centros()
+    {
+        var centros = new TaskCompletionSource<object?>();
+        var escenario = new Escenario { Interceptar = q => q is ObtenerCentrosParaSelectorQuery ? centros.Task : null };
+        var (cut, mediador) = Renderizar(escenario, $"reportes?clienteId={ClienteA}&centroId={CentroA1}");
+
+        await Generar(cut);
+        mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Should().BeEmpty();
+        Descargas(cut).Should().BeEmpty();
+
+        await cut.InvokeAsync(() => centros.SetResult(escenario.Centros[ClienteA].ToList()));
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerHistorialInformesQuery>().Should().ContainSingle());
+        await Generar(cut);
+        mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Should().ContainSingle()
+            .Which.CentroId.Should().Be(CentroA1);
+    }
+
     [Fact]
     public async Task Generar_vigencia_envia_el_cliente_y_el_centro_del_enlace_y_pinta_lo_que_devuelve()
     {

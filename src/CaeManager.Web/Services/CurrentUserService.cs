@@ -8,6 +8,8 @@ using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Services;
 
@@ -37,6 +39,16 @@ public class CurrentUserService(
         var valorClaim = usuario.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
         return Guid.TryParse(valorClaim, out var usuarioId) ? usuarioId : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> ObtenerHuellaSelloDeLaSesionAsync()
+    {
+        var claim = serviceProvider.GetService<IOptions<IdentityOptions>>()?.Value.ClaimsIdentity.SecurityStampClaimType
+            ?? new ClaimsIdentityOptions().SecurityStampClaimType;
+        return (await ObtenerUsuarioAsync())?.FindFirst(claim)?.Value is { Length: > 0 } sello
+            ? HuellaSelloSeguridad.De(sello)
+            : null;
     }
 
     /// <summary>

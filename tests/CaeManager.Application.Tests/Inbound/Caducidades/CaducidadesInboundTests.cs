@@ -623,9 +623,14 @@ public class CaducidadesInboundTests
         (await Emitir()).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0));
     }
 
-    [Fact]
-    public async Task El_suscriptor_materializa_el_caducado_y_repetir_el_mismo_evento_no_duplica_el_historial()
+    // El historial se consulta a fecha también después de dar de baja el Centro: su contrato sigue activo y se sigue recalculando.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_suscriptor_materializa_el_caducado_y_repetir_el_mismo_evento_no_duplica_el_historial(bool conElCentroDeBaja)
     {
+        if (conElCentroDeBaja)
+            _contratos.CentrosDeBaja.Add(_contrato.CentroId);
         Encender(ModoCadena.Activa);
         Dar(_seguro, venc: Hoy.AddDays(-1));
         await Emitir(Hoy);

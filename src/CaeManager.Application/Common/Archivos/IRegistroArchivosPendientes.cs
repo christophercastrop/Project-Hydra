@@ -10,4 +10,7 @@ public interface IRegistroArchivosPendientes
     /// llegar después de haberse confirmado.
     /// </summary>
     Task ApuntarAsync(Guid tenantId, string clave, CancellationToken cancellationToken);
+
+    /// <summary>Excluye nuevos guardados hasta terminar la transacción. Devuelve si sigue pendiente.</summary>
+    Task<bool> ReservarParaPurgaAsync(Guid tenantId, string clave, CancellationToken cancellationToken);
 }

@@ -261,7 +261,10 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
             return;
         VerTodos(vista);
         await vista.Find(".req-accion button").ClickAsync(new MouseEventArgs());
-        vista.FindAll("[role=dialog]").Should().ContainSingle("pedido a mano sí se abre");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"?gestionar={_datos.Id}");
+        // bUnit no monta el Router que quita el parámetro de la ruta /subir al pasar a la lista con ?gestionar=.
+        vista.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        vista.WaitForAssertion(() => vista.FindAll(".sub-gestion .sub-zona").Should().ContainSingle("pedido a mano sí se abre"));
     }
 
     [Fact]
@@ -276,6 +279,23 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         vista.Render(p => p.Add(x => x.RequerimientoId, Guid.NewGuid()));
         vista.Render(p => p.Add(x => x.RequerimientoId, _datos.Id));
         vista.FindAll("[role=dialog]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Volver_de_Gestionar_tras_cambiar_de_Tenant_propietario_retira_la_lista_antes_del_refresco()
+    {
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo($"/inbound/requerimientos?gestionar={_datos.Id}");
+        _datos.Estado = EstadoRequerimientoTec.PendienteDeSubir;
+        var vista = Render<Requerimientos>();
+        vista.Find(".req-barra-gestion").TextContent.Should().Contain("Inicial");
+
+        _datos.TenantId = Guid.NewGuid();
+        await vista.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos"));
+
+        vista.WaitForAssertion(() => vista.FindAll("[data-listado-refrescable=retirado]").Should().ContainSingle());
+        vista.FindAll(".req-barra-gestion, .sub-gestion, tbody, [role=dialog]").Should().BeEmpty();
+        vista.Find(".contenedor-pagina").TextContent.Should().NotContain("Inicial");
     }
 
     [Fact]
@@ -669,6 +689,38 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.Centro = "Nueva nave";
         await Minuto(vista);
         vista.Find("tbody").TextContent.Should().Contain("Nueva nave");
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_importar_tras_cambiar_de_Tenant_retira_el_carne_y_no_anuncia_el_nombre_anterior()
+    {
+        _pagina.ImportacionPdf = new TaskCompletionSource<IJSObjectReference>();
+        var vista = Render<Credenciales>();
+        var clic = vista.Find("tbody button").ClickAsync(new MouseEventArgs());
+        await _pagina.ImportandoPdf.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _datos.TenantId = Guid.NewGuid();
+        _pagina.ImportacionPdf.SetException(new JSException("Falló la importación"));
+        await clic;
+
+        vista.Find("[data-listado-refrescable=retirado]");
+        vista.FindAll("tbody, [role=alert]").Should().BeEmpty();
+        vista.Find(".contenedor-pagina").TextContent.Should().NotContain("Inicial");
+        _pagina.Descargas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Al_cambiar_los_carnes_el_error_de_descarga_no_conserva_el_nombre_anterior()
+    {
+        var vista = Render<Credenciales>();
+        _datos.Fallar = true;
+        await vista.Find("tbody button").ClickAsync(new MouseEventArgs());
+        vista.Find("[role=alert]").TextContent.Should().Contain("Inicial");
+
+        _datos.Fallar = false;
+        _datos.Nombre = "Actualizado";
+        await Minuto(vista);
+        vista.Find("tbody").TextContent.Should().Contain("Actualizado");
+        vista.Find(".contenedor-pagina").TextContent.Should().NotContain("Inicial");
     }
 
     [Fact]

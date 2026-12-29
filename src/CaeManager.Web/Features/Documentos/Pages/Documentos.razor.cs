@@ -1788,10 +1788,12 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     /// Qué Documentos de la selección se pueden reclamar desde el listado: los de Trabajador vencidos (con tolerancia incluida) o por
     /// vencer (Urgente y Próximo, que se rotulan igual). El estado ya llega derivado del día de negocio (<c>DiaDeNegocio</c>) en la fila,
     /// igual que en el resto del listado. Los de Empresa, Vehículo y los vigentes, sin confirmar o sin caducidad no entran: la
-    /// reclamación solo agrupa Documentos de Trabajador por Cliente.
+    /// reclamación solo agrupa Documentos de Trabajador por Cliente. Tampoco uno específico, que se hizo para un Tenant TCE.
+    /// Pública solo para poder probarla directamente.
     /// </summary>
-    internal static bool EsReclamableEnLote(DocumentoListaDto documento) =>
+    public static bool EsReclamableEnLote(DocumentoListaDto documento) =>
         documento.Ambito == AmbitoAplicacion.Trabajador
+        && !documento.EsEspecifico
         && (EstadoDocumentoUi.HaVencido(documento.Estado) || documento.Estado is EstadoDocumento.Urgente or EstadoDocumento.Proximo);
 
     private List<Guid> IdsReclamablesSeleccionados() =>

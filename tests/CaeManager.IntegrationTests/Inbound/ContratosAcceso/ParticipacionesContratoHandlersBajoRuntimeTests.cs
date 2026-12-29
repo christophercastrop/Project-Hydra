@@ -70,10 +70,10 @@ public partial class ContratosAccesoBajoRuntimeTests
         using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var cambio = anular
             ? new AnularParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
-                  new TransaccionDeComando(db), alcance)
+                  new TransaccionDeComando(db), alcance, db)
                 .Handle(new(contrato.Id, id, contrato.Version), plazo.Token)
             : new RetirarParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
-                  new TransaccionDeComando(db), alcance)
+                  new TransaccionDeComando(db), alcance, db)
                 .Handle(new(contrato.Id, id, hoy, contrato.Version), plazo.Token);
         Result resultado;
         try
@@ -194,11 +194,11 @@ public partial class ContratosAccesoBajoRuntimeTests
             ? await EscrituraConFechaContrato.EjecutarAsync(db,
                 new AnularParticipacionContratoAccesoCommand(_contratoVigente, id, version),
                 new AnularParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso,
-                    new TransaccionDeComando(db), ambito))
+                    new TransaccionDeComando(db), ambito, db))
             : await EscrituraConFechaContrato.EjecutarAsync(db,
                 new RetirarParticipacionContratoAccesoCommand(_contratoVigente, id, ayer, version),
                 new RetirarParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso,
-                    new TransaccionDeComando(db), ambito));
+                    new TransaccionDeComando(db), ambito, db));
 
         rechazo.Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation
             && e.ConstraintName == "TR_ParticipacionesContratoAcceso_SalidaIrreversible");
@@ -233,7 +233,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         var cartera = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
         var handler = new RetirarParticipacionContratoAccesoCommandHandler(repositorio,
             cartera, db, usuario, tenant,
-            TimeProvider.System, new AutorizacionInbound(usuario), new TransaccionDeComando(db), cartera);
+            TimeProvider.System, new AutorizacionInbound(usuario), new TransaccionDeComando(db), cartera, db);
         var avisos = db.EventosBandejaSalida.AsNoTracking().Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable);
         (await avisos.AnyAsync()).Should().BeFalse();
         db.ChangeTracker.Clear();
@@ -341,10 +341,10 @@ public partial class ContratosAccesoBajoRuntimeTests
                 var repositorio = new ContratoAccesoRepository(db);
                 return anular
                     ? await new AnularParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
-                                new TransaccionDeComando(db), alcance)
+                                new TransaccionDeComando(db), alcance, db)
                         .Handle(new(_contratoVigente, id, activa.Version), CancellationToken.None)
                     : await new RetirarParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
-                                new TransaccionDeComando(db), alcance)
+                                new TransaccionDeComando(db), alcance, db)
                         .Handle(new(_contratoVigente, id, hoy, activa.Version), CancellationToken.None);
             }
         }

@@ -63,19 +63,29 @@
                       HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros">
             <Pastillas>
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Requerimiento"]" Opciones="OpcionesRequerimiento" Valor="@_req" ValorChanged="v => Cambiar(() => _req = v)" />
-                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Entidad"]" TextoTodos="@TextosValidacion["Todas"]" Opciones="OpcionesEntidad" Valor="@_entidad" ValorChanged="v => Cambiar(() => _entidad = v)" />
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["EmpresaContratista"]" TextoTodos="@TextosValidacion["Todas"]" Opciones="OpcionesEmpresa" Valor="@_empresa" ValorChanged="v => Cambiar(() => _empresa = v)" />
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Centro"]" Opciones="OpcionesCentro" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" />
-                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["LecturaIa"]" Opciones="OpcionesLectura" Valor="@_lectura" ValorChanged="v => Cambiar(() => _lectura = v)" />
+                <button type="button" class="dpv-mas" aria-expanded="@(_mostrarMasFiltros ? "true" : "false")"
+                        aria-label="@TextoMasFiltros" title="@TextoMasFiltros" @onclick="() => _mostrarMasFiltros = !_mostrarMasFiltros">
+                    <Icono Nombre="@(_mostrarMasFiltros ? "menos" : "mas")" Tamano="TamanoIcono.Pequeno" />
+                    <span>@TextoMasFiltros</span>
+                </button>
+                @if (_mostrarMasFiltros)
+                {
+                    <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Entidad"]" TextoTodos="@TextosValidacion["Todas"]" Opciones="OpcionesEntidad" Valor="@_entidad" ValorChanged="v => Cambiar(() => _entidad = v)" />
+                    <PastillaFiltroBuscable Etiqueta="@TextosValidacion["LecturaIa"]" Opciones="OpcionesLectura" Valor="@_lectura" ValorChanged="v => Cambiar(() => _lectura = v)" />
+                }
             </Pastillas>
             <Estados>
-                <FranjaEstado Opciones="OpcionesTramo" Valor="@(_tramo == "" ? null : _tramo)" ValorChanged="v => Cambiar(() => _tramo = v ?? string.Empty)"
-                              Recuentos="@(_cola!.RecuentosTramo)" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
+                <div class="dpv-tramos">
+                    <FranjaEstado Opciones="OpcionesTramo" Valor="@(_tramo == "" ? null : _tramo)" ValorChanged="v => Cambiar(() => _tramo = v ?? string.Empty)"
+                                  Recuentos="@(_cola!.RecuentosTramo)" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
+                    <div class="dpv-herramientas">
+                        <DesplegableAgrupar Opciones="OpcionesAgrupar" Valor="@ClaveAgrupacion" ValorChanged="CambiarAgrupacion" />
+                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cargando" OnClick="ActualizarAsync">@TextosValidacion["ActualizarLista"]</Boton>
+                    </div>
+                </div>
             </Estados>
-            <Herramientas>
-                <DesplegableAgrupar Opciones="OpcionesAgrupar" Valor="@ClaveAgrupacion" ValorChanged="CambiarAgrupacion" />
-                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cargando" OnClick="ActualizarAsync">@TextosValidacion["ActualizarLista"]</Boton>
-            </Herramientas>
         </BarraFiltros>
 
         @if (_persona is not null)
@@ -112,10 +122,10 @@
                         <tr>
                             <th class="dpv-col-casilla"><span class="dpv-solo-lector">@TextosValidacion["Seleccionar"]</span></th>
                             <th>@TextosValidacion["Titular"]</th>
-                            <th>@TextosValidacion["Entidad"]</th>
-                            <th>@TextosValidacion["EmpresaContratista"]</th>
-                            <th>@TextosValidacion["Centro"]</th>
-                            <th>@TextosValidacion["ColumnaSubido"]</th>
+                            <th class="dpv-entidad">@TextosValidacion["Entidad"]</th>
+                            <th class="dpv-empresa">@TextosValidacion["EmpresaContratista"]</th>
+                            <th class="dpv-centro">@TextosValidacion["Centro"]</th>
+                            <th class="dpv-subido">@TextosValidacion["ColumnaSubido"]</th>
                             <th class="col-estado">@TextosValidacion["LecturaIa"]</th>
                             <th class="dpv-col-vista"><span class="dpv-solo-lector">@TextosValidacion["VistaRapida"]</span></th>
                         </tr>
@@ -139,52 +149,65 @@
                             {
                                 var id = documento.Id;
                                 var motivo = LogicaValidacionInbound.MotivoNoLote(documento, TextosValidacion);
+                                var antiguo = LogicaValidacionInbound.Tramo(documento, _cola!.Ahora) == TramoAntiguedad.MasDeTresDias;
+                                var subido = LogicaValidacionInbound.TextoSubido(documento.SubidoUtc);
+                                if (antiguo)
+                                {
+                                    subido += " · " + TextosValidacion["MasDeTresDiasFila"].Value;
+                                }
                                 <tr class="@ClaseFila(id)" data-documento="@id" @onclick="() => AbrirVistaRapidaAsync(id)">
                                     <td class="dpv-col-casilla" @onclick:stopPropagation="true">
                                         <input type="checkbox" checked="@_marcados.Contains(id)" disabled="@(motivo is not null)"
                                                title="@(motivo ?? TextosValidacion["AnadirAlLote"].Value)" aria-label="@TextosValidacion["SeleccionarTitular", documento.Titular]"
                                                @onchange="e => AlternarMarca(id, (bool)e.Value!)" />
                                     </td>
-                                    <td>
+                                    <td class="dpv-documento">
                                         @if (_agrupar != AgrupacionCola.Requerimiento)
                                         {
-                                            <div class="dpv-mut dpv-pequeno">@documento.Requerimiento</div>
+                                            <div class="dpv-mut dpv-pequeno dpv-recorte" title="@documento.Requerimiento">@documento.Requerimiento</div>
                                         }
-                                        <a class="dpv-titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault @onclick:stopPropagation="true">@documento.Titular</a>
-                                        <div class="dpv-mut dpv-pequeno">@documento.Identificador</div>
-                                        <div class="dpv-mut dpv-pequeno">
-                                            @TextosValidacion["Emision"] @LogicaValidacionInbound.TextoFecha(documento.Emision) ·
-                                            @TextosValidacion["Vencimiento"] @(documento.Vencimiento is null ? TextosValidacion["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(documento.Vencimiento))
+                                        <div class="dpv-identidad">
+                                            <a class="dpv-titular dpv-recorte" title="@documento.Titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault @onclick:stopPropagation="true">@documento.Titular</a>
+                                            <span class="dpv-identificador dpv-mut dpv-pequeno">@documento.Identificador</span>
                                         </div>
+                                        @if (documento.HayOtraMasReciente)
+                                        {
+                                            <div class="dpv-pequeno" role="note">@TextosValidacion["OtraMasReciente"]</div>
+                                        }
                                         @if (documento.Propio)
                                         {
                                             @* D-12: la fila sigue en la cola, señalada; Validar lo rechaza la pantalla y el servidor. *@
                                             <div class="dpv-propio dpv-pequeno">@TextosValidacion["SubidoPorTi"]</div>
                                         }
                                     </td>
-                                    <td>@TextoEntidad(documento.Entidad)</td>
-                                    <td>
-                                        <div>@documento.EmpresaContratista</div>
+                                    <td class="dpv-entidad">@TextoEntidad(documento.Entidad)</td>
+                                    <td class="dpv-empresa" title="@documento.EmpresaContratista" data-etiqueta="@TextosValidacion["EmpresaContratista"]">
+                                        <div class="dpv-recorte">@documento.EmpresaContratista</div>
                                         @if (LogicaValidacionInbound.RolQueAporta(documento) is { } rol)
                                         {
                                             <div class="dpv-mut dpv-pequeno">@rol</div>
                                         }
                                     </td>
-                                    <td title="@string.Join(", ", documento.Centros)">@TextoCentros(documento.Centros)</td>
-                                    <td class="@(LogicaValidacionInbound.Tramo(documento, _cola!.Ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>
+                                    <td class="dpv-centro dpv-recorte" title="@string.Join(", ", documento.Centros)" data-etiqueta="@TextosValidacion["Centro"]">@TextoCentros(documento.Centros)</td>
+                                    <td class="dpv-subido @(antiguo ? "dpv-antiguo" : null)" data-etiqueta="@TextosValidacion["ColumnaSubido"]">@subido</td>
                                     <td class="col-estado"><EstadoLectura Documento="documento" /></td>
                                     <td class="dpv-col-vista" @onclick:stopPropagation="true">
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(id)"
-                                               aria-label="@TextosValidacion["VistaRapidaAria", documento.Requerimiento, documento.Titular]">@TextosValidacion["VistaRapida"]</Boton>
+                                               title="@TextosValidacion["VistaRapida"]" aria-label="@TextosValidacion["VistaRapidaAria", documento.Requerimiento, documento.Titular]">
+                                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" />
+                                            <span class="dpv-solo-lector">@TextosValidacion["VistaRapida"]</span>
+                                        </Boton>
                                     </td>
                                 </tr>
                             }
                         </tbody>
                     }
                 </table>
-                <PaginadorSimple PresentacionMaqueta="false" MostrarEstadoPagina="true" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
-                                 TotalElementos="Total" Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync"
-                                 TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoAsync" ElementosEnPagina="Visibles.Count" />
+                <div class="dpv-pie">
+                    <PaginadorSimple PresentacionMaqueta="false" MostrarEstadoPagina="true" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
+                                     TotalElementos="Total" Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync"
+                                     TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoAsync" ElementosEnPagina="Visibles.Count" />
+                </div>
             </div>
         }
 

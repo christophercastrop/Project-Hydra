@@ -148,6 +148,12 @@
   <data name="RecBotonSinContacto" xml:space="preserve">
     <value>No hi ha cap contacte a l&apos;agenda a qui reclamar. Afegeix-ne un amb «Afegeix contacte».</value>
   </data>
+  <data name="ExcelColumnaDestinatario" xml:space="preserve">
+    <value>Destinatari</value>
+  </data>
+  <data name="ExcelHechoParaUno" xml:space="preserve">
+    <value>Fet per a un Centre o Client concret</value>
+  </data>
   <data name="RecBotonMarcaDestinatario" xml:space="preserve">
     <value>Marca almenys un destinatari a «Se sol·licita a».</value>
   </data>

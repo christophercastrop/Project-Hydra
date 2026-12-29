@@ -26,17 +26,37 @@
 
 <div class="contenedor-pagina lista-design" role="region" tabindex="-1" aria-label="@Textos["ReqTitulo"]"
      data-listado-refrescable="@(_refresco.SinAcceso ? "retirado" : "activo")">
-    <CabeceraListado Titulo="@Textos["ReqTitulo"]"
-                     Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _enVista.Count)">
-        <Primaria>
-            @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. Con encargo de administración no
-               pleno el área AutorizacionesLectura está excluida y los Commands y Queries lo niegan: la entrada no se ofrece. *@
-            @if (!_encargoNoPleno && !_refresco.SinAcceso)
-            {
-                <Boton Variante="VarianteBoton.Secundario" OnClick="IrAInformacionDelCentro" data-accion="firmar-informacion-centro">@Textos["IcTitulo"]</Boton>
-            }
-        </Primaria>
-    </CabeceraListado>
+    @if (EnGestion)
+    {
+        <CabeceraPagina Titulo="@Textos["GestionTitulo"]">
+            <Acciones>
+                <Boton Variante="VarianteBoton.Secundario" Href="/inbound/requerimientos" data-volver-requerimientos>
+                    <Icono Nombre="volver" Tamano="TamanoIcono.Pequeno" /> @Textos["GestionVolver"]
+                </Boton>
+            </Acciones>
+        </CabeceraPagina>
+    }
+    else
+    {
+        <CabeceraListado Titulo="@Textos["ReqTitulo"]"
+                         Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _enVista.Count)">
+            <Primaria>
+                <div class="req-acciones">
+                    @if (ListaRecargadaConAcceso && _visibles.FirstOrDefault(r => r.Accion != AccionRequerimientoTec.Ninguna) is { } siguiente)
+                    {
+                        <Boton Variante="VarianteBoton.Primario" OnClick="() => Gestionar(siguiente)" data-gestion-siguiente>@Textos["ReqSiguienteAccion"]</Boton>
+                    }
+                    @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. Con encargo de administración no
+                       pleno el área AutorizacionesLectura está excluida y los Commands y Queries lo niegan: la entrada no se ofrece. *@
+                    @if (!_encargoNoPleno && !_refresco.SinAcceso)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="IrAInformacionDelCentro" data-accion="firmar-informacion-centro">@Textos["IcTitulo"]</Boton>
+                    }
+                </div>
+            </Primaria>
+        </CabeceraListado>
+        <p class="req-sub">@Textos["ReqAyudaVista"]</p>
+    }
 
     <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
@@ -56,6 +76,39 @@
         @* La lectura de B-11 no está disponible. Una lista vacía indicaría que no hay requerimientos. *@
         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqNoDisponibleTitulo"]"
                      Descripcion="@Textos["ReqNoDisponibleDescripcion"]" />
+    }
+    else if (EnGestion)
+    {
+        @if (Gestionado is { } actual)
+        {
+            var indice = _visibles.ToList().FindIndex(r => r.Id == actual.Id);
+            var anterior = indice > 0 ? _visibles[indice - 1] : null;
+            RequerimientoTec? siguienteFila = null;
+            if (indice >= 0)
+            {
+                siguienteFila = _visibles.ElementAtOrDefault(indice + 1);
+            }
+            var posicion = Textos["GestionPosicion", indice < 0 ? 1 : indice + 1, indice < 0 ? 1 : _visibles.Count];
+            <div class="req-barra-gestion">
+                <strong>@actual.Nombre</strong>
+                <span>@actual.EntidadIdentificada</span>
+                <div class="req-recorrido">
+                    <span aria-live="polite">@posicion</span>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@Textos["GestionAnterior"]"
+                           Deshabilitado="@(anterior is null)" OnClick="() => Gestionar(anterior!)">
+                        <Icono Nombre="volver" Tamano="TamanoIcono.Pequeno" />
+                    </Boton>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@Textos["GestionSiguiente"]"
+                           Deshabilitado="@(siguienteFila is null)" OnClick="() => Gestionar(siguienteFila!)">
+                        <Icono Nombre="siguiente" Tamano="TamanoIcono.Pequeno" />
+                    </Boton>
+                </div>
+            </div>
+        }
+        else
+        {
+            <EstadoVacio NombreIcono="documentos" Titulo="@Textos["SbNoEncontrado"]" />
+        }
     }
     else if (_todos.Count == 0)
     {
@@ -178,14 +231,20 @@
                                 </td>
                                 <td data-celda="vence" data-etiqueta="@Textos["ReqColVence"]">
                                     @(r.Hasta is { } hasta ? PresentacionTenantTec.Fecha(hasta) : "—")
-                                    @if (PresentacionTenantTec.DetalleVigencia(Textos, r) is { } vigencia)
+                                    @if (PresentacionTenantTec.DetalleVigencia(Textos, r, _hoy) is { } vigencia)
                                     {
                                         <div class="req-sub" data-vigencia="@r.Vigencia">@vigencia</div>
                                     }
                                 </td>
                                 <td class="col-estado" data-celda="estado">
-                                    <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
-                                                Correcto="EstadoSinNadaQueAtender(r)" />
+                                    <div class="req-pastillas">
+                                        <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
+                                                    Correcto="EstadoSinNadaQueAtender(r)" />
+                                        @if (PresentacionTenantTec.ValidadoPorVencer(r))
+                                        {
+                                            <Badge Tono="TonoBadge.Advertencia" data-por-vencer>@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>
+                                        }
+                                    </div>
                                     @if (r.Sustituta is { } sustituta)
                                     {
                                         <div class="req-sub" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</div>
@@ -207,10 +266,11 @@
         </Pestanas>
     }
 
-    <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
+    <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora && !EnGestion)"
                           VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
-    <SubirDocumento @ref="_panelSubida" RequerimientoId="RequerimientoId" Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" LecturaFallida="_error"
+    <SubirDocumento @ref="_panelSubida" RequerimientoId="RequerimientoId" LecturaFallida="_error" Requerimiento="@(EnGestion ? Gestionado : RequerimientoASubir)" EnPagina="EnGestion"
+                    Visible="@(EnGestion ? Gestionado is { AdmiteSubida: true, Accion: AccionRequerimientoTec.Subir or AccionRequerimientoTec.SubirOtro } : SubiendoAhora)"
                     OnCerrado="CerrarSubirAsync" OnSubidaTrasCierre="CargarAsync" OnSiguiente="ContinuarSubidaAsync" />
 </div>
 
@@ -248,19 +308,14 @@
         r is { Estado: EstadoRequerimientoTec.Validado, Vigencia: VigenciaRequerimientoTec.Vigente, RevisionParaElPago: null, ProblemaTipo: null }
         && r.Sustituta?.Estado is not (EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
 
-    // Bajo el sujeto: qué es y, si el sujeto no es la propia Empresa, de qué Empresa.
-    private string DeQuien(RequerimientoTec r) => r.ReferenciaEntidad == r.Empresa
+    private bool _variasEmpresas;
+
+    private string DeQuien(RequerimientoTec r) => !_variasEmpresas || r.ReferenciaEntidad == r.Empresa
         ? PresentacionTenantTec.Entidad(Textos, r.Entidad)
         : $"{PresentacionTenantTec.Entidad(Textos, r.Entidad)} · {r.Empresa}";
 
-    // «Gestionar» abre el formulario de subida y, si la fila no admite subir, la ficha que explica por qué.
-    private void Gestionar(RequerimientoTec r)
-    {
-        if (r.Accion == AccionRequerimientoTec.Subir)
-            IrASubir(r.Id);
-        else
-            AbrirDetalle(r);
-    }
+    private void Gestionar(RequerimientoTec r) => Navegacion.NavigateTo($"/inbound/requerimientos?gestionar={r.Id}");
+
     private string Chip(string claveFiltro, string valor) => Textos["ReqChip", Textos[claveFiltro].Value, valor];
 
     private string Quitar(string claveFiltro) => Textos["ReqQuitarFiltro", Textos[claveFiltro].Value];
@@ -281,6 +336,12 @@
     /// <summary>Requerimiento al que se sube el documento; vacío en la lista.</summary>
     [Parameter] public Guid RequerimientoId { get; set; }
     [SupplyParameterFromQuery(Name = "detalle")] private string? DetalleSolicitado { get; set; }
+    [SupplyParameterFromQuery(Name = "gestionar")] private string? GestionSolicitada { get; set; }
+    private bool EnGestion => RequerimientoId == Guid.Empty && GestionSolicitada is not null;
+    // El identificador de la URL solo selecciona una fila de la última lista autorizada.
+    private RequerimientoTec? Gestionado => EnGestion && ListaRecargadaConAcceso && Guid.TryParse(GestionSolicitada, out var id)
+        ? _todos.FirstOrDefault(r => r.Id == id) : null;
+
     private string? _ultimoDetalleSolicitado;
     private Guid _ultimoRequerimiento;
 
@@ -377,7 +438,7 @@
 
     private bool ListaRecargadaConAcceso => !_desechado && !_cargando && _disponible && !_error && !_refresco.SinAcceso && !_refresco.CambioDeTenant;
 
-    private bool Ocupado() => _cargando || !_disponible || _detalle is not null || SubiendoAhora;
+    private bool Ocupado() => _cargando || !_disponible || _detalle is not null || SubiendoAhora || Gestionado is not null;
 
     private async Task<IReadOnlyList<RequerimientoTec>> LeerRefrescoAsync(CancellationToken ct)
     {
@@ -422,6 +483,7 @@
     // Un filtro puesto no se quita solo: su opción se conserva aunque la lectura ya no traiga filas suyas.
     private void ActualizarOpciones()
     {
+        _variasEmpresas = _todos.Select(r => r.Empresa).Distinct().Skip(1).Any();
         _pestanas =
         [
             new PestanaDefinicion(VistaPorGestionar, Textos["ReqVistaPorGestionar"])
@@ -549,7 +611,10 @@
         // El siguiente se eligió al subir el anterior: con la lista recién leída puede que ya no haga falta.
         if (_todos.FirstOrDefault(r => r.Id == id) is { Accion: AccionRequerimientoTec.Subir })
         {
-            IrASubir(id);
+            if (EnGestion)
+                Navegacion.NavigateTo($"/inbound/requerimientos?gestionar={id}");
+            else
+                IrASubir(id);
         }
         else
         {
@@ -566,6 +631,10 @@
     // «Atrás» entrega la ruta de la lista sin pasar por el cierre manual.
     protected override async Task OnParametersSetAsync()
     {
+        // Al volver de Gestionar se puede reutilizar la lista antes del próximo refresco.
+        if (_desechado || !_refresco.ConservaContexto())
+            return;
+
         var abreOtro = RequerimientoId != _ultimoRequerimiento;
         _ultimoRequerimiento = RequerimientoId;
         if (abreOtro)
@@ -585,6 +654,13 @@
     // Sin una lectura correcta la petición queda pendiente: la resuelve la primera que llegue.
     private void AbrirDetalleSolicitado()
     {
+        if (EnGestion)
+        {
+            _detalle = null;
+            _ultimoDetalleSolicitado = null;
+            return;
+        }
+
         if (RequerimientoId != Guid.Empty || _ultimoDetalleSolicitado == DetalleSolicitado || !ListaRecargadaConAcceso)
             return;
 

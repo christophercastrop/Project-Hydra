@@ -582,6 +582,28 @@ public class AptosHoyDelCentroTests
         (await Consultar(alcance: alcance)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Centro_dado_de_baja_no_tiene_Aptos_hoy_y_los_recupera_al_restaurarlo(bool duranteLaLectura)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        (await Consultar()).Should().ContainSingle();
+
+        if (duranteLaLectura)
+            _contratos.AlLeerAsignaciones = _ => _contratos.CentrosDeBaja.Add(_centro);
+        else
+            _contratos.CentrosDeBaja.Add(_centro);
+        (await Consultar()).Should().BeEmpty("sin restricción de cartera el Centro dado de baja sigue teniendo contratos");
+        _contratos.CentrosDeBaja.Should().Contain(_centro);
+
+        _contratos.AlLeerAsignaciones = null;
+        _contratos.CentrosDeBaja.Clear();
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
     [Fact]
     public async Task Un_usuario_de_portal_no_ve_los_Aptos_hoy()
     {

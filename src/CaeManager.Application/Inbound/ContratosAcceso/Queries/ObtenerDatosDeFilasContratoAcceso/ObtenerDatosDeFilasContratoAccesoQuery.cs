@@ -25,6 +25,9 @@ public record DatosFilaContratoAccesoDto(
     /// <summary>Para la ficha y el listado de Centros. Las Empresas contratistas no visibles no aportan ninguna entrada.</summary>
     public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; init; }
     public IReadOnlyList<EmpresaParaBusquedaDto> EmpresasParaBusqueda { get; init; } = [];
+
+    /// <summary>El Centro del contrato está dado de baja: no se ofrece para nada nuevo.</summary>
+    public bool CentroDeBaja { get; init; }
 }
 
 public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
@@ -57,6 +60,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
         var empresasContratistas = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresas, alcanceDatos, usuario, cancellationToken);
 
+        var centrosVigentes = contratosContext.CentrosVigentes;
         var filas =
             from contrato in contratos
             join empresa in empresasContratistas on contrato.EmpresaContratistaId equals empresa.Id into empresasDelContrato
@@ -73,6 +77,9 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
                     centro == null || clienteEmpresarial == null ? null : centro.Nombre,
                     // En un Centro propio la titular es la Empresa propia, no un Cliente empresarial: no se presenta como tal.
                     centro == null || clienteEmpresarial == null || clienteEmpresarial.EsPropia ? null : clienteEmpresarial.RazonSocial)
+                {
+                    CentroDeBaja = !centrosVigentes.Contains(contrato.CentroId)
+                }
             };
 
         if (!request.IncluirNombresDeParticipaciones && !request.IncluirEmpresasParaBusqueda)

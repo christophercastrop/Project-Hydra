@@ -61,7 +61,8 @@ public sealed class AperturaIdentidadParaUnaDecision(
     TimeProvider reloj)
 {
     /// <summary>
-    /// Falso, y el ámbito se queda sin usuario, si la cuenta no es del Tenant del ámbito, está desactivada, tiene pendiente la
+    /// Falso, y el ámbito se queda sin usuario, si la decisión no guarda el sello de la sesión que la tomó o ya no es el de
+    /// la cuenta (<paramref name="huellaSelloAlDecidir"/>, leído en la misma consulta que la cuenta), si la cuenta no es del Tenant del ámbito, está desactivada, tiene pendiente la
     /// contraseña o el segundo factor que se le exige, no tiene un único rol, o su Tenant está suspendido. Son las condiciones
     /// de una sesión que se pueden comprobar sin sesión; el rol es el guardado hoy, no el que tenía al decidir.
     /// La limitación por inicio de sesión local (<see cref="RestriccionLoginLocalClaimsTransformation"/>) es de la sesión y ya
@@ -77,7 +78,7 @@ public sealed class AperturaIdentidadParaUnaDecision(
     /// una transacción empezada (la base seguiría sin usuario hasta que acabara), o por segunda vez en el mismo ámbito de
     /// servicios.
     /// </exception>
-    public async Task<bool> AbrirAsync(Guid autorId, CancellationToken ct)
+    public async Task<bool> AbrirAsync(Guid autorId, string? huellaSelloAlDecidir, CancellationToken ct)
     {
         if (AmbitoTenantExplicito.TenantIdActual is not { } tenantId)
             throw new InvalidOperationException("La identidad para una decisión necesita el Tenant de esa decisión.");
@@ -90,6 +91,8 @@ public sealed class AperturaIdentidadParaUnaDecision(
         var cuenta = await db.Users.AsNoTracking()
             .SingleOrDefaultAsync(u => u.Id == autorId && u.TenantId == tenantId, ct);
         if (cuenta is null || cuenta.EstaDesactivada(reloj.GetUtcNow())
+            || huellaSelloAlDecidir is null || cuenta.SecurityStamp is not { Length: > 0 } sello
+            || HuellaSelloSeguridad.De(sello) != huellaSelloAlDecidir
             || await estadoOperativo.EstaSuspendidoAsync(tenantId, ct))
             return false;
 

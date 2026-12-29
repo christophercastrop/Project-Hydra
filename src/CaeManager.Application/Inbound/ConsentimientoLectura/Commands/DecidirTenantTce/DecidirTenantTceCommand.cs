@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
@@ -26,7 +27,11 @@ public sealed record DecisionTenantTceDto(EstadoConfirmacionTenantTce Estado, in
 /// </list>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record DecidirTenantTceCommand(Guid TenantTceId, bool Confirmar) : ICommand<DecisionTenantTceDto>;
+public record DecidirTenantTceCommand(Guid TenantTceId, bool Confirmar) : ICommand<DecisionTenantTceDto>
+{
+    /// <summary>Desde Inicio solo cabe confirmar el par aún sin decidir y los pendientes del aviso visto.</summary>
+    public AvisoContratoNuevoDto? AvisoVisto { get; init; }
+}
 
 public class DecidirTenantTceCommandValidator : AbstractValidator<DecidirTenantTceCommand>
 {
@@ -51,6 +56,10 @@ public class DecidirTenantTceCommandValidator : AbstractValidator<DecidirTenantT
 /// función devuelve NULL y se salta: no es un fallo, y la confirmación del par sigue valiendo para el resto.
 /// </para>
 /// <para>
+/// Con aviso de Inicio, cualquier discrepancia con la lectura vista cancela la operación completa, también si un
+/// contrato desaparece al decidirlo. Los vencidos y cerrados quedan fuera del aviso y de su aceptación.
+/// </para>
+/// <para>
 /// <b>Rechazar el par no rechaza contratos.</b> El rechazo del par se puede revertir y el de un contrato no: los contratos
 /// Pendientes de confirmar siguen esperando y el par rechazado ya basta para que el Tenant TCE no lea (C3).
 /// </para>
@@ -69,7 +78,8 @@ public class DecidirTenantTceCommandHandler(
     ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    IConsentimientoLecturaQueryContext contexto)
     : IRequestHandler<DecidirTenantTceCommand, Result<DecisionTenantTceDto>>
 {
     private const string Pendiente = "PendienteDeConfirmar";
@@ -85,9 +95,26 @@ public class DecidirTenantTceCommandHandler(
         if (tenantActual.TenantId is not { } tenantPropio || request.TenantTceId == tenantPropio)
             return Result.Fallo<DecisionTenantTceDto>(ConsentimientoLecturaErrores.SinContratoVinculado);
 
-        var suyos = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
-            .Where(c => c.TenantTceId == request.TenantTceId)
-            .ToList();
+        var aviso = request.AvisoVisto;
+        if (aviso is not null && (!request.Confirmar || !aviso.TienePendientes || aviso.TenantTceId != request.TenantTceId
+            || aviso.TenantTecId != tenantPropio || aviso.UsuarioId != usuarioId))
+            return Result.Fallo<DecisionTenantTceDto>(DecisionesTenantTecErrores.DecididoALaVez);
+
+        async Task<List<ContratoVinculadoTecDto>> LeerContratosAsync(CancellationToken ct)
+        {
+            var contratos = await contratosVinculados.ContratosVinculadosAsync(ct);
+            var hoy = DiaDeNegocio.Hoy(reloj);
+            return contratos.Where(c => c.TenantTceId == request.TenantTceId
+                && (aviso is null || AvisoContratoNuevoDto.VigenteParaAvisar(c, hoy))).ToList();
+        }
+
+        async Task<bool> SigueElAvisoAsync(AvisoContratoNuevoDto esperado, List<ContratoVinculadoTecDto> contratos, CancellationToken ct) =>
+            tenantActual.TenantId == tenantPropio
+            && esperado.MismaLectura(AvisoContratoNuevoDto.Crear(tenantPropio, usuarioId, request.TenantTceId, contratos))
+            && !await contexto.RevocacionesLecturaTenantTce.AnyAsync(
+                r => r.TenantTceId == request.TenantTceId && r.RestablecidaEnUtc == null, ct);
+
+        var sinAviso = aviso is null ? await LeerContratosAsync(cancellationToken) : null;
         var pedido = request.Confirmar ? EstadoConfirmacionTenantTce.Confirmado : EstadoConfirmacionTenantTce.Rechazado;
         var aceptados = 0;
 
@@ -97,6 +124,9 @@ public class DecidirTenantTceCommandHandler(
         {
             aceptados = 0;
             var vigente = await repositorio.ObtenerConfirmacionVigenteAsync(request.TenantTceId, ct);
+            var suyos = sinAviso ?? await LeerContratosAsync(ct);
+            if (aviso is not null && (vigente is not null || !await SigueElAvisoAsync(aviso, suyos, ct)))
+                return Result.Fallo(DecisionesTenantTecErrores.DecididoALaVez);
             if (suyos.Count == 0 && vigente is null)
                 return Result.Fallo(ConsentimientoLecturaErrores.SinContratoVinculado);
             if (vigente?.Estado == pedido)
@@ -135,12 +165,27 @@ public class DecidirTenantTceCommandHandler(
                 var decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, aceptar: true, ct);
                 if (decidido == ResultadoDecisionContratoTec.DenegadoPorLaBase)
                     return Result.Fallo(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia);
+                if (aviso is not null && decidido != ResultadoDecisionContratoTec.Aceptado)
+                    return Result.Fallo(DecisionesTenantTecErrores.DecididoALaVez);
                 if (decidido != ResultadoDecisionContratoTec.Aceptado)
                     continue;
 
                 await AuditoriaDecisionContratoTec.RegistrarAsync(
                     auditoria, actorAuditoria, contrato.ContratoAccesoId, contrato.TenantTceId, decidido, ct);
                 aceptados++;
+            }
+
+            // Una espera por el bloqueo de un contrato puede haber cambiado la lista, las fechas o el Centro.
+            // Solo se admite el paso de los pendientes vistos a activos por esta misma operación.
+            if (aviso is not null)
+            {
+                var esperado = aviso with
+                {
+                    TienePendientes = false,
+                    Contratos = aviso.Contratos.Select(c => c with { PendienteDeConfirmar = false }).ToArray(),
+                };
+                if (!await SigueElAvisoAsync(esperado, await LeerContratosAsync(ct), ct))
+                    return Result.Fallo(DecisionesTenantTecErrores.DecididoALaVez);
             }
 
             // El guardado y cada contrato pueden esperar a otra decisión, y mientras tanto la cuenta pudo perder el rol o desactivarse.
@@ -151,6 +196,9 @@ public class DecidirTenantTceCommandHandler(
                 descarteCambios.DescartarCambiosPendientes();
                 return Result.Fallo(autoridadAlConfirmar.Error);
             }
+
+            if (aviso is not null && (autoridadAlConfirmar.Valor != usuarioId || tenantActual.TenantId != tenantPropio))
+                return Result.Fallo(DecisionesTenantTecErrores.DecididoALaVez);
 
             return Result.Exito();
         }, cancellationToken);

@@ -85,6 +85,11 @@ public class GuardaSesionPrivilegiadaDelInterceptorRlsTests
                     var caso = $"efectivo {efectivo}, seleccionado {seleccionado}, Aprovisionamiento {aprovisionamiento}";
 
                     rol.Should().NotBeNull($"{caso}: sin rol la conexión se queda con cae_app_runtime, que escribe");
+                    rol.Should().BeOneOf(new[] { RolSoporte, RolAprovisionamiento }, caso);
+                    // Sin Sesión Privilegiada, DebeAdoptarRolDeAprovisionamiento siempre devuelve false.
+                    var sinSesion = TenantRlsConnectionInterceptor.DecidirTenantYRol(
+                        efectivo, null, seleccionado, ambitoDeAprovisionamiento: false);
+                    sinSesion.Should().Be(E(efectivo, null), caso);
                     if (tenant is not null)
                         tenant.Should().Be(seleccionado, caso);
                     if (efectivo != seleccionado)

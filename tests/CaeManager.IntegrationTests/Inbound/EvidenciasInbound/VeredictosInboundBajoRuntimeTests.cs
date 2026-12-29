@@ -26,11 +26,10 @@ namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
 
 /// <summary>
 /// El veredicto previo a la copia (B-22) bajo <c>cae_app_runtime</c> con contexto firmado: RLS forzada con una política,
-/// privilegios tal como los deja la migración (sin consumidor, runtime solo lee), el disparador
+/// privilegios tal como los dejan las migraciones, el disparador
 /// <c>TR_VeredictosInbound_SoloAvanza</c> (nace en ventana, lo registra y lo deshace el usuario del contexto, una sola
-/// transición, cada guarda con su propio error), los CHECK de la ventana, del rechazo y de cada estado, y el Down. Para fijar
-/// las reglas de escritura, cada prueba se concede el INSERT y el UPDATE de la transición en su propia base
-/// (<see cref="VeredictosInboundSinConsumidorDePrueba"/>). El Tenant TCE es el Tenant propietario del veredicto; el otro
+/// transición, cada guarda con su propio error), los CHECK de la ventana, del rechazo y de cada estado, y el Down.
+/// El Tenant TCE es el Tenant propietario del veredicto; el otro
 /// Tenant no lo ve ni lo cambia.
 /// </summary>
 public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
@@ -74,7 +73,6 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
             """ALTER TABLE public."EvidenciasInbound" DISABLE TRIGGER enlazar_evidencia_anterior""");
 
         _privilegiosMigrados = await PrivilegiosAsync();
-        await VeredictosInboundSinConsumidorDePrueba.ConcederEscrituraAlRuntimeAsync(_cadena);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -102,13 +100,69 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public void El_runtime_escribe_solo_el_alta_y_la_transicion_y_Soporte_TALVEG_solo_lee()
+    public void El_runtime_solo_escribe_alta_transicion_y_ausencia_y_Soporte_TALVEG_lee_sin_sello()
     {
-        // Tal como deja la base la serie de migraciones: B-22 PR 2 (ConcedeEscrituraVeredictosInbound) concede a runtime el
-        // INSERT y el UPDATE de las columnas de la transición, nunca DELETE; Soporte TALVEG solo lee.
-        _privilegiosMigrados.Should().BeEquivalentTo("cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
+        string[] lecturaSoporte =
+        [
+            "Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "HuellaOriginalSha256",
+            "TipoDocumentoId", "Tipo", "Via", "CausaRechazo", "MotivoRechazo", "FechaEmisionVista", "FechaVencimientoVista",
+            "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado", "DeshechoEnUtc", "MaterializadoEnUtc",
+            "DescartadoEnUtc", "EvidenciaId", "OriginalFaltaDesdeUtc"
+        ];
+        string[] runtime =
+        [
+            "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_runtime:UPDATE:OriginalFaltaDesdeUtc",
             "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:DeshechoEnUtc", "cae_app_runtime:UPDATE:MaterializadoEnUtc",
-            "cae_app_runtime:UPDATE:DescartadoEnUtc", "cae_app_runtime:UPDATE:EvidenciaId");
+            "cae_app_runtime:UPDATE:DescartadoEnUtc", "cae_app_runtime:UPDATE:EvidenciaId"
+        ];
+        _privilegiosMigrados.Should().BeEquivalentTo(runtime.Concat(lecturaSoporte.Select(c => "cae_app_soporte:SELECT:" + c)));
+    }
+
+    [Fact]
+    public async Task El_alta_exige_un_sello_hexadecimal_o_nulo_y_una_ausencia_nula()
+    {
+        await using var app = Contexto(_tce.Id, _gestora);
+        Task<int> Insertar(string sello, bool conAusencia) => app.Database.ExecuteSqlAsync($"""
+            INSERT INTO public."VeredictosInbound"
+                ("Id","TenantId","ContratoAccesoId","TenantOrigenId","DocumentoOrigenId","TipoDocumentoId",
+                 "Tipo","Via","FechaEmisionVista","RegistradoPorUsuarioId","RegistradoEnUtc","EfectivoDesdeUtc","Estado",
+                 "SelloAutorSha256","OriginalFaltaDesdeUtc")
+            VALUES (gen_random_uuid(),{_tce.Id},{_contrato},{_otro.Id},gen_random_uuid(),{_tipo},
+                    'Validado','Manual',{DiaDeNegocio.Hoy()},{_gestora},now(),now()+interval '10 seconds','EnVentana',
+                    {sello},CASE WHEN {conAusencia} THEN now() END)
+            """);
+        var formato = () => Insertar(new string('F', 64), false);
+        (await formato.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("CK_VeredictosInbound_SelloAutor");
+        var ausencia = () => Insertar(new string('a', 64), true);
+        (await ausencia.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_NaceSinAusencia");
+        (await Insertar(new string('a', 64), false)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Solo_se_marca_la_ausencia_tras_la_ventana_y_con_el_reloj_de_la_base()
+    {
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        var id = await RegistrarAsync(_gestora, momento: reloj.AhoraUtc);
+        await using var app = Contexto(_tce.Id, _gestora);
+        Task<int> Marcar(DateTime? marca) => app.Database.ExecuteSqlAsync(
+            $"""UPDATE "VeredictosInbound" SET "OriginalFaltaDesdeUtc" = {marca} WHERE "Id" = {id}""");
+
+        var anticipada = () => Marcar(reloj.AhoraUtc);
+        (await anticipada.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Ausencia");
+        await reloj.AvanzarAsync(TimeSpan.FromSeconds(11));
+        foreach (var dias in new[] { -1, 1 })
+        {
+            var invalida = () => Marcar(reloj.AhoraUtc.AddDays(dias));
+            (await invalida.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Ausencia");
+        }
+        (await Marcar(reloj.AhoraUtc.AddYears(1000))).Should().Be(1);
+        await reloj.AvanzarAsync(TimeSpan.FromSeconds(1));
+        (await Marcar(reloj.AhoraUtc.AddYears(1000))).Should().Be(1);
+        (await Marcar(reloj.AhoraUtc)).Should().Be(1);
+        (await Marcar(null)).Should().Be(1);
+        var cambiarSello = () => app.Database.ExecuteSqlAsync(
+            $"""UPDATE "VeredictosInbound" SET "SelloAutorSha256" = repeat('a',64) WHERE "Id" = {id}""");
+        (await cambiarSello.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
     private async Task<List<string>> PrivilegiosAsync()
@@ -524,7 +578,8 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         (await insertar.Invoking(c => c.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("TR_VeredictosInbound_NaceEnVentana");
 
-        foreach (var cambio in new[] { "\"Tipo\" = 'Validado', \"CausaRechazo\" = NULL, \"MotivoRechazo\" = NULL", $"\"TenantId\" = '{_otro.Id}'" })
+        foreach (var cambio in new[] { "\"Tipo\" = 'Validado', \"CausaRechazo\" = NULL, \"MotivoRechazo\" = NULL",
+                     $"\"TenantId\" = '{_otro.Id}'", "\"SelloAutorSha256\" = repeat('a', 64)" })
         {
             await using var cambiar = new NpgsqlCommand($"UPDATE \"VeredictosInbound\" SET {cambio} WHERE \"Id\" = @id", propietario);
             cambiar.Parameters.AddWithValue("id", id);

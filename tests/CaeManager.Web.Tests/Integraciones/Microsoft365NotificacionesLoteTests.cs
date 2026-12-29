@@ -20,6 +20,23 @@ public class Microsoft365NotificacionesLoteTests
         cliente.ExtraerMensajeIdsDeNotificacion(payload).Should().Equal("mensaje-1", "mensaje-2");
     }
 
+    [Fact]
+    public void Un_aviso_sin_id_deja_su_posicion_en_el_lote_autenticado()
+    {
+        using var http = new HttpClient();
+        var cliente = CrearCliente(http);
+        const string payload = """
+            {"value":[
+                {"clientState":"s","subscriptionId":"b","resourceData":{"id":"m"}},
+                {"clientState":"s","subscriptionId":"b"},
+                {"clientState":"s","subscriptionId":"b","resourceData":{"id":" "}}
+            ]}
+            """;
+
+        cliente.ExtraerSubscriptionIdDeNotificacion(payload).Should().Be("b");
+        cliente.ExtraerMensajeIdsDeNotificacion(payload).Should().Equal("m", null, null);
+    }
+
     [Theory]
     [InlineData("otro-secreto", "suscripcion-de-prueba")]
     [InlineData(null, "suscripcion-de-prueba")]

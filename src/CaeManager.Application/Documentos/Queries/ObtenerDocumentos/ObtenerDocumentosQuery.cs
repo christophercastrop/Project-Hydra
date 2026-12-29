@@ -84,6 +84,10 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerDocumentos;
 /// <see cref="ResultadoPaginado{T}.FiltroRevisionIaAplicado"/> (lo que se aplicó, no lo que se pidió). El listado solo enseña Documentos operativos, así que una revisión
 /// de un Documento sustituido, que la cola sí muestra, no lo incluye.
 /// </param>
+/// <param name="SoloGenerales">
+/// Quita los específicos (<see cref="Documento.Destinatario"/>) del universo y de los totales, los vea o no quien pide. Lo usa la API
+/// pública: quien recibe la respuesta es un tercero, y el contrato no dice para quién se hizo cada Documento.
+/// </param>
 [AreaDelEncargo("Documentos")]
 public record ObtenerDocumentosQuery(
     Guid? TrabajadorId, AmbitoAplicacion? Ambito, string? Busqueda, EstadoDocumento? Estado = null,
@@ -93,7 +97,7 @@ public record ObtenerDocumentosQuery(
     Guid? DocumentoId = null, Guid? TipoDocumentoId = null, Guid? ProveedorPlataformaCaeId = null,
     bool AgruparPorAmbito = false, bool ConDestinosEnCentros = false, bool ExcluirCategoriaEspecialSalud = false,
     AgrupacionDocumentos? AgruparPor = null, IReadOnlyCollection<EstadoEnPlataformaFiltro>? EstadosEnPlataforma = null,
-    int? VenceEnDias = null, bool PendienteDeRevisionIa = false)
+    int? VenceEnDias = null, bool PendienteDeRevisionIa = false, bool SoloGenerales = false)
     : IRequest<ResultadoPaginado<DocumentoListaDto>>
 {
     /// <summary>En la ficha de una entidad, la búsqueda se aplica al nombre del tipo de documento.</summary>
@@ -152,7 +156,9 @@ public record DocumentoListaDto(
     // Confianza (0-100) de la revisión IA pendiente del Documento, para la columna «Revisión IA» del filtro «Pendiente de
     // revisión IA». Solo se rellena cuando ese filtro SE APLICÓ (rol con acceso a la cola); con varias pendientes, la menor.
     // Nunca sale por la API pública.
-    [property: JsonIgnore] int? ConfianzaRevisionIa = null);
+    [property: JsonIgnore] int? ConfianzaRevisionIa = null,
+    // Hecho para un Tenant TCE concreto (Documento.Destinatario): no se reclama desde el listado.
+    [property: JsonIgnore] bool EsEspecifico = false);
 
 /// <summary>Cómo se agrupa el listado de Documentos además de por Ámbito (ver <see cref="ObtenerDocumentosQuery.AgruparPor"/>).</summary>
 public enum AgrupacionDocumentos
@@ -235,7 +241,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         // PostgreSQL lo evaluaba una vez por Documento del Tenant.
         var consulta = await ConstruirUniversoAsync(
             string.IsNullOrWhiteSpace(request.Busqueda) ? null : request.Busqueda,
-            request.BuscarSoloPorTipo, cancellationToken);
+            request.BuscarSoloPorTipo, request.SoloGenerales, cancellationToken);
 
         if (request.ExcluirCategoriaEspecialSalud)
         {
@@ -501,7 +507,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 FechaEmision = x.FechaEmision,
                 EstadoVigencia = x.EstadoVigencia,
                 FechaVencimiento = x.FechaVencimiento,
-                ArchivoUrl = x.ArchivoUrl
+                ArchivoUrl = x.ArchivoUrl,
+                EsEspecifico = x.EsEspecifico
             })
             .ToListAsync(cancellationToken);
 
@@ -535,7 +542,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 d.TipoDocumentoId,
                 destinos?.GetValueOrDefault(d.Id, []),
                 PropietarioId: d.PropietarioId,
-                ConfianzaRevisionIa: confianzaPorDocumento is not null && confianzaPorDocumento.TryGetValue(d.Id, out var confianza) ? confianza : null))
+                ConfianzaRevisionIa: confianzaPorDocumento is not null && confianzaPorDocumento.TryGetValue(d.Id, out var confianza) ? confianza : null,
+                EsEspecifico: d.EsEspecifico))
             .ToList();
 
         if (request.AgruparPor is { } agrupacionDeFilas)
@@ -554,7 +562,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     public async Task<ResultadoPaginado<EntidadAsociadaDocumentoDto>> Handle(
         ObtenerEntidadesAsociadasDeDocumentosQuery request, CancellationToken cancellationToken)
     {
-        var consulta = await ConstruirUniversoAsync(null, buscarSoloPorTipo: false, cancellationToken);
+        var consulta = await ConstruirUniversoAsync(null, buscarSoloPorTipo: false, soloGenerales: false, cancellationToken);
         if (request.Ambito is { } ambito)
             consulta = consulta.Where(x => x.Ambito == ambito);
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
@@ -583,15 +591,21 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     // que «su titular está entre los que casan» es lo mismo que «el nombre unido casa». El alcance de cada rama
     // (cartera, RLS) no cambia: el filtro de texto solo estrecha. Las subconsultas viajan en la misma sentencia.
     private async Task<IQueryable<FilaDocumental>> ConstruirUniversoAsync(
-        string? busqueda, bool buscarSoloPorTipo, CancellationToken cancellationToken)
+        string? busqueda, bool buscarSoloPorTipo, bool soloGenerales, CancellationToken cancellationToken)
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         var vehiculoIdsVisibles = await alcanceDatos.ObtenerVehiculoIdsVisiblesAsync(cancellationToken);
+        var (admiteEspecificos, ajenos) = await alcanceDatos.RestriccionesDelListadoAsync(cancellationToken);
+        var documentosLegibles = documentosContext.Documentos.Operativos().Where(d => !ajenos.Contains(d.Id));
+
+        // Un específico solo puede ser de un Trabajador o de una Empresa: las otras ramas no lo piden.
+        var veEspecificos = !soloGenerales && admiteEspecificos;
 
         var deTrabajador =
-            from documento in documentosContext.Documentos.Operativos()
+            from documento in documentosContext.Documentos.OperativosConEspecificos(veEspecificos)
+            where !ajenos.Contains(documento.Id)
             where documento.TrabajadorId != null
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
@@ -608,11 +622,12 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 FechaEmision = documento.FechaEmision,
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
-                ArchivoUrl = documento.ArchivoUrl
+                ArchivoUrl = documento.ArchivoUrl,
+                EsEspecifico = documento.DestinatarioTenantTceId != null
             };
 
         var deCliente =
-            from documento in documentosContext.Documentos.Operativos()
+            from documento in documentosLegibles
             where documento.ClienteId != null
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(documento.ClienteId!.Value)
             // Documento.ClienteId ya apunta a Empresas (F3): el propietario "Cliente"
@@ -631,11 +646,13 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 FechaEmision = documento.FechaEmision,
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
-                ArchivoUrl = documento.ArchivoUrl
+                ArchivoUrl = documento.ArchivoUrl,
+                EsEspecifico = documento.DestinatarioTenantTceId != null
             };
 
         var deEmpresa =
-            from documento in documentosContext.Documentos.Operativos()
+            from documento in documentosContext.Documentos.OperativosConEspecificos(veEspecificos)
+            where !ajenos.Contains(documento.Id)
             where documento.EmpresaId != null
             where empresaIdsVisibles == null || empresaIdsVisibles.Contains(documento.EmpresaId!.Value)
             join empresa in empresasContext.Empresas on documento.EmpresaId!.Value equals empresa.Id
@@ -652,11 +669,12 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 FechaEmision = documento.FechaEmision,
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
-                ArchivoUrl = documento.ArchivoUrl
+                ArchivoUrl = documento.ArchivoUrl,
+                EsEspecifico = documento.DestinatarioTenantTceId != null
             };
 
         var deVehiculo =
-            from documento in documentosContext.Documentos.Operativos()
+            from documento in documentosLegibles
             where documento.VehiculoId != null
             where vehiculoIdsVisibles == null || vehiculoIdsVisibles.Contains(documento.VehiculoId!.Value)
             join vehiculo in vehiculosContext.Vehiculos on documento.VehiculoId!.Value equals vehiculo.Id
@@ -673,11 +691,12 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 FechaEmision = documento.FechaEmision,
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
-                ArchivoUrl = documento.ArchivoUrl
+                ArchivoUrl = documento.ArchivoUrl,
+                EsEspecifico = documento.DestinatarioTenantTceId != null
             };
 
         var deProyecto =
-            from documento in documentosContext.Documentos.Operativos()
+            from documento in documentosLegibles
             where documento.ProyectoId != null
             join proyecto in proyectosContext.Proyectos on documento.ProyectoId!.Value equals proyecto.Id
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(proyecto.ClienteId)
@@ -694,7 +713,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 FechaEmision = documento.FechaEmision,
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
-                ArchivoUrl = documento.ArchivoUrl
+                ArchivoUrl = documento.ArchivoUrl,
+                EsEspecifico = documento.DestinatarioTenantTceId != null
             };
 
         // El buscador del listado: casa el Documento cuyo titular (su PropietarioNombre) o cuyo Tipo de documento contienen
@@ -992,6 +1012,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         public EstadoVigenciaDocumento EstadoVigencia { get; init; }
         public DateOnly? FechaVencimiento { get; init; }
         public string? ArchivoUrl { get; init; }
+        public bool EsEspecifico { get; init; }
     }
 
     private async Task<Dictionary<Guid, List<DocumentoEnCentroListaDto>>> ObtenerDestinosEnCentrosAsync(

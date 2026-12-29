@@ -145,7 +145,7 @@ public static class SubirDocumentoRequerimientoTecErrores
 
     public static readonly Error RequisitoNoEncontrado = Error.Crear(
         "RequerimientoTec.RequisitoNoEncontrado",
-        "Este requisito ya no se pide: el contrato de acceso no está activo o el requisito ha cambiado. Vuelve a cargar la lista.");
+        "Este requisito ya no se pide: el contrato de acceso o su Centro no están activos, o el requisito ha cambiado. Vuelve a cargar la lista.");
 
     public static readonly Error RequisitoEspecifico = Error.Crear(
         "RequerimientoTec.RequisitoEspecifico",
@@ -165,17 +165,19 @@ public static class SubirDocumentoRequerimientoTecErrores
         $"El Cliente pide \"{nombre}\". Avísale para que pida el tipo \"{TipoDocumento.NombreCertificadoAptitud}\", escrito exactamente así; si su catálogo no lo tiene, que escriba a Soporte TALVEG. No se puede subir hasta entonces.");
 
     /// <summary>
-    /// Sin un único tipo propio utilizable. No se aconseja crearlo a mano: con un nombre que sugiera información médica,
-    /// el del certificado de aptitud incluido, nacería protegido, no serviría para subir y dejaría ocupado el nombre, que es
-    /// único por Tenant propietario.
+    /// Sin un único tipo propio utilizable. Solo se aconseja crearlo a mano si serviría para subir
+    /// (<see cref="CriterioSubidaRequerimientoTec.SirveCreadoAMano"/>).
     /// </summary>
-    public static Error TipoSinCorrespondencia(string nombre, int encontrados, bool existeNoUtilizable = false) => Error.Crear(
+    public static Error TipoSinCorrespondencia(string nombre, int encontrados, bool existeNoUtilizable = false, bool sirveCreadoAMano = false) => Error.Crear(
         "RequerimientoTec.TipoSinCorrespondencia",
         encontrados switch
         {
             0 when existeNoUtilizable =>
                 $"Tu catálogo tiene un tipo de documento llamado \"{nombre}\", pero está archivado, escrito de otra forma o no es para este sujeto: no se puede subir desde aquí. Pide a Soporte TALVEG que lo revise.",
-            0 => $"Tu catálogo no tiene un tipo de documento activo llamado \"{nombre}\" para este sujeto: pide a Soporte TALVEG que lo añada.",
+            0 when sirveCreadoAMano =>
+                $"Falta el tipo de documento \"{nombre}\" en tu catálogo. Un Administrador puede crearlo en Tipos de documento, con ese mismo nombre y para Trabajador.",
+            0 =>
+                $"Falta el tipo de documento \"{nombre}\" en tu catálogo y crearlo a mano no serviría para subirlo. Pregunta al Cliente cómo entregarlo.",
             _ => $"Tu catálogo tiene {encontrados} tipos de documento activos llamados \"{nombre}\" para este sujeto: pide a Soporte TALVEG que deje solo uno.",
         });
 }
@@ -337,9 +339,12 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         SubirDocumentoRequerimientoTecCommand request, Guid reservado, CancellationToken cancellationToken)
     {
         // X-2 (D10): algún nivel de este contrato de acceso pide hoy ese tipo al Tenant TEC del contexto firmado. Un tipo que
-        // solo pide otro contrato no sale aquí.
-        if (!(await lector.RequisitosAsync(cancellationToken))
-                .Any(r => r.ContratoAccesoId == request.ContratoAccesoId && r.TipoDocumentoId == request.TipoDocumentoId))
+        // solo pide otro contrato no sale aquí. Con el Centro de baja, el requisito solo se lee para consultar lo entregado.
+        async Task<bool> SiguePedidoAsync() =>
+            (await lector.RequisitosAsync(cancellationToken)).Any(r => r.ContratoAccesoId == request.ContratoAccesoId
+                && r.TipoDocumentoId == request.TipoDocumentoId && !r.CentroEliminado);
+
+        if (!await SiguePedidoAsync())
             return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
@@ -351,6 +356,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
         if (requerimiento is null)
             return Result.Fallo<Guid>(excluida ?? await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+        if (requerimiento.CentroEliminado)
+            return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // Un documento general no cubre un nivel específico del Tenant TCE o del Centro (la Query deja el requerimiento
         // pendiente): subirlo no movería el requerimiento, así que falla cerrado.
@@ -423,11 +430,18 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         {
             var (actuales, sinEncargo) = await LeerRequerimientosAsync(ct);
             var actual = actuales.SingleOrDefault(f => f.Id == requerimiento.Id);
+            if (actual is { CentroEliminado: true })
+                return await ErrorDePermisoAsync(ct) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado;
             if (actual is null && (sinEncargo ?? await ErrorDePermisoAsync(ct)) is { } denegada)
                 return denegada;
             return referencia is not null && actual?.OriginalParaCotejo == referencia
                 ? null : SubirDocumentoRequerimientoTecErrores.OriginalCambiado;
         }
+
+        // La sustitución vuelve a consultar con el original bloqueado. En el alta también
+        // pudo darse de baja el Centro mientras esperábamos el candado del original.
+        if (vigente is null && !await SiguePedidoAsync())
+            return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         return vigente is { } anterior
             ? await mediator.Send(

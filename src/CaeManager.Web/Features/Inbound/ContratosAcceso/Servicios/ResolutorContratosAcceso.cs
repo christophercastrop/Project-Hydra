@@ -14,6 +14,9 @@ public sealed record ContratoAccesoFila(
 {
     public IReadOnlyList<EmpresaParaBusquedaDto> EmpresasParaBusqueda { get; init; } = [];
 
+    /// <summary>El Centro está dado de baja; falso también si la lectura no trajo datos del contrato.</summary>
+    public bool CentroDeBaja { get; init; }
+
     /// <summary>Solo con <see cref="ResolutorContratosAcceso.ResolverConParticipantesAsync"/>: por Id de Participación.</summary>
     public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; init; }
 }
@@ -86,6 +89,7 @@ public sealed class ResolutorContratosAcceso(IMediator mediator)
     private static ContratoAccesoFila Fila(ContratoAccesoDto contrato, DatosFilaContratoAccesoDto? datos) =>
         new(contrato, datos?.EmpresaNombre, datos?.EmpresaCif, datos?.CentroNombre, datos?.ClienteEmpresarialNombre)
         {
-            EmpresasParaBusqueda = datos?.EmpresasParaBusqueda ?? []
+            EmpresasParaBusqueda = datos?.EmpresasParaBusqueda ?? [],
+            CentroDeBaja = datos?.CentroDeBaja ?? false
         };
 }

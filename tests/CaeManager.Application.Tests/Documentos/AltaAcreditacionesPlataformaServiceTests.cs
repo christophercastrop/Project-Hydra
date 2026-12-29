@@ -611,4 +611,26 @@ public class AltaAcreditacionesPlataformaServiceTests
 
         mundo.Agregadas.Should().BeEquivalentTo([(deTrabajador.Id, acceso.Id)]);
     }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Un_documento_hecho_para_un_Tenant_TCE_no_se_acredita_ni_al_nacer_ni_al_asignar_a_su_Trabajador(bool alNacer)
+    {
+        var mundo = new MundoAcreditaciones();
+        var trabajador = mundo.Trabajador();
+        var centro = mundo.Centro();
+        var acceso = mundo.AccesoPlataforma(centro);
+        var asignacion = mundo.Asignacion(trabajador, centro);
+        var tipo = mundo.Tipo(RequisitoDocumental.Si);
+        var general = DocumentoNuevoDe(trabajador, tipo);
+        var especifico = Documento.DeTrabajador(
+            trabajador.Id, tipo.Id, general.FechaEmision, VigenciaDocumento.NoCaduca, destinatario: new DestinatarioDocumento(Guid.NewGuid()));
+        if (!alNacer)
+            mundo.DocumentosContexto.ListaDocumentos.AddRange([general, especifico]);
+
+        await mundo.Servicio().AgregarPendientesAsync(alNacer
+            ? new AltasConAcreditacion { Documentos = [general, especifico] }
+            : new AltasConAcreditacion { Asignaciones = [asignacion] });
+
+        mundo.Agregadas.Should().BeEquivalentTo([(general.Id, acceso.Id)]);
+    }
 }

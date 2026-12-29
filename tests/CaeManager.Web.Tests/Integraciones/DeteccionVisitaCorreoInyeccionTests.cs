@@ -144,6 +144,33 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
             .And.NotContain("color:red").And.NotContain("alert(1)");
     }
 
+    [Theory]
+    [InlineData("12345678Z", "123456")]
+    [InlineData("612345678", "612345")]
+    [InlineData("123<b>456</b>78Z", "123456")]
+    [InlineData("612<b>345</b>678", "612345")]
+    public async Task El_recorte_no_expone_el_principio_de_un_identificador(string identificador, string prefijo)
+    {
+        var cuerpo = new string('a', 7993) + " " + identificador + " fin";
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(RespuestaNeutra));
+        await Servicio(manejador).DetectarAsync(cuerpo, [Norte], Hoy);
+
+        var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
+        var texto = usuario.Split(PromptCorreoEntrante.MarcaInicio)[1].Split(PromptCorreoEntrante.MarcaFin)[0].Trim();
+        texto.Should().Contain("aaaa").And.NotContain(prefijo).And.NotContain("fin");
+        texto.Length.Should().BeLessThanOrEqualTo(8000);
+    }
+
+    [Fact]
+    public async Task El_telefono_pegado_al_campo_de_Centro_tambien_se_enmascara()
+    {
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(RespuestaNeutra));
+        await Servicio(manejador).DetectarAsync("Visita centroId612345678", [Norte], Hoy);
+
+        var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
+        usuario.Should().Contain("[TEL_1]").And.NotContain("612345678");
+    }
+
     [Fact]
     public async Task El_recorte_se_hace_sobre_el_texto_y_no_sobre_el_HTML()
     {

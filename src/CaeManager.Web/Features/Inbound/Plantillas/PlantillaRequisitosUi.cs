@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.Requisitos.Queries;
+using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -116,6 +117,13 @@ public static class PlantillaRequisitosUi
         r.ModoVigencia != ModoVigenciaRequisito.SinVencimiento && r.ToleranciaDias is > 0 and var dias
             ? dias == 1 ? textos["ToleranciaUnDiaRotulada"] : textos["ToleranciaDiasRotulada", dias]
             : Tolerancia(r, textos);
+
+    /// <summary>
+    /// Si las reglas de aviso dejan fuera el requisito solo por su tipo de documento, protegido como dato de salud
+    /// (<c>HechosAvisosInbound</c>). Únicamente en la Empresa contratista: de los demás requisitos no avisan en ningún caso.
+    /// </summary>
+    public static bool SinAvisosPorSalud(EntidadRequisito? entidad, TipoDocumentoListaDto? tipo) =>
+        entidad == EntidadRequisito.Empresa && tipo is { RevelaSalud: true };
 
     public static IReadOnlyList<TipoContratacion> Contrataciones { get; } = Enum.GetValues<TipoContratacion>();
 

@@ -79,6 +79,7 @@ public partial class LecturaInboundBajoRuntimeTests
         string[] conMotivo =
         [
             "app_inbound_documentos_del_contrato", // El filtro.
+            "app_documento_conserva_destinatario", // Disparador, dentro del Tenant propietario.
             "app_inbound_bloquear_certificado_aptitud", // Llama antes a bloquear_fechas_documento.
             "app_inbound_registrar_sombra", // Llama antes a bloquear_fechas_documento.
             "app_inbound_cierre_reserva_sombra", // Solo sistema: devuelve la fecha de un veredicto del propio Tenant TCE.

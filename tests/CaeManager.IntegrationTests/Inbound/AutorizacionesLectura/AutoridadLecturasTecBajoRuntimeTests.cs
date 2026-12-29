@@ -207,6 +207,51 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
         guardado.TenantOrigenId.Should().Be(externo ? cuenta.Id : null);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task El_acuse_relee_la_cuenta_de_origen_aunque_la_sesion_conserve_el_rol(bool externo, bool desactivar)
+    {
+        var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        var (_, version, _) = await PrepararLecturasAsync(acceso);
+        var cuenta = externo ? OtroTec : Tec;
+        var sesion = new CurrentUserServiceFalso(cuenta.Usuario, cuenta.Rol, cuenta.Id, porOperacion: externo,
+            papel: externo ? PapelActivo.Outbound : PapelActivo.TenantDeOrigen);
+        await using var proveedor = AplicacionLecturasInbound.Crear(Cadena, Tec.Id, cuenta.Usuario, sesion,
+            new AlcanceDatosServiceFalso());
+        await using var peticion = proveedor.CreateAsyncScope();
+        var db = await AplicacionLecturasInbound.ComprobarContextoAsync(peticion.ServiceProvider, Tec.Id, cuenta.Id, cuenta.Usuario);
+        var lector = new LectorInformacionCentroTecEnBase(db);
+        var puerta = new AutorizacionInbound(sesion);
+        var listado = await new ObtenerInformacionCentroTecQueryHandler(puerta, sesion, lector).Handle(new(), default);
+        listado.Should().ContainSingle(f => f.VersionId == version);
+
+        // El contexto del circuito conserva la cuenta y su rol anteriores. Otra petición los cambia en origen.
+        await db.Users.AsTracking().SingleAsync(u => u.Id == cuenta.Usuario);
+        await db.UserRoles.AsTracking().SingleAsync(r => r.UserId == cuenta.Usuario);
+        await using (var cambio = Runtime(cuenta))
+        {
+            if (desactivar)
+                (await cambio.Users.SingleAsync(u => u.Id == cuenta.Usuario)).Desactivar();
+            else
+            {
+                cambio.UserRoles.Remove(await cambio.UserRoles.SingleAsync(r => r.UserId == cuenta.Usuario));
+                var consulta = await cambio.Roles.SingleAsync(r => r.Name == Roles.Consulta);
+                cambio.UserRoles.Add(new IdentityUserRole<Guid> { UserId = cuenta.Usuario, RoleId = consulta.Id });
+            }
+            await cambio.SaveChangesAsync();
+        }
+
+        var resultado = await new AcusarInformacionCentroCommandHandler(puerta, sesion, lector)
+            .Handle(new(version, null, null), default);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        await using var tce = Runtime(Tce);
+        (await tce.AcusesInformacionCentro.AnyAsync(a => a.VersionId == version)).Should().BeFalse();
+    }
+
     private async Task ComprobarIngresosAsync(ISender mediador, CaeManagerDbContext db, Acceso acceso, bool porMediador, bool porSql)
     {
         var desde = Hoy.AddDays(-91);

@@ -59,7 +59,9 @@ public record TipoDocumentoListaDto(
     // Opcional con valor Todos para no romper a quien construye el DTO sin ella; la consulta siempre la rellena.
     TiposContratacion TiposContratacionDeSerie = TiposContratacion.Todos,
     // TipoDocumento.SoloConclusionAptitud: con este tipo elegido, la pantalla de subida muestra el aviso del certificado de aptitud.
-    bool SoloConclusionAptitud = false);
+    bool SoloConclusionAptitud = false,
+    // Protegido como dato de salud (TipoDocumento.RevelaSalud): sobre sus documentos no se envían avisos. Opcional como el anterior.
+    bool RevelaSalud = false);
 
 public class ObtenerTiposDocumentoQueryHandler(ICentrosQueryContext centrosContext, ITiposDocumentoQueryContext tiposDocumentoContext)
     : IRequestHandler<ObtenerTiposDocumentoQuery, IReadOnlyList<TipoDocumentoListaDto>>
@@ -119,7 +121,7 @@ public class ObtenerTiposDocumentoQueryHandler(ICentrosQueryContext centrosConte
                 t.Id, t.Nombre, t.VigenciaMeses, t.AplicaVencimientoAutomatico, t.Orden, t.AmbitoAplicacion, t.Requerido, t.Naturaleza,
                 t.Descripcion, t.CriteriosValidacion, t.SeSolicitaA, t.Observaciones, t.LecturaIaActiva, t.DeteccionTrabajadoresActiva,
                 t.VerificacionIaActiva, t.PerfilDocumentoOficial, t.Aliases.Select(a => a.Texto).ToList(), t.TiposContratacionDeSerie,
-                t.SoloConclusionAptitud))
+                t.SoloConclusionAptitud, t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud))
             .ToListAsync(cancellationToken);
     }
 }

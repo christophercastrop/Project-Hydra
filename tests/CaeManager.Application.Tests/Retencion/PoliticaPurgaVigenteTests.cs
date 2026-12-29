@@ -60,7 +60,7 @@ public class PoliticaPurgaVigenteTests
         var solicitud = Propuesta(tipo);
         solicitud.Programar(Hoy, Guid.NewGuid(), Hoy);
         var servicio = new EjecucionPurgaService(
-            null!, null!, null!, null!, null!, null!, null!, Repositorio(solicitud), null!, null!, new TenantActualFijo(Guid.NewGuid()), null!,
+            null!, null!, null!, null!, null!, null!, null!, Repositorio(solicitud), null!, null!, null!, new TenantActualFijo(Guid.NewGuid()), null!,
             new TransaccionDeComandoFalsa(), null!, null!, Politica(activa, aniosTrabajadores), null!);
 
         var ejecutar = () => servicio.EjecutarAsync(solicitud.Id, Hoy);

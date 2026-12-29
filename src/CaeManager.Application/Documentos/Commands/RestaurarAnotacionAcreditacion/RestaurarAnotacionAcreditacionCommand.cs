@@ -57,6 +57,9 @@ public class RestaurarAnotacionAcreditacionCommandHandler(
         if (acreditacion is null)
             return Result.Fallo(noEncontrada);
 
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo(fuera);
+
         // Contra lo que deja el Deshacer, no contra el recibo: hacia No requerida la vigencia vuelve Sin confirmar aunque el
         // recibo traiga una fecha histórica, y un segundo Deshacer con ese recibo tiene que seguir siendo idempotente.
         if (acreditacion.Estado == request.EstadoPrevio

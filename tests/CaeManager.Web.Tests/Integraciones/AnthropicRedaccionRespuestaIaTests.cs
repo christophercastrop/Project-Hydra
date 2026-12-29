@@ -45,6 +45,36 @@ public class AnthropicRedaccionRespuestaIaTests
         mensaje.Should().NotContain("<p>").And.NotContain("12345678Z").And.NotContain("ana@contrata.test");
     }
 
+    [Theory]
+    [InlineData("12345678Z", "123456")]
+    [InlineData("612345678", "612345")]
+    [InlineData("123<b>456</b>78Z", "123456")]
+    [InlineData("612<b>345</b>678", "612345")]
+    public async Task El_recorte_no_expone_el_principio_de_un_identificador(string identificador, string prefijo)
+    {
+        var cuerpo = new string('a', 11_987) + " " + identificador + " fin";
+        var manejador = new RespuestaFija(Respuesta("Recibido."));
+        await Crear(manejador).RedactarAsync("Aviso", cuerpo);
+
+        var usuario = manejador.Cuerpo.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        var texto = usuario.Split(PromptCorreoEntrante.MarcaInicio)[1].Split(PromptCorreoEntrante.MarcaFin)[0].Trim();
+        texto.Should().Contain("aaaa").And.NotContain(prefijo).And.NotContain("fin");
+        texto.Length.Should().BeLessThanOrEqualTo(12_000);
+    }
+
+    [Fact]
+    public async Task El_limite_del_HTML_bruto_tampoco_expone_un_telefono_partido()
+    {
+        var plantilla = "<style>" + new string('x', 199_870) + "</style>";
+        var cuerpo = plantilla + "Adjunto " + new string('a', 93) + " 612345678";
+        var manejador = new RespuestaFija(Respuesta("Recibido."));
+
+        await Crear(manejador).RedactarAsync("Aviso", cuerpo);
+
+        var mensaje = manejador.Cuerpo.GetProperty("messages")[0].GetProperty("content").GetString();
+        mensaje.Should().Contain("Adjunto").And.NotContain("612345");
+    }
+
     [Fact]
     public async Task El_system_prompt_trata_el_correo_como_dato_no_fiable_y_prohibe_los_pasos_internos()
     {

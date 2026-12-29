@@ -11,7 +11,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// CR80 vertical a tamaño real, con todas las medidas en milímetros. No imprime ningún estado: el papel no puede saber si la
 /// credencial sigue vigente, y lo dice el pie. Un texto largo baja de letra hasta el mínimo del diseño y ocupa más líneas. Si ni
 /// así cabe, se corta con puntos suspensivos y la hoja lo lleva completo junto a la tarjeta. El nombre de la persona y la fecha
-/// nunca se cortan: un nombre muy largo se lleva el sitio de la Empresa contratista, que pasa detrás, y el del puesto, y baja
+/// nunca se cortan: un nombre muy largo se lleva el sitio de la Empresa empleadora, que pasa detrás, y el del puesto, y baja
 /// de ese mínimo. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector del
 /// PDF pueda reconstruir el código.
 /// </summary>
@@ -196,7 +196,7 @@ public sealed class TarjetaCarne(
         var yDocumento = yPie - documento.Alto - 1.2;
 
         IReadOnlyList<Bloque> empresa = Datos.EmpresaDetras
-            ? Encajar(ancho, 12, new Parte(textos.EmpresaContratista, 2.7, true), new Parte(carne.EmpresaNombre, 2.5, false, Recortable: true))
+            ? Encajar(ancho, 12, new Parte(textos.EmpresaEmpleadora, 2.7, true), new Parte(carne.EmpresaNombre, 2.5, false, Recortable: true))
             : [];
         var yTitulo = ArribaDetrasMm + (Datos.EmpresaDetras ? empresa.Sum(b => b.Alto) + 1.2 : 0);
         var titulo = Encajar(ancho, 3.4, new Parte(textos.CentrosYFin, 2.7, true))[0];

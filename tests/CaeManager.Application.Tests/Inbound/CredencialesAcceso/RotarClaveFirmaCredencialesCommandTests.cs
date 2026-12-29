@@ -154,6 +154,23 @@ public class RotarClaveFirmaCredencialesCommandTests
             .And.NotContain("no guardó su fila");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_la_clave_nueva_se_publica_sin_poder_asegurarla_deja_rastro_critico_y_propaga(bool emergencia)
+    {
+        var e = new Entorno { AsegurarFalla = true };
+
+        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Clave comprometida"), default);
+
+        await intento.Should().ThrowAsync<LlaveroSinAsegurarException>();
+        e.Registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, "spki");
+        e.Registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Critical).Which.Contenido
+            .Should().StartWith("La clave de firma de credenciales se rotó").And.Contain($"Kid={Entorno.KidNuevo}")
+            .And.Contain("Revisa el disco y, cuando esté bien, repite la rotación").And.Contain($"Diagnostico={nameof(LlaveroSinAsegurarException)}");
+        e.Eventos.Should().NotContain("confirmar").And.EndWith("deshacer");
+    }
+
     [Fact]
     public async Task Si_la_transaccion_falla_antes_de_rotar_no_hay_rastro_critico()
     {
@@ -249,6 +266,9 @@ public class RotarClaveFirmaCredencialesCommandTests
         public bool RotarFalla { get; init; }
         public bool LecturaFalla { get; init; }
 
+        /// <summary>El llavero rota y no se puede asegurar en disco.</summary>
+        public bool AsegurarFalla { get; init; }
+
         /// <summary>La confirmación lanza siempre, después de que el cuerpo haya rotado.</summary>
         public bool ConfirmarFalla { get; init; }
 
@@ -311,6 +331,8 @@ public class RotarClaveFirmaCredencialesCommandTests
                 _retiradas.Add(_activa);
             _activa = kid;
             e.Eventos.Add($"{que}:{kid}");
+            if (e.AsegurarFalla)
+                throw new LlaveroSinAsegurarException(new IOException("no se pudo volcar"));
         }
 
         public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => e.LecturaFalla

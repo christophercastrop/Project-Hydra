@@ -153,9 +153,9 @@
                     {
                         <p class="inbound-secundario" role="status">@estadoInvitacion</p>
                     }
-                    @if (FaltaContacto)
+                    @if (MotivoSinInvitacion is { } motivoSinInvitacion)
                     {
-                        <p class="inbound-aviso" role="note">@Textos["InvSinContacto"]</p>
+                        <p class="inbound-aviso" role="note">@motivoSinInvitacion</p>
                     }
                     @if (_avisoInvitacion is not null)
                     {
@@ -302,7 +302,7 @@
     }
 
     <DialogoVincularContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
-                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@(EstadoInvitacion ?? (FaltaContacto ? Textos["InvSinContacto"].Value : null))"
+                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@EstadoYMotivoInvitacion"
                              OnVinculado="() => SiSigueEnLaFicha(VinculadoAsync)"
                              OnFallo="() => SiSigueEnLaFicha(RefrescarVinculoAsync)" OnActualizar="() => SiSigueEnLaFicha(CargarAsync)" />
 

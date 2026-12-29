@@ -37,6 +37,7 @@ public partial class TrabajadoresContratistas
     private IReadOnlyList<ContratoAccesoFila> _contratos = [];
     private bool _conEscritura;
     private bool _fichaVisible;
+    private bool _guardandoFicha;
     private TrabajadorContratistaDto? _abierto;
     private bool _cargando = true;
     private bool _errorCarga;
@@ -111,6 +112,9 @@ public partial class TrabajadoresContratistas
 
     private void AbrirFicha(TrabajadorContratistaDto? trabajador)
     {
+        if (!PuedeEscribir || _guardandoFicha || _fichaVisible)
+            return;
+
         _abierto = trabajador;
         _fichaVisible = true;
     }

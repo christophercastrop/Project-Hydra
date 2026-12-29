@@ -1213,7 +1213,7 @@ public partial class EvaluadorAptitudInboundTests
         plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
             plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? OrigenRequisito.ExigenciaN3 : OrigenRequisito.PropioTenant,
             modo, meses, tolerancia, true, null, DestinatarioRequisito.Todos, contratacion, [],
-            AmbitoDocumentoRequisito.GeneralTec));
+            AmbitoDocumentoRequisito.GeneralTec)).AnadidoEl(new DateOnly(2026, 1, 1));
 
     private void Dar(
         Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null,

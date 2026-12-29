@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.FormulariosCentro;
@@ -25,7 +26,8 @@ public interface IGeneracionesFormularioCentroTec
 
 public sealed class GenerarFormularioCentroTecCommandHandler(IAutorizacionInbound autorizacion, ITenantActual tenant,
     ICurrentUserService usuario, ISender mediador, IFileStorageService almacen, IGeneracionesFormularioCentroTec registro,
-    ITransaccionDeComando transaccion, ILogger<GenerarFormularioCentroTecCommandHandler> logger)
+    ITransaccionDeComando transaccion, ILogger<GenerarFormularioCentroTecCommandHandler> logger,
+    IAdministradorDelTenantPropietario cuentas)
     : IRequestHandler<GenerarFormularioCentroTecCommand, Result<DescargaFormularioCentroTec>>
 {
     public async Task<Result<DescargaFormularioCentroTec>> Handle(GenerarFormularioCentroTecCommand request, CancellationToken ct)
@@ -35,7 +37,12 @@ public sealed class GenerarFormularioCentroTecCommandHandler(IAutorizacionInboun
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(usuario))
             return Result.Fallo<DescargaFormularioCentroTec>(AutorizacionLecturaAutoridad.SoloAdministrador);
         if (tenant.TenantId is not { } tec || tec == Guid.Empty || request.Solicitud is null
-            || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty)
+            || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty
+            || await usuario.ObtenerTenantOrigenIdAsync() is not { } origen || origen == Guid.Empty
+            || cuentas is null)
+            return Fallo();
+
+        if (!await VigenteAsync(ct))
             return Fallo();
 
         var descarga = await mediador.Send(request.Solicitud, ct);
@@ -105,9 +112,10 @@ public sealed class GenerarFormularioCentroTecCommandHandler(IAutorizacionInboun
         }
 
         async Task<bool> VigenteAsync(CancellationToken token) =>
-            tenant.TenantId == tec && await usuario.ObtenerUsuarioActualIdAsync() == actor
+            tenant.TenantId == tec
+            && await AutorizacionLecturaAutoridad.SigueSiendoAdministradorAsync(usuario, cuentas, actor, origen, token)
             && await autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, token)
-            && await AutorizacionLecturaAutoridad.EsAdministradorAsync(usuario);
+            && tenant.TenantId == tec;
 
         static Result<DescargaFormularioCentroTec> Fallo() => Result.Fallo<DescargaFormularioCentroTec>(FormularioCentroErrores.NoDisponible);
     }

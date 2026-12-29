@@ -31,7 +31,7 @@ namespace CaeManager.Architecture.Tests;
 /// trabajador» en <c>AcordeonAsignacionesCentro</c>, dos primarios que el mockup quiere y que este test no
 /// puede sumar); una <c>Variante="Variante"</c> o <c>VarianteConfirmar</c> que llegue por parámetro (su valor
 /// real lo pone el llamador, que sí se cuenta en su fichero); botones con primarios en ramas excluyentes
-/// (<c>@if/else</c>), que cuentan como si convivieran. Esas ramas excluyentes son parte de la lista, no un
+/// (<c>@if/else</c>), que cuentan como si convivieran salvo exclusión comprobada en SonAlternativas. Esas ramas excluyentes son parte de la lista, no un
 /// agujero: se retiran de ella al revisar cada pantalla. Tampoco ve el primario que pinte un componente
 /// envoltorio por dentro: cuenta una vez en su fichero, no en cada uso (salvo los kits de <c>NombresDeKit</c>, cuyo primario sí
 /// se suma a cada pantalla que los usa). Tampoco ve un <c>DialogoConfirmacion</c> con <c>VarianteConfirmar="VarianteBoton.Primario"</c>
@@ -101,8 +101,6 @@ public class BotonVarianteYUnSoloPrimarioTests
         ["src/CaeManager.Web/Features/Gestiones/Pages/Gestiones.razor"] = 2,
         ["src/CaeManager.Web/Features/Importacion/Pages/Importacion.razor"] = 5,
         ["src/CaeManager.Web/Features/Incidencias/Pages/Incidencias.razor"] = 3,
-        // 2 el 2026-12-27 (formulario a la vista): «Validar documento» solo se pinta sin formulario abierto y «Marcar incompleto» solo es primario con el suyo abierto: son excluyentes, así que siempre hay como máximo un primario pintado.
-        ["src/CaeManager.Web/Features/Inbound/Validacion/Pages/ValidacionDocumento.razor"] = 2,
         ["src/CaeManager.Web/Features/IncorporacionCartera/Pages/SolicitudesCartera.razor"] = 4,
         ["src/CaeManager.Web/Features/Plantillas/Components/DocumentosGeneradosPanel.razor"] = 2,
         ["src/CaeManager.Web/Features/Plantillas/Pages/ConfigurarPlantilla.razor"] = 5,
@@ -520,7 +518,68 @@ public class BotonVarianteYUnSoloPrimarioTests
             porSuperficie[clave] = porSuperficie.GetValueOrDefault(clave) + 1;
         }
 
+        // Dos declaraciones solo cuentan como una si las guardas siguen siendo excluyentes.
+        // Un tercer primario, incluso dentro de otra rama, sigue disparando el trinquete.
+        if (porSuperficie.GetValueOrDefault(ruta) == 2 && SonAlternativas(ruta, razor, analisis))
+            porSuperficie[ruta] = 1;
+
         return porSuperficie;
+    }
+
+    private static bool SonAlternativas(string ruta, string razor, Analisis analisis)
+    {
+        var vista = analisis.Botones.Where(b => b.EsPrimario &&
+            !analisis.Contenedores.Any(c => c.Inicio <= b.Inicio && b.Inicio < c.Fin)).ToArray();
+        if (vista.Length != 2) return false;
+
+        // Las posiciones de Analizar se calculan sobre el marcado sin comentarios.
+        var texto = LimpiadorDeComentarios.Quitar(razor, razor: true);
+        var antes = texto[..vista[0].Inicio].TrimEnd();
+        var entre = texto[vista[0].Inicio..vista[1].Inicio];
+        var segundo = texto[vista[1].Inicio..];
+        if (ruta == "src/CaeManager.Web/Features/Inbound/Validacion/Pages/ValidacionDocumento.razor")
+        {
+            // El primer botón solo existe sin formulario. El segundo solo es primario al marcar incompleto.
+            return Regex.IsMatch(antes, @"@if \(_modo == ModoVeredicto\.Ninguno\)\s*\{$")
+                && segundo.StartsWith("<Boton Variante=\"@(_modo == ModoVeredicto.Incompleto ? VarianteBoton.Primario : VarianteBoton.Secundario)\"", StringComparison.Ordinal);
+        }
+
+        if (ruta == "src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/PresentesEnPorteria.razor")
+        {
+            // Un único if/else elige entre confirmar la salida y volver desde su resultado.
+            return Regex.IsMatch(antes, @"else if \(_vista == Vista\.Confirmar && _elegida is \{ \} elegida\)\s*\{[^{}]*@if \(_elegidaRepetida\)\s*\{[^{}]*\}[^{}]*$")
+                && Regex.IsMatch(entre, @"^[^{}]*\}\s*else if \(_vista is Vista\.Registrada or Vista\.SinConfirmar\)\s*\{[^{}]*$");
+        }
+
+        if (ruta == "src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/PorteriaCentro.razor")
+        {
+            // El fragmento se usa en la rama exclusiva de solo salida y, en la normal, bajo
+            // la misma condición que hace secundaria la entrada. Otra invocación rompe la prueba.
+            return Regex.Matches(texto, @"\bBotonSalida\b").Count == 3
+                && Regex.IsMatch(antes, @"@if \(c\.Resultado == ResultadoComprobacionCredencial\.CredencialNoValida && c\.SoloSalida\)\s*\{[^{}]*@BotonSalida\(pintada\)\s*</div>\s*\}\s*else if ")
+                && Regex.IsMatch(antes, @"@if \(PuedeSalir\(c\)\)\s*\{\s*@BotonSalida\(pintada\)\s*\}\s*@if \(PuedeEntrar\(c\.Resultado\)\)\s*\{$")
+                && entre.StartsWith("<Boton Variante=\"@(PuedeSalir(c) ? VarianteBoton.Secundario : VarianteBoton.Primario)\"", StringComparison.Ordinal)
+                && Regex.IsMatch(entre, @"private RenderFragment BotonSalida\(Guid pintada\) =>\s*@$");
+        }
+
+        return false;
+    }
+
+    [Theory]
+    [InlineData("ValidacionDocumento.razor", "_modo == ModoVeredicto.Incompleto ?", "_modo == ModoVeredicto.Ninguno ?")]
+    [InlineData("PorteriaCentro.razor", "PuedeSalir(c) ? VarianteBoton.Secundario", "!PuedeSalir(c) ? VarianteBoton.Secundario")]
+    [InlineData("PresentesEnPorteria.razor", "else if (_vista is Vista.Registrada or Vista.SinConfirmar)", "@if (true)")]
+    public void Si_las_dos_acciones_pueden_coincidir_se_cuentan_ambas(string fichero, string guarda, string solapamiento)
+    {
+        var (ruta, razor) = LeerRazor().Single(f => f.Ruta.EndsWith("/" + fichero, StringComparison.Ordinal));
+        Medir(ruta, razor)[ruta].Should().Be(1);
+        var homonimo = "src/CaeManager.Web/OtraVista/" + fichero;
+        Medir(homonimo, razor)[homonimo].Should().Be(2, "otra página con el mismo nombre requiere su propia revisión");
+        Medir(ruta, razor + "\n<Boton Variante=\"VarianteBoton.Primario\">Otro</Boton>")[ruta]
+            .Should().Be(3, "la exclusión comprobada solo vale para las dos acciones originales");
+        var simultaneos = Medir(ruta, razor.Replace(guarda, solapamiento, StringComparison.Ordinal));
+        simultaneos[ruta].Should().Be(2);
+        Evaluar(simultaneos, PrimariosPermitidosPorSuperficie).Should().Contain(p => p.StartsWith(ruta + ":", StringComparison.Ordinal));
     }
 
     private sealed record BotonAnalizado(int Inicio, bool DeclaraVariante, bool EsPrimario);

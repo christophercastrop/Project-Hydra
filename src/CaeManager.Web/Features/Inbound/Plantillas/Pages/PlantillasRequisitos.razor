@@ -175,7 +175,19 @@
                         <tr @key="r.Id" data-requisito="@r.Id">
                             <td>
                                 <span class="pl-prin" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
+                                @if (_refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) && !string.IsNullOrWhiteSpace(tipo.Descripcion))
+                                {
+                                    <span class="pl-sec" data-pieza="descripcion">@tipo.Descripcion</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(r.Criterio))
+                                {
+                                    <span class="pl-sec" data-pieza="criterio">@Textos["CriterioDe", r.Criterio]</span>
+                                }
                                 <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)] · @PlantillaRequisitosUi.Vigencia(r, Textos)</span>
+                                <label class="pl-obligatorio">
+                                    <input type="checkbox" checked="@r.BloqueaAcceso" disabled aria-label="@Textos["ObligatorioAria", NombreRequisito(r)]" />
+                                    @Textos["ColObligatorio"]
+                                </label>
                             </td>
                             <td data-rotulo="@Textos["ColOrigen"]">
                                 <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>

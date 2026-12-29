@@ -18,6 +18,7 @@ using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using CurrentUserServiceFalso = CaeManager.Application.Tests.CurrentUserServiceFalso;
@@ -65,12 +66,14 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         public required Trabajador TrabajadorDeOtraEmpresa { get; init; }
         public required Trabajador TrabajadorDeSubcontrata { get; init; }
         public required VisitaTrabajadoresFalsos Asignaciones { get; init; }
+        public required PublicadorQueAnota Publicador { get; init; }
     }
 
     private EscenarioVisita PrepararVisita(
-        Guid clienteDeLaConversacion, IAlcanceDatosService? alcance = null, IActorAuditoria? actor = null, Guid? conexionIntegracionId = null)
+        Guid clienteDeLaConversacion, IAlcanceDatosService? alcance = null, IActorAuditoria? actor = null, Guid? conexionIntegracionId = null,
+        Guid? clienteDelCentro = null)
     {
-        var centro = new Centro(_clienteDeMiCartera, Guid.NewGuid(), "Planta norte");
+        var centro = new Centro(clienteDelCentro ?? _clienteDeMiCartera, Guid.NewGuid(), "Planta norte");
         // S-B-1: Ana es de la Empresa del Centro; Bruno, de otra Empresa del mismo Tenant; Carla, de una
         // Subcontrata proveedora vigente de la Empresa del Centro.
         var trabajador = Trabajador.DeEmpresa(centro.EmpresaId, "Ana", "García", "12345678Z");
@@ -93,9 +96,10 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         var visitas = new VisitaRepositorioFalso();
         var paquetes = new PaqueteQueAnota();
         var asignaciones = new VisitaTrabajadoresFalsos();
+        var publicador = new PublicadorQueAnota();
         var handler = new CrearVisitaCommandHandler(
             visitas, asignaciones, centros, trabajadores, empresas, sugerencias, _comunicaciones, paquetes,
-            new EvaluadorQueNoSella(), new CurrentUserServiceFalso(Guid.NewGuid()), new PublisherFalso(), new UnitOfWorkFalso(),
+            new EvaluadorQueNoSella(), new CurrentUserServiceFalso(Guid.NewGuid()), publicador, new UnitOfWorkFalso(),
             NullLogger<CrearVisitaCommandHandler>.Instance,
             alcance ?? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], centroIdsVisibles: [centro.Id]),
             _guardadas, new DescarteCambiosPendientesFalso(), actor);
@@ -103,6 +107,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         return new EscenarioVisita
         {
             Asignaciones = asignaciones,
+            Publicador = publicador,
             Handler = handler,
             Visitas = visitas,
             Paquetes = paquetes,
@@ -210,13 +215,69 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
     [Fact]
     public async Task CrearVisita_sin_restriccion_de_cartera_resuelve_la_sugerencia_de_cualquier_Cliente_empresarial()
     {
-        var e = PrepararVisita(_clienteDeOtraCartera, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+        var e = PrepararVisita(
+            _clienteDeOtraCartera, new AlcanceDatosServiceFalso(tieneAccesoTotal: true), clienteDelCentro: _clienteDeOtraCartera);
 
         var resultado = await e.Handler.Handle(CrearVisitaDesde(e), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         e.Sugerencia.Resolucion.Should().Be(ResolucionSugerencia.Confirmada);
         e.Paquetes.Destinos.Should().ContainSingle();
+    }
+
+    /// <summary>Quien crea la Visita alcanza los dos Clientes empresariales; quien lea el hilo de uno no tiene por qué alcanzar el Centro del otro.</summary>
+    [Fact]
+    public async Task CrearVisita_en_un_Centro_de_otro_Cliente_empresarial_sin_aceptarlo_no_crea_nada()
+    {
+        var e = PrepararVisita(_clienteDeOtraCartera, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+
+        var resultado = await e.Handler.Handle(CrearVisitaDesde(e), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CrearVisitaCommandHandler.CodigoCentroDeOtroCliente);
+        e.Visitas.Visitas.Should().BeEmpty();
+        e.Asignaciones.Agregadas.Should().BeEmpty();
+        e.Sugerencia.Resuelta.Should().BeFalse();
+        e.Paquetes.Destinos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CrearVisita_en_un_Centro_de_otro_Cliente_empresarial_ni_envia_el_paquete_a_la_conversacion_ni_la_enlaza()
+    {
+        var e = PrepararVisita(_clienteDeOtraCartera, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+
+        var resultado = await e.Handler.Handle(CrearVisitaDesde(e) with { SinSuConversacion = true }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        e.Paquetes.Destinos.Should().BeEmpty();
+        e.Visitas.Visitas.Should().ContainSingle().Which.ConversacionOrigenId.Should().BeNull();
+        e.Publicador.Publicados.Should().BeEmpty("el evento enseñaría la Visita en la conversación");
+        e.Sugerencia.Resuelta.Should().BeTrue("pendiente, se podría confirmar otra vez y crearía una segunda Visita");
+    }
+
+    [Fact]
+    public async Task CrearVisita_aceptada_sin_su_conversacion_nace_sin_ella_aunque_el_Centro_sea_de_su_Cliente_empresarial()
+    {
+        var e = PrepararVisita(_clienteDeMiCartera);
+
+        (await e.Handler.Handle(CrearVisitaDesde(e) with { SinSuConversacion = true }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        e.Paquetes.Destinos.Should().BeEmpty("a quien la crea se le dijo que no se enviaría");
+        e.Visitas.Visitas.Should().ContainSingle().Which.ConversacionOrigenId.Should().BeNull();
+        e.Publicador.Publicados.Should().BeEmpty();
+        e.Sugerencia.Resuelta.Should().BeTrue();
+    }
+
+    [Fact]
+    public void La_conversacion_es_del_Centro_solo_si_lo_es_su_Cliente_empresarial_o_en_su_defecto_su_Empresa()
+    {
+        var (cliente, empresa, otro) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        DestinoPaqueteVisita De(Guid? clienteEmpresarialId, Guid? empresaId) => new(Guid.NewGuid(), clienteEmpresarialId, empresaId, null, Guid.NewGuid());
+
+        De(cliente, null).EsDelCentro(cliente, empresa).Should().BeTrue();
+        De(null, empresa).EsDelCentro(cliente, empresa).Should().BeTrue();
+        De(otro, null).EsDelCentro(cliente, empresa).Should().BeFalse();
+        De(null, otro).EsDelCentro(cliente, empresa).Should().BeFalse();
+        De(null, null).EsDelCentro(cliente, empresa).Should().BeFalse("sin ancla no se sabe de quién es, y mañana puede ser de otro");
     }
 
     [Fact]
@@ -400,6 +461,20 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
             Task.FromResult(Lista.FirstOrDefault(d => d.Id == id));
     }
 
+    private sealed class PublicadorQueAnota : IPublisher
+    {
+        public List<object> Publicados { get; } = [];
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default)
+        {
+            Publicados.Add(notification);
+            return Task.CompletedTask;
+        }
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Publish((object)notification!, cancellationToken);
+    }
+
     private sealed class PaqueteQueAnota : IPaqueteDocumentalVisitaService
     {
         public List<DestinoPaqueteVisita> Destinos { get; } = [];
@@ -416,8 +491,8 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
 
-        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<DocumentoFueraDelPaquete>>([]);
+        public Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LoQueNoViaja([], [], [], []));
     }
 
     private sealed class EvaluadorQueNoSella : IEvaluadorExpedienteVisitaService

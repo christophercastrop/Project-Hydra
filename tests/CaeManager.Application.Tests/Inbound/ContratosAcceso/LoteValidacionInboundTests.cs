@@ -63,7 +63,8 @@ public partial class EvidenciasInboundTests
     private async Task<RegistrarVeredictoInboundCommand> ProponerAsync(Guid otro)
     {
         var archivo = await new ObtenerArchivoParaValidarInboundQueryHandler(_contratos, Alcance(_cliente), Gestor(), _lector,
-            _originales, new AutorizacionInboundQuePermite(), _comprobantes)
+            _originales, new AutorizacionInboundQuePermite(), new EvidenciasQueryContextFalso(_repositorio.Agregadas),
+            new VeredictosQueryContextFalso(_veredictos.Lista), _comprobantes)
             .Handle(new(_contrato.Id, _documento) { ParaLote = true }, CancellationToken.None);
         var grupo = new GrupoValidacionInboundDto(_lector.Documentos[0].TrabajadorId!.Value,
             _lectura.Datos.PlantillaId, _lectura.Datos.RequisitoId, [_contrato.Id, otro]);

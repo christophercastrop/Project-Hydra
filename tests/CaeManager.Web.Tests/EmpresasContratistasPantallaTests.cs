@@ -35,7 +35,9 @@ public class EmpresasContratistasPantallaTests : BunitContext
 
     private readonly List<DarDeAltaEmpresaContratistaCommand> _altas = [];
 
-    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio, bool vencidoSinCierre, List<DarDeAltaEmpresaContratistaCommand> altas) : IMediator
+    private bool _listadoFalla;
+
+    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio, bool vencidoSinCierre, List<DarDeAltaEmpresaContratistaCommand> altas, Func<bool> listadoFalla) : IMediator
     {
         private object Anotar(DarDeAltaEmpresaContratistaCommand alta)
         {
@@ -48,6 +50,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
             await Task.Yield();
             return (TResponse)(request switch
             {
+                ObtenerListadoEmpresasContratistasQuery when listadoFalla() => throw new InvalidOperationException("sin lectura"),
                 ObtenerListadoEmpresasContratistasQuery => (object)empresas,
                 ObtenerContratosAccesoQuery => (IReadOnlyList<ContratoAccesoDto>)
                 [
@@ -87,7 +90,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato, _vencidoSinCierre, _altas));
+        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato, _vencidoSinCierre, _altas, () => _listadoFalla));
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -183,6 +186,21 @@ public class EmpresasContratistasPantallaTests : BunitContext
         var toasts = Services.GetRequiredService<CaeManager.Web.Components.DesignSystem.ToastService>();
         cut.WaitForAssertion(() => toasts.Mensajes.Select(m => m.Mensaje).Should().Equal(aviso));
         cut.FindAll("[data-pieza=ficha-empresa-contratista]").Should().HaveCount(enLista ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Si_la_recarga_tras_el_alta_falla_el_aviso_no_afirma_que_la_Empresa_no_sale_en_la_lista()
+    {
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Dar de alta Empresa contratista")).ClickAsync(new MouseEventArgs());
+        var alta = cut.FindComponent<AltaEmpresaContratistaDrawer>();
+        _listadoFalla = true;
+
+        await cut.InvokeAsync(() => alta.Instance.OnDadaDeAlta.InvokeAsync(
+            new EmpresaContratistaDadaDeAlta(SinContrato, "Pinturas Ebro S.L.", "B12345674", Reutilizada: false)));
+
+        var toasts = Services.GetRequiredService<CaeManager.Web.Components.DesignSystem.ToastService>();
+        cut.WaitForAssertion(() => toasts.Mensajes.Select(m => m.Mensaje).Should().Equal("Pinturas Ebro S.L. dada de alta."));
     }
 
     [Fact]
@@ -305,6 +323,28 @@ public class EmpresasContratistasPantallaTests : BunitContext
             .Should().Equal("Trabajadores", "Cumplimiento", "Estado documental");
         await cut.Find("tr[data-empresa] td.ec-ficha button").ClickAsync(new MouseEventArgs());
         cut.Find("[role=dialog] [data-pieza=ficha-empresa-contratista]").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Buscar_dentro_del_filtro_de_Centro_solo_acota_las_Empresas_al_elegirlo()
+    {
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."), Empresa(SinContrato, "Pinturas Ebro S.L."));
+        cut.WaitForElement(".pfb-disparador").Click();
+        cut.Find(".franja-estado-boton").TextContent.Trim().Should().StartWith("Todas");
+        cut.Find(".pfb-opcion").TextContent.Trim().Should().Be("Todos");
+        cut.Find(".pfb-buscar").GetAttribute("aria-label").Should().Be("Buscar en Centro");
+        cut.Find(".pfb-buscar").Input("zzz");
+        cut.FindAll(".pfb-opcion").Should().BeEmpty();
+        cut.Find(".pfb-vacio").TextContent.Should().Contain("Ninguna opción coincide");
+        cut.FindAll("tr[data-empresa]").Should().HaveCount(2);
+
+        cut.Find(".pfb-buscar").Input("zaragoza");
+        cut.FindAll(".pfb-opcion").Should().ContainSingle().Which.TextContent.Should().Be("Planta Zaragoza Norte");
+        cut.Find(".pfb-opcion").Click();
+        cut.FindAll("tr[data-empresa]").Should().ContainSingle().Which.GetAttribute("data-empresa").Should().Be(ConContrato.ToString());
+        cut.Find(".pfb-disparador").Click();
+        cut.FindAll(".pfb-opcion").First().Click();
+        cut.FindAll("tr[data-empresa]").Should().HaveCount(2);
     }
 
     [Fact]

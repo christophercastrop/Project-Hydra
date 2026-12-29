@@ -165,7 +165,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         var alcance = new AlcanceDatosService(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
         var reloj = TimeProvider.System;
         var handler = new CerrarContratoAccesoCommandHandler(new ContratoAccesoRepository(contexto), alcance, contexto,
-            new AutorizacionInbound(usuario), new BandejaSalidaEventos(contexto, reloj), reloj, new TransaccionDeComando(contexto), alcance);
+            new AutorizacionInbound(usuario), new BandejaSalidaEventos(contexto, reloj), reloj, new TransaccionDeComando(contexto), alcance, contexto);
         return handler.Handle(comando, ct);
     }
 

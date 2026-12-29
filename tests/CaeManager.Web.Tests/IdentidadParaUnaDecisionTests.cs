@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
@@ -27,6 +28,9 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
 {
     private static readonly string[] Tablas =
         ["Tenants", "AspNetUsers", "AspNetRoles", "AspNetUserRoles", "AspNetUserClaims", "AspNetRoleClaims", "ParametrosSistema"];
+
+    private const string Sello = "sello-de-la-prueba";
+    private static readonly string HuellaDelSello = HuellaSelloSeguridad.De(Sello);
 
     private readonly SqliteConnection _conexion = new("Data Source=:memory:;Foreign Keys=False");
     private readonly HttpContextAccessor _http = new();
@@ -300,8 +304,47 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         await abrir.Should().ThrowAsync<InvalidOperationException>();
     }
 
-    private static Task<bool> AbrirAsync(IServiceScope ambito, Guid autor) =>
-        ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>().AbrirAsync(autor, CancellationToken.None);
+    private static Task<bool> AbrirAsync(IServiceScope ambito, Guid autor) => AbrirAsync(ambito, autor, HuellaDelSello);
+
+    private static Task<bool> AbrirAsync(IServiceScope ambito, Guid autor, string? huellaSello) =>
+        ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>()
+            .AbrirAsync(autor, huellaSello, CancellationToken.None);
+
+    [Theory]
+    [InlineData("decisión sin sello")]
+    [InlineData("sello cambiado")]
+    [InlineData("cuenta sin sello")]
+    public async Task Sin_el_sello_de_la_sesion_que_decidio_no_se_abre(string caso)
+    {
+        var autor = await CuentaAsync(_tenant, Roles.GestorCae);
+        if (caso != "decisión sin sello")
+            await ConAsync(async db => (await db.Users.SingleAsync(u => u.Id == autor)).SecurityStamp =
+                caso == "sello cambiado" ? "otro-sello" : null);
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+
+        (await AbrirAsync(ambito, autor, caso == "decisión sin sello" ? null : HuellaDelSello)).Should().BeFalse();
+
+        (await ambito.ServiceProvider.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Sello)]
+    [InlineData(null)]
+    public async Task La_huella_de_la_sesion_sale_de_su_claim_y_no_de_la_cuenta(string? selloDeLaSesion)
+    {
+        var autor = await CuentaAsync(_tenant, Roles.GestorCae);
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, autor.ToString()) };
+        if (selloDeLaSesion is not null)
+            claims.Add(new(new ClaimsIdentityOptions().SecurityStampClaimType, selloDeLaSesion));
+        _circuito.Usuario = new ClaimsPrincipal(new ClaimsIdentity(claims, "prueba"));
+        await ConAsync(async db => (await db.Users.SingleAsync(u => u.Id == autor)).SecurityStamp = "rotado-despues");
+        using var ambito = _servicios.CreateScope();
+
+        var huella = await ambito.ServiceProvider.GetRequiredService<ICurrentUserService>().ObtenerHuellaSelloDeLaSesionAsync();
+
+        huella.Should().Be(selloDeLaSesion is null ? null : HuellaDelSello);
+    }
 
     private async Task<Guid> CuentaAsync(Guid tenant, string? rol, Action<ApplicationUser>? preparar = null)
     {
@@ -317,6 +360,8 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
             TenantId = tenant,
         };
         preparar?.Invoke(cuenta);
+        // Desactivar rota el sello: se deja el de siempre para que cada caso mida su condición y no el sello.
+        cuenta.SecurityStamp = Sello;
         await ConAsync(async db =>
         {
             db.Users.Add(cuenta);

@@ -34,8 +34,8 @@ public partial class LecturaInboundBajoRuntimeTests
         var capacidad = new AutorizacionInbound(usuario);
         var originales = new OriginalesDePrueba();
         var permiso = new ObtenerAutorizacionInboundQueryHandler(tce, visibilidad, usuario, lector, capacidad);
-        var listado = new ObtenerDocumentosInboundQueryHandler(tce, visibilidad, usuario, lector, capacidad);
-        var apertura = new ObtenerArchivoInboundQueryHandler(tce, visibilidad, usuario, lector, originales, capacidad);
+        var listado = new ObtenerDocumentosInboundQueryHandler(tce, visibilidad, usuario, lector, capacidad, tce, tce);
+        var apertura = new ObtenerArchivoInboundQueryHandler(tce, visibilidad, usuario, lector, originales, capacidad, tce, tce);
         var autorizacion = new ObtenerAutorizacionInboundQuery(_vigente.Id);
         var documentos = new ObtenerDocumentosInboundQuery(_vigente.Id);
         var archivo = new ObtenerArchivoInboundQuery(_vigente.Id, documento.Id);

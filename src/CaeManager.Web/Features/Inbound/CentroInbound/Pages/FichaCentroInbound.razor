@@ -20,7 +20,7 @@
 <PageTitle>@(_centro?.Nombre ?? Textos["Centro"].Value) — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{(_centro?.Nombre ?? Textos["Centro"].Value)} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina cin">
+<div class="contenedor-pagina cin" @ref="_raiz">
     <Breadcrumb Elementos="Miguero" ElementoSeleccionadoChanged="IrABreadcrumb" EtiquetaNavegacion="@Textos["RutaNavegacion"]" />
 
     @if (_noEncontrado)
@@ -53,7 +53,14 @@
                     <span>@Textos["HoyFecha", MascaraFecha.Formatear(_hoy)]</span>
                 </div>
             </Datos>
+            <Acciones>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="DescargarEvacuacionAsync" Cargando="_descargando"
+                       data-accion="descargar-evacuacion">@Textos["DescargarEvacuacion"]</Boton>
+            </Acciones>
         </CabeceraIdentidad>
+
+        <p class="texto-ayuda-campo" data-pieza="aviso-evacuacion">@Textos["AvisoEvacuacion"]</p>
+        <AvisoFormulario Mensaje="@_errorDescarga" />
 
         <section class="inbound-kpis" aria-label="@Textos["IndicadoresCentro"]" data-pieza="kpis-centro">
             <div class="inbound-kpi" data-kpi="aptos">

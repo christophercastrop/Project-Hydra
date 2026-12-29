@@ -105,7 +105,8 @@ public class Documento : EntidadBase
         string? archivoUrl,
         string? comentarios,
         Guid? idReservado,
-        AutorVersionDocumento autor)
+        AutorVersionDocumento autor,
+        DestinatarioDocumento? destinatario = null)
     {
         if (idReservado == Guid.Empty)
             throw new ArgumentException("El Id reservado no puede estar vacío.", nameof(idReservado));
@@ -144,6 +145,8 @@ public class Documento : EntidadBase
         Comentarios = comentarios;
         SubidoPorUsuarioId = autor.UsuarioId;
         SubidoPorActorRealUsuarioId = autor.ActorRealUsuarioId;
+        DestinatarioTenantTceId = destinatario?.TenantTceId;
+        DestinatarioCentroTceId = destinatario?.CentroId;
     }
 
     public static Documento DeTrabajador(
@@ -154,12 +157,13 @@ public class Documento : EntidadBase
         string? archivoUrl = null,
         string? comentarios = null,
         Guid? idReservado = null,
-        AutorVersionDocumento autor = default)
+        AutorVersionDocumento autor = default,
+        DestinatarioDocumento? destinatario = null)
     {
         if (trabajadorId == Guid.Empty)
             throw new ArgumentException("El documento debe pertenecer a un trabajador.", nameof(trabajadorId));
 
-        return new Documento(trabajadorId, null, null, null, null, tipoDocumentoId, fechaEmision, vigencia, archivoUrl, comentarios, idReservado, autor);
+        return new Documento(trabajadorId, null, null, null, null, tipoDocumentoId, fechaEmision, vigencia, archivoUrl, comentarios, idReservado, autor, destinatario);
     }
 
     public static Documento DeCliente(
@@ -186,12 +190,13 @@ public class Documento : EntidadBase
         string? archivoUrl = null,
         string? comentarios = null,
         Guid? idReservado = null,
-        AutorVersionDocumento autor = default)
+        AutorVersionDocumento autor = default,
+        DestinatarioDocumento? destinatario = null)
     {
         if (empresaId == Guid.Empty)
             throw new ArgumentException("El documento debe pertenecer a una empresa.", nameof(empresaId));
 
-        return new Documento(null, null, empresaId, null, null, tipoDocumentoId, fechaEmision, vigencia, archivoUrl, comentarios, idReservado, autor);
+        return new Documento(null, null, empresaId, null, null, tipoDocumentoId, fechaEmision, vigencia, archivoUrl, comentarios, idReservado, autor, destinatario);
     }
 
     public static Documento DeVehiculo(
@@ -288,6 +293,19 @@ public class Documento : EntidadBase
     public Guid? SubidoPorActorRealUsuarioId { get; private set; }
 
     /// <summary>
+    /// Tenant TCE para el que se hizo, o null si es general (CA-17). Lo fija el alta y nada lo cambia después: pasar de
+    /// específico a general lo abriría a los demás Tenants TCE. La base lo impide también.
+    /// </summary>
+    public Guid? DestinatarioTenantTceId { get; private set; }
+
+    /// <summary>Centro de ese Tenant TCE, o null si vale para todos los suyos.</summary>
+    public Guid? DestinatarioCentroTceId { get; private set; }
+
+    /// <summary>Vista de las dos columnas anteriores.</summary>
+    public DestinatarioDocumento? Destinatario =>
+        DestinatarioTenantTceId is { } tenant ? new DestinatarioDocumento(tenant, DestinatarioCentroTceId) : null;
+
+    /// <summary>
     /// Historial: otro documento lo sustituyó y ya no cuenta. Es irreversible. Para filtrar en una consulta
     /// se usa <see cref="DocumentoOperativo"/>, que además excluye los eliminados.
     /// </summary>
@@ -302,14 +320,14 @@ public class Documento : EntidadBase
     /// <para>
     /// Invariantes (todas lanzan, ninguna se corrige en silencio): un documento no se sustituye a sí mismo; no
     /// se sustituye dos veces (el sustituto no puede quedar a su vez sustituido, y así tampoco hay ciclos); el
-    /// sustituto y el sustituido tienen el mismo titular (los cinco propietarios), el mismo Tipo de documento y,
+    /// sustituto y el sustituido tienen el mismo titular (los cinco propietarios), el mismo destinatario, el mismo Tipo de documento y,
     /// cuando los dos ya tienen Tenant propietario sellado, el mismo Tenant; ninguno de los dos está eliminado.
     /// </para>
     ///
     /// <para>
     /// <b>Qué no decide</b>: cuál de los dos es más reciente. Subir un documento anterior al que está en uso
     /// (D5) se expresa sustituyendo <i>el nuevo</i> por el que ya estaba: el más antiguo nace en el historial y
-    /// nunca pasa a efectivo por subirlo. Tampoco decide el destinatario (PR 6 del diseño, aún sin columna).
+    /// nunca pasa a efectivo por subirlo.
     /// </para>
     ///
     /// <para>
@@ -342,6 +360,8 @@ public class Documento : EntidadBase
             throw new ArgumentException("El sustituto debe ser del mismo Tipo de documento.", nameof(nuevo));
         if (!Propietarios.SequenceEqual(nuevo.Propietarios))
             throw new ArgumentException("El sustituto debe tener el mismo titular.", nameof(nuevo));
+        if (Destinatario != nuevo.Destinatario)
+            throw new ArgumentException("El sustituto debe tener el mismo destinatario.", nameof(nuevo));
         if (TenantId != Guid.Empty && nuevo.TenantId != Guid.Empty && TenantId != nuevo.TenantId)
             throw new ArgumentException("El sustituto debe ser del mismo Tenant propietario.", nameof(nuevo));
 
@@ -351,7 +371,7 @@ public class Documento : EntidadBase
     }
 
     /// <summary>
-    /// Un documento nuevo del mismo titular y el mismo Tipo que este, para ocupar su lugar al renovarlo. No lo
+    /// Un documento nuevo del mismo titular, el mismo Tipo y el mismo destinatario que este, para ocupar su lugar al renovarlo. No lo
     /// sustituye (eso lo hace <see cref="SustituirPor"/>, con el nuevo ya persistible) y no copia el archivo, la
     /// vigencia ni los comentarios: son los del documento que llega. Un sustituido no genera sustituto: la unidad
     /// viva ya tiene el suyo.
@@ -371,7 +391,7 @@ public class Documento : EntidadBase
             throw new InvalidOperationException(
                 "La versión que se renueva tiene autor: la versión nueva no puede quedarse sin autor (D-12).");
         var p = Propietarios;
-        return new Documento(p[0], p[1], p[2], p[3], p[4], TipoDocumentoId, fechaEmision, vigencia, archivoUrl, comentarios, idReservado, autor);
+        return new Documento(p[0], p[1], p[2], p[3], p[4], TipoDocumentoId, fechaEmision, vigencia, archivoUrl, comentarios, idReservado, autor, Destinatario);
     }
 
     private void ExigirNoSustituido(string operacion)

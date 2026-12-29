@@ -280,7 +280,7 @@ public class RastroSalidaComunicacionesTests
         };
         var (handler, conversacion) = WhatsApp(registro);
 
-        await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta"), CancellationToken.None);
+        await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta", conversacion.Version), CancellationToken.None);
 
         _whatsApp.EnviosRealizados.Should().ContainSingle();
         var fila = registro.Filas.Should().ContainSingle().Subject;
@@ -294,7 +294,7 @@ public class RastroSalidaComunicacionesTests
     {
         var (handler, conversacion) = WhatsApp(new RegistroExportacionFalso { Falla = true });
 
-        var acto = () => handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta"), CancellationToken.None);
+        var acto = () => handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta", conversacion.Version), CancellationToken.None);
 
         await acto.Should().ThrowAsync<InvalidOperationException>();
         _whatsApp.EnviosRealizados.Should().BeEmpty();
@@ -306,7 +306,7 @@ public class RastroSalidaComunicacionesTests
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new InvalidOperationException("Fallo simulado de guardado.") };
         var (handler, conversacion) = WhatsApp(new RegistroExportacionFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta"), CancellationToken.None);
+        var resultado = await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _descarte.VecesDescartado.Should().Be(3, "se intenta registrar tres veces y cada fallo suelta lo suyo");

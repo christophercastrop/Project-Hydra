@@ -17,8 +17,8 @@ internal sealed class PublicadorCumplimientoInbound(CaeManagerDbContext contexto
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .Where(c => c.Participaciones.Any(p => p.TenantContratistaId != null)).Select(c => c.Id);
         var materializados = contexto.EstadosCumplimientoInbound.Where(e => e.Estado != null).Select(e => e.ContratoAccesoId);
-        // Durante el relevo una ranura anterior puede haber publicado ya el día con la valoración
-        // conjunta. Solo esos contratos necesitan otra clave para que se reevalúen por Tenant TEC.
+        // Una pasada de 03 no acredita que se haya comprobado la fecha de exigencia específica.
+        // Conservamos también la distinción por origen si cambia durante el mismo día.
         var contratos = await activos.Union(materializados)
             .Select(id => new
             {
@@ -32,8 +32,8 @@ internal sealed class PublicadorCumplimientoInbound(CaeManagerDbContext contexto
         foreach (var lote in contratos.Chunk(500))
         {
             var eventos = lote.Select(c => new RecalcularCumplimientoInbound(c.Id, c.OrigenDistinto
-                ? $"dia:origen-2:{hoy.DayNumber}:{c.Id:N}"
-                : $"dia:{hoy.DayNumber}:{c.Id:N}")).ToList();
+                ? $"dia:exigencia-04:origen-2:{hoy.DayNumber}:{c.Id:N}"
+                : $"dia:exigencia-04:{hoy.DayNumber}:{c.Id:N}")).ToList();
             var registrados = await claves.YaRegistradasAsync(RecalcularCumplimientoInbound.TipoEstable,
                 eventos.Select(e => e.ClaveIdempotencia).ToList(), cancellationToken);
             foreach (var evento in eventos.Where(e => !registrados.Contains(e.ClaveIdempotencia)))

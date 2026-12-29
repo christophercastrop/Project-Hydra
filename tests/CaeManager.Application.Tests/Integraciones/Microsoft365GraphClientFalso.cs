@@ -24,7 +24,7 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
     public Dictionary<string, MensajeGraphDto> MensajesPorId { get; } = [];
 
     public string? UltimoCuerpoRespondido { get; private set; }
-    public IReadOnlyList<string> MensajeIdsADevolver { get; set; } = [];
+    public IReadOnlyList<string?> MensajeIdsADevolver { get; set; } = [];
     public string? ClientStateADevolver { get; set; }
     public string? SubscriptionIdADevolver { get; set; }
     public IReadOnlyList<CarpetaGraphDto> CarpetasADevolver { get; set; } = [];
@@ -412,7 +412,7 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
 
     public string ConstruirPayloadRecuperacion(IReadOnlyList<string> mensajeIds) => "recuperacion:" + string.Join(",", mensajeIds);
 
-    public IReadOnlyList<string> ExtraerMensajeIdsDeNotificacion(string payloadJson) =>
+    public IReadOnlyList<string?> ExtraerMensajeIdsDeNotificacion(string payloadJson) =>
         payloadJson.StartsWith("recuperacion:", StringComparison.Ordinal)
             ? payloadJson["recuperacion:".Length..].Split(',')
             : MensajeIdsADevolver;

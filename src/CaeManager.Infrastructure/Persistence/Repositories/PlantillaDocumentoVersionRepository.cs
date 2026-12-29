@@ -19,4 +19,8 @@ public class PlantillaDocumentoVersionRepository(CaeManagerDbContext dbContext) 
             .Where(v => v.PlantillaDocumentoId == plantillaDocumentoId)
             .OrderByDescending(v => v.NumeroVersion)
             .ToListAsync(cancellationToken);
+
+    public async Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.TenantPropietarioId is null
+        || await dbContext.PlantillasDocumentoVersion.AsNoTracking().AnyAsync(v => v.Id == id, cancellationToken);
 }

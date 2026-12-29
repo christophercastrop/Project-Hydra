@@ -113,7 +113,7 @@ public sealed class GuardaEnvioMicrosoft365GraphClient(
     public string ConstruirPayloadRecuperacion(IReadOnlyList<string> mensajeIds) =>
         interno.ConstruirPayloadRecuperacion(mensajeIds);
 
-    public IReadOnlyList<string> ExtraerMensajeIdsDeNotificacion(string payloadJson) =>
+    public IReadOnlyList<string?> ExtraerMensajeIdsDeNotificacion(string payloadJson) =>
         interno.ExtraerMensajeIdsDeNotificacion(payloadJson);
 
     public string? ExtraerClientStateDeNotificacion(string payloadJson) =>

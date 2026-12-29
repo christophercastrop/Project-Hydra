@@ -64,13 +64,9 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         var capas = plantillas.ToDictionary(p => p.Id, p => p.Tipo);
         var actividadIds = plantillas.Select(p => p.ActividadId).OfType<Guid>().ToList();
         var riesgoIds = plantillas.Select(p => p.RiesgoId).OfType<Guid>().ToList();
-        var actividades = actividadIds.Count == 0 ? [] : await catalogo.CatalogoActividades
-            .Where(a => actividadIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Nombre, cancellationToken);
         var riesgos = riesgoIds.Count == 0 ? [] : await catalogo.CatalogoRiesgos
             .Where(r => riesgoIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Nombre, cancellationToken);
-        var nombresDeCapa = plantillas.ToDictionary(p => p.Id, p =>
-            p.ActividadId is { } actividad ? actividades.GetValueOrDefault(actividad)
-            : p.RiesgoId is { } riesgo ? riesgos.GetValueOrDefault(riesgo) : null);
+        var actividadPorPlantilla = plantillas.ToDictionary(p => p.Id, p => p.ActividadId);
         // Dos lecturas: una plantilla retirada entre las dos deja sus requisitos sin capa, y no salen.
         var requisitos = (await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext)
             .AsNoTracking().ToListAsync(cancellationToken))
@@ -84,7 +80,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         // simulador: si no, todas sus Actividades dirían que hoy no se exigen junto a filas del Centro que dicen que sí.
         var actividadesHoy = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => a.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken))
-            .Where(a => ValoradorRequisitoInbound.ActividadCuentaEn(a, contrato, hoy, ignorarInicioDelContrato: true))
+            .Where(a => !(contrato.FechaFin < hoy || contrato.FechaCierreReal < hoy)
+                && ValoradorRequisitoInbound.ActividadCuentaEn(a, contrato, hoy, ignorarInicioDelContrato: true))
             .Select(a => a.ActividadId).ToHashSet();
         var sinActividadHoy = plantillas
             .Where(p => p.Tipo == TipoPlantillaRequisitos.PorActividad && !(p.ActividadId is { } a && actividadesHoy.Contains(a)))
@@ -189,6 +186,11 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                     NivelHoy = a.EstaVigente(hoy) ? incluidos.GetValueOrDefault(tipoId) : null,
                 };
             }).ToList();
+        // El nombre es auxiliar. Un fallo del catálogo deja sin acciones solo las filas de Actividad.
+        var actividades = await NombresActividadesAsync(actividadIds, cancellationToken);
+        var nombresDeCapa = plantillas.ToDictionary(p => p.Id, p =>
+            p.ActividadId is { } actividad ? actividades?.GetValueOrDefault(actividad)
+            : p.RiesgoId is { } riesgo ? riesgos.GetValueOrDefault(riesgo) : null);
         var filas = requisitos
             .Select(r => new RequisitoNoAplicaContratoDto(
                 r.Id, r.PlantillaId, capas[r.PlantillaId], r.TipoDocumentoId,
@@ -196,6 +198,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList())
             {
                 CapaNombre = nombresDeCapa[r.PlantillaId],
+                ActividadId = actividadPorPlantilla[r.PlantillaId],
+                ActividadSinIdentificar = actividades is null && actividadPorPlantilla[r.PlantillaId] is not null,
                 Ajustes = modificaciones[r.Id].ToList(),
                 NivelHoy = niveles.GetValueOrDefault(r.Id),
                 // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
@@ -219,5 +223,26 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
             FechaFin = contrato.FechaFin,
             Inclusiones = inclusiones,
         };
+    }
+
+    private async Task<Dictionary<Guid, string>?> NombresActividadesAsync(List<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0) return [];
+        try
+        {
+            // Como en la pestaña Actividades, la homonimia se decide en el catálogo activo,
+            // aunque la otra Actividad no tenga plantilla en este contrato.
+            var filas = await catalogo.CatalogoActividades.Where(a => a.Activa)
+                .Select(a => new { a.Id, a.Nombre, a.Codigo }).ToListAsync(cancellationToken);
+            var repetidos = filas.GroupBy(a => a.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+            var solicitadas = ids.ToHashSet();
+            return filas.Where(a => solicitadas.Contains(a.Id))
+                .ToDictionary(a => a.Id, a => repetidos.Contains(a.Nombre) ? $"{a.Nombre} ({a.Codigo})" : a.Nombre);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 }

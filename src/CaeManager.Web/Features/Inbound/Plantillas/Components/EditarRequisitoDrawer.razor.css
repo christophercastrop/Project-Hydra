@@ -12,7 +12,8 @@
 .cfg-seg button[aria-pressed="true"] { background: var(--color-primary-50); color: var(--color-primary-700); font-weight: 600; }
 .cfg-seg button:disabled { cursor: default; color: var(--color-text-muted); }
 .cfg-fila { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cfg-cat-busca { height: 40px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm) var(--radius-sm) 0 0; font: 400 14px/20px var(--font-family); color: var(--color-text); background: var(--color-surface); }
+.cfg-elegir { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: auto; padding-block: var(--space-2); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.cfg-cat-busca { box-sizing: border-box; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm) var(--radius-sm) 0 0; font: 400 14px/20px var(--font-family); color: var(--color-text); background: var(--color-surface); }
 .cfg-cat-busca:focus { outline: 2px solid var(--color-primary-500); outline-offset: -2px; }
 .cfg-cat-lista { max-height: 212px; overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--color-border-strong); border-top: 0; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: var(--color-surface); }
 .cfg-cat-it { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--color-border); background: var(--color-surface); font: 400 14px/20px var(--font-family); color: var(--color-text); text-align: left; cursor: pointer; }
@@ -20,8 +21,8 @@
 .cfg-cat-it:hover { background: var(--color-surface-subtle); }
 .cfg-cat-it[aria-selected="true"] { background: var(--color-primary-50); font-weight: 600; }
 .cfg-cat-it:disabled { cursor: default; color: var(--color-text-muted); background: var(--color-surface); }
-.cfg-cat-n { flex: 1 1 auto; min-width: 0; }
-.cfg-cat-e { flex: none; font: 400 12px/16px var(--font-family); color: var(--color-text-muted); }
+.cfg-cat-n { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cfg-cat-e { max-width: 45%; overflow-wrap: anywhere; flex: none; font: 400 12px/16px var(--font-family); color: var(--color-text-muted); }
 .cfg-cat-vacio { margin: 0; padding: 12px; font: 400 13px/18px var(--font-family); color: var(--color-text-muted); }
 .cfg-nuevo { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-subtle); }
 .cfg-nuevo-bloque { display: flex; flex-direction: column; gap: 8px; }

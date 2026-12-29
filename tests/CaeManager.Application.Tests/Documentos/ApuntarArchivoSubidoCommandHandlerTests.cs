@@ -44,6 +44,9 @@ public class ApuntarArchivoSubidoCommandHandlerTests
     {
         public List<(Guid, string)> Apuntados { get; } = [];
 
+        public Task<bool> ReservarParaPurgaAsync(Guid tenantId, string clave, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task ApuntarAsync(Guid tenantId, string clave, CancellationToken cancellationToken)
         {
             Apuntados.Add((tenantId, clave));

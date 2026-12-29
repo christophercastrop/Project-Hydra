@@ -69,7 +69,10 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             try
             {
                 var catalogo = await Mediator.Send(new ObtenerCatalogoBaseQuery());
-                _catalogo = catalogo.Actividades.ToDictionary(a => a.Id);
+                var repetidos = catalogo.Actividades.GroupBy(a => a.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                    .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+                _catalogo = catalogo.Actividades.ToDictionary(a => a.Id, a => repetidos.Contains(a.Nombre)
+                    ? a with { Nombre = $"{a.Nombre} ({a.Codigo})" } : a);
                 _falloCatalogo = false;
             }
             catch (Exception)
@@ -82,8 +85,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
         }
 
-        private string Nombre(ActividadContratoDto fila, int numero) =>
-            _catalogo.TryGetValue(fila.ActividadId, out var actividad) ? actividad.Nombre : Textos["FueraCatalogo", numero];
+        // Las dos pestañas pueden leer colecciones distintas y varias Actividades pueden empezar el mismo día.
+        private string Nombre(ActividadContratoDto fila) =>
+            _catalogo.TryGetValue(fila.ActividadId, out var actividad) ? actividad.Nombre : Textos["FueraCatalogo", fila.ActividadId];
 
         private DateOnly? UltimoDia(ActividadContratoDto fila)
         {

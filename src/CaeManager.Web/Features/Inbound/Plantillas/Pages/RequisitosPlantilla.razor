@@ -113,6 +113,10 @@
                             <td data-rotulo="@Textos["CampoVigencia"]">
                                 @PlantillaRequisitosUi.Vigencia(r, Textos)
                                 <span class="pl-sec">@PlantillaRequisitosUi.ToleranciaBajoVigencia(r, Textos)</span>
+                                @if (PlantillaRequisitosUi.SinAvisosPorSalud(r.Entidad, _refs.Tipos.GetValueOrDefault(r.TipoDocumentoId)))
+                                {
+                                    <span class="pl-sec" data-pieza="sin-avisos-salud">@Textos["SinAvisosPorSalud"]</span>
+                                }
                             </td>
                             <td data-rotulo="@Textos["ColObligatorio"]">
                                 <label class="campo-checkbox rq-obligatorio">

@@ -34,7 +34,7 @@ public class AcreditacionAlcanceCentroTests
     {
         // fuera: la cartera tiene otro Centro, que también tiene canal (la guarda mira el canal de ESTA acreditación).
         // vacia: portal de Cliente, sin Centros de gestión. documento-fuera: Centro en cartera, Documento no visible.
-        foreach (var alcanceCentro in new[] { "fuera", "vacia", "documento-fuera", "dentro", "total" })
+        foreach (var alcanceCentro in new[] { "fuera", "vacia", "documento-fuera", "dentro", "total", "sustituido" })
         {
             var centroId = Guid.NewGuid();
             var otroCentroId = Guid.NewGuid();
@@ -50,6 +50,9 @@ public class AcreditacionAlcanceCentroTests
             // Restaurar deshace una anotación: solo devuelve el estado previo desde Aceptada.
             // Anotar vigencia solo vale sobre una acreditación Aceptada.
             if (operacion is "restaurar" or "vigencia") acreditacion.MarcarAceptada(VigenciaEnPlataforma.NoVenceAqui);
+            // sustituido: cartera total, pero el Documento ya es historial (renovado con archivo nuevo).
+            if (alcanceCentro == "sustituido")
+                documento.SustituirPor(Documento.DeTrabajador(documento.TrabajadorId!.Value, documento.TipoDocumentoId, new DateOnly(2026, 2, 1), VigenciaDocumento.NoCaduca), MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             var documentos = new DocumentoRepositorioFalso();
             documentos.Agregar(documento);
             var acreditaciones = new AcreditacionDocumentoPlataformaRepositorioFalso();
@@ -78,7 +81,7 @@ public class AcreditacionAlcanceCentroTests
                 "subida" => await new MarcarAcreditacionSubidaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
                     .Handle(new(acreditacion.Id, version), CancellationToken.None),
                 "confirmar" => await new ConfirmarSubidaDesdeExtensionCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, proveedores, new CurrentUserServiceFalso(usuarioId), unit)
-                    .Handle(new(acreditacion.Id, version, "app.dokify.net"), CancellationToken.None),
+                    .Handle(new ConfirmarSubidaDesdeExtensionCommand(acreditacion.Id, version, "app.dokify.net"), CancellationToken.None),
                 "deshacer" => await new DeshacerSubidaDesdeExtensionCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
                     .Handle(new(acreditacion.Id, cambio!.Id, version), CancellationToken.None),
                 "aceptada" => await new MarcarAcreditacionAceptadaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
@@ -86,7 +89,7 @@ public class AcreditacionAlcanceCentroTests
                 "rechazada" => await new MarcarAcreditacionRechazadaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
                     .Handle(new(acreditacion.Id, CausaRechazoAcreditacion.Ilegible, "Firma ilegible", version), CancellationToken.None),
                 "pendiente" => await new MarcarAcreditacionPendienteDeSubirCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
-                    .Handle(new(acreditacion.Id), CancellationToken.None),
+                    .Handle(new(acreditacion.Id, version), CancellationToken.None),
                 "nopide" => await new MarcarAcreditacionNoRequeridaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit,
                         new TransaccionDeComandoFalsa())
                     .Handle(new(acreditacion.Id, acreditacion.Version), CancellationToken.None),
@@ -100,6 +103,12 @@ public class AcreditacionAlcanceCentroTests
             {
                 resultado.EsFallido.Should().BeTrue($"{operacion}, {alcanceCentro}");
                 resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
+                unit.VecesGuardado.Should().Be(0);
+            }
+            else if (alcanceCentro == "sustituido")
+            {
+                resultado.EsFallido.Should().BeTrue($"{operacion}, sobre el historial no se anota");
+                resultado.Error.Codigo.Should().Be(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo, operacion);
                 unit.VecesGuardado.Should().Be(0);
             }
             else

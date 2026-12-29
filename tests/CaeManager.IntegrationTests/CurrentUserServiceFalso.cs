@@ -18,7 +18,7 @@ namespace CaeManager.IntegrationTests;
 public class CurrentUserServiceFalso(
     Guid? usuarioId = null, string? rol = null, Guid? tenantOrigenId = null, bool tieneDobleFactorActivo = true,
     string? rolOrigen = null, Guid? encargoPleno = null, string? perfilQueDecideAlcance = null, bool porOperacion = false,
-    PapelActivo papel = PapelActivo.SinPapel)
+    PapelActivo papel = PapelActivo.SinPapel, string? huellaSello = null)
     : ICurrentUserService, IEncargoDeAdministracionActual
 {
     /// <summary>El papel activo (B-02b); por defecto, el de quien no lo sabe, como la interfaz.</summary>
@@ -41,6 +41,8 @@ public class CurrentUserServiceFalso(
     public bool EncargoPlenoDeLaUltimaResolucion(Guid asignacionOperacionId) => encargoPleno is not null;
 
     public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult(usuarioId);
+
+    public Task<string?> ObtenerHuellaSelloDeLaSesionAsync() => Task.FromResult(huellaSello);
 
     public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(rol);
 

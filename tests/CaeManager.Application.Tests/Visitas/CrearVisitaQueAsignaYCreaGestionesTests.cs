@@ -314,6 +314,20 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     }
 
     [Fact]
+    public async Task Un_cambio_de_trabajadores_tras_confirmar_no_duplica_la_visita_sin_sugerencia_al_reintentar()
+    {
+        _serializacion.AntesDeReintentarTrasConfirmar = () =>
+            _visitas.Visitas.Single().RegistrarCambioDeTrabajadores();
+
+        var resultado = await Handler().Handle(Crear([_asignada.Id, _sinAsignar.Id]), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        _visitas.Visitas.Should().ContainSingle().Which.Id.Should().Be(resultado.Valor);
+        _visitaTrabajadores.Agregadas.Should().HaveCount(2);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Un_reintento_tras_un_intento_que_no_llego_a_confirmarse_lo_crea_todo_de_nuevo_una_sola_vez()
     {
         // El otro lado de la idempotencia: si el primer intento se deshizo (la Visita no está en la base), el reintento no
@@ -387,7 +401,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     public async Task El_destino_del_paquete_es_el_que_autorizo_el_intento_que_se_confirmo(bool confirmoElPrimero)
     {
         // Entre los dos intentos, otra persona reasigna la Conversación a otro Cliente empresarial que quien crea la Visita
-        // también alcanza. Si el primero no se confirmó, el segundo autoriza de nuevo y el destino es el suyo.
+        // también alcanza. Si el primero no se confirmó, el segundo autoriza de nuevo: el Centro ya no es de ese Cliente empresarial y
+        // no se crea ni se envía nada sin decirlo.
         var otroCliente = Guid.NewGuid();
         var (conversacion, _, sugerencia) = SembrarSugerencia();
         _serializacion.AntesDeReintentarTrasConfirmar = () =>
@@ -405,12 +420,20 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         var resultado = await Handler(alcance: alcance).Handle(
             Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
 
+        if (!confirmoElPrimero)
+        {
+            resultado.Error.Codigo.Should().Be(CrearVisitaCommandHandler.CodigoCentroDeOtroCliente);
+            _destinosDelPaquete.Should().BeEmpty();
+            _visitas.Visitas.Should().BeEmpty();
+            _unitOfWork.VecesGuardado.Should().Be(1, "solo escribió el primer intento, que se deshizo");
+            return;
+        }
+
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
-        _unitOfWork.VecesGuardado.Should().Be(confirmoElPrimero ? 1 : 2, "control: el segundo intento solo escribe si el primero no se confirmó");
         _destinosDelPaquete.Should().Equal(new DestinoPaqueteVisita(
-            conversacion.Id, confirmoElPrimero ? _clienteDeMiCartera : otroCliente, EmpresaId: null, ConexionIntegracionId: null,
-            sugerencia.MensajeId));
+            conversacion.Id, _clienteDeMiCartera, EmpresaId: null, ConexionIntegracionId: null, sugerencia.MensajeId));
         _sugerencias.Sugerencias.Should().ContainSingle().Which.Resuelta.Should().BeTrue("la resuelve el intento que se confirmó");
+        _unitOfWork.VecesGuardado.Should().Be(1, "el reintento reconoce la Visita ya confirmada y no vuelve a escribir");
     }
 
     [Theory]
@@ -517,9 +540,9 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         _comunicaciones.ListaSugerenciasVisitaCorreo.Add(pendiente);
     }
 
-    private (Conversacion Conversacion, Guid MensajeId, SugerenciaVisitaCorreo Sugerencia) SembrarSugerencia()
+    private (Conversacion Conversacion, Guid MensajeId, SugerenciaVisitaCorreo Sugerencia) SembrarSugerencia(Guid? clienteEmpresarialId = null)
     {
-        var conversacion = new Conversacion("Pide visita el lunes", clienteId: _clienteDeMiCartera);
+        var conversacion = new Conversacion("Pide visita el lunes", clienteId: clienteEmpresarialId ?? _clienteDeMiCartera);
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
         _comunicaciones.ListaConversaciones.Add(conversacion);
         _guardadas.Agregar(conversacion);
@@ -528,6 +551,86 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
         _sugerencias.Agregar(sugerencia);
         return (conversacion, mensaje.Id, sugerencia);
+    }
+
+    /// <summary>La conversación es de otro Cliente empresarial que quien crea la Visita también alcanza: las Gestiones tampoco la citan.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_el_Centro_de_otro_Cliente_empresarial_nada_de_lo_creado_apunta_a_la_conversacion(bool aceptado)
+    {
+        var (_, _, sugerencia) = SembrarSugerencia(Guid.NewGuid());
+
+        var resultado = await Handler(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
+            .Handle(Crear([_asignada.Id, _sinAsignar.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id, SinSuConversacion = aceptado }, CancellationToken.None);
+
+        _destinosDelPaquete.Should().BeEmpty();
+        if (!aceptado)
+        {
+            resultado.Error.Codigo.Should().Be(CrearVisitaCommandHandler.CodigoCentroDeOtroCliente);
+            NadaCreado();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        _visitas.Visitas.Should().ContainSingle().Which.ConversacionOrigenId.Should().BeNull();
+        _gestiones.Gestiones.Should().NotBeEmpty().And.OnlyContain(g => g.MensajeOrigenId == null);
+        sugerencia.Resuelta.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// El primer intento se deshizo y, antes del segundo, otra persona creó la Visita de la misma sugerencia: tiene el mismo Id, pero no
+    /// es la de esta petición, así que ni se da por creada ni se envía otro paquete.
+    /// </summary>
+    [Fact]
+    public async Task En_un_reintento_la_Visita_que_creo_otra_persona_no_pasa_por_propia()
+    {
+        var (_, _, sugerencia) = SembrarSugerencia();
+        var ajena = new Visita(_centro.Id, DiaDeNegocio.Hoy(), DiaDeNegocio.Hoy(), null, sugerenciaId: sugerencia.Id);
+        _serializacion.AntesDeReintentarTrasConfirmar = () =>
+        {
+            _visitas.Visitas.Clear();
+            _visitas.Visitas.Add(ajena);
+        };
+
+        var resultado = await Handler().Handle(
+            Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia);
+        _visitas.Visitas.Should().ContainSingle().Which.Should().BeSameAs(ajena);
+        _destinosDelPaquete.Should().BeEmpty();
+    }
+
+    /// <summary>Se sabe antes de guardar, sin esperar a que choque la clave primaria, y antes de preguntar por el Centro de otro Cliente empresarial.</summary>
+    [Fact]
+    public async Task Con_la_Visita_ya_creada_se_dice_antes_que_ninguna_otra_cosa_y_no_se_guarda_nada()
+    {
+        var (_, _, sugerencia) = SembrarSugerencia(Guid.NewGuid());
+        _visitas.Visitas.Add(new Visita(_centro.Id, DiaDeNegocio.Hoy(), DiaDeNegocio.Hoy(), null, sugerenciaId: sugerencia.Id));
+
+        var resultado = await Handler(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(
+            Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia);
+        _visitas.Visitas.Should().ContainSingle();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Quien no alcanza la conversación no se entera de que la sugerencia ya tiene Visita: la suya nace sin ella, como siempre.</summary>
+    [Fact]
+    public async Task Fuera_del_alcance_de_la_conversacion_no_se_dice_que_ya_hay_una_Visita()
+    {
+        var (_, _, sugerencia) = SembrarSugerencia(Guid.NewGuid());
+        _visitas.Visitas.Add(new Visita(_centro.Id, DiaDeNegocio.Hoy(), DiaDeNegocio.Hoy(), null, sugerenciaId: sugerencia.Id));
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], centroIdsVisibles: [_centro.Id]);
+
+        var resultado = await Handler(alcance: alcance).Handle(
+            Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        resultado.Valor.Should().NotBe(sugerencia.Id);
+        _visitas.Visitas.Should().HaveCount(2);
     }
 
     [Fact]
@@ -687,8 +790,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
 
-        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<DocumentoFueraDelPaquete>>([]);
+        public Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LoQueNoViaja([], [], [], []));
     }
 
     private sealed class PublicadorQueFalla : IPublisher

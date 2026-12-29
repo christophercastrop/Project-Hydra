@@ -57,7 +57,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         contexto.Trabajadores.Add(trabajador);
         await contexto.SaveChangesAsync();
 
-        var conversacion = new Conversacion("Solicitud de visita");
+        var conversacion = new Conversacion("Solicitud de visita", cliente.Id);
         contexto.Conversaciones.Add(conversacion);
         await contexto.SaveChangesAsync();
 
@@ -109,7 +109,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         contexto.Trabajadores.Add(trabajador);
         await contexto.SaveChangesAsync();
 
-        var conversacion = new Conversacion("Solicitud de visita");
+        var conversacion = new Conversacion("Solicitud de visita", cliente.Id);
         contexto.Conversaciones.Add(conversacion);
         await contexto.SaveChangesAsync();
 
@@ -162,9 +162,9 @@ public class CrearVisitaCommandTests : IAsyncLifetime
     {
         // Hilo mixto (Conversacion.AbsorberMensajesDe): la conversación es de WhatsApp, pero la sugerencia
         // nació de un mensaje de correo. Manda el canal del MENSAJE, no el de la conversación.
-        var origen = await CrearVisitaDesdeSugerenciaAsync(async (contexto, _) =>
+        var origen = await CrearVisitaDesdeSugerenciaAsync(async (contexto, centro) =>
         {
-            var conversacion = Conversacion.CrearWhatsApp("+34600000001", Guid.NewGuid(), clienteId: null, ejecutivoId: null);
+            var conversacion = Conversacion.CrearWhatsApp("+34600000001", Guid.NewGuid(), clienteId: centro.ClienteId, ejecutivoId: null);
             contexto.Conversaciones.Add(conversacion);
             await contexto.SaveChangesAsync();
             conversacion.Canal.Should().Be(CanalConversacion.WhatsApp, "control: el hilo es de WhatsApp");
@@ -321,8 +321,8 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
 
-        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<DocumentoFueraDelPaquete>>([]);
+        public Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LoQueNoViaja([], [], [], []));
     }
 
     private class EvaluadorExpedienteDeMentira : IEvaluadorExpedienteVisitaService

@@ -57,8 +57,11 @@
   <data name="ErrorSinAccesoCompartido" xml:space="preserve">
     <value>TALVEG no puede abrir ese buzón compartido. Comprueba la dirección y pide al administrador de Exchange de tu organización que incluya el buzón en el ámbito autorizado para TALVEG.</value>
   </data>
-  <data name="ErrorBuzonYaConectado" xml:space="preserve">
-    <value>Ese buzón ya está conectado, en esta organización o en otra. Si debe estar aquí, desconéctalo primero donde esté.</value>
+  <data name="ErrorSuscripcion" xml:space="preserve">
+    <value>No pudimos activar las notificaciones del buzón. Espera unos segundos y vuelve a intentarlo.</value>
+  </data>
+  <data name="ErrorBuzonONombreOcupado" xml:space="preserve">
+    <value>Ese buzón ya está conectado o hay una conexión con ese nombre. Revisa las conexiones activas y deshabilitadas. Para volver a conectar el buzón, elige la misma cuenta y el mismo propietario. Si el nombre sigue ocupado, contacta con Soporte TALVEG.</value>
   </data>
   <data name="ErrorAltaCompartidaEnPausa" xml:space="preserve">
     <value>Alta de buzones compartidos en pausa temporal mientras se completa la verificación; vuelve a intentarlo en unas horas.</value>

@@ -21,6 +21,7 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
             t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
             t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
+            t.HasCheckConstraint("CK_VeredictosInbound_SelloAutor", "\"SelloAutorSha256\" IS NULL OR \"SelloAutorSha256\" ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado', 'Descartado')");
             // Con IS NOT NULL explícito: una causa NULL dejaría el IN en UNKNOWN, que un CHECK acepta. El motivo exige algún carácter
             // que no sea espacio en blanco (también tabuladores, saltos y los espacios Unicode que string.IsNullOrWhiteSpace
@@ -55,6 +56,10 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
         builder.Property(v => v.CausaRechazo).HasConversion<string>().HasMaxLength(30);
         builder.Property(v => v.MotivoRechazo).HasMaxLength(VeredictoInbound.LongitudMaximaMotivoRechazo);
         builder.Property(v => v.HuellaOriginalSha256).HasMaxLength(EvidenciaInbound.LongitudHuellaSha256).IsFixedLength();
+        builder.Property(v => v.SelloAutorSha256).HasMaxLength(EvidenciaInbound.LongitudHuellaSha256).IsFixedLength();
+        // Quien descarta porque el original falta desde hace tiempo comprobó esta marca: si otro contexto la borró o la
+        // cambió entre tanto, su UPDATE no toca la fila.
+        builder.Property(v => v.OriginalFaltaDesdeUtc).IsConcurrencyToken();
 
         // Un solo veredicto en ventana por Documento original y contrato: un segundo, mientras el primero se puede deshacer,
         // daría dos evidencias candidatas para el mismo par.

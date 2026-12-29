@@ -9,199 +9,258 @@
 {
     var accion = r.Accion == AccionRequerimientoTec.Subir;
     var sinNingunDocumento = !r.HayDocumento && r.Vigencias == 0 && r.Original is null;
-    <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
-            Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
-        <ChildContent>
-            <div class="@ClaseCuerpo(r)">
-                @if (r.HayDocumento)
-                {
-                    <section class="det-visor" aria-label="@Textos["DetUltimo"]">
-                        <div class="det-visor-cabecera">
-                            <strong>@Textos["DetUltimo"]</strong>
-                        </div>
-                        @* shortcut: sin backend, cablear cuando entre B-11 (la URL del visor llega con el documento). *@
-                        <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
-                    </section>
-                }
-                <div class="det-lateral">
-                    @* La forma de la Vista rápida en modo lectura: los datos primero, en rejilla, y un solo estado. *@
-                    <SeccionLectura Titulo="@Textos["DetInformacion"]">
-                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEstado"]">
-                            <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
-                                        Motivo="@PresentacionTenantTec.LineaVigencia(Textos, r)" />
-                        </DatoRejilla>
-                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetCliente"]" Valor="@r.ClienteEmpresarial" />
-                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEmpresa"]" Valor="@r.Empresa" />
-                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEntidad"]"
-                                     Valor="@($"{PresentacionTenantTec.Entidad(Textos, r.Entidad)} · {r.EntidadIdentificada}")" />
-                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColCentro"]" Valor="@r.Centro" />
-                    </SeccionLectura>
-
-                    @if (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado)
+    // La referencia de una sustituta describe otro archivo. No atribuirle su emisión al validado.
+    var emisionValidada = r is { Vigencias: 1, OtroOriginalVigente: false, Sustituta: null, RevisionParaElPago: null,
+        Original.Fechas: { SinArchivo: false, Emision: var fecha } } && fecha != default ? (DateOnly?)fecha : null;
+    var fechasGrandes = EnPagina && r.Estado == EstadoRequerimientoTec.Validado && (r.Hasta.HasValue || emisionValidada.HasValue);
+    RenderFragment estado = @<section class="det-estado">
+        <SeccionLectura Titulo="@Textos["DetInformacion"]">
+            <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEstado"]">
+                <div class="req-pastillas">
+                    <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
+                                Motivo="@(fechasGrandes ? null : PresentacionTenantTec.LineaVigencia(Textos, r))" />
+                    @if (PresentacionTenantTec.ValidadoPorVencer(r))
                     {
-                        <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
-                        @if (r.SeResuelveEnQuienLee)
-                        {
-                            <p><a href="/inbound/quien-lee" data-enlace-quien-lee>@Textos["DetQuienLee"]</a></p>
-                        }
-                    }
-                    @if (r.Sustituta is { } sustituta)
-                    {
-                        <section data-sustituta="@sustituta.Estado">
-                            <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
-                            @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
-                            {
-                                <p class="det-motivo">@Textos["ReqMotivo", sustituta.Motivo]</p>
-                            }
-                            <p class="det-sub">@PresentacionTenantTec.AvisoSustitucion(Textos, r)</p>
-                        </section>
-                    }
-                    @if (r.RevisionParaElPago is { } pago)
-                    {
-                        <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
-                    }
-                    @if (r.OtroOriginalVigente)
-                    {
-                        <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
-                    }
-                    @if (r.ProblemaTipo is { } problema)
-                    {
-                        <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
-                    }
-                    @if (r.Impedimento is { } impedimento)
-                    {
-                        @* Solo aquí: la fila no lleva textos de motivo (Chris, 2026-12-23). *@
-                        <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
-                    }
-                    @if (sinNingunDocumento)
-                    {
-                        @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
-                        {
-                            <p class="det-sub">@Textos["DetSinDocumento"]</p>
-                        }
-                        else
-                        {
-                            <p class="det-sub">@Textos["DetNoHayQueSubir"]</p>
-                        }
-                    }
-                    @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
-                    {
-                        @if (r.Estado == EstadoRequerimientoTec.Incompleto)
-                        {
-                            <p class="det-motivo">@Textos["ReqMotivo", r.Motivo]</p>
-                        }
-                        else
-                        {
-                            <p class="det-motivo">@Textos["DetMotivoRechazo", r.Motivo]</p>
-                        }
-                    }
-                    @if (!string.IsNullOrWhiteSpace(r.Falta))
-                    {
-                        <p class="det-motivo">@Textos["ReqFalta", r.Falta]</p>
-                    }
-
-                    @if (!string.IsNullOrWhiteSpace(r.Criterio) || r.Lectura.Count > 0)
-                    {
-                        <section>
-                            <h3 class="det-titulo">@Textos["DetCriterio"]</h3>
-                            @if (!string.IsNullOrWhiteSpace(r.Criterio))
-                            {
-                                <p>@r.Criterio</p>
-                            }
-                            @if (r.Lectura.Count > 0)
-                            {
-                                <ul class="det-lectura">
-                                    @foreach (var campo in r.Lectura)
-                                    {
-                                        <li class="det-lectura-@campo.Resultado.ToString().ToLowerInvariant()">
-                                            <span aria-hidden="true">@Signo(campo.Resultado)</span>
-                                            <span>@campo.Campo</span>
-                                            <span class="visually-hidden">@TextoLectura(campo.Resultado)</span>
-                                        </li>
-                                    }
-                                </ul>
-                            }
-                        </section>
-                    }
-
-                    @if (r.Niveles.Count > 0)
-                    {
-                        <section>
-                            <h3 class="det-titulo">@Textos["DetPorQue"]</h3>
-                            <ul class="det-niveles">
-                                @foreach (var nivel in r.Niveles)
-                                {
-                                    <li>
-                                        <strong>@nivel.Nivel</strong>
-                                    </li>
-                                }
-                            </ul>
-                            @if (r.Niveles.Count > 1)
-                            {
-                                <p class="det-sub">@Textos["DetNotaUnaVez", r.Niveles.Count]</p>
-                            }
-                        </section>
-                    }
-
-                    @if (sinNingunDocumento || r.Historial.Count > 0)
-                    {
-                        <section>
-                            <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
-                            @if (r.Historial.Count == 0)
-                            {
-                                <p class="det-sub">@Textos["DetSinHistorial"]</p>
-                            }
-                            else
-                            {
-                                <ul class="det-historial">
-                                    @foreach (var version in r.Historial)
-                                    {
-                                        <li>
-                                            <div>
-                                                <span class="det-sub">@PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)</span>
-                                                <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
-                                            </div>
-                                            @if (version.AportadoPorAutorizacionUnica)
-                                            {
-                                                <span>@Textos["DetAportado"]</span>
-                                            }
-                                            else if (!string.IsNullOrWhiteSpace(version.SubidoPor))
-                                            {
-                                                <span>@Textos["DetSubidoPor", version.SubidoPor]</span>
-                                            }
-                                            @if (!string.IsNullOrWhiteSpace(version.Motivo))
-                                            {
-                                                <span class="det-sub">@version.Motivo</span>
-                                            }
-                                            @if (version.Emision is { } emision)
-                                            {
-                                                <span class="det-sub">@Textos["DetEmision", PresentacionTenantTec.Fecha(emision)]</span>
-                                            }
-                                        </li>
-                                    }
-                                </ul>
-                            }
-                        </section>
+                        <Badge Tono="TonoBadge.Advertencia" data-por-vencer>@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>
                     }
                 </div>
-            </div>
-        </ChildContent>
-        <Pie>
-            <Boton Variante="VarianteBoton.Secundario" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Cerrar"]</Boton>
-            @if (accion)
+                @if (fechasGrandes)
+                {
+                    <dl class="det-fechas">
+                        @if (emisionValidada is { } fechaDocumento)
+                        {
+                            <div><dt>@Textos["DetFechaDocumento"]</dt><dd>@PresentacionTenantTec.Fecha(fechaDocumento)</dd></div>
+                        }
+                        @if (r.Hasta is { } vencimiento)
+                        {
+                            <div><dt>@Textos["SbVencimiento"]</dt><dd>@PresentacionTenantTec.Fecha(vencimiento)</dd></div>
+                        }
+                    </dl>
+                    @if (PresentacionTenantTec.ValidadoVencido(r))
+                    {
+                        <span>@PresentacionTenantTec.Estado(Textos, r.Estado)</span>
+                    }
+                    else if (r.Vigencia == VigenciaRequerimientoTec.SinVigencia)
+                    {
+                        <span>@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</span>
+                    }
+                    @if (r.Vigencias > 1)
+                    {
+                        <span>@Textos["ReqVigencias", r.Vigencias]</span>
+                    }
+                }
+            </DatoRejilla>
+            <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetCliente"]" Valor="@r.ClienteEmpresarial" />
+            <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEmpresa"]" Valor="@r.Empresa" />
+            <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEntidad"]"
+                         Valor="@($"{PresentacionTenantTec.Entidad(Textos, r.Entidad)} · {r.EntidadIdentificada}")" />
+            <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColCentro"]" Valor="@r.Centro" />
+        </SeccionLectura>
+
+        @if (r.Impedimento != ImpedimentoSubidaTec.CentroEliminado && (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado))
+        {
+            <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
+            @if (r.SeResuelveEnQuienLee)
             {
-                <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["Subir"]</Boton>
+                <p><a href="/inbound/quien-lee" data-enlace-quien-lee>@Textos["DetQuienLee"]</a></p>
             }
-            else if (r.Accion == AccionRequerimientoTec.SubirOtro)
+        }
+        @if (r.Sustituta is { } sustituta)
+        {
+            <section data-sustituta="@sustituta.Estado">
+                <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
+                {
+                    <p class="det-motivo">@Textos["ReqMotivo", sustituta.Motivo]</p>
+                }
+                <p class="det-sub">@PresentacionTenantTec.AvisoSustitucion(Textos, r)</p>
+            </section>
+        }
+        @if (r.RevisionParaElPago is { } pago)
+        {
+            <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
+        }
+        @if (r.OtroOriginalVigente)
+        {
+            <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
+        }
+        @if (r.ProblemaTipo is { } problema)
+        {
+            <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
+        }
+        @if ((!EnPagina || Campos is not null) && r.Impedimento is { } impedimento)
+        {
+            @* Solo aquí: la fila no lleva textos de motivo (Chris, 2026-12-23). *@
+            <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
+        }
+        @if (sinNingunDocumento && r.Impedimento is null && r.ProblemaTipo is null)
+        {
+            @if (accion || r.Estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto or EstadoRequerimientoTec.Rechazado)
             {
-                <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["SubirOtro"]</Boton>
+                <p class="det-sub">@Textos["DetSinDocumento"]</p>
             }
-        </Pie>
-    </Drawer>
+            else
+            {
+                <p class="det-sub">@Textos["DetNoHayQueSubir"]</p>
+            }
+        }
+        @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
+        {
+            @if (r.Estado == EstadoRequerimientoTec.Incompleto)
+            {
+                <p class="det-motivo">@Textos["ReqMotivo", r.Motivo]</p>
+            }
+            else
+            {
+                <p class="det-motivo">@Textos["DetMotivoRechazo", r.Motivo]</p>
+            }
+        }
+        @if (!string.IsNullOrWhiteSpace(r.Falta))
+        {
+            <p class="det-motivo">@Textos["ReqFalta", r.Falta]</p>
+        }
+    </section>;
+    RenderFragment Criterio() => @<section class="det-criterio">
+        @if (EnPagina)
+        {
+            <h2>@Textos["GestionCriterio"]</h2>
+            <strong>@r.Nombre</strong>
+        }
+        @if (!string.IsNullOrWhiteSpace(r.Criterio) || r.Lectura.Count > 0)
+        {
+            <section>
+                <h3 class="det-titulo">@Textos["DetCriterio"]</h3>
+                @if (!string.IsNullOrWhiteSpace(r.Criterio))
+                {
+                    <p>@r.Criterio</p>
+                }
+                @if (r.Lectura.Count > 0)
+                {
+                    <ul class="det-lectura">
+                        @foreach (var campo in r.Lectura)
+                        {
+                            <li class="det-lectura-@campo.Resultado.ToString().ToLowerInvariant()">
+                                <span aria-hidden="true">@Signo(campo.Resultado)</span>
+                                <span>@campo.Campo</span>
+                                <span class="visually-hidden">@TextoLectura(campo.Resultado)</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+
+        @if (r.Niveles.Count > 0)
+        {
+            <section>
+                <h3 class="det-titulo">@Textos["DetPorQue"]</h3>
+                <ul class="det-niveles">
+                    @foreach (var nivel in r.Niveles)
+                    {
+                        <li>
+                            <strong>@nivel.Nivel</strong>
+                        </li>
+                    }
+                </ul>
+                @if (r.Niveles.Count > 1)
+                {
+                    <p class="det-sub">@Textos["DetNotaUnaVez", r.Niveles.Count]</p>
+                }
+            </section>
+        }
+    </section>;
+
+    @if (EnPagina)
+    {
+        <div class="det-datos-gestion">
+            @estado
+            @Campos
+        </div>
+        @Criterio()
+    }
+    else
+    {
+        <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
+                Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
+            <ChildContent>
+                <div class="@ClaseCuerpo(r)">
+                    @if (r.HayDocumento)
+                    {
+                        <section class="det-visor" aria-label="@Textos["DetUltimo"]">
+                            <div class="det-visor-cabecera">
+                                <strong>@Textos["DetUltimo"]</strong>
+                            </div>
+                            @* shortcut: sin backend, cablear cuando entre B-11 (la URL del visor llega con el documento). *@
+                            <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
+                        </section>
+                    }
+                    <div class="det-lateral">
+                        @estado
+                        @Criterio()
+
+                        @if (sinNingunDocumento || r.Historial.Count > 0)
+                        {
+                            <section>
+                                <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
+                                @if (r.Historial.Count == 0)
+                                {
+                                    <p class="det-sub">@Textos["DetSinHistorial"]</p>
+                                }
+                                else
+                                {
+                                    <ul class="det-historial">
+                                        @foreach (var version in r.Historial)
+                                        {
+                                            <li>
+                                                <div>
+                                                    <span class="det-sub">@PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)</span>
+                                                    <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
+                                                </div>
+                                                @if (version.AportadoPorAutorizacionUnica)
+                                                {
+                                                    <span>@Textos["DetAportado"]</span>
+                                                }
+                                                else if (!string.IsNullOrWhiteSpace(version.SubidoPor))
+                                                {
+                                                    <span>@Textos["DetSubidoPor", version.SubidoPor]</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(version.Motivo))
+                                                {
+                                                    <span class="det-sub">@version.Motivo</span>
+                                                }
+                                                @if (version.Emision is { } emision)
+                                                {
+                                                    <span class="det-sub">@Textos["DetEmision", PresentacionTenantTec.Fecha(emision)]</span>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </section>
+                        }
+                    </div>
+                </div>
+            </ChildContent>
+            <Pie>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Cerrar"]</Boton>
+                @if (accion)
+                {
+                    <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["Subir"]</Boton>
+                }
+                else if (r.Accion == AccionRequerimientoTec.SubirOtro)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["SubirOtro"]</Boton>
+                }
+            </Pie>
+        </Drawer>
+    }
 }
 
 @code {
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
+    [Parameter] public RenderFragment? Campos { get; set; }
+    [Parameter] public bool EnPagina { get; set; }
+
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 

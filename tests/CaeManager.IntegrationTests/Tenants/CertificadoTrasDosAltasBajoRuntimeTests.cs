@@ -161,7 +161,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
         DiskFileStorageService almacen) =>
         ComoAdministradorAsync(tce, (_, db, usuario) => new ObtenerArchivoInboundQueryHandler(
                 db, new AlcanceDatosServiceFalso(clienteIds: [contrato.ClienteEmpresarialId]), usuario, new LectorDocumentosInboundEnBase(db),
-                new AdaptadorAlmacenOriginalesInbound(new LecturaDeDiscoDelTenantPropietario(almacen)), new AutorizacionInbound(usuario))
+                new AdaptadorAlmacenOriginalesInbound(new LecturaDeDiscoDelTenantPropietario(almacen)), new AutorizacionInbound(usuario), db, db)
             .Handle(new(contrato.Id, documento), CancellationToken.None));
 
     private async Task<T> ComoAdministradorAsync<T>(

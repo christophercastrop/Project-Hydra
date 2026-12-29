@@ -113,7 +113,7 @@
                 RespuestaRetiradaTec? respuesta = null;
                 try
                 {
-                    respuesta = await Asignaciones.RetirarAsync(fila.AsignacionId);
+                    respuesta = await Asignaciones.RetirarAsync(seleccion.Fila);
                 }
                 catch (Exception excepcion)
                 {
@@ -123,6 +123,7 @@
                 {
                     null => $"{Textos["RaInciertoTitulo"]} {Textos["RaInciertoTexto"]}",
                     ResultadoRetiradaTec.Hecho => null,
+                    ResultadoRetiradaTec.EstadoCambiado => Textos["RaConflictoRetirada"].Value,
                     ResultadoRetiradaTec.YaRetirada => Textos["RaYaRetirada"].Value,
                     ResultadoRetiradaTec.NoEncontrada => Textos["RaErrNoEncontrada"].Value,
                     ResultadoRetiradaTec.SinAutoridad => Textos["RaSoloAdministradorSinNombre"].Value,

@@ -208,6 +208,9 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
     {
         var tarea = fila switch
         {
+            // Con el Centro de baja no queda nada que hacer: lo entregado se consulta sin pedir que se corrija ni se renueve.
+            { CentroEliminado: true } => fila is { Veredicto.Estado: EstadoVeredictoTec.Aceptada, EstadoDocumento: not null }
+                ? TareaDocumentalTec.Validado : TareaDocumentalTec.GuardadoSinEntrega,
             { RechazoSustituta.EsIncompleto: true } => TareaDocumentalTec.Completar,
             { RechazoSustituta: not null } => TareaDocumentalTec.Corregir,
             { DebeRenovar: true } => TareaDocumentalTec.Renovar,

@@ -60,6 +60,7 @@
                                   Chips="Chips" OnLimpiar="LimpiarFiltros">
                 <Pastillas>
                     <PastillaFiltro Etiqueta="@Textos["FiltroCliente"]" Valor="@_cliente" ValorChanged="v => _cliente = v" Opciones="OpcionesCliente" />
+                    <PastillaFiltro Etiqueta="@Textos["FiltroCentro"]" Valor="@_centro" ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
                 </Pastillas>
                 <ChildContent>
                     <FranjaEstado Opciones="_opciones" @bind-Valor="_estado" Recuentos="Recuentos" CifraDetras="true"
@@ -100,7 +101,7 @@
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                                 @* La confirmación conjunta también acepta los pendientes ocultos por los filtros y los que lleguen después de esta lectura: el botón no promete cuántos. *@
                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_enviando || ClienteIncierto(cliente) || cliente.Contratos.Any(AceptacionIncierta))"
-                                                       OnClick="() => ConfirmarClienteAsync(cliente)">@Textos["McConfirmarCliente"]</Boton>
+                                                       OnClick="() => PedirConfirmacion(cliente)">@Textos["McConfirmarCliente"]</Boton>
                                                 if (ClienteIncierto(cliente))
                                                 {
                                                     <span class="mc-sub" role="status">@Textos["McConfirmacionIncierta"]</span>
@@ -116,8 +117,8 @@
                                 <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado" class="@ClaseFila(c.ContratoAccesoId)">
                                     @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
                                     <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato>@c.Centro</a></td>
-                                    <td class="mc-cifras">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
-                                    <td class="col-estado">
+                                    <td class="mc-cifras" data-etiqueta="@Textos["McColVigencia"]">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
+                                    <td class="col-estado" data-etiqueta="@Textos["McColEstado"]">
                                         @* Todos en tono neutro (n.º 14), también el Activo: sin punto verde. El motivo va además en el title: la columna puede cortarlo. *@
                                         @{ var motivo = ContratoRecibidoUi.Motivo(c, cliente.Confirmacion, !_soloLectura, _hoy, Textos, Vista); }
                                         <EstadoFila Tono="TonoBadge.Neutro" Correcto="false" Texto="@Textos[ContratoRecibidoUi.ClaveEstado(c.Estado)].Value"
@@ -160,6 +161,17 @@
     }
 </div>
 
+@if (_aConfirmar is { } elegido)
+{
+    <DialogoConfirmacion Visible="true" VisibleChanged="v => { if (!v) _aConfirmar = null; }"
+                         Titulo="@Textos["McConfirmarTitulo", elegido.Cliente]" Mensaje="@Textos["McConfirmarLectura"]"
+                         TextoBotonConfirmar="@Textos["McConfirmarAccion"]" TextoBotonDescartar="@Textos["Cancelar"]"
+                         VarianteConfirmar="VarianteBoton.Primario" FocoInicial="FocoInicialDialogo.Descartar"
+                         EnProgreso="_enviando" OnConfirmar="() => ConfirmarClienteAsync(elegido)">
+        <p>@Textos["McConfirmarContratos"]</p>
+    </DialogoConfirmacion>
+}
+
 <DialogoConfirmacion Visible="@(_aAceptar is not null)" VisibleChanged="v => { if (!v) _aAceptar = null; }"
                      Titulo="@Textos["McAceptarTitulo", _aAceptar?.Contrato.Centro ?? string.Empty]" Mensaje="@Textos["McAceptarMensaje"]"
                      TextoBotonConfirmar="@Textos["McAceptarContrato"]" TextoBotonDescartar="@Textos["Cancelar"]"
@@ -177,6 +189,14 @@
 </LimiteDeErrores>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+    private Task<AuthenticationState>? _estadoLeido;
+    private AvisoAutorizacionUnica.SesionDeCuenta? _sesionLeida;
+    private Guid? _propietarioLeido;
+    private ITenantActual? _tenant;
+    private bool _retirado;
+    private bool MismoPropietario => !_retirado && _propietarioLeido == _tenant?.TenantId;
+    private bool _iniciada;
     private IReadOnlyList<ClienteContratosTec>? _clientes;
     private bool _cargando = true;
     private bool _errorCarga;
@@ -190,6 +210,8 @@
     private string _busqueda = string.Empty;
     private string? _estado;
     private string _cliente = string.Empty;
+    private string _centro = string.Empty;
+    private ClienteContratosTec? _aConfirmar;
     private (ClienteContratosTec Cliente, ContratoAccesoTec Contrato)? _aAceptar;
     private IReadOnlyList<OpcionFranjaEstado> _opciones = [];
 
@@ -197,8 +219,11 @@
         ? Textos["McErrorCargaTitulo"].Value
         : $"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}";
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
+        _tenant = Servicios.GetService<ITenantActual>();
+        if (_tenant is IAvisoSeleccionRetirada aviso)
+            aviso.TenantSeleccionadoRetirado += Retirar;
         WorkspaceService.OnCambio += AlCambiarVistaRapida;
         _opciones =
         [
@@ -207,16 +232,51 @@
             new(Textos["McFranjaFinalizados"], TonoBadge.Neutro, nameof(EstadoContratoTec.Finalizado)),
             new(Textos["McFranjaRechazados"], TonoBadge.Neutro, nameof(EstadoContratoTec.Rechazado)),
         ];
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_retirado || (_iniciada && ReferenceEquals(_estadoLeido, EstadoAutenticacion)))
+            return;
+
+        // La confirmación pertenece a la cuenta que leyó la lista. Una reconexión puede
+        // traer otra sin cambiar de ruta, incluso con el mismo Cliente empresarial.
+        _iniciada = true;
+        var estado = EstadoAutenticacion;
+        _clientes = null;
+        _aConfirmar = null;
+        _aAceptar = null;
+        _cargadoA = null;
+        _cargando = true;
+        LimpiarFiltros();
+        var cuenta = estado is null ? null : (await estado).User;
+        if (_retirado || !ReferenceEquals(estado, EstadoAutenticacion))
+            return;
+        _estadoLeido = estado;
+        _propietarioLeido = _tenant?.TenantId;
+        var sesion = AvisoAutorizacionUnica.IdentificarSesion(cuenta, _propietarioLeido);
+        if (sesion is null || sesion != _sesionLeida)
+        {
+            _soloLectura = false;
+            _confirmacionIncierta = false;
+            _aceptacionesInciertas.Clear();
+            _clientesInciertos.Clear();
+        }
+        _sesionLeida = sesion;
         await CargarAsync();
     }
 
     private async Task CargarAsync()
     {
+        var estado = _estadoLeido;
+        _aConfirmar = null;
         _cargando = true;
         _errorCarga = false;
         try
         {
             var panorama = await Contratos.ObtenerAsync();
+            if (!ReferenceEquals(estado, EstadoAutenticacion) || !MismoPropietario)
+                return;
             _clientes = panorama?.Clientes;
             _soloLectura |= panorama is not { TieneCuentaPropiaAdministradora: true };
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -226,17 +286,19 @@
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogError(excepcion, "No se han podido cargar los contratos de acceso del Tenant TEC.");
-            _errorCarga = true;
+            if (ReferenceEquals(estado, EstadoAutenticacion))
+                _errorCarga = true;
         }
         finally
         {
-            _cargando = false;
+            if (ReferenceEquals(estado, EstadoAutenticacion))
+                _cargando = false;
         }
     }
 
     private IEnumerable<ContratoAccesoTec> Todos => _clientes?.SelectMany(c => c.Contratos) ?? [];
 
-    // Cada cifra de la franja cuenta lo que se vería al pulsarla: con la búsqueda y el Cliente ya aplicados.
+    // Cada cifra de la franja cuenta lo que se vería al pulsarla: con la búsqueda, el Cliente y el Centro ya aplicados.
     private IReadOnlyDictionary<string, int> Recuentos => Filtrar([])
         .SelectMany(g => g.Contratos)
         .GroupBy(c => c.Estado.ToString())
@@ -251,6 +313,7 @@
         return (_clientes ?? [])
             .Where(cliente => _cliente.Length == 0 || cliente.TenantTceId.ToString() == _cliente)
             .Select(cliente => (cliente, (IReadOnlyList<ContratoAccesoTec>)cliente.Contratos
+                .Where(c => _centro.Length == 0 || c.Centro == _centro)
                 .Where(c => estados.Count == 0 || estados.Contains(c.Estado.ToString()))
                 .Where(c => termino.Length == 0
                     || cliente.Cliente.Contains(termino, StringComparison.CurrentCultureIgnoreCase)
@@ -259,6 +322,9 @@
             .Where(g => g.Item2.Count > 0)
             .ToList();
     }
+
+    private IReadOnlyList<OpcionEstado> OpcionesCentro =>
+        Todos.Select(c => c.Centro).Distinct().Order().Select(nombre => new OpcionEstado(nombre, nombre)).ToList();
 
     private IReadOnlyList<OpcionEstado> OpcionesCliente =>
         (_clientes ?? []).Select(c => new OpcionEstado(c.TenantTceId.ToString(), c.Cliente)).ToList();
@@ -276,6 +342,11 @@
                     Textos["FiltroChip", Textos["FiltroCliente"].Value, OpcionesCliente.FirstOrDefault(o => o.Valor == _cliente)?.Texto ?? string.Empty],
                     Textos["FiltroQuitar", Textos["FiltroCliente"].Value],
                     EventCallback.Factory.Create(this, () => _cliente = string.Empty)));
+            if (_centro.Length > 0)
+                chips.Add(new("centro",
+                    Textos["FiltroChip", Textos["FiltroCentro"].Value, _centro],
+                    Textos["FiltroQuitar", Textos["FiltroCentro"].Value],
+                    EventCallback.Factory.Create(this, () => _centro = string.Empty)));
             return chips;
         }
     }
@@ -284,6 +355,7 @@
     {
         _busqueda = string.Empty;
         _cliente = string.Empty;
+        _centro = string.Empty;
         _estado = null;
     }
 
@@ -315,7 +387,25 @@
 
     private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => WorkspaceService.OnCambio -= AlCambiarVistaRapida;
+    private void Retirar(Guid retirado) => _ = InvokeAsync(() =>
+    {
+        if (_retirado || retirado != _propietarioLeido)
+            return;
+        _retirado = true;
+        _aConfirmar = null;
+        _aAceptar = null;
+        _clientes = null;
+        _cargando = _errorCarga = false;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        _retirado = true;
+        if (_tenant is IAvisoSeleccionRetirada aviso)
+            aviso.TenantSeleccionadoRetirado -= Retirar;
+        WorkspaceService.OnCambio -= AlCambiarVistaRapida;
+    }
 
     private bool AceptacionIncierta(ContratoAccesoTec contrato) =>
         contrato.Estado == EstadoContratoTec.PendienteDeAceptar && _aceptacionesInciertas.Contains(contrato.ContratoAccesoId);
@@ -323,14 +413,40 @@
     private bool ClienteIncierto(ClienteContratosTec cliente) =>
         cliente.Confirmacion != ConfirmacionClienteTec.Confirmado && _clientesInciertos.Contains(cliente.TenantTceId);
 
-    private Task ConfirmarClienteAsync(ClienteContratosTec cliente) => ClienteIncierto(cliente) ? Task.CompletedTask : DecidirAsync(
-        () => Contratos.ConfirmarClienteAsync(cliente.TenantTceId), "McErrorConfirmar",
-        r => r.ContratosAceptados switch
+    private bool PuedeConfirmar(ClienteContratosTec cliente) =>
+        !_soloLectura && !_enviando && !_cargando && !_errorCarga && _aAceptar is null
+        && MismoPropietario
+        && cliente.Confirmacion != ConfirmacionClienteTec.Confirmado
+        && !ClienteIncierto(cliente) && !cliente.Contratos.Any(AceptacionIncierta)
+        && _clientes?.Any(actual => ReferenceEquals(actual, cliente)) == true;
+
+    private void PedirConfirmacion(ClienteContratosTec cliente)
+    {
+        if (_aConfirmar is null && PuedeConfirmar(cliente))
+            _aConfirmar = cliente;
+    }
+
+    private async Task ConfirmarClienteAsync(ClienteContratosTec cliente)
+    {
+        if (!ReferenceEquals(_aConfirmar, cliente) || !PuedeConfirmar(cliente))
+            return;
+
+        try
         {
-            0 => Textos["McConfirmadoToast0", cliente.Cliente],
-            1 => Textos["McConfirmadoToast1", cliente.Cliente],
-            var n => Textos["McConfirmadoToast", cliente.Cliente, n],
-        }, tenantTceId: cliente.TenantTceId);
+            await DecidirAsync(
+                () => Contratos.ConfirmarClienteAsync(cliente.TenantTceId), "McErrorConfirmar",
+                r => r.ContratosAceptados switch
+                {
+                    0 => Textos["McConfirmadoToast0", cliente.Cliente],
+                    1 => Textos["McConfirmadoToast1", cliente.Cliente],
+                    var n => Textos["McConfirmadoToast", cliente.Cliente, n],
+                }, tenantTceId: cliente.TenantTceId);
+        }
+        finally
+        {
+            _aConfirmar = null;
+        }
+    }
 
     private Task AceptarContratoAsync()
     {
@@ -346,15 +462,21 @@
     private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError,
         Func<RespuestaDecisionTec, string> textoExito, Guid? contratoAccesoId = null, Guid? tenantTceId = null)
     {
-        if (_soloLectura || _enviando)
+        if (_soloLectura || _enviando || !MismoPropietario)
         {
             return;
         }
 
         _enviando = true;
+        var estado = _estadoLeido;
+        var sesion = _sesionLeida;
+        bool SigueEnLaPagina() => ReferenceEquals(_estadoLeido, EstadoAutenticacion) && MismoPropietario
+            && (ReferenceEquals(estado, EstadoAutenticacion) || sesion is not null && sesion == _sesionLeida);
         try
         {
             var respuesta = await accion();
+            if (!SigueEnLaPagina())
+                return;
             _aAceptar = null;
             if (respuesta.Resultado == ResultadoAccionTec.Hecho)
             {
@@ -375,6 +497,8 @@
         {
             // La recarga puede adelantarse al COMMIT y ver el contrato pendiente. El bloqueo dura toda la página.
             Registro.LogWarning(excepcion, "No se conoce el resultado de la decisión sobre un contrato de acceso del Tenant TEC.");
+            if (!SigueEnLaPagina())
+                return;
             _aAceptar = null;
             _confirmacionIncierta = true;
             if (contratoAccesoId is { } id)
@@ -387,7 +511,8 @@
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogError(excepcion, "No se ha podido completar la decisión sobre un contrato de acceso del Tenant TEC.");
-            Toasts.Mostrar(Textos[claveError], TonoToast.Error);
+            if (SigueEnLaPagina())
+                Toasts.Mostrar(Textos[claveError], TonoToast.Error);
         }
         finally
         {

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
@@ -29,7 +30,8 @@ public sealed class CambiarAltaSubcontratacionCommandHandler(
     IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj,
     ISender mediador,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenant, IAdministradorDelTenantPropietario cuentas)
     : IRequestHandler<CambiarAltaSubcontratacionCommand, Result>
 {
     public async Task<Result> Handle(CambiarAltaSubcontratacionCommand request, CancellationToken cancellationToken)
@@ -40,10 +42,12 @@ public sealed class CambiarAltaSubcontratacionCommandHandler(
         if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return Result.Fallo(ConfiguracionInboundErrores.SinLineaInbound);
 
-        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
+        if (tenant.TenantId is not { } propietario || propietario == Guid.Empty
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         return await GuardarAjusteInbound.EjecutarAsync(repositorio, unitOfWork, descarteCambios, request.VersionEsperada,
+            tenant, propietario, currentUser, usuarioId, autorizacionInbound, mediador, cuentas,
             c => c.CambiarAltaSubcontratacion(request.Modo, usuarioId, reloj.GetUtcNow().UtcDateTime), cancellationToken);
     }
 }

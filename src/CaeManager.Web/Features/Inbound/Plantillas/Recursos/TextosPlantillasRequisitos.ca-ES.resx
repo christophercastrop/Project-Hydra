@@ -363,8 +363,14 @@
   <data name="CatalogoAyuda" xml:space="preserve">
     <value>Tria el requisit del catàleg de tipus de document: així el nom és el mateix en tots els Centres i per a totes les Empreses contractistes. Si no hi és, escriu-lo al cercador i crea&apos;l tu; abans t&apos;avisem si ja existeix amb un altre nom o en un altre idioma.</value>
   </data>
+  <data name="DescripcionPropia" xml:space="preserve">
+    <value>Descripció del document (obligatòria)</value>
+  </data>
+  <data name="FaltaDescripcionPropia" xml:space="preserve">
+    <value>Descriu quin document es demana.</value>
+  </data>
   <data name="CatalogoBuscar" xml:space="preserve">
-    <value>Cerca al catàleg</value>
+    <value>Cerca per nom, àlies o descripció</value>
   </data>
   <data name="CatalogoEtiqueta" xml:space="preserve">
     <value>Catàleg de requisits</value>
@@ -588,8 +594,11 @@
   <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
     <value>S&apos;exigeix tan bon punt el desis: qui hi estigui subjecte i no tingui aquest document validat no podrà entrar per aquest contracte.</value>
   </data>
+  <data name="ActividadSinIdentificar" xml:space="preserve">
+    <value>No s’han pogut identificar totes les activitats. Només pots editar els requisits identificats.</value>
+  </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatori: sense el document no es pot entrar per aquest contracte. Sense marcar, no impedeix per si sol l'entrada, tret d'un «No apte» vigent sense un «Apte» posterior. El canvi val per al que es demani a partir d'ara.</value>
+    <value>En els requisits d’Empresa o de Treballador, «Obligatori» significa que sense el document no es pot entrar per aquest contracte. Sense marcar, no impedeix per si sol l'entrada, tret d'un «No apte» vigent sense un «Apte» posterior. El canvi val per al que es demani a partir d'ara.</value>
   </data>
   <data name="ObligatorioAyudaVehiculo" xml:space="preserve">
     <value>Els documents d'un vehicle o una màquina no impedeixen l'entrada, encara que estiguin marcats com a obligatoris.</value>
@@ -638,5 +647,8 @@
   </data>
   <data name="AmbitoDocumentoFaltaTipo" xml:space="preserve">
     <value>Per pujar-lo, l’Empresa contractista necessita un tipus de document amb aquest mateix nom al seu catàleg. Si no el té, no el podrà pujar.</value>
+  </data>
+  <data name="SinAvisosPorSalud" xml:space="preserve">
+    <value>Les regles d'avís no inclouen aquest requisit: el seu document està protegit com a dada de salut.</value>
   </data>
 </root>

@@ -81,7 +81,8 @@ public class ObtenerFichaDocumento360QueryHandler(
 {
     private sealed record DocumentoBase(
         Guid Id, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? ClienteId, Guid? EmpresaId, Guid? VehiculoId, Guid? ProyectoId,
-        EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateOnly FechaEmision);
+        EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateOnly FechaEmision,
+        Guid? DestinatarioTenantTceId, Guid? DestinatarioCentroTceId);
 
     public async Task<FichaDocumento360Dto?> Handle(ObtenerFichaDocumento360Query request, CancellationToken cancellationToken)
     {
@@ -93,7 +94,8 @@ public class ObtenerFichaDocumento360QueryHandler(
             .Where(d => d.Id == request.DocumentoId)
             .Select(d => new DocumentoBase(
                 d.Id, d.TipoDocumentoId, d.TrabajadorId, d.ClienteId, d.EmpresaId, d.VehiculoId, d.ProyectoId,
-                d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision))
+                d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision,
+                d.DestinatarioTenantTceId, d.DestinatarioCentroTceId))
             .FirstAsync(cancellationToken);
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
@@ -103,8 +105,9 @@ public class ObtenerFichaDocumento360QueryHandler(
 
         var versiones = await CargarVersionesAsync(
             documento, detalle, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
-        // Un documento sustituido es historial: el cumplimiento de los Centros lo mide el vigente, no este.
-        IReadOnlyList<CentroQueExigeDocumentoDto> centros = detalle.SustitutoId is not null
+        // Un documento sustituido es historial: el cumplimiento de los Centros lo mide el vigente, no este. Y uno específico no cumple
+        // con ninguno: lo que piden sus Centros es el general.
+        IReadOnlyList<CentroQueExigeDocumentoDto> centros = detalle.SustitutoId is not null || documento.DestinatarioTenantTceId is not null
             ? []
             : await CargarDondeSeExigeAsync(documento, detalle.Ambito, estado, hoy, cancellationToken);
 
@@ -115,13 +118,16 @@ public class ObtenerFichaDocumento360QueryHandler(
         DocumentoBase documento, DocumentoDetalleDto detalle, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         CancellationToken cancellationToken)
     {
+        // Uno hecho para otro destinatario no es una versión de este: los dos pueden estar en uso a la vez.
         var mismas = await documentosContext.Documentos.AsNoTracking()
             .Where(d => d.TipoDocumentoId == documento.TipoDocumentoId
                 && d.TrabajadorId == documento.TrabajadorId
                 && d.ClienteId == documento.ClienteId
                 && d.EmpresaId == documento.EmpresaId
                 && d.VehiculoId == documento.VehiculoId
-                && d.ProyectoId == documento.ProyectoId)
+                && d.ProyectoId == documento.ProyectoId
+                && d.DestinatarioTenantTceId == documento.DestinatarioTenantTceId
+                && d.DestinatarioCentroTceId == documento.DestinatarioCentroTceId)
             .ToListAsync(cancellationToken);
 
         // El mismo nombre canónico que la descarga de la cabecera (ObtenerDocumentoPorIdQuery): en un Trabajador, «Apellidos Nombre».
@@ -132,8 +138,13 @@ public class ObtenerFichaDocumento360QueryHandler(
                 .FirstAsync(cancellationToken)
             : detalle.PropietarioNombre;
 
+        // Cada versión tiene su propio enlace al archivo: no se ofrece la que quien mira no podría abrir. Se quita después de numerar,
+        // para que los nombres sigan siendo los de la descarga.
+        var ajenos = await alcanceDatos.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken);
+
         // El historial se ve a propósito: se leen también las versiones que otra sustituyó, y «versión actual» es el documento operativo.
         return mismas
+            .Where(d => !ajenos.Contains(d.Id))
             .OrderByDescending(DocumentoOperativo.Es)
             .ThenByDescending(d => d.FechaEmision)
             .ThenByDescending(d => d.CreadoEnUtc)

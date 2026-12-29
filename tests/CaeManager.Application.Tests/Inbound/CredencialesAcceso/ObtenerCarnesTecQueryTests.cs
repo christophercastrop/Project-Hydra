@@ -205,6 +205,20 @@ public class ObtenerCarnesTecQueryTests
     }
 
     [Fact]
+    public async Task El_carne_de_un_Trabajador_de_una_Empresa_subcontratista_lleva_esa_Empresa_empleadora()
+    {
+        var subcontratista = Empresa.CrearComoSubcontrata("Andamios Ribera S.L.", cif: null, nivelServicio: "Gestionada");
+        var nuria = Trabajador.DeSubcontrata(subcontratista.Id, "Nuria", "Lasa Vidal", "00000000T");
+        _empresas.ListaEmpresas.Add(subcontratista);
+        _trabajadores.ListaTrabajadores.Add(nuria);
+        var lector = new LectorFalso([Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, nuria.Id)]);
+
+        var carne = (await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default)).Should().ContainSingle().Subject;
+
+        carne.EmpresaNombre.Should().Be("Andamios Ribera S.L.");
+    }
+
+    [Fact]
     public void La_vigencia_maxima_del_codigo_es_de_un_ano()
     {
         ObtenerCarnesTecQueryHandler.VigenciaMaximaAnios.Should().Be(1, "DECISION_LOG 2026-12-24, punto 1");

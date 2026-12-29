@@ -28,7 +28,7 @@ namespace CaeManager.Web.Tests;
 /// Las pantallas de validación del Tenant TCE sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b):
 /// <see cref="ServicioValidacionInboundConBackend"/> con un mediador falso. Fija lo que cambia de comportamiento al
 /// cablearlas: la cola pinta los pendientes reales, los certificados de solo conclusión solo admiten Validar y
-/// para los demás documentos Validar, Rechazar y Marcar incompleto mandan <see cref="RegistrarVeredictoInboundCommand"/>
+/// para los demás documentos Validar, Rechazar y Marcar documento incompleto mandan <see cref="RegistrarVeredictoInboundCommand"/>
 /// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, el veredicto previo ofrece Deshacer durante 10 s y el
 /// documento resuelto deja la cola. Datos ficticios.
 /// </summary>
@@ -55,6 +55,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         public Exception? FalloAlLeerElPapel { get; set; }
         public Task<CaeManager.Application.Common.PapelActivo> ObtenerPapelActivoAsync() =>
             FalloAlLeerElPapel is { } fallo ? Task.FromException<CaeManager.Application.Common.PapelActivo>(fallo) : Task.FromResult(Papel);
+        public string? HuellaSello { get; set; } = new('a', 64);
+        public Task<string?> ObtenerHuellaSelloDeLaSesionAsync() => Task.FromResult(HuellaSello);
     }
     private readonly UsuarioFijo _usuarioFijo = new();
     private readonly OpcionesValidacionInbound _opciones = new() { Habilitado = true };
@@ -263,11 +265,11 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.InvokeAsync(accion).GetAwaiter().GetResult();
 
     private static void Pulsar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
-        EnPantalla(cut, () => cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click());
+        EnPantalla(cut, () => cut.FindAll("button").First(b => (b.GetAttribute("aria-label") ?? b.TextContent.Trim()) == texto).Click());
 
     // Elegir un motivo y recuperar el borrador tras un conflicto ceden el paso antes de llevar el foco: hay que esperar al manejador.
     private static Task PulsarYEsperar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync(new());
+        cut.FindAll("button").First(b => (b.GetAttribute("aria-label") ?? b.TextContent.Trim()) == texto).ClickAsync(new());
 
     // El botón lleva el texto del idioma en curso.
     private static void PulsarValidar(IRenderedComponent<ValidacionDocumento> cut) =>
@@ -331,6 +333,42 @@ public partial class ValidacionInboundConBackendTests : BunitContext
                 historial.QuerySelector("p")!.TextContent.Trim().Should().Be(aviso);
             }
         });
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Hay otra más reciente por validar")]
+    [InlineData("ca-ES", "N'hi ha una de més recent per validar")]
+    public void La_cola_y_la_ficha_avisan_solo_en_la_subida_anterior_sin_ocultar_ninguna(string idioma, string aviso)
+    {
+        var anterior = _mediador.Cola[0];
+        _mediador.Cola[1] = anterior with { DocumentoOrigenId = DocB, SubidoUtc = anterior.SubidoUtc.AddMinutes(1) };
+        EnIdioma(idioma, () =>
+        {
+            var cola = Render<DocumentosPorValidar>();
+            cola.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain(aviso);
+            cola.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContain(aviso);
+            Detalle(DocA).Find(".vd-nota-version").TextContent.Should().Be(aviso);
+            Detalle(DocB).FindAll(".vd-nota-version").Should().BeEmpty();
+        });
+    }
+
+    [Fact]
+    public void No_se_comparan_certificados_empates_ni_filas_de_otro_trabajador_contrato_o_requisito()
+    {
+        var anterior = _mediador.Cola[0];
+        var posterior = anterior with { SubidoUtc = anterior.SubidoUtc.AddMinutes(1) };
+        _mediador.Cola[1] = posterior with { DocumentoOrigenId = DocB, SoloConclusionAptitud = true };
+        _mediador.Cola.Add(anterior with { DocumentoOrigenId = Guid.NewGuid() });
+        _mediador.Cola.Add(posterior with { DocumentoOrigenId = Guid.NewGuid(), TrabajadorId = Guid.NewGuid() });
+        _mediador.Cola.Add(posterior with { DocumentoOrigenId = Guid.NewGuid(), ContratoAccesoId = Guid.NewGuid() });
+        _mediador.Cola.Add(posterior with { DocumentoOrigenId = Guid.NewGuid(), TipoDocumentoId = Guid.NewGuid() });
+        _mediador.Cola.Add(anterior with { DocumentoOrigenId = Guid.NewGuid(), SoloConclusionAptitud = true, SubidoUtc = anterior.SubidoUtc.AddMinutes(-1) });
+
+        var cola = Render<DocumentosPorValidar>();
+        cola.FindAll("tr[data-documento]").Should().HaveCount(_mediador.Cola.Count);
+        cola.FindAll(".dpv-documento [role=note]").Should().BeEmpty();
+        Detalle(DocA).FindAll(".vd-nota-version").Should().BeEmpty();
+        Detalle(DocB).FindAll(".vd-nota-version").Should().BeEmpty();
     }
 
     [Fact]
@@ -1095,8 +1133,19 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         ficha.CifEmpresaContratista.Should().Be("—");
     }
 
+    private string CamposDeVistaRapida(IRenderedComponent<DocumentosPorValidar> cut, Guid documento)
+    {
+        cut.Find($"tr[data-documento='{Fila(documento)}'] .dpv-col-vista button").Click();
+        var abierta = Services.GetRequiredService<ContextWorkspaceService>().FrameActual!;
+        abierta.EntidadId.Should().Be(Fila(documento));
+        var panel = Render<DocumentoPorValidarWorkspacePanel>(p => p
+            .Add(c => c.EntidadId, abierta.EntidadId).Add(c => c.PestanaActiva, abierta.PestanaActiva));
+        return string.Join(" ", panel.FindAll(".campo-info").Select(c =>
+            c.QuerySelector(".campo-info-etiqueta")!.TextContent.Trim() + " " + c.QuerySelector(".campo-info-valor")!.TextContent.Trim()));
+    }
+
     [Fact]
-    public void Las_fechas_distinguen_el_original_de_su_renovacion_con_y_sin_agrupacion_por_requerimiento()
+    public void Las_fechas_en_vista_rapida_distinguen_el_original_de_su_renovacion_con_y_sin_agrupacion_por_requerimiento()
     {
         var original = _mediador.Cola[0] with { FechaVencimiento = new DateOnly(2026, 12, 13) };
         _mediador.Cola[0] = original;
@@ -1110,29 +1159,31 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var cut = Render<DocumentosPorValidar>();
 
         cut.FindAll(".dpv-grupo").Should().ContainSingle().Which.TextContent.Should().Contain(original.TipoDocumentoNombre);
-        cut.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should()
+        cut.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().NotContainAny("01/03/2026", "13/12/2026");
+        cut.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContainAny("Emisión", "Vencimiento", "13/01/2027");
+        CamposDeVistaRapida(cut, DocA).Should()
             .Contain("Emisión 01/03/2026").And.Contain("Vencimiento 13/12/2026").And.NotContain("13/01/2027");
-        cut.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should()
+        CamposDeVistaRapida(cut, DocB).Should()
             .Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027").And.NotContain("01/03/2026");
 
         cut.Find("[data-keytip-nombre='Agrupar']").Click();
         cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
-        var titular = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-titular");
-        titular.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);
-        var fechas = titular.NextElementSibling!.NextElementSibling!; // titular, identificador, fechas
-        fechas.TextContent.Should().Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027");
+        var identidad = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-identidad");
+        identidad.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);
+        CamposDeVistaRapida(cut, DocB).Should().Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027");
     }
 
     [Theory]
     [InlineData("es-ES", "Emisión", "Vencimiento", "Sin fecha indicada")]
     [InlineData("ca-ES", "Emissió", "Venciment", "Sense data indicada")]
-    public void La_fila_sin_vencimiento_lo_indica_en_el_idioma_de_la_cola(string cultura, string emision, string vencimiento, string sinFecha)
+    public void La_vista_rapida_sin_vencimiento_lo_indica_en_el_idioma_de_la_cola(string cultura, string emision, string vencimiento, string sinFecha)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = null, EstadoVigencia = EstadoVigenciaDocumento.SinConfirmar };
         EnIdioma(cultura, () =>
         {
             var cut = Render<DocumentosPorValidar>();
-            cut.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should()
+            cut.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().NotContainAny(emision, vencimiento, sinFecha);
+            CamposDeVistaRapida(cut, DocA).Should()
                 .Contain($"{emision} 01/03/2026").And.Contain($"{vencimiento} {sinFecha}");
         });
     }
@@ -1181,9 +1232,12 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         var cut = Detalle(DocA);
 
-        cut.Find("section.vd-datos").TextContent.Should().Contain("Ana Pérez").And.Contain("12345678Z").And.Contain("No detectado",
+        cut.Find("section.vd-datos").TextContent.Should().Contain("Ana Pérez").And.Contain("12345678Z").And.NotContain("No detectado",
             "sin lectura con IA se ve de quién es el documento por la ficha, sin inventar lo que pone el documento");
-        cut.Markup.Should().Contain("Revisa el documento y comprueba los datos.").And.NotContain("Propuesta de la IA");
+        cut.FindAll(".vd-dato-ficha").Should().HaveCount(2);
+        cut.FindAll(".vd-aviso-lectura").Should().ContainSingle();
+        cut.FindAll(".vd-dato-aviso, .vd-propuesta").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Revisa el documento y comprueba los datos.").And.NotContain("Propuesta de la IA");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
 
         // Demo P6: «Descargar documento» lleva al endpoint Inbound del par (contrato, Documento original) de la fila, no al de Outbound.
@@ -1210,7 +1264,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         Pulsar(cut, "Rechazar documento");
         await cut.FindAll(".vd-motivo")[^1].ClickAsync(new());
         EnPantalla(cut, () => cut.Find("#vd-explicacion-rechazo").Input("Falta la firma"));
-        Pulsar(cut, "Cancelar");
+        Pulsar(cut, "Cancelar rechazo");
         Pulsar(cut, "Descartar cambios");
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
@@ -1285,7 +1339,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         cut.Find("aside.vd-lateral").GetAttribute("tabindex").Should().Be("-1");
         JSInterop.VerifyFocusAsyncInvoke();
-        Pulsar(cut, "Atajos (?)");
+        Pulsar(cut, "Ver atajos de teclado");
         cut.Find(".vd-atajos-visor").TextContent.Should().Contain("Pulsa Tab hasta salir del documento").And.Contain("«Volver a la decisión»");
     }
 
@@ -1315,7 +1369,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.Find("a.vd-descargar").GetAttribute("href")
             .Should().Be(ArchivoValidacionInboundEndpoints.Ruta(Contrato, DocA, Apertura(cut)));
         Descargar(cut, "%PDF certificado"u8.ToArray());
-        foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar incompleto" })
+        foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar documento incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
         ElegirConclusion(cut, conclusion.ToString());
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeTrue();
@@ -1359,6 +1413,20 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         _opciones.AplicarEnServidor = true;
         _usuarioFijo.Papel = CaeManager.Application.Common.PapelActivo.Inbound;
+        var cut = Detalle(DocA);
+        cut.Find(".vd-botones .boton-primario").Click();
+        cut.Find("[role=dialog] .boton-primario").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("al volver a abrir Documentos por validar"));
+        cut.Markup.Should().NotContain("Se aplica sola");
+    }
+
+    /// <summary>Sin el sello de la sesión el servidor no la toma: queda para quien vuelva a la cola.</summary>
+    [Fact]
+    public void Con_una_sesion_sin_sello_se_lee_que_se_aplica_al_volver_a_la_cola()
+    {
+        _opciones.AplicarEnServidor = true;
+        _usuarioFijo.HuellaSello = null;
         var cut = Detalle(DocA);
         cut.Find(".vd-botones .boton-primario").Click();
         cut.Find("[role=dialog] .boton-primario").Click();
@@ -1655,7 +1723,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData("Validar documento")]
     [InlineData("Rechazar documento")]
-    [InlineData("Marcar incompleto")]
+    [InlineData("Marcar documento incompleto")]
     public async Task Cada_decision_lleva_la_huella_del_archivo_entregado(string accion)
     {
         var cut = Detalle(DocA);
@@ -1749,7 +1817,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData("Validar documento")]
     [InlineData("Rechazar documento")]
-    [InlineData("Marcar incompleto")]
+    [InlineData("Marcar documento incompleto")]
     public async Task Si_el_original_es_otro_archivo_se_vuelve_a_decidir_con_el_nuevo(string accion)
     {
         var cut = Detalle(DocA);
@@ -1780,7 +1848,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData("Validar documento")]
     [InlineData("Rechazar documento")]
-    [InlineData("Marcar incompleto")]
+    [InlineData("Marcar documento incompleto")]
     public async Task Al_llegar_otro_archivo_con_la_decision_a_medias_se_avisa_y_se_confirma_otra_vez(string accion)
     {
         var cut = Detalle(DocA);
@@ -2004,7 +2072,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         await cut.InvokeAsync(() => atajos.RecibirAtajo("i"));
         cut.FindAll("#vd-explicacion-incompleto").Should().BeEmpty();
 
-        var boton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Marcar incompleto");
+        var boton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Marcar documento incompleto");
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("aria-describedby").Should().Be("vd-incompleto-no-disponible");
         var motivo = cut.Find("#vd-incompleto-no-disponible").TextContent;
@@ -2040,12 +2108,15 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         "Este certificado no se puede rechazar ni marcar como incompleto.")]
     [InlineData("ca-ES", "Per validar, obre el certificat", "Per validar, tria la conclusió d'aptitud.",
         "Aquest certificat no es pot rebutjar ni marcar com a incomplet.")]
-    public void La_barra_de_botones_dice_por_que_no_se_pueden_pulsar_con_un_certificado(string idioma, string sinVer, string sinConclusion, string soloValidar) =>
+    public void Los_motivos_preceden_a_la_conclusion_del_certificado_y_describen_la_decision(string idioma, string sinVer, string sinConclusion, string soloValidar) =>
         EnIdioma(idioma, () =>
         {
             _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
             var cut = Detalle(DocA);
-            string[] Motivos() => [.. cut.FindAll(".vd-botones p").Select(p => p.TextContent)];
+            cut.FindAll(".vd-pie-decision .vd-motivos-decision").Should().BeEmpty();
+            cut.Find(".vd-decision-scroll .vd-motivos-decision + #vd-conclusion");
+            cut.FindAll("#vd-sin-validar, #vd-solo-validar").Should().HaveCount(2);
+            string[] Motivos() => [.. cut.FindAll(".vd-decision-scroll .vd-motivos-decision p").Select(p => p.TextContent)];
             var validar = () => cut.Find(".vd-botones .boton-primario");
 
             Motivos().Should().HaveCount(2);
@@ -2081,7 +2152,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         cut.FindAll("#vd-conclusion input[checked]").Should().BeEmpty();
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeTrue("este todavía no se ha descargado");
-        cut.Find(".vd-acciones .vd-ayuda").TextContent.Should().Be(ayuda);
+        cut.Find(".vd-decision-scroll .vd-motivos-decision #vd-sin-validar").TextContent.Should().Be(ayuda);
         Descargar(cut, [1], DocB);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().Be(propio);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
@@ -2103,7 +2174,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
 
         cut.Find("[aria-labelledby=vd-fechas] [role=alert]").TextContent.Should().Be("El vencimiento no puede ser anterior a la emisión.");
-        cut.Find(".vd-acciones .vd-ayuda").TextContent.Should().Be(ayuda);
+        cut.Find(".vd-decision-scroll .vd-motivos-decision #vd-sin-validar").TextContent.Should().Be(ayuda);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("#vd-conclusion input[type=radio]").Should().HaveCount(3);
         cut.FindAll("#vd-conclusion input[checked]").Should().BeEmpty();
@@ -2118,9 +2189,9 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
 
         cut.Find("#vd-ayuda-fechas").TextContent.Should().Contain("se corrijan las fechas en el documento original")
-            .And.NotContain("Rechazar").And.NotContain("Marcar incompleto");
+            .And.NotContain("Rechazar").And.NotContain("Marcar documento incompleto");
         cut.Find(".vd-acciones a[href='/inbound/validacion']").TextContent.Should().Contain("Volver a Documentos por validar");
-        foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar incompleto" })
+        foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar documento incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
         cut.FindAll(".vd-botones p").Select(p => p.TextContent).Should().Equal("No se puede validar con estas fechas.",
             "No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.");
@@ -2154,7 +2225,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
     [Theory]
     [InlineData("Rechazar documento", "Datos erróneos", CausaRechazoEvidenciaInbound.DatosErroneos)]
-    [InlineData("Marcar incompleto", "Falta un anexo", CausaRechazoEvidenciaInbound.Incompleto)]
+    [InlineData("Marcar documento incompleto", "Falta un anexo", CausaRechazoEvidenciaInbound.Incompleto)]
     public async Task La_emision_futura_solo_impide_validar_y_llega_intacta_al_comando(string accion, string opcion, CausaRechazoEvidenciaInbound causa)
     {
         var emision = DiaDeNegocio.Hoy().AddDays(2);
@@ -2163,6 +2234,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
         cut.Find("#vd-fecha-mala").TextContent.Should().Be("La fecha de emisión no puede ser futura.");
+        cut.Find("#vd-ayuda-fechas").TextContent.Should().Contain("«Rechazar»").And.Contain("«Marcar documento incompleto»");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeFalse();
         Pulsar(cut, accion);
         await Elegir(cut, opcion);
@@ -2289,8 +2361,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Marcar incompleto", "Elige qué falta en la lista.", "Incompleto registrado. Al aplicarse, vuelve a la Empresa contratista")]
-    [InlineData("ca-ES", "Marcar com a incomplet", "Tria què falta a la llista.", "Incomplet registrat. Quan s'apliqui, torna a l'Empresa contractista")]
+    [InlineData("es-ES", "Marcar documento incompleto", "Elige qué falta en la lista.", "Incompleto registrado. Al aplicarse, vuelve a la Empresa contratista")]
+    [InlineData("ca-ES", "Marcar el document com a incomplet", "Tria què falta a la llista.", "Incomplet registrat. Quan s'apliqui, torna a l'Empresa contractista")]
     public void Incompleto_empieza_sin_eleccion_y_Otro_no_se_anade_al_aviso(string cultura, string accion, string aviso, string mensaje)
     {
         EnIdioma(cultura, () =>
@@ -2318,7 +2390,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public void Cambiar_la_falta_recalcula_el_limite_sin_recortar_la_explicacion_y_Otro_la_guarda_sin_prefijo()
     {
         var cut = Detalle(DocA);
-        Pulsar(cut, "Marcar incompleto");
+        Pulsar(cut, "Marcar documento incompleto");
         cut.Find("select").Change("Otro");
         var maximo = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion;
         var explicacion = new string('a', maximo);
@@ -2329,11 +2401,11 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var limite = maximo - "Falta un anexo. ".Length;
         cut.Find("#vd-limite-incompleto").TextContent.Should().Contain($"{maximo} de {limite} caracteres.")
             .And.Contain($"La explicación no puede superar {limite} caracteres.");
-        Pulsar(cut, "Marcar incompleto");
+        Pulsar(cut, "Marcar documento incompleto");
         _mediador.Comandos.Should().BeEmpty();
 
         cut.Find("select").Change("Otro");
-        Pulsar(cut, "Marcar incompleto");
+        Pulsar(cut, "Marcar documento incompleto");
         _mediador.Comandos.Should().ContainSingle().Which.Rechazo!.Motivo.Should().Be(explicacion);
     }
 
@@ -2351,7 +2423,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
                 await cut.InvokeAsync(() => atajos.RecibirAtajo("i"));
             }
             else
-                Pulsar(cut, "Marcar incompleto");
+                Pulsar(cut, "Marcar documento incompleto");
         }
 
         await MarcarIncompleto();
@@ -2389,7 +2461,12 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("#vd-fechas-original dd").Select(d => d.TextContent).Should().Equal("01/03/2026", "01/03/2027");
         cut.Find("#vd-ayuda-fechas").TextContent.Should().Be(soloConclusion
             ? "Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides."
-            : "Son las fechas que constan en TALVEG. Compruébalas en el PDF.");
+            : "Son las fechas que constan en TALVEG. Compruébalas en el PDF. Si son incorrectas, elige «Rechazar» o «Marcar documento incompleto» y explica el motivo.");
+        var ayuda = cut.Find("#vd-ayuda-fechas").TextContent;
+        if (soloConclusion)
+            ayuda.Should().Contain("no lo valides").And.NotContain("Rechazar").And.NotContain("Marcar documento incompleto");
+        else
+            ayuda.Should().Contain("Rechazar").And.Contain("Marcar documento incompleto").And.Contain("explica el motivo");
     }
 
     [Theory]
@@ -2401,13 +2478,13 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         Detalle(DocA).Find("#vd-ayuda-fechas").TextContent.Should().Be(soloConclusion
             ? "Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis."
-            : "Són les dates que consten a TALVEG. Comprova-les al PDF.");
+            : "Són les dates que consten a TALVEG. Comprova-les al PDF. Si són incorrectes, tria «Rebutjar» o «Marcar el document com a incomplet» i explica el motiu.");
     });
 
     [Theory]
     [InlineData("Validar documento")]
     [InlineData("Rechazar documento")]
-    [InlineData("Marcar incompleto")]
+    [InlineData("Marcar documento incompleto")]
     public async Task La_decision_conserva_la_emision_y_la_ausencia_de_vencimiento_del_original(string accion)
     {
         var emision = new DateOnly(2025, 11, 23);
@@ -2424,7 +2501,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             Confirmar(cut);
         else
         {
-            if (accion == "Marcar incompleto")
+            if (accion == "Marcar documento incompleto")
                 EnPantalla(cut, () => cut.Find("select").Change("Falta la firma o el sello"));
             else
                 await Elegir(cut, "Firma o sello ausente");
@@ -2466,6 +2543,37 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Should().ContainSingle();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse(
             "el veredicto no se registró: el documento sigue pendiente");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "otra persona o que el Centro se haya dado de baja.", "otra persona o el Centro se ha dado de baja.")]
+    [InlineData("ca-ES", "una altra persona o el Centre s'ha donat de baixa.", "una altra persona o el Centre s'ha donat de baixa.")]
+    public async Task Al_decidir_y_al_abrir_lo_que_ya_no_esta_en_la_cola_se_nombra_la_baja_del_Centro(string cultura, string alDecidir, string alAbrir)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+            await servicio.ObtenerColaAsync();
+            var huella = await EntregarAsync(servicio, DocA);
+            var fila = _mediador.Cola[0];
+            _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+
+            var respuesta = await servicio.RechazarAsync(
+                new(Fila(DocA), "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento, huella));
+
+            respuesta.Aceptada.Should().BeFalse();
+            respuesta.Mensaje.Should().EndWith(alDecidir);
+
+            // Deshacer relee la cola al reabrir el documento: si ya no está, esta es la pantalla que queda.
+            _mediador.Cola.RemoveAt(0);
+            Render<ValidacionDocumento>(p => p.Add(x => x.Id, Fila(DocA))).Markup.Replace("&#39;", "'").Should().Contain(alAbrir);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     /// <summary>
@@ -2556,7 +2664,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             .Should().Contain("Indica el motivo del rechazo.", "no cae al límite de errores de la página");
         cut.Find("textarea").GetAttribute("value").Should().Be("Falta la firma.", "se corrige y se vuelve a enviar");
         cut.FindAll(".vd-botones button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeFalse();
-        Pulsar(cut, "Cancelar");
+        Pulsar(cut, "Cancelar rechazo");
         Pulsar(cut, "Descartar cambios");
         cut.FindAll(".vd-botones button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
     }
@@ -2589,7 +2697,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
     [Theory]
     [InlineData("Rechazar documento", "Datos erróneos")]
-    [InlineData("Marcar incompleto", "Falta un anexo")]
+    [InlineData("Marcar documento incompleto", "Falta un anexo")]
     public async Task Si_el_documento_ya_no_admite_la_accion_el_conflicto_cierra_el_formulario(string accion, string opcion)
     {
         var cut = Detalle(DocA);
@@ -2607,7 +2715,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
     [Theory]
     [InlineData("Rechazar documento", "Datos erróneos")]
-    [InlineData("Marcar incompleto", "Falta un anexo")]
+    [InlineData("Marcar documento incompleto", "Falta un anexo")]
     public async Task Tras_un_conflicto_se_conserva_el_borrador_y_se_reintenta_con_las_fechas_nuevas(string accion, string opcion)
     {
         var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
@@ -2655,7 +2763,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         {
             await Teclear(cut, "j");
             navegacion.Uri.Should().Be(antes, "se perdería el texto escrito");
-            cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Siguiente (J)", "no hay documento a la vista");
+            cut.FindAll("button").Select(b => b.GetAttribute("aria-label")).Should().NotContain("Siguiente (J)", "no hay documento a la vista");
         }
         finally
         {
@@ -2672,7 +2780,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
     [Theory]
     [InlineData("Rechazar documento", "vd-formulario-rechazo", "boton-destructivo")]
-    [InlineData("Marcar incompleto", "vd-formulario-incompleto", "boton-primario")]
+    [InlineData("Marcar documento incompleto", "vd-formulario-incompleto", "boton-primario")]
     public async Task Al_abrir_el_formulario_la_pantalla_va_a_el_y_enviarlo_es_la_unica_accion_principal(
         string accion, string formulario, string clase)
     {
@@ -2680,6 +2788,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         modulo.Mode = JSRuntimeMode.Loose;
         var cut = Detalle(DocA);
 
+        cut.FindAll(".vd-botones .boton-primario").Select(b => b.TextContent.Trim()).Should().Equal("Validar documento");
         await PulsarYEsperar(cut, accion);
 
         modulo.Invocations.Where(i => i.Identifier == "llevarAlFormulario").Select(i => i.Arguments[0]).Should().Equal(formulario);
@@ -2687,9 +2796,11 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var principal = cut.FindAll(".vd-botones .boton-primario, .vd-botones .boton-destructivo").Should().ContainSingle().Subject;
         principal.TextContent.Trim().Should().Be(accion);
         principal.ClassList.Should().Contain(clase);
+        cut.FindAll(".vd-botones .boton-primario").Should().HaveCount(clase == "boton-primario" ? 1 : 0);
 
-        await PulsarYEsperar(cut, "Cancelar");
+        await PulsarYEsperar(cut, accion == "Rechazar documento" ? "Cancelar rechazo" : "Cancelar marca de incompleto");
         cut.FindAll(".vd-botones button").Select(b => b.TextContent.Trim()).Should().Contain("Validar documento");
+        cut.FindAll(".vd-botones .boton-primario").Select(b => b.TextContent.Trim()).Should().Equal("Validar documento");
         modulo.Invocations.Count(i => i.Identifier == "llevarAlFormulario").Should().Be(1, "cancelar no abre nada");
     }
 
@@ -2699,10 +2810,11 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
         modulo.Mode = JSRuntimeMode.Loose;
         var cut = Detalle(DocA);
-        await PulsarYEsperar(cut, "Marcar incompleto");
+        await PulsarYEsperar(cut, "Marcar documento incompleto");
         cut.Find("textarea").Input("Falta la segunda hoja.");
 
-        await PulsarYEsperar(cut, "Rechazar documento");
+        // El cambio directo de formulario se hace con el atajo, ya no hay un segundo botón de decisión.
+        await Teclear(cut, "r");
         modulo.Invocations.Count(i => i.Identifier == "llevarAlFormulario").Should().Be(1, "aún se pregunta si se descarta");
         await PulsarYEsperar(cut, "Descartar cambios");
 
@@ -2713,8 +2825,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData("Rechazar documento", "Espacio")]
     [InlineData("Rechazar documento", "v")]
-    [InlineData("Marcar incompleto", "Espacio")]
-    [InlineData("Marcar incompleto", "v")]
+    [InlineData("Marcar documento incompleto", "Espacio")]
+    [InlineData("Marcar documento incompleto", "v")]
     public async Task Los_atajos_de_validar_esperan_a_que_se_cierre_el_formulario(string accion, string tecla)
     {
         var cut = Detalle(DocA);
@@ -2726,7 +2838,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         cut.FindAll("textarea").Should().ContainSingle();
 
-        await PulsarYEsperar(cut, "Cancelar");
+        await PulsarYEsperar(cut, accion == "Rechazar documento" ? "Cancelar rechazo" : "Cancelar marca de incompleto");
         await Teclear(cut, tecla);
         Confirmar(cut);
         _mediador.Comandos.Should().ContainSingle("con el formulario cerrado, valida como siempre").Which.Rechazo.Should().BeNull();
@@ -2822,7 +2934,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     [InlineData("Rechazar documento", "boton")]
     [InlineData("Rechazar documento", "atajo")]
     [InlineData("Rechazar documento", "selector")]
-    [InlineData("Marcar incompleto", "boton")]
+    [InlineData("Marcar documento incompleto", "boton")]
     public async Task Aviso_de_salida_al_cambiar_de_documento(string accion, string via)
     {
         var ids = PrepararEmpate(3);
@@ -2909,7 +3021,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var cut = Abrir(ids[0]);
         cut.Find(".vd-pendientes-boton").Click();
 
-        // Dos veces: Rechazar y Marcar incompleto confirman con la segunda.
+        // Dos veces: Rechazar y Marcar documento incompleto confirman con la segunda.
         await Teclear(cut, tecla);
         await Teclear(cut, tecla);
 
@@ -3182,6 +3294,45 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_el_alta_llega_despues_del_margen_se_comprueba_sin_abrir_otro_plazo()
+    {
+        var cut = Detalle(DocA);
+        _mediador.Latencia = VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(2);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+
+        var id = _mediador.Registrados.Should().ContainSingle().Subject;
+        await cut.WaitForAssertionAsync(() => _mediador.Pedidos.Should().Equal(id));
+        await cut.WaitForAssertionAsync(() => cut.FindComponents<AvisoDeshacer>().Should().BeEmpty());
+        _mediador.Estados[id].Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Cada_aviso_descuenta_su_latencia_y_la_aplicacion_respeta_el_vencimiento_original()
+    {
+        _mediador.VeredictosDistintos = true;
+        var cut = Abrir(Fila(DocA));
+        _mediador.Latencia = TimeSpan.FromMilliseconds(3500);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        cut.Find(".avd button").TextContent.Trim().Should().Be("Deshacer (7 s)");
+
+        Abrir(Fila(DocB), cut);
+        _mediador.Latencia = TimeSpan.FromMilliseconds(1500);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        await cut.WaitForAssertionAsync(() => cut.FindAll(".avd button").Select(b => b.TextContent.Trim())
+            .Should().Equal("Deshacer (5 s)", "Deshacer (9 s)"));
+
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(6)));
+        await cut.WaitForAssertionAsync(() => _mediador.Pedidos.Should().Equal(_mediador.Registrados[0]));
+        await cut.WaitForAssertionAsync(() => cut.FindAll(".avd button").Select(b => b.TextContent.Trim())
+            .Should().Equal("Deshacer (3 s)"));
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromMilliseconds(3500)));
+        await cut.WaitForAssertionAsync(() => _mediador.Pedidos.Should().Equal(_mediador.Registrados));
+    }
+
+    [Fact]
     public async Task Con_varias_decisiones_en_plazo_cada_aviso_deshace_la_de_su_documento_y_la_otra_se_aplica_a_su_hora()
     {
         // Mutante: guardar solo la última decisión. El aviso de A desaparecía al decidir B y «Deshacer» no decía de qué documento era.
@@ -3304,7 +3455,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         Abrir(Fila(DocA), cut);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
-        cut.Find(".vd-resumen .vd-mut").TextContent.Should().Contain("1");
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Contain("1");
     }
 
     [Fact]
@@ -3524,7 +3675,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Estados.Values.Should().Equal(EstadoVeredictoInbound.Materializado);
     }
 
-    private sealed class MediadorFalso(TimeProvider reloj) : IMediator
+    private sealed class MediadorFalso(RelojConPlazos reloj) : IMediator
     {
         // Los veredictos registrados, con su estado: los vencidos se aplican de verdad al pedirlo, como en el servidor.
         public Dictionary<Guid, EstadoVeredictoInbound> Estados { get; } = [];
@@ -3535,6 +3686,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         public List<Guid> Pedidos { get; } = [];
         public EstadoVeredictoInbound Destino { get; set; } = EstadoVeredictoInbound.Materializado;
         public bool Revocado { get; set; }
+        public TimeSpan Latencia { get; set; }
         public bool VeredictosDistintos { get; set; }
         public bool FallaAlDeshacer { get; set; }
 
@@ -3704,6 +3856,9 @@ public partial class ValidacionInboundConBackendTests : BunitContext
                 Estados[Respuesta.Valor] = EstadoVeredictoInbound.EnVentana;
                 _vencen[Respuesta.Valor] = reloj.GetUtcNow() + VeredictoInbound.VentanaDeshacer;
                 Registrados.Add(Respuesta.Valor);
+                var fin = _vencen[Respuesta.Valor];
+                if (Latencia > TimeSpan.Zero) reloj.Avanzar(Latencia);
+                return new ResultadoVeredictoInbound(Respuesta.Valor, fin);
             }
             return Respuesta;
         }

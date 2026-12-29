@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Inbound.TrabajadoresContratistas;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using Microsoft.Extensions.DependencyInjection;
@@ -164,7 +165,15 @@ public sealed record AvisoContratoTec(
     IReadOnlyList<CentroAvisoTec> Centros,
     int? DocumentosAportados,
     int? DocumentosPedidos,
-    bool TienePendientes);
+    bool TienePendientes)
+{
+    // La presentación agrupa Centros y puede ocultar un contrato sustituido por otro con las mismas fechas.
+    internal AvisoContratoNuevoDto? Lectura { get; init; }
+
+    internal bool MismaLectura(AvisoContratoTec otro) =>
+        ClienteEmpresarialId == otro.ClienteEmpresarialId && Cliente == otro.Cliente && Contratos == otro.Contratos
+        && (Lectura is null ? otro.Lectura is null : otro.Lectura is { } anterior && Lectura.MismaLectura(anterior));
+}
 
 /// <summary>Los avisos de cada Tenant TCE con el que el par está sin decidir y la confirmación de ese par.</summary>
 /// <remarks>
@@ -177,7 +186,7 @@ public interface IAvisoContratoTenantTec
 
     Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default);
 
-    Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+    Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default);
 }
 
 /// <summary>Sustituto sin datos de antes de B-09b. Ya no se registra; queda para probar el estado sin backend del aviso.</summary>
@@ -188,7 +197,7 @@ public sealed class AvisoContratoTenantTecSinBackend : IAvisoContratoTenantTec
     public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<AvisoContratoTec>>([]);
 
-    public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+    public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default) =>
         Task.FromResult(ResultadoAccionTec.NoDisponible);
 }
 
@@ -219,6 +228,7 @@ public static class InboundTenantTecServiceCollectionExtensions
                 () => configuracion[DisponibilidadEscrituraTrabajadoresContratistas.Clave],
                 () => IdentificadorDeDespliegue.Leer(configuracion, Environment.GetEnvironmentVariables()));
         });
+        servicios.AddMemoryCache();
         servicios.AddScoped<AvisoAutorizacionUnica>();
         servicios.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
         servicios.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();

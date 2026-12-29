@@ -194,6 +194,47 @@ public class RecordatoriosConLaVersionVistaTests : HiloReasignadoEnOtroCircuito
         DebeHaberAplazado(0);
     }
 
+    [Fact]
+    public async Task Tras_reiniciar_solo_se_recupera_una_reserva_antigua_sin_intento_y_en_la_misma_espera()
+    {
+        static PropuestaRecordatorioConversacion Reservar(Conversacion hilo, DateTime fecha)
+        {
+            EnEspera(hilo);
+            var propuesta = PropuestaRecordatorioConversacion.ProponerSiCorresponde(
+                hilo, Ahora.AddDays(-14), new CalendarioLaboralOperadorCae([]))!;
+            propuesta.ReservarParaGraph(fecha).EsExitoso.Should().BeTrue();
+            return propuesta;
+        }
+
+        var hilos = await SembrarAsync(_tenant,
+            hilo => Reservar(hilo, Ahora.AddHours(-2)),
+            hilo => Reservar(hilo, Ahora),
+            hilo =>
+            {
+                var iniciada = Reservar(hilo, Ahora.AddHours(-2));
+                iniciada.IniciarEnvioReservado().EsExitoso.Should().BeTrue();
+                return iniciada;
+            },
+            hilo =>
+            {
+                var antigua = Reservar(hilo, Ahora.AddHours(-2));
+                hilo.CambiarEstado(EstadoConversacion.Abierta, Ahora.AddHours(-1)).EsExitoso.Should().BeTrue();
+                return antigua;
+            });
+        var anteriores = (await PropuestasAsync(_tenant)).ToDictionary(p => p.ConversacionId);
+
+        await PasarAsync();
+        await PasarAsync();
+
+        var actuales = (await PropuestasAsync(_tenant)).ToDictionary(p => p.ConversacionId);
+        actuales.Values.Select(p => p.Id).Should().BeEquivalentTo(anteriores.Values.Select(p => p.Id));
+        actuales[hilos[0].Id].Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+        actuales[hilos[0].Id].ResueltaEnUtc.Should().BeNull();
+        actuales[hilos[1].Id].Estado.Should().Be(EstadoPropuestaRecordatorio.Reservada);
+        actuales[hilos[2].Id].Estado.Should().Be(EstadoPropuestaRecordatorio.Aprobada);
+        actuales[hilos[3].Id].Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada);
+    }
+
     private static PropuestaRecordatorioConversacion? EnEspera(Conversacion conversacion)
     {
         conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, Ahora.AddDays(-20)).EsExitoso.Should().BeTrue();

@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
+using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Visitas.Pages;
@@ -46,6 +47,7 @@ public class VisitasCentroIdAlcanceTests : BunitContext
                 ObtenerCentrosParaSelectorQuery => CentrosDisponibles,
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
                 ObtenerSugerenciaVisitaCorreoQuery => Sugerencia,
+                ObtenerVisitaPorIdQuery => null,
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
             return Task.FromResult((TResponse)respuesta!);
@@ -125,7 +127,7 @@ public class VisitasCentroIdAlcanceTests : BunitContext
         var mediator = new MediatorDeAlcance
         {
             CentrosDisponibles = [Centro(centroDeLaSugerencia)],
-            Sugerencia = new SugerenciaVisitaPrefillDto(sugerenciaId, centroDeLaSugerencia, null, null, "Visita detectada en correo"),
+            Sugerencia = new SugerenciaVisitaPrefillDto(sugerenciaId, centroDeLaSugerencia, null, null, "Visita detectada en correo", Guid.Empty),
         };
 
         var cut = RenderizarConQuery($"sugerenciaId={sugerenciaId}&centroId={centroIdAjeno}", mediator);
@@ -144,7 +146,7 @@ public class VisitasCentroIdAlcanceTests : BunitContext
         var mediator = new MediatorDeAlcance
         {
             CentrosDisponibles = [Centro(centroDeLaSugerencia), Centro(centroCorregido)],
-            Sugerencia = new SugerenciaVisitaPrefillDto(sugerenciaId, centroDeLaSugerencia, null, null, "Visita detectada en correo"),
+            Sugerencia = new SugerenciaVisitaPrefillDto(sugerenciaId, centroDeLaSugerencia, null, null, "Visita detectada en correo", Guid.Empty),
         };
 
         var cut = RenderizarConQuery($"sugerenciaId={sugerenciaId}&centroId={centroCorregido}", mediator);

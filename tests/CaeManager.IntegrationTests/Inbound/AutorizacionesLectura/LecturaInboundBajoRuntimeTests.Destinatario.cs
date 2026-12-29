@@ -1,0 +1,119 @@
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Persistence;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+/// <summary>
+/// CA-17: un documento específico solo lo lee el Tenant TCE o el Centro para el que se hizo.
+/// </summary>
+public partial class LecturaInboundBajoRuntimeTests
+{
+    [Fact]
+    public async Task Un_documento_especifico_solo_lo_lee_su_Tenant_TCE_o_el_Centro_del_contrato()
+    {
+        await AdmitirEspecificosAsync();
+        var centro = _vigente.CentroId;
+        var delTenant = await SubirEspecificoAsync(new(_lector.Id));
+        var delCentro = await SubirEspecificoAsync(new(_lector.Id, centro));
+        var deOtroCentro = await SubirEspecificoAsync(new(_lector.Id, Guid.NewGuid()));
+        var deOtroTenant = await SubirEspecificoAsync(new(_otroLector.Id));
+        // El Id de un Centro no basta: sin su Tenant TCE no es el destinatario.
+        var deOtroTenantConEsteCentro = await SubirEspecificoAsync(new(_otroLector.Id, centro));
+
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var lector = new LectorDocumentosInboundEnBase(contexto);
+
+        (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([_deEmpresa, _deTrabajador, delTenant, delCentro], "los generales no cambian");
+        (await lector.DocumentosAutorizadosAsync([_vigente.Id], conCadenaCompleta: true, default))[_vigente.Id]
+            .Select(d => d.DocumentoId).Distinct().Should().BeEquivalentTo([_deEmpresa, _deTrabajador, delTenant, delCentro]);
+        (await contexto.Database.SqlQuery<Guid>(
+                $"""SELECT v1."DocumentoId" AS "Value" FROM public.app_inbound_documentos_autorizados({_vigente.Id}) v1""").ToListAsync())
+            .Should().BeEquivalentTo([_deEmpresa, _deTrabajador, delTenant, delCentro], "la usa la versión anterior de la aplicación");
+
+        foreach (var propio in new[] { delTenant, delCentro })
+            (await lector.ArchivoAutorizadoAsync(_vigente.Id, propio)).Should().NotBeNull();
+        foreach (var ajeno in new[] { deOtroCentro, deOtroTenant, deOtroTenantConEsteCentro })
+        {
+            (await lector.ArchivoAutorizadoAsync(_vigente.Id, ajeno)).Should().BeNull("tampoco pidiéndolo por su identificador");
+            (await contexto.Database.SqlQuery<int>(
+                    $"""SELECT 1 AS "Value" FROM public.app_inbound_apertura_sombra({_vigente.Id}, {ajeno})""").ToListAsync())
+                .Should().BeEmpty();
+        }
+
+        await using var delContratista = Contexto(_contratista.Id, _usuarioContratista);
+        (await new LectorRequerimientosTecEnBase(delContratista).DocumentosParaOtroAsync())
+            .Where(d => d.ContratoAccesoId == _vigente.Id).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([deOtroCentro, deOtroTenant, deOtroTenantConEsteCentro], "su requerimiento no los cuenta como entregados");
+    }
+
+    [Fact]
+    public async Task El_destinatario_no_cambia_y_una_version_nueva_lo_conserva()
+    {
+        await AdmitirEspecificosAsync();
+        var especifico = await SubirEspecificoAsync(new(_otroLector.Id));
+
+        await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+        await FallaAsync("CK_Documentos_DestinatarioInmutable", () => contexto.Database.ExecuteSqlAsync(
+            $"""UPDATE public."Documentos" SET "DestinatarioTenantTceId" = NULL WHERE "Id" = {especifico}"""));
+        await FallaAsync("CK_Documentos_DestinatarioInmutable", () => contexto.Database.ExecuteSqlAsync(
+            $"""UPDATE public."Documentos" SET "DestinatarioTenantTceId" = {_lector.Id} WHERE "Id" = {_deTrabajador}"""));
+        await FallaAsync("CK_Documentos_SustitutoConMismoDestinatario", () => contexto.Database.ExecuteSqlAsync(
+            $"""
+             UPDATE public."Documentos" SET "SustituidoPorDocumentoId" = {_deTrabajador}, "SustituidoEnUtc" = now(), "MotivoSustitucion" = 1
+              WHERE "Id" = {especifico}
+             """));
+
+        var anterior = await contexto.Documentos.SingleAsync(d => d.Id == especifico);
+        var nuevo = anterior.NuevoDelMismoTitular(_hoy, VigenciaDocumento.NoCaduca, "y/especifico-nuevo.pdf", null,
+            AutorVersionDocumento.Persona(_usuarioContratista, _usuarioContratista));
+        contexto.Documentos.Add(nuevo);
+        anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
+
+        await using var delLector = Contexto(_lector.Id, _usuarioLector);
+        (await new LectorDocumentosInboundEnBase(delLector).DocumentosAutorizadosAsync(_vigente.Id)).Select(d => d.DocumentoId)
+            .Should().NotContain(nuevo.Id, "la renovación sigue siendo de otro Tenant TCE");
+    }
+
+    [Fact]
+    public async Task Mientras_la_subida_de_especificos_este_cerrada_la_base_solo_guarda_generales()
+    {
+        await FallaAsync("CK_Documentos_TodosGenerales", () => SubirEspecificoAsync(new(_lector.Id)));
+
+        await AdmitirEspecificosAsync();
+        await FallaAsync("CK_Documentos_DestinatarioCoherente", () => SubirEspecificoAsync(new(_contratista.Id)));
+    }
+
+    /// <summary>Lo que hará el cambio que abra la subida de específicos.</summary>
+    private async Task AdmitirEspecificosAsync()
+    {
+        await using var contexto = Contexto(_contratista.Id);
+        await contexto.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE public."Documentos" DROP CONSTRAINT "CK_Documentos_TodosGenerales";""");
+    }
+
+    private async Task<Guid> SubirEspecificoAsync(DestinatarioDocumento destinatario)
+    {
+        await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+        var general = await contexto.Documentos.SingleAsync(d => d.Id == _deTrabajador);
+        var documento = Documento.DeTrabajador(general.TrabajadorId!.Value, general.TipoDocumentoId, _hoy,
+            VigenciaDocumento.NoCaduca, $"y/{Guid.NewGuid()}.pdf", autor: AutorVersionDocumento.Persona(_usuarioContratista, _usuarioContratista),
+            destinatario: destinatario);
+        contexto.Documentos.Add(documento);
+        await contexto.SaveChangesAsync();
+        return documento.Id;
+    }
+
+    private static async Task FallaAsync(string restriccion, Func<Task> escritura)
+    {
+        var error = (await FluentActions.Awaiting(escritura).Should().ThrowAsync<Exception>()).Which;
+        (error as PostgresException ?? error.InnerException as PostgresException)!.ConstraintName.Should().Be(restriccion);
+    }
+}

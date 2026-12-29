@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Retencion;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -14,11 +15,13 @@ using System.Data.Common;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -146,6 +149,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
+                new RegistroArchivosPendientes(contextoEjecucion),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -288,6 +292,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
+                new RegistroArchivosPendientes(contextoEjecucion),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -394,6 +399,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
+                new RegistroArchivosPendientes(contextoEjecucion),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -446,14 +452,10 @@ public class EjecucionPurgaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Si_no_se_puede_borrar_el_archivo_el_documento_no_se_da_por_purgado()
+    public async Task Si_no_se_puede_borrar_el_archivo_la_purga_no_consta_completa_y_el_archivo_queda_localizable()
     {
-        // El orden anterior anonimizaba primero y borraba después: al fallar el
-        // borrado, la fila quedaba marcada como anonimizada y sin ArchivoUrl,
-        // el PDF seguía en almacenamiento y ya nada sabía qué había que borrar.
-        // Un reconocimiento médico conservado para siempre y declarado
-        // suprimido. Este caso fija que un borrado fallido deja el documento
-        // intacto y localizable, para que un reintento posterior lo alcance.
+        // El archivo se borra después de confirmar. Si falla, el Documento ya no guarda su clave: lo que impide que un
+        // reconocimiento médico se quede para siempre y conste suprimido es la clave apuntada, la incidencia y el resultado.
         var (documentoId, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
 
         var alertas = new AlertaOperativaFalsa();
@@ -464,6 +466,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(fallaAlEliminar: true),
+                new RegistroArchivosPendientes(contextoEjecucion),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -472,7 +475,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             var afectados = await servicioEjecucion.EjecutarAsync(solicitudId, _hoy);
-            afectados.Should().Be(0, "no se purgó nada: el archivo sigue estando");
+            afectados.Should().Be(0, "el archivo sigue estando");
         }
 
         await using var contextoVerificacion = CrearContexto();
@@ -480,10 +483,9 @@ public class EjecucionPurgaTests : IAsyncLifetime
             .IgnoreQueryFilters()
             .FirstAsync(d => d.Id == documentoId);
 
-        documento.EstaAnonimizado.Should().BeFalse(
-            "declararlo purgado con su PDF todavía en almacenamiento sería conformidad falsa");
-        documento.ArchivoUrl.Should().Be("tenant/medico.pdf",
-            "sin la referencia, ningún reintento posterior podría encontrar el archivo superviviente");
+        documento.EstaAnonimizado.Should().BeTrue();
+        (await contextoVerificacion.ArchivosPendientesDeReferencia.IgnoreQueryFilters().SingleAsync())
+            .Clave.Should().Be("tenant/medico.pdf", "sin la clave, nadie podría encontrar el archivo que queda");
 
         alertas.Alertas.Should().ContainSingle()
             .Which.Nivel.Should().Be(NivelAlertaOperativa.Critica,
@@ -504,6 +506,48 @@ public class EjecucionPurgaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_propuesta_de_A_rechaza_el_Documento_de_B_y_lo_deja_intacto()
+    {
+        var b = Guid.NewGuid();
+        const string archivo = "b/seguro.pdf";
+        Guid ajeno;
+        await using (var db = CrearContexto(tenantPropietario: b))
+        {
+            var empresa = Empresa.CrearComoCliente("Otra empresa S.L.", "B10380194", false, null, null);
+            var tipo = new TipoDocumento("Seguro RC", 12, true, 1, AmbitoAplicacion.Cliente, requerido: RequisitoDocumental.Si);
+            db.AddRange(empresa, tipo);
+            await db.SaveChangesAsync();
+            var documento = Documento.DeCliente(empresa.Id, tipo.Id, fechaEmision: _hoy.AddYears(-7),
+                vigencia: VigenciaDocumento.VenceEl(_hoy.AddYears(-6)), archivoUrl: archivo);
+            db.Documentos.Add(documento);
+            await db.SaveChangesAsync();
+            ajeno = documento.Id;
+        }
+
+        // La FK compuesta impide incluso persistir esa propuesta. No se desactiva para ejecutar la purga.
+        await using (var db = CrearContexto())
+        {
+            var (solicitud, propuestos) = SolicitudPurga.DeDocumentos([ajeno], _hoy.AddYears(-5));
+            db.SolicitudesPurga.Add(solicitud);
+            db.DocumentosPropuestosPurga.AddRange(propuestos);
+            var fallo = await FluentActions.Awaiting(() => db.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+            var postgres = fallo.Which.InnerException.Should().BeOfType<PostgresException>().Which;
+            postgres.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+            postgres.ConstraintName.Should().StartWith("FK_DocumentosPropuestosPurga_Documentos_");
+        }
+
+        var (_, solicitudA) = await SembrarDocumentoPurgableAsync("a/seguro.pdf");
+        await using (var db = CrearContexto())
+            (await CrearEjecucion(db).EjecutarAsync(solicitudA, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto(tenantPropietario: b);
+        var conservado = await verificacion.Documentos.SingleAsync(d => d.Id == ajeno);
+        conservado.TenantId.Should().Be(b);
+        conservado.EstaAnonimizado.Should().BeFalse();
+        conservado.ArchivoUrl.Should().Be(archivo);
+    }
+
+    [Fact]
     public async Task Un_documento_vencido_se_anonimiza_y_pierde_su_archivo()
     {
         // Control positivo del caso anterior: sin él, un servicio que no
@@ -518,6 +562,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
+                new RegistroArchivosPendientes(contextoEjecucion),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -545,6 +590,161 @@ public class EjecucionPurgaTests : IAsyncLifetime
 
         (await contextoVerificacion.IncidenciasPurga.AnyAsync(i => i.SolicitudPurgaId == solicitudId))
             .Should().BeFalse("una ejecución completa no deja incidencias");
+    }
+
+    /// <summary>
+    /// Mientras la purga puede deshacerse no se borra nada: aquí otra persona edita el Documento entre la lectura y el
+    /// guardado, la purga se deshace entera y el Documento sigue necesitando su archivo.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_purga_se_deshace_por_un_cambio_simultaneo_no_se_borra_ningun_archivo()
+    {
+        var (documentoId, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso();
+        var editado = false;
+        var editar = new AntesDeGuardar(async ct =>
+        {
+            if (editado) return;
+            editado = true;
+            await using var otraPersona = CrearContexto(interceptorGuardado: new ConcurrenciaOptimistaInterceptor());
+            var documento = await otraPersona.Documentos.SingleAsync(d => d.Id == documentoId, ct);
+            documento.CorregirVigencia(documento.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(1)));
+            await otraPersona.SaveChangesAsync(ct);
+        });
+
+        await using (var contexto = CrearContexto(interceptorGuardado: editar))
+        {
+            var ejecutar = () => CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy);
+            await ejecutar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        }
+
+        almacen.Borrados.Should().BeEmpty();
+        await using var final = CrearContexto();
+        (await final.Documentos.SingleAsync(d => d.Id == documentoId)).ArchivoUrl.Should().Be("tenant/medico.pdf");
+        (await final.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).Estado.Should().Be(EstadoSolicitudPurga.Programada);
+        (await final.ArchivosPendientesDeReferencia.IgnoreQueryFilters().AnyAsync()).Should().BeFalse("el apunte se deshace con la purga");
+    }
+
+    [Fact]
+    public async Task Recuperada_la_anonimizacion_confirmada_se_borra_una_vez_y_consta_el_resultado()
+    {
+        var (documentoId, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso();
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        var auditoria = new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioAutorizador)));
+        await using (var contexto = CrearContexto(interceptorGuardado: auditoria, perdida: perdida))
+        {
+            (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+        }
+
+        perdida.Provocada.Should().BeTrue();
+        almacen.Borrados.Should().Equal("tenant/medico.pdf");
+        await using var final = CrearContexto();
+        (await final.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == documentoId)).EstaAnonimizado.Should().BeTrue();
+        var solicitud = await final.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId);
+        solicitud.ResultadoEjecucion.Should().Be(ResultadoEjecucionPurga.Completa);
+        solicitud.CandidatosEnEjecucion.Should().Be(1);
+        solicitud.SuprimidosEnEjecucion.Should().Be(1);
+        solicitud.FallidosEnEjecucion.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_si_la_purga_se_confirmo_no_se_borra_ningun_archivo_y_no_consta_resultado()
+    {
+        var (documentoId, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso();
+
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using (var contexto = CrearContexto(perdida: perdida))
+        {
+            var ejecutar = () => CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy);
+            await ejecutar.Should().ThrowAsync<ConfirmacionDeComandoInciertaException>("sin auditoría no se puede atribuir el COMMIT");
+            perdida.Provocada.Should().BeTrue();
+        }
+
+        almacen.Borrados.Should().BeEmpty();
+        await using var final = CrearContexto();
+        (await final.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == documentoId)).EstaAnonimizado.Should().BeTrue();
+        (await final.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).ResultadoEjecucion.Should().BeNull();
+        (await final.ArchivosPendientesDeReferencia.IgnoreQueryFilters().SingleAsync()).Clave.Should().Be("tenant/medico.pdf");
+    }
+
+    [Fact]
+    public async Task Un_guardado_no_puede_tomar_el_archivo_entre_la_comprobacion_y_el_borrado()
+    {
+        const string clave = "tenant/medico.pdf";
+        var (_, solicitudId) = await SembrarDocumentoPurgableAsync(clave);
+        var almacen = new AlmacenamientoArchivosFalso();
+        await using var servicios = new ServiceCollection().AddSingleton<IFileStorageService>(almacen).BuildServiceProvider();
+
+        async Task GuardarAsync()
+        {
+            await using var otro = CrearContexto(comoRuntime: true,
+                interceptorGuardado: new TomaDeArchivoApuntadoInterceptor(servicios));
+            await using var tx = await otro.Database.BeginTransactionAsync();
+            await otro.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'");
+            // _hoy es la fecha simulada de purga en 2031. El alta valida la emisión con el día real.
+            otro.Documentos.Add(Documento.DeCliente(_clienteId, _tipoDocumentoId, fechaEmision: _hoy.AddYears(-7),
+                vigencia: VigenciaDocumento.VenceEl(_hoy.AddYears(1)), archivoUrl: clave));
+            await otro.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+
+        Exception? durante = null;
+        almacen.AntesDeBorrar = async () => { durante = await Record.ExceptionAsync(GuardarAsync); };
+        await using (var contexto = CrearContexto(comoRuntime: true))
+            (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        durante.Should().NotBeNull("el segundo guardado debe esperar al borrado");
+        durante!.GetBaseException().Should().BeOfType<PostgresException>().Which.SqlState
+            .Should().Be(PostgresErrorCodes.LockNotAvailable);
+        almacen.Borrados.Should().Equal(clave);
+        await FluentActions.Awaiting(GuardarAsync).Should().ThrowAsync<ArchivoSubidoNoDisponibleException>();
+        await using var final = CrearContexto();
+        (await final.Documentos.AnyAsync(d => d.ArchivoUrl == clave)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, "tenant/medico.pdf")]
+    [InlineData(true, "tenant/medico.pdf")]
+    [InlineData(false, "tenant/x/medico.pdf")]
+    [InlineData(true, "tenant/x/medico.pdf")]
+    public async Task El_archivo_que_usa_otro_Documento_se_conserva_tambien_si_esta_en_la_papelera(bool enLaPapelera, string referencia)
+    {
+        var (documentoId, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var otroId = await SembrarDocumentoAsync(_hoy.AddYears(-7), _hoy.AddYears(1), referencia);
+        if (enLaPapelera)
+        {
+            await using var papelera = CrearContexto();
+            await papelera.Documentos.Where(d => d.Id == otroId).ExecuteUpdateAsync(d => d.SetProperty(x => x.EstaEliminado, true));
+        }
+        var almacen = new AlmacenamientoArchivosFalso();
+
+        await using (var contexto = CrearContexto(comoRuntime: true))
+            (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
+
+        almacen.Borrados.Should().BeEmpty();
+        await using var final = CrearContexto();
+        (await final.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == otroId)).ArchivoUrl.Should().Be(referencia);
+        var incidencia = await final.IncidenciasPurga.SingleAsync(i => i.SolicitudPurgaId == solicitudId);
+        incidencia.ObjetivoId.Should().Be(documentoId);
+        incidencia.Tipo.Should().Be(TipoIncidenciaPurga.ArchivoEnUso);
+    }
+
+    [Fact]
+    public async Task El_archivo_que_comparten_dos_Documentos_purgados_a_la_vez_se_borra_una_vez()
+    {
+        var uno = await SembrarDocumentoAsync(_hoy.AddYears(-7), _hoy.AddYears(-6), "tenant/medico.pdf");
+        var dos = await SembrarDocumentoAsync(_hoy.AddYears(-7), _hoy.AddYears(-6), "tenant/medico.pdf");
+        var solicitudId = await DetectarYProgramarDocumentosAsync([uno, dos]);
+        var almacen = new AlmacenamientoArchivosFalso();
+
+        await using (var contexto = CrearContexto(comoRuntime: true))
+            (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(2);
+
+        almacen.Borrados.Should().Equal("tenant/medico.pdf");
+        await using var final = CrearContexto();
+        (await final.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).ResultadoEjecucion.Should().Be(ResultadoEjecucionPurga.Completa);
     }
 
     /// <summary>
@@ -577,6 +777,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
+                new RegistroArchivosPendientes(contextoEjecucion),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -991,11 +1192,12 @@ public class EjecucionPurgaTests : IAsyncLifetime
     private static void DarDeBajaEnLaEmpresa(Trabajador trabajador, DateOnly fecha) =>
         trabajador.ActualizarFicha(null, trabajador.Puesto, trabajador.FechaNacimiento, null, null, null, fecha, null, null, null, null);
 
-    private EjecucionPurgaService CrearEjecucion(CaeManagerDbContext contexto) => new(
+    private EjecucionPurgaService CrearEjecucion(CaeManagerDbContext contexto, IFileStorageService? almacen = null) => new(
         contexto, contexto, contexto, contexto, contexto, contexto, contexto,
         new SolicitudPurgaRepository(contexto),
         new ExtraccionIaCacheRepository(contexto),
-        new AlmacenamientoArchivosFalso(),
+        almacen ?? new AlmacenamientoArchivosFalso(),
+        new RegistroArchivosPendientes(contexto),
         new TenantActualAmbiental { TenantId = _tenant },
         contexto,
         new TransaccionDeComando(contexto),
@@ -1004,15 +1206,24 @@ public class EjecucionPurgaTests : IAsyncLifetime
         Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
     private CaeManagerDbContext CrearContexto(
-        bool tenantEnLaSesion = true, bool comoRuntime = false, SaveChangesInterceptor? interceptorGuardado = null)
+        bool tenantEnLaSesion = true, bool comoRuntime = false, SaveChangesInterceptor? interceptorGuardado = null,
+        PerdidaDeRespuestaDelCommit? perdida = null, Guid? tenantPropietario = null)
     {
-        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        var tenant = tenantPropietario ?? _tenant;
+        var tenantActual = new TenantActualAmbiental { TenantId = tenant };
         var cadena = comoRuntime ? BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion) : _cadenaConexion;
         var builder = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual));
-        if (tenantEnLaSesion) builder.AddInterceptors(new TenantEnLaSesion(_tenant));
-        if (interceptorGuardado is not null) builder.AddInterceptors(interceptorGuardado);
+            .UseNpgsql(cadena, npgsql =>
+            {
+                npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) npgsql.EnableRetryOnFailure();
+            });
+        // Como en producción: la auditoría añade su fila antes de que el sellado le ponga el Tenant propietario.
+        if (interceptorGuardado is AuditoriaInterceptor) builder.AddInterceptors(interceptorGuardado);
+        builder.AddInterceptors(new TenantSelladoInterceptor(tenantActual));
+        if (tenantEnLaSesion) builder.AddInterceptors(new TenantEnLaSesion(tenant));
+        if (interceptorGuardado is not null and not AuditoriaInterceptor) builder.AddInterceptors(interceptorGuardado);
+        if (perdida is not null) builder.AddInterceptors(perdida);
         var options = builder.Options;
 
         return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
@@ -1046,16 +1257,24 @@ public class EjecucionPurgaTests : IAsyncLifetime
 
     private sealed class AlmacenamientoArchivosFalso(bool fallaAlEliminar = false) : IFileStorageService
     {
+        public List<string> Borrados { get; } = [];
+        public Func<Task>? AntesDeBorrar { get; set; }
+
+        public Task<DisponibilidadArchivo> ConsultarDisponibilidadAsync(string identificador, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Borrados.Contains(identificador) ? DisponibilidadArchivo.Ausente : DisponibilidadArchivo.Disponible);
+
         public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) =>
-            fallaAlEliminar
-                ? throw new IOException("El almacenamiento no está disponible.")
-                : Task.CompletedTask;
+        public async Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            if (fallaAlEliminar) throw new IOException("El almacenamiento no está disponible.");
+            if (AntesDeBorrar is not null) await AntesDeBorrar();
+            Borrados.Add(identificador);
+        }
     }
 
     private sealed class AlertaOperativaFalsa : IAlertaOperativa

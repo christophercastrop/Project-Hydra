@@ -335,7 +335,7 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     ///
     /// <para>
     /// Una excepción, en cambio, no dice qué pasó: <c>EjecucionPurgaService</c>
-    /// borra archivos antes de guardar, así que la ejecución puede haberse
+    /// borra los archivos después de confirmar, así que la ejecución puede haberse
     /// aplicado en parte. Por eso el aviso no afirma nada sobre el resultado,
     /// el diálogo se cierra —dejar «Destruir definitivamente» delante invitaría
     /// a repetir a ciegas— y la lista se recarga para enseñar el estado real

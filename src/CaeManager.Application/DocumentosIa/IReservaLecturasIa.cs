@@ -22,6 +22,9 @@ public interface IReservaLecturasIa
     /// <summary>Cierra la reserva con lo que pasó, en una transacción propia: quien llama puede deshacer lo suyo después.</summary>
     Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default);
 
+    /// <summary>Suelta lo que se recordaba de una reserva que se cerró por otro camino.</summary>
+    void Olvidar(Guid auditoriaId) { }
+
     /// <summary>
     /// El límite de este Documento si ya lo agotó, o <c>null</c>. No dice el del Tenant: con ese la lectura solo espera. Informa;
     /// quien decide es la reserva.

@@ -99,6 +99,9 @@
   <data name="ConflictoOriginal" xml:space="preserve">
     <value>No se pudo registrar la decisión sobre el documento. Vuelve a abrirlo y revisa su estado.</value>
   </data>
+  <data name="DecisionNoEncontrada" xml:space="preserve">
+    <value>No encontramos este documento entre tus pendientes. Puede que ya lo haya resuelto otra persona o que el Centro se haya dado de baja.</value>
+  </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No encontramos este documento entre tus pendientes.</value>
   </data>
@@ -119,6 +122,9 @@
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no está en tu catálogo de tipos de documento: no se puede registrar el veredicto todavía.</value>
+  </data>
+  <data name="OtraMasReciente" xml:space="preserve">
+    <value>Hay otra más reciente por validar</value>
   </data>
   <data name="NuevaVersion" xml:space="preserve">
     <value>Nueva versión</value>
@@ -178,7 +184,7 @@
     <value>El documento no está disponible</value>
   </data>
   <data name="DocumentoNoDisponibleDetalle" xml:space="preserve">
-    <value>Todavía no se puede abrir el documento para validarlo, o ya lo ha resuelto otra persona.</value>
+    <value>Todavía no se puede abrir el documento para validarlo, ya lo ha resuelto otra persona o el Centro se ha dado de baja.</value>
   </data>
   <data name="PorValidar" xml:space="preserve">
     <value>{0} por validar</value>
@@ -223,7 +229,7 @@
     <value>Ningún pendiente coincide.</value>
   </data>
   <data name="Requerimiento" xml:space="preserve">
-    <value>Requerimiento</value>
+    <value>Requisito</value>
   </data>
   <data name="Titular" xml:space="preserve">
     <value>Titular</value>
@@ -265,10 +271,10 @@
     <value>Criterio de aceptación</value>
   </data>
   <data name="CriterioNoDisponible" xml:space="preserve">
-    <value>El criterio de aceptación de este requerimiento no está disponible. Compara el documento con lo que pide el requerimiento.</value>
+    <value>El criterio de aceptación de este requisito no está disponible. Compara el documento con lo que pide el requisito.</value>
   </data>
   <data name="CriterioSinEscribir" xml:space="preserve">
-    <value>Este requerimiento no tiene un criterio de aceptación escrito.</value>
+    <value>Este requisito no tiene un criterio de aceptación escrito.</value>
   </data>
   <data name="VerMenos" xml:space="preserve">
     <value>Ver menos</value>
@@ -310,7 +316,7 @@
     <value>Fechas</value>
   </data>
   <data name="FechasOriginal" xml:space="preserve">
-    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF.</value>
+    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF. Si son incorrectas, elige «Rechazar» o «Marcar documento incompleto» y explica el motivo.</value>
   </data>
   <data name="FechasInvertidas" xml:space="preserve">
     <value>No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.</value>
@@ -355,7 +361,7 @@
     <value>Qué tiene que completar (lo verá la Empresa contratista)</value>
   </data>
   <data name="AvisoIncompleto" xml:space="preserve">
-    <value>El requerimiento queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
+    <value>El requisito queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
   </data>
   <data name="PropuestaIa" xml:space="preserve">
     <value>Revisión del documento</value>
@@ -370,7 +376,16 @@
     <value>Rechazar</value>
   </data>
   <data name="MarcarIncompleto" xml:space="preserve">
-    <value>Marcar incompleto</value>
+    <value>Marcar documento incompleto</value>
+  </data>
+  <data name="CancelarRechazo" xml:space="preserve">
+    <value>Cancelar rechazo</value>
+  </data>
+  <data name="CancelarIncompleto" xml:space="preserve">
+    <value>Cancelar marca de incompleto</value>
+  </data>
+  <data name="EnLaFicha" xml:space="preserve">
+    <value>En la ficha</value>
   </data>
   <data name="Cancelar" xml:space="preserve">
     <value>Cancelar</value>
@@ -382,13 +397,13 @@
     <value>: el documento no vale (ilegible, equivocado, con datos erróneos o fuera de vigencia). La Empresa contratista tiene que subir otro.</value>
   </data>
   <data name="CuandoMarcarIncompleto" xml:space="preserve">
-    <value>: lo subido es correcto, pero falta algo (una página, la firma o el sello, un anexo). El requerimiento queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
+    <value>: lo subido es correcto, pero falta algo (una página, la firma o el sello, un anexo). El requisito queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
   </data>
   <data name="PasarAlSiguiente" xml:space="preserve">
     <value>Al terminar, pasar al siguiente</value>
   </data>
   <data name="Atajos" xml:space="preserve">
-    <value>Atajos (?)</value>
+    <value>Ver atajos de teclado</value>
   </data>
   <data name="SiguienteDetalle" xml:space="preserve">
     <value>Siguiente: {0}</value>
@@ -409,7 +424,7 @@
     <value>Abrir el rechazo (fuera del texto, otra vez R para confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
-    <value>Marcar incompleto (otra vez I para confirmar)</value>
+    <value>Marcar documento incompleto (otra vez I para confirmar)</value>
   </data>
   <data name="AtajoNavegar" xml:space="preserve">
     <value>Siguiente y anterior</value>
@@ -511,7 +526,7 @@
     <value>Elige un motivo por su número, revisa el texto y pulsa Ctrl+Intro para rechazar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
-    <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
+    <value>Elige qué falta y pulsa Marcar documento incompleto otra vez (I) para confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
     <value>No se puede validar con estas fechas.</value>
@@ -592,7 +607,7 @@
     <value>Limpiar filtros</value>
   </data>
   <data name="FiltrarCola" xml:space="preserve">
-    <value>Filtrar: requerimiento, titular, DNI/NIE, CIF o matrícula</value>
+    <value>Filtrar: requisito, titular, DNI/NIE, CIF o matrícula</value>
   </data>
   <data name="BuscarEnFiltro" xml:space="preserve">
     <value>Buscar en {0}</value>
@@ -612,6 +627,15 @@
   <data name="UnoATresDias" xml:space="preserve">
     <value>1 a 3 días</value>
   </data>
+  <data name="MasDeTresDiasFila" xml:space="preserve">
+    <value>más de 3 días</value>
+  </data>
+  <data name="MostrarMasFiltros" xml:space="preserve">
+    <value>Mostrar más filtros</value>
+  </data>
+  <data name="OcultarMasFiltros" xml:space="preserve">
+    <value>Ocultar filtros adicionales</value>
+  </data>
   <data name="MasDeTresDias" xml:space="preserve">
     <value>Más de 3 días</value>
   </data>
@@ -622,19 +646,19 @@
     <value>Páginas de documentos por validar</value>
   </data>
   <data name="OrdenRequerimiento" xml:space="preserve">
-    <value>Por requerimiento, después por Empresa contratista y por orden de subida</value>
+    <value>Por requisito, después por Empresa contratista y por orden de subida</value>
   </data>
   <data name="OrdenEmpresaContratista" xml:space="preserve">
-    <value>Por Empresa contratista, después por requerimiento y por orden de subida</value>
+    <value>Por Empresa contratista, después por requisito y por orden de subida</value>
   </data>
   <data name="OrdenCentro" xml:space="preserve">
-    <value>Por Centro, después por requerimiento, Empresa contratista y orden de subida</value>
+    <value>Por Centro, después por requisito, Empresa contratista y orden de subida</value>
   </data>
   <data name="OrdenEntidad" xml:space="preserve">
-    <value>Por Entidad, después por requerimiento, Empresa contratista y orden de subida</value>
+    <value>Por Entidad, después por requisito, Empresa contratista y orden de subida</value>
   </data>
   <data name="OrdenSinAgrupar" xml:space="preserve">
-    <value>Sin agrupar: por requerimiento, Empresa contratista y orden de subida</value>
+    <value>Sin agrupar: por requisito, Empresa contratista y orden de subida</value>
   </data>
   <data name="EmpezarValidacion" xml:space="preserve">
     <value>Empezar a validar</value>
@@ -757,10 +781,10 @@
     <value>Actualizar la lista</value>
   </data>
   <data name="EmpezarGrupo" xml:space="preserve">
-    <value>Empezar por este grupo</value>
+    <value>Empezar con este grupo</value>
   </data>
   <data name="EmpezarGrupoAria" xml:space="preserve">
-    <value>Empezar por este grupo: {0}</value>
+    <value>Empezar con este grupo: {0}</value>
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Todavía sin aplicar: puedes deshacerlo hasta que acabe la cuenta atrás.</value>

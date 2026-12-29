@@ -185,6 +185,12 @@ html[data-menu-compacto] .barra-lateral .selector-tenant-disparador .selector-te
 /* En una fila el nombre pesa como el resto de la fila (500); en el disparador, 600. */
 .selector-tenant-fila .selector-tenant-nombre {
     font: 500 13px/17px var(--font-family);
+    /* En el desplegable el nombre ocupa hasta dos líneas: cortado a una, dos organizaciones parecidas no se distinguen. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .selector-tenant-fila .selector-tenant-sub {

@@ -22,7 +22,9 @@ public static class DocumentosApiEndpoints
             var resultado = await mediator.Send(
                 new ObtenerDocumentosQuery(
                     trabajadorId, ambito, busqueda, estado, ApiV1.Pagina(pagina), ApiV1.TamanoPagina(tamanoPagina), propietarioId,
-                    ExcluirCategoriaEspecialSalud: !ApiV1.EsClaveDeSoporte(usuario)),
+                    ExcluirCategoriaEspecialSalud: !ApiV1.EsClaveDeSoporte(usuario),
+                    // Con cualquier clave: la respuesta no dice para quién se hizo un específico y quien la recibe lo tomaría por general.
+                    SoloGenerales: true),
                 cancellationToken);
 
             return Results.Ok(new ResultadoPaginado<DocumentoApiListaDto>(
@@ -32,7 +34,7 @@ public static class DocumentosApiEndpoints
 
         endpoints.MapGet("/documentos/{id:guid}", async (Guid id, ClaimsPrincipal usuario, IMediator mediator, CancellationToken cancellationToken) =>
         {
-            var documento = await mediator.Send(new ObtenerDocumentoPorIdQuery(id, !ApiV1.EsClaveDeSoporte(usuario)), cancellationToken);
+            var documento = await mediator.Send(new ObtenerDocumentoPorIdQuery(id, !ApiV1.EsClaveDeSoporte(usuario), SoloGenerales: true), cancellationToken);
             return documento is null ? Results.NotFound() : Results.Ok(DocumentoApiDetalleDto.DesdeInterno(documento));
         }).RequiereAlcanceIntegracion(AlcancesIntegracion.DocumentosLeer);
 

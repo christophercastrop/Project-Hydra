@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
@@ -17,6 +18,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -55,7 +57,25 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     }
 
     private static AvisoContratoNuevoDto Dto(Guid tce, string? nombre, params ContratoAvisoDto[] contratos) =>
-        new(tce, nombre, contratos, TienePendientes: contratos.Any(c => c.PendienteDeConfirmar));
+        new(tce, nombre, contratos, TienePendientes: contratos.Any(c => c.PendienteDeConfirmar))
+        {
+            TenantTecId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
+            UsuarioId = Guid.Parse("33333333-3333-3333-3333-333333333333"),
+        };
+
+    private static void SoloConfirmaLoVisto(MediatorFalso mediador, AvisoContratoNuevoDto esperado)
+    {
+        var comando = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<DecidirTenantTceCommand>().Which;
+        comando.TenantTceId.Should().Be(esperado.TenantTceId);
+        comando.Confirmar.Should().BeTrue();
+        comando.AvisoVisto.Should().NotBeNull();
+        comando.AvisoVisto!.UsuarioId.Should().Be(esperado.UsuarioId);
+        comando.AvisoVisto!.TenantTecId.Should().Be(esperado.TenantTecId);
+        comando.AvisoVisto!.TenantTceId.Should().Be(esperado.TenantTceId);
+        comando.AvisoVisto!.Nombre.Should().Be(esperado.Nombre);
+        comando.AvisoVisto!.TienePendientes.Should().BeTrue();
+        comando.AvisoVisto!.Contratos.Should().Equal(esperado.Contratos);
+    }
 
     private static ContratoAvisoDto Contrato(Guid centro, string? centroNombre, DateOnly inicio, DateOnly? fin, bool pendiente = true) =>
         new(Guid.NewGuid(), centro, centroNombre, inicio, fin, pendiente);
@@ -174,11 +194,14 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     [Fact]
     public async Task Confirmar_decide_el_par_con_el_Command_real_y_no_hay_camino_a_rechazarlo()
     {
-        var mediador = new MediatorFalso();
+        var dto = Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null));
+        var mediador = new MediatorFalso { Avisos = [dto] };
+        var adaptador = Adaptador(mediador);
+        var aviso = (await adaptador.PendientesAsync()).Single();
 
-        (await Adaptador(mediador).ConfirmarAsync(Tce)).Should().Be(ResultadoAccionTec.Hecho);
+        (await adaptador.ConfirmarAsync(aviso)).Should().Be(ResultadoAccionTec.Hecho);
 
-        mediador.Enviados.Should().Equal(new DecidirTenantTceCommand(Tce, true));
+        SoloConfirmaLoVisto(mediador, dto);
         mediador.Enviados.Should().NotContain(e => e is DecidirContratoAccesoTecCommand, "el rechazo de un contrato concreto es final");
         typeof(IAvisoContratoTenantTec).GetMethods().Select(m => m.Name).Should().NotContain(n => n.Contains("Rechazar"),
             "el rechazo del par no se ofrece mientras la UI no lo pueda deshacer");
@@ -188,9 +211,25 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     [MemberData(nameof(Denegaciones))]
     public async Task Una_denegacion_del_Command_no_se_da_por_hecha(string codigo)
     {
-        var mediador = new MediatorFalso { Resultado = Result.Fallo<DecisionTenantTceDto>(Error.Crear(codigo, "no")) };
+        var dto = Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null));
+        var mediador = new MediatorFalso { Avisos = [dto], Resultado = Result.Fallo<DecisionTenantTceDto>(Error.Crear(codigo, "no")) };
+        var adaptador = Adaptador(mediador);
+        var aviso = (await adaptador.PendientesAsync()).Single();
 
-        (await Adaptador(mediador).ConfirmarAsync(Tce)).Should().Be(ResultadoAccionTec.Error);
+        (await adaptador.ConfirmarAsync(aviso)).Should().Be(ResultadoAccionTec.Error);
+        SoloConfirmaLoVisto(mediador, dto);
+    }
+
+    [Fact]
+    public async Task El_adaptador_no_confirma_sin_la_lectura_original_o_con_otro_Tenant_TCE()
+    {
+        var dto = Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null));
+        var mediador = new MediatorFalso { Avisos = [dto] };
+        var adaptador = Adaptador(mediador);
+        var visto = (await adaptador.PendientesAsync()).Single();
+        (await adaptador.ConfirmarAsync(Aviso(Tce, "Logística Delta Sur"))).Should().Be(ResultadoAccionTec.Error);
+        (await adaptador.ConfirmarAsync(visto with { ClienteEmpresarialId = OtroTce })).Should().Be(ResultadoAccionTec.Error);
+        mediador.Enviados.Should().BeEmpty();
     }
 
     public static TheoryData<string> Denegaciones() => new()
@@ -253,11 +292,208 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         dialogo.TextContent.Should().Contain("Planta Norte");
         dialogo.QuerySelectorAll("section [data-pieza=pastilla]").Should().BeEmpty();
         dialogo.QuerySelectorAll("dt").Select(d => d.TextContent).Should().Equal(["Vigencia"]);
-        dialogo.TextContent.Should().NotContain("requisitos").And.NotContain("documentos de la Empresa").And.NotContain(", por ");
+        // La advertencia general de lectura sí menciona los requisitos, sin afirmar cuántos tiene un Centro.
+        var lectura = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["McConfirmarLectura"].Value;
+        dialogo.TextContent.Should().Contain(lectura);
+        dialogo.TextContent.Replace(lectura, "", StringComparison.Ordinal).Should()
+            .NotContain("requisitos").And.NotContain("documentos de la Empresa").And.NotContain(", por ");
         Botones(dialogo).Should().Contain(["Más tarde", "Confirmar"]).And.NotContain("Rechazar");
     }
 
     // ---- Aviso que engancha el Inicio ----------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("es-ES", "Si la autorización de lectura está vigente", "documentos generales", "Trabajadores", "solo para los requisitos", "Más tarde")]
+    [InlineData("ca-ES", "Si l’autorització de lectura és vigent", "documents generals", "Treballadors", "només per als requisits", "Més tard")]
+    public async Task Antes_de_decidir_se_explica_la_misma_lectura_que_en_Mis_contratos_y_aplazar_no_decide(
+        string idioma, string condicion, string generales, string trabajadores, string limites, string aplazar)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var mediador = new MediatorFalso
+            {
+                Avisos = [Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null))],
+            };
+            Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+            var cut = Render<AvisoContratoNuevoAlInicio>();
+
+            var lectura = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["McConfirmarLectura"].Value;
+            cut.Find("[role=dialog]").TextContent.Should().Contain("Logística Delta Sur");
+            cut.Find("[role=dialog] [role=note]").TextContent.Should().Contain(lectura)
+                .And.Contain(condicion).And.Contain(generales).And.Contain(trabajadores).And.Contain(limites);
+            mediador.Enviados.Should().BeEmpty();
+            await Boton(cut, aplazar).ClickAsync(new MouseEventArgs());
+            mediador.Enviados.Should().BeEmpty();
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_contrato_aunque_se_vea_igual_se_exige_otro_clic_sobre_la_nueva_lectura()
+    {
+        var contrato = Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null);
+        var mediador = new MediatorFalso { Avisos = [Dto(Tce, "Logística Delta Sur", contrato)] };
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+        var cut = Render<AvisoContratoNuevoAlInicio>();
+        mediador.Avisos = [Dto(Tce, "Logística Delta Sur", contrato with { ContratoAccesoId = Guid.NewGuid() })];
+
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.Should().BeEmpty();
+        cut.Find("[role=alert]").TextContent.Should().Contain("Los contratos han cambiado");
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+        SoloConfirmaLoVisto(mediador, mediador.Avisos.Single());
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Otra_cuenta_u_otro_Tenant_TEC_con_identicos_contratos_no_hereda_el_clic(bool otraCuenta)
+    {
+        var dto = Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null));
+        var mediador = new MediatorFalso { Avisos = [dto] };
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+        var cut = Render<AvisoContratoNuevoAlInicio>();
+        mediador.Avisos = [otraCuenta ? dto with { UsuarioId = Guid.NewGuid() } : dto with { TenantTecId = Guid.NewGuid() }];
+
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.Should().BeEmpty();
+        cut.FindAll("[role=dialog], [data-pieza=banda]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_consulta_ya_no_autoriza_el_aviso_se_retira_sin_enviar_el_comando()
+    {
+        var mediador = new MediatorFalso
+        {
+            Avisos = [Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null))],
+        };
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+        var cut = Render<AvisoContratoNuevoAlInicio>();
+        mediador.Lectura = Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(Error.Crear("SinCapacidad", "no"));
+
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.Should().BeEmpty();
+        cut.FindAll("[role=dialog], [data-pieza=banda]").Should().BeEmpty();
+    }
+
+    private static Task<AuthenticationState> Cuenta() => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(
+        new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "cookie"))));
+
+    [Fact]
+    public async Task Al_llegar_el_turno_del_aviso_lee_los_contratos_vigentes_tras_la_ventana_anterior()
+    {
+        var avisos = new AvisosEnCola(Aviso(Tce, "Razón anterior"));
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var ventanas = Services.GetRequiredService<CaeManager.Web.Features.Cumplimiento.VentanasObligatorias>();
+        ventanas.Marcar(this, abierta: true, obligatoria: false);
+        var cut = Render<AvisoContratoNuevoAlInicio>();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+
+        avisos.Lectura = Task.FromResult<IReadOnlyList<AvisoContratoTec>>([Aviso(OtroTce, "Razón actual")]);
+        await cut.InvokeAsync(() => ventanas.Marcar(this, abierta: false));
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Razón actual").And.NotContain("Razón anterior");
+        avisos.Llamadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_lectura_inicial_tardia_de_otra_cuenta_no_repone_el_aviso_ni_la_banda()
+    {
+        var lenta = new TaskCompletionSource<IReadOnlyList<AvisoContratoTec>>();
+        var avisos = new AvisosEnCola { Lectura = lenta.Task };
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var marco = Render<CascadingValue<Task<AuthenticationState>>>(p => p
+            .Add(c => c.Value, Cuenta()).AddChildContent<AvisoContratoNuevoAlInicio>(_ => { }));
+        var inicio = marco.FindComponent<AvisoContratoNuevoAlInicio>();
+        avisos.Lectura = Task.FromResult<IReadOnlyList<AvisoContratoTec>>([Aviso(Tce, "Razón actual")]);
+        marco.Render(p => p.Add(c => c.Value, Cuenta()).AddChildContent<AvisoContratoNuevoAlInicio>(_ => { }));
+        inicio.Find("[role=dialog]").TextContent.Should().Contain("Razón actual");
+
+        var antes = inicio.RenderCount;
+        await inicio.InvokeAsync(() => lenta.SetResult([Aviso(Tce, "Razón anterior"), Aviso(OtroTce, "Solo activos") with { TienePendientes = false }]));
+        inicio.WaitForAssertion(() => inicio.RenderCount.Should().BeGreaterThan(antes));
+        inicio.Find("[role=dialog]").TextContent.Should().Contain("Razón actual").And.NotContain("Razón anterior");
+        inicio.FindAll("[data-pieza=banda]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Otra_cuenta_con_el_mismo_TCE_no_hereda_la_banda_ni_el_clic_ni_el_cierre_anterior(bool comandoEnCurso)
+    {
+        var anterior = Aviso(Tce, "Razón anterior");
+        var avisos = new AvisosEnCola(anterior, Aviso(OtroTce, "Solo activos") with { TienePendientes = false });
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var marco = Render<CascadingValue<Task<AuthenticationState>>>(p => p
+            .Add(c => c.Value, Cuenta()).AddChildContent<AvisoContratoNuevoAlInicio>(_ => { }));
+        marco.Find("[data-pieza=banda]").TextContent.Should().Contain("Solo activos");
+        var lectura = new TaskCompletionSource<IReadOnlyList<AvisoContratoTec>>();
+        var comando = new TaskCompletionSource<ResultadoAccionTec>();
+        if (comandoEnCurso)
+            avisos.Confirmacion = comando.Task;
+        else
+            avisos.Lectura = lectura.Task;
+
+        var clic = Boton(marco, "Confirmar").ClickAsync(new MouseEventArgs());
+        marco.WaitForAssertion(() => avisos.Lecturas.Should().Be(2));
+        if (comandoEnCurso)
+            marco.WaitForAssertion(() => avisos.Llamadas.Should().ContainSingle());
+        avisos.Lectura = Task.FromResult<IReadOnlyList<AvisoContratoTec>>([Aviso(Tce, "Razón actual")]);
+        marco.Render(p => p.Add(c => c.Value, Cuenta()).AddChildContent<AvisoContratoNuevoAlInicio>(_ => { }));
+        marco.FindAll("[data-pieza=banda]").Should().BeEmpty();
+        marco.Find("[role=dialog]").TextContent.Should().Contain("Razón actual").And.NotContain("Razón anterior");
+
+        lectura.SetResult([anterior]);
+        comando.SetResult(ResultadoAccionTec.Hecho);
+        await clic;
+
+        avisos.Llamadas.Should().HaveCount(comandoEnCurso ? 1 : 0);
+        marco.Find("[role=dialog]").TextContent.Should().Contain("Razón actual").And.NotContain("Razón anterior");
+    }
+
+    [Fact]
+    public async Task Retirar_la_seleccion_mientras_se_comprueban_los_contratos_descarta_la_lectura_y_el_clic()
+    {
+        var seleccion = new Seleccion();
+        Services.AddSingleton<ITenantActual>(seleccion);
+        var visto = Aviso(Tce, "Logística Delta Sur");
+        var avisos = new AvisosEnCola(visto, Aviso(OtroTce, "Solo activos") with { TienePendientes = false });
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var cut = Render<AvisoContratoNuevoAlInicio>();
+        var lectura = new TaskCompletionSource<IReadOnlyList<AvisoContratoTec>>();
+        avisos.Lectura = lectura.Task;
+
+        var clic = Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => avisos.Lecturas.Should().Be(2));
+        await cut.InvokeAsync(seleccion.Retirar);
+        lectura.SetResult([visto]);
+        await clic;
+
+        cut.FindAll("[role=dialog], [data-pieza=banda]").Should().BeEmpty();
+        avisos.Llamadas.Should().BeEmpty();
+    }
+
+    private sealed class Seleccion : ITenantActual, IAvisoSeleccionRetirada
+    {
+        public Guid? TenantId { get; private set; } = Guid.NewGuid();
+        public event Action<Guid>? TenantSeleccionadoRetirado;
+        public void Retirar()
+        {
+            var anterior = TenantId!.Value;
+            TenantId = Guid.NewGuid();
+            TenantSeleccionadoRetirado?.Invoke(anterior);
+        }
+    }
 
     [Theory]
     [InlineData("es-ES", "Puedes confirmar al Cliente sin nombre disponible en")]
@@ -306,7 +542,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         cut.FindAll("[data-pieza=banda]").Should().ContainSingle().Which.TextContent.Should().Contain("Logística Delta Sur");
-        mediador.Enviados.Should().Equal(new DecidirTenantTceCommand(OtroTce, Confirmar: true));
+        SoloConfirmaLoVisto(mediador, mediador.Avisos[1]);
     }
 
     [Fact]
@@ -362,21 +598,28 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         public bool Falla { get; init; }
         public ResultadoAccionTec Respuesta { get; init; } = ResultadoAccionTec.Hecho;
         public List<string> Llamadas { get; } = [];
+        public Task<IReadOnlyList<AvisoContratoTec>>? Lectura { get; set; }
+        public Task<ResultadoAccionTec>? Confirmacion { get; set; }
+        public int Lecturas { get; private set; }
 
-        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
-            Falla ? throw new InvalidOperationException("lectura caída (simulada)") : Task.FromResult<IReadOnlyList<AvisoContratoTec>>(avisos);
-
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default)
         {
-            Llamadas.Add($"confirmar:{clienteEmpresarialId}");
-            return Task.FromResult(Respuesta);
+            Lecturas++;
+            if (Falla) throw new InvalidOperationException("lectura caída (simulada)");
+            return Lectura ?? Task.FromResult<IReadOnlyList<AvisoContratoTec>>(avisos);
+        }
+
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default)
+        {
+            Llamadas.Add($"confirmar:{aviso.ClienteEmpresarialId}");
+            return Confirmacion ?? Task.FromResult(Respuesta);
         }
     }
 
     private sealed class MediatorFalso : IMediator
     {
-        public IReadOnlyList<AvisoContratoNuevoDto> Avisos { get; init; } = [];
-        public Result<IReadOnlyList<AvisoContratoNuevoDto>>? Lectura { get; init; }
+        public IReadOnlyList<AvisoContratoNuevoDto> Avisos { get; set; } = [];
+        public Result<IReadOnlyList<AvisoContratoNuevoDto>>? Lectura { get; set; }
         public Result<DecisionTenantTceDto> Resultado { get; init; } =
             Result.Exito(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 0));
         public List<object> Enviados { get; } = [];

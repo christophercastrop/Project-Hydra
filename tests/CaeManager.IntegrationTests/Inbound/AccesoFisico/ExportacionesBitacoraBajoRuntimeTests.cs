@@ -110,7 +110,7 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
             mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia);
         var lineas = Encoding.UTF8.GetString(csv.FileContents.Span).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         lineas.Should().HaveCount(2);
-        lineas[1].Split(';').Skip(3).Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}");
+        lineas[1].Split(';').Skip(3).Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}", string.Empty);
 
         var excel = (FileStreamHttpResult)await BitacoraIngresosEndpoints.ExportarExcelAsync(
             mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia);
@@ -118,8 +118,10 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
         using var libro = new XLWorkbook(flujo);
         var hoja = libro.Worksheets.Single();
         hoja.RowsUsed().Should().HaveCount(2);
-        hoja.Row(2).CellsUsed().Select(c => c.GetString()).Skip(3)
-            .Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}");
+        hoja.Cell(1, 8).GetString().Should().Be(textos["ExportColObservaciones"].Value);
+        // De la cuarta a la octava columna: «Observaciones» va vacía y CellsUsed la omitiría.
+        hoja.Row(2).Cells(4, 8).Select(c => c.GetString())
+            .Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}", string.Empty);
 
         var pdf = (FileContentHttpResult)await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
             mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia,

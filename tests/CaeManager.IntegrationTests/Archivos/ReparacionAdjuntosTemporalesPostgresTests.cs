@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.FileStorage;
+using CaeManager.Infrastructure.Outbound.FileStorage;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
@@ -29,7 +30,7 @@ public class ReparacionAdjuntosTemporalesPostgresTests
                 var ambitos = new List<Guid?>();
                 db.SavingChanges += (_, _) => ambitos.Add(AmbitoTenantExplicito.TenantIdActual);
 
-                var reparacion = new ReparacionAdjuntosTemporales(db, []);
+                var reparacion = new ReparacionAdjuntosTemporales(db, [new ReferenciasArchivoOutbound()]);
                 var cambios = await reparacion.EjecutarAsync(raiz.FullName, aplicar: true);
 
                 ambitos.Should().BeEquivalentTo(new Guid?[] { a.TenantId, b.TenantId });

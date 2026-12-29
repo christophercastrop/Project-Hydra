@@ -119,6 +119,9 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandler(
         if (acreditacion is null)
             return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionEnCentroGestionable.NoEncontrada);
 
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo<CambioEstadoAnotadoDto>(fuera);
+
         if (acreditacion.Version != request.VersionEsperada)
             return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
@@ -147,6 +150,9 @@ public class DeshacerCambioEstadoAcreditacionCommandHandler(
             centrosContext, alcanceDatos, proyectosContext, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo(AcreditacionEnCentroGestionable.NoEncontrada);
+
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo(fuera);
 
         if (ConcurrenciaOptimista.Verificar(acreditacion, request.VersionEsperada, "esta acreditación") is not null)
             return Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto,

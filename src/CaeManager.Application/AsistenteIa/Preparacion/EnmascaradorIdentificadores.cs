@@ -83,6 +83,19 @@ public static partial class EnmascaradorIdentificadores
         return new TextoEnmascarado(tabla.Aplicar(texto), tabla.Identificadores);
     }
 
+    // El primer enmascarado ya desactivó los marcadores literales del remitente.
+    // Al sustituir un nombre de campo puede quedar separado un identificador nuevo.
+    internal static TextoEnmascarado NeutralizarCampos(TextoEnmascarado previo, IEnumerable<string> campos)
+    {
+        var texto = NeutralizadorTextoExterno.Neutralizar(previo.Texto, campos);
+        if (texto == previo.Texto)
+            return previo;
+
+        var tabla = new TablaMarcadores(previo.Identificadores);
+        var salida = tabla.AplicarConMarcadoresValidados(texto);
+        return new TextoEnmascarado(salida, [.. previo.Identificadores, .. tabla.Identificadores]);
+    }
+
     /// <summary>
     /// Enmascara varios textos con la tabla de marcadores de uno ya enmascarado: el
     /// mismo valor recibe el mismo marcador en todos, y uno nuevo recibe el siguiente
@@ -382,7 +395,11 @@ public static partial class EnmascaradorIdentificadores
             // quien escriba «[DOC_1]» en la orden haría que Restaurar le pusiera el DNI
             // de otra persona en ese sitio.
             texto = RegexMarcadorLiteral().Replace(texto, m => "(" + m.Value[1..^1] + ")");
+            return AplicarConMarcadoresValidados(texto);
+        }
 
+        public string AplicarConMarcadoresValidados(string texto)
+        {
             var tramos = BuscarTramos(texto);
             if (tramos.Count == 0)
                 return texto;

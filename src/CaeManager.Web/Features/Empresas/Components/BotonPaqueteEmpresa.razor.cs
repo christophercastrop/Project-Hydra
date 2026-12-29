@@ -53,6 +53,12 @@ public partial class BotonPaqueteEmpresa : IAsyncDisposable
     /// <summary>Por encima del tope síncrono no se ofrece «Generar ZIP»: el servidor lo rechazaría (409).</summary>
     private bool PasaDelLimite => _resumen is { } r && r.Incluye > IPaqueteDocumentalEmpresaService.MaximoArchivos;
 
+    /// <summary>Por qué no viaja: vencido, hecho para otro Cliente empresarial (o para uno concreto, si no se ha elegido ninguno) o no hay.</summary>
+    private string EstadoDe(FaltaPaqueteEmpresaDto falta) =>
+        falta.VencidoEl is { } vencido ? Textos["VencidoEl", vencido.ToString("dd/MM")]
+        : !falta.HechoParaOtroCliente ? Textos["Falta"]
+        : _resumen?.ClienteEmpresarialId is null ? Textos["HechoParaUnCliente"] : Textos["HechoParaOtroCliente"];
+
     private bool OfreceGenerar => _resumen is { Incluye: > 0, PuedeDescargar: true } && !PasaDelLimite;
 
     private async Task AbrirAsync()

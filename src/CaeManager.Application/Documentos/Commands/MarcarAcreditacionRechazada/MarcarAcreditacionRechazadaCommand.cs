@@ -36,6 +36,9 @@ public class MarcarAcreditacionRechazadaCommandHandler(
         if (acreditacion is null)
             return Result.Fallo(Error.Crear("Acreditacion.NoEncontrada", "No encontramos esta acreditación."));
 
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo(fuera);
+
         if (acreditacion.Version != request.VersionEsperada)
             return Result.Fallo(AcreditacionSubible.CambiadaDesdeQueSeVio);
 

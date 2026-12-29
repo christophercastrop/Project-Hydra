@@ -184,7 +184,7 @@ public class ObtenerGestionAutomaticaQueryHandler(
                                && (await PasosVisiblesDeGestionesAutomaticas.CargarAsync(
                                    gestionesContext, documentosContext, centrosContext, proveedoresContext, alcanceDatos,
                                    idSustituta, documentoId: null, cancellationToken)).Count > 0;
-        var operativo = await documentosContext.Documentos.Operativos().AnyAsync(d => d.Id == resumen.DocumentoId, cancellationToken);
+        var operativo = await documentosContext.Documentos.OperativosConEspecificos(incluirlos: true).AnyAsync(d => d.Id == resumen.DocumentoId, cancellationToken);
 
         string? identificador = documento.TrabajadorId is { } trabajadorId
             ? await trabajadoresContext.Trabajadores.Where(t => t.Id == trabajadorId).Select(t => t.Dni).FirstOrDefaultAsync(cancellationToken)

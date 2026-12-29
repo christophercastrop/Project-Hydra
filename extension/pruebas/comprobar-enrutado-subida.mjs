@@ -850,6 +850,34 @@ for (const estado of [409, 200]) {
   }
   estadoDeLaSubida = 200;
 
+  // La página anterior descartó la entrega antes de que la recargada intentara confirmarla.
+  {
+    conectar(dentroDeOchoHoras);
+    await pedirSubida(pestana);
+    const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+    const antes = postsDeSubida().length;
+    const [descarte, tardia] = await Promise.all([
+      mensaje("descartarEnvio", pestana, { intento }),
+      mensaje("confirmarEnvio", pestana, { intento }),
+    ]);
+    comprobar("si se descarta primero, la confirmación simultánea no anota la subida",
+      descarte.ok && !descarte.yaResuelto && tardia.ok === false && tardia.definitivo
+        && postsDeSubida().length === antes, JSON.stringify({ descarte, tardia }));
+  }
+
+  // La versión enviada ya se había renovado: no se pide anotar la nueva a mano.
+  {
+    conectar(dentroDeOchoHoras);
+    estadoDeLaSubida = 409;
+    problemaDeLaSubida = { title: "Documento.EnHistorial", detail: "Lo que enviaste es la versión anterior." };
+    await pedirSubida(pestana);
+    const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+    const rechazo = await mensaje("confirmarEnvio", pestana, { intento });
+    comprobar("con la versión renovada no se pide anotar en Centro 360",
+      rechazo?.definitivo === true && rechazo.error === "Lo que enviaste es la versión anterior.", JSON.stringify(rechazo));
+    estadoDeLaSubida = 200;
+  }
+
   // Deshecho: lo que se pulse después en otra copia de la pregunta no dice «anotado».
   for (const accion of ["confirmarEnvio", "descartarEnvio"]) {
     conectar(dentroDeOchoHoras);

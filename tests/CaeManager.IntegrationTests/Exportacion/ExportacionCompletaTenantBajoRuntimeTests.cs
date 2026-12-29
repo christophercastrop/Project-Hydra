@@ -270,6 +270,9 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             await ExportacionCompletaTenant.ExportarAsync(runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
             destino.Position = 0;
             using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
+            using var decisiones = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/VeredictoInbound.json")));
+            decisiones.RootElement.GetArrayLength().Should().BeGreaterThan(0, "control positivo");
+            decisiones.RootElement.GetRawText().Should().NotContain(nameof(VeredictoInbound.SelloAutorSha256));
             using var json = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/ObservacionSombraInbound.json")));
             return json.RootElement.GetRawText();
         }

@@ -81,7 +81,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         await using var contexto = AbrirContexto();
         var apertura = await new ObtenerArchivoParaValidarInboundQueryHandler(contexto, AmbasCarteras(), Usuario(),
-            new LectorDocumentosInboundEnBase(contexto), Originales(), new AutorizacionInboundQuePermite(),
+            new LectorDocumentosInboundEnBase(contexto), Originales(), new AutorizacionInboundQuePermite(), contexto, contexto,
             new ProteccionLoteInbound(_proteccion)).Handle(new(_contrato.Id, _formacion) { ParaLote = true }, CancellationToken.None);
         var grupo = new GrupoValidacionInboundDto(_ana, _lecturaCorrecta.Datos.PlantillaId, _lecturaCorrecta.Datos.RequisitoId,
             [_contrato.Id, segundo.Id]);
@@ -263,6 +263,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await DeshacerLote(contexto, reloj: reloj).Handle(deshacer, CancellationToken.None)).EsExitoso.Should().BeTrue();
         var filas = await contexto.VeredictosInbound.AsNoTracking().ToListAsync();
         filas.Should().HaveCount(2).And.OnlyContain(v => v.Estado == EstadoVeredictoInbound.Deshecho);
+        filas.Should().OnlyContain(v => v.EfectivoDesdeUtc == alta.EfectivoDesdeUtc.UtcDateTime);
         filas.Select(v => v.ContratoAccesoId).Should().BeEquivalentTo(comando.Lote!.Grupo.Contratos);
         await using var ajeno = Contexto(_otro.Id, _usuarioOtro);
         (await ajeno.VeredictosInbound.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();

@@ -203,7 +203,7 @@ public partial class ContratosAccesoBajoRuntimeTests
 
         var retirar = new RetirarParticipacionContratoAccesoCommandHandler(new ContratoAccesoRepository(pantalla),
             cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
-                new TransaccionDeComando(pantalla), cartera);
+                new TransaccionDeComando(pantalla), cartera, pantalla);
         var resultado = await retirar.Handle(new(_contratoVigente, ultima.Id, hoy, actual.Version), default);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -288,10 +288,10 @@ public partial class ContratosAccesoBajoRuntimeTests
             "añadir participación" => await new AnadirParticipacionContratoAccesoCommandHandler(repo, pantalla, pantalla, cartera, usuario, tenant, pantalla, permiso, TimeProvider.System)
                 .Handle(new(id, _segundaContratista, hoy, version), CancellationToken.None),
             "retirar participación" => await new RetirarParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
-                new TransaccionDeComando(pantalla), cartera)
+                new TransaccionDeComando(pantalla), cartera, pantalla)
                 .Handle(new(id, participacionId, hoy, version), CancellationToken.None),
             "anular participación" => await new AnularParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
-                new TransaccionDeComando(pantalla), cartera)
+                new TransaccionDeComando(pantalla), cartera, pantalla)
                 .Handle(new(id, participacionId, version), CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(accion))
         };

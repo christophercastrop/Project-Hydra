@@ -16,11 +16,9 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// Las funciones <c>app_inbound_*</c> que dejan traza en <c>AccesosLecturaInbound</c> la insertan en la misma sentencia que da
-/// la lectura; dentro de una transacción del llamante, su rollback la borraría. <see cref="LectorPerfilesInboundEnBase"/>,
-/// <see cref="LectorDocumentosInboundEnBase"/> y <see cref="LectorAsignacionesContratoTceEnBase"/> lo impiden con
-/// <c>ExigirFueraDeTransaccion</c>. El trinquete de texto
-/// <c>LectorPerfilesInboundFueraDeTransaccionTests</c> ve que se quite la llamada o una de sus dos condiciones, pero no un
-/// <c>return</c> anticipado antes de ella (revisión de la #349). Este trinquete usa Roslyn en Debug y Release para
+/// la lectura. Una transacción del llamante podría borrar la traza al revertirse. Los lectores de Documentos,
+/// asignaciones y Trabajadores de Empresas contratistas lo impiden con <c>ExigirFueraDeTransaccion</c>.
+/// El análisis usa Roslyn en Debug y Release para
 /// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
 /// Solo el listado documental agrupado con guarda puede usar <c>FromExpression</c> y las expresiones de lectura documental.
 /// Admite las validaciones iniciales de argumento del cotejo y del registro, y comprueba que la auditoría privada
@@ -50,7 +48,6 @@ public class LectoresInboundGuardadosTests
 
     private static readonly (Type Tipo, string Ruta)[] Lectores =
     [
-        (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
         (typeof(LectorAsignacionesContratoTceEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs"),
         (typeof(LectorTrabajadoresContratistasEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs"),
@@ -111,7 +108,6 @@ public class LectoresInboundGuardadosTests
     }
 
     [Theory]
-    [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
     [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync", "AperturaSombraAsync" })]
     [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]
     [InlineData(typeof(LectorTrabajadoresContratistasEnBase), new[] { "TrabajadoresDelContratoAsync" })]
@@ -213,7 +209,7 @@ public class LectoresInboundGuardadosTests
     public static TheoryData<string, string, string, string> Mutaciones() => new()
     {
         {
-            nameof(LectorPerfilesInboundEnBase),
+            nameof(LectorDocumentosInboundEnBase),
             "        ExigirFueraDeTransaccion();\n        var filas",
             "        if (contratoAccesoId == Guid.Empty) return [];\n        ExigirFueraDeTransaccion();\n        var filas",
             "un return anticipado antes de la guarda (revisión de la #349)"
@@ -243,20 +239,20 @@ public class LectoresInboundGuardadosTests
             "un return anticipado antes de la guarda en la lectura de asignaciones"
         },
         {
-            nameof(LectorPerfilesInboundEnBase),
+            nameof(LectorAsignacionesContratoTceEnBase),
             "        ExigirFueraDeTransaccion();\n",
             "        try { ExigirFueraDeTransaccion(); } catch (InvalidOperationException) { }\n",
             "una guarda cuyo rechazo se traga"
         },
         {
-            nameof(LectorPerfilesInboundEnBase),
-            "{\n    public async Task<IReadOnlyList<PerfilInboundDto>>",
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "{\n    public async Task<IReadOnlyList<AsignacionContratoTceLeida>>",
             "{\n    private Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade Fachada { get; } = dbContext.Database;\n\n" +
-            "    public async Task<IReadOnlyList<PerfilInboundDto>>",
+            "    public async Task<IReadOnlyList<AsignacionContratoTceLeida>>",
             "la base en una propiedad inicializada fuera de los métodos"
         },
         {
-            nameof(LectorPerfilesInboundEnBase),
+            nameof(LectorAsignacionesContratoTceEnBase),
             " || System.Transactions.Transaction.Current is not null",
             "",
             "una guarda que no mira la transacción ambiental"
@@ -274,10 +270,10 @@ public class LectoresInboundGuardadosTests
             "la excepción sin guarda llamando a una función que deja traza"
         },
         {
-            nameof(LectorPerfilesInboundEnBase),
-            "    // La traza de AccesosLecturaInbound",
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "    // La reserva confirma la traza",
             "    public Task<int> OtroAsync(CancellationToken ct) => dbContext.Database.ExecuteSqlAsync($\"SELECT 1\", ct);\n\n" +
-            "    // La traza de AccesosLecturaInbound",
+            "    // La reserva confirma la traza",
             "un método nuevo, con cuerpo de expresión, que toca la base sin la guarda"
         },
         {
@@ -287,15 +283,15 @@ public class LectoresInboundGuardadosTests
             "una guarda que el compilador quita en Release"
         },
         {
-            nameof(LectorPerfilesInboundEnBase),
-            "    private sealed class FilaPerfil\n",
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "    private sealed class FilaAsignacion\n",
             "    private sealed class Ejecutor(CaeManagerDbContext db)\n    {\n" +
             "        public Task<int> LeerAsync() => db.Database.ExecuteSqlAsync($\"SELECT 1\");\n    }\n\n" +
-            "    private sealed class FilaPerfil\n",
+            "    private sealed class FilaAsignacion\n",
             "una clase auxiliar anidada que ejecuta SQL por cuenta del lector"
         },
         {
-            nameof(LectorPerfilesInboundEnBase),
+            nameof(LectorAsignacionesContratoTceEnBase),
             "        return filas\n",
             "        Func<Task<int>> diferida = () => dbContext.Database.ExecuteSqlAsync($\"SELECT 1\");\n        return filas\n",
             "SQL en una lambda que podría ejecutarse después de la guarda"
@@ -547,7 +543,7 @@ public class LectoresInboundGuardadosTests
     [Fact]
     public void Control_el_escaneo_del_fuente_ve_un_new_un_alias_y_un_nombre_en_cadena()
     {
-        const string nombre = nameof(LectorPerfilesInboundEnBase);
+        const string nombre = nameof(LectorAsignacionesContratoTceEnBase);
         Menciones($"class C {{ object F(Db db) => new {nombre}(db); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
         Menciones($"using L = X.{nombre};\nclass C {{ }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
         Menciones($"class C {{ object T => Type.GetType(\"X.{nombre}\"); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
@@ -938,7 +934,7 @@ public class LectoresInboundGuardadosTests
     private static string Fuente(Type lector) =>
         File.ReadAllText(RutaEnSrc(OperacionesConGuarda.Single(l => l.Tipo == lector).Ruta)).ReplaceLineEndings("\n");
 
-    private static string RutaEnSrc(string relativa) =>
+    internal static string RutaEnSrc(string relativa) =>
         Path.Combine(RaizDelRepositorio(), "src", relativa.Replace('/', Path.DirectorySeparatorChar));
 
     private static string RaizDelRepositorio()

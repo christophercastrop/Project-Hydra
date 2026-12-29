@@ -237,6 +237,12 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         completa.ZonaParalizada.Should().BeTrue();
         (await lector.Handle(hoy with { DespuesDe = pagina.Siguiente! with { PrimeraVersion = Guid.NewGuid() } }, default))
             .Should().BeNull();
+        // Un trabajo nuevo cambia el orden de los avisos: el cursor de antes dejaría alguno sin enseñar en ninguna página.
+        var intercalado = new TrabajoProgramadoCentro(contrato, contrato.Participaciones.Single(), actividad, fisica,
+            desde.AddHours(1).AddMilliseconds(500), desde.AddHours(2), _usuario, DateTime.UtcNow);
+        db.Add(intercalado);
+        await db.SaveChangesAsync();
+        (await lector.Handle(hoy with { DespuesDe = pagina.Siguiente }, default)).Should().BeNull();
         await using (var cambio = Contexto(_tce.Id))
         {
             (await cambio.ContratosAcceso.SingleAsync()).Suspender();
@@ -245,7 +251,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         var suspendida = (await lector.Handle(hoy, default))!;
         (await previa.Handle(solicitudPintura, default))!.Trabajo.RequiereRevision.Should().BeTrue();
         suspendida.Coincidencias.Should().BeEmpty();
-        suspendida.Trabajos.Should().HaveCount(202).And.OnlyContain(t => t.RequiereRevision);
+        suspendida.Trabajos.Should().HaveCount(203).And.OnlyContain(t => t.RequiereRevision);
     }
 
     [Fact]

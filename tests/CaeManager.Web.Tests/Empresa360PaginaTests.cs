@@ -864,6 +864,26 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
+    public void El_dialogo_dice_que_solo_hay_copia_hecha_para_otro_Cliente_empresarial()
+    {
+        var mediador = Registrar(Empresa());
+        mediador.ResumenPaquete = q => Result.Exito(new ResumenPaqueteEmpresaDto(
+            "Montajes Ebro SL", Destinos, q.ClienteEmpresarialId, 3, 1, 0,
+            [new FaltaPaqueteEmpresaDto("Entrega de EPI", "Ana Garcia", null, HechoParaOtroCliente: true)]));
+
+        var cut = Renderizar();
+        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Solo hay uno hecho para otro cliente");
+        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").Click();
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[role=dialog]").TextContent.Should().Contain("Hecho para un cliente concreto: elígelo en «Para»");
+            cut.FindAll("[role=dialog] button").Should().NotContain(b => b.TextContent.Trim() == "Reclamar lo que falta", "aquí no falta nada que pedir");
+        });
+    }
+
+    [Fact]
     public void Por_encima_de_200_archivos_no_ofrece_Generar_ZIP_y_explica_el_limite()
     {
         var mediador = Registrar(Empresa());

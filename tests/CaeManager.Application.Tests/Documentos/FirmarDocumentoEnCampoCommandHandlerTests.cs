@@ -391,13 +391,14 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         var contexto = new Contexto();
         var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
         var acreditacion = Acreditar(contexto, documento.Id, EstadoAcreditacion.NoRequerida);
+        var versionAbierta = acreditacion.Version;
 
         var resultado = await contexto.CrearHandler().Handle(
             new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.NoRequerida);
-        contexto.Acreditaciones.SoloComparadas.Should().Equal([acreditacion], "si otra persona la cambia mientras se firma, el guardado falla");
+        acreditacion.Version.Should().NotBe(versionAbierta, "quien la tenía abierta antes de la firma no ha visto el archivo firmado");
     }
 
     [Fact]
@@ -490,22 +491,20 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
     }
 
     [Fact]
-    public async Task El_aviso_del_archivo_anterior_que_no_se_pudo_borrar_identifica_el_documento_sin_revelar_la_clave()
+    public async Task Firmar_conserva_el_archivo_anterior()
     {
         var contexto = new Contexto();
         var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
         var claveAnterior = documento.ArchivoUrl!;
-        contexto.Almacenamiento.ExcepcionAlEliminar = new IOException($"Acceso denegado a {claveAnterior}");
-        var handler = contexto.CrearHandler();
 
-        var resultado = await handler.Handle(
+        var resultado = await contexto.CrearHandler().Handle(
             new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, "Madrid"), CancellationToken.None);
 
-        resultado.EsExitoso.Should().BeTrue("la firma ya está confirmada: no se aborta por no poder limpiar el archivo anterior");
-        var aviso = contexto.Registro.Entradas.Should().ContainSingle().Subject;
-        aviso.Nivel.Should().Be(LogLevel.Error);
-        aviso.Texto.Should().Contain(documento.Id.ToString()).And.Contain(nameof(IOException))
-            .And.NotContain(claveAnterior).And.NotContain("Acceso denegado");
+        resultado.EsExitoso.Should().BeTrue();
+        documento.ArchivoUrl.Should().NotBe(claveAnterior);
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(2);
+        await using var anterior = await contexto.Almacenamiento.AbrirAsync(claveAnterior);
+        anterior.Length.Should().BePositive("la Auditoría lo ofrece en «Ver archivo anterior»");
     }
 
     [Fact]

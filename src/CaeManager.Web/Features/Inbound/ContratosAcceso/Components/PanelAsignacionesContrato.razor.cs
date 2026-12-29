@@ -241,6 +241,12 @@ public partial class PanelAsignacionesContrato
                             errores.Add(error.Codigo == "Contexto.SeleccionObsoleta" ? Textos["AsigContextoObsoleto"].Value : error.Mensaje);
                             break;
                         }
+                        if (error.Equals(DecisionAsignacionTrabajadorErrores.CentroDeBaja))
+                        {
+                            // Vale para todas las que quedan: se dice una vez.
+                            errores.Add(Textos["AsigCentroBaja"]);
+                            break;
+                        }
                         errores.Add(Textos["AsigIncidencia", Nombre(fila), Mensaje(error)]);
                     }
                     else if (resultado.Valor == ResultadoDecisionAsignacionTrabajador.SinCambios)

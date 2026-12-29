@@ -67,23 +67,23 @@ internal sealed class EntregaDocumentalTec
 
     /// <summary>
     /// Contratos a los que les falta una lectura que se puede dar desde «Quién lee mis documentos». Solo lo trae la consulta
-    /// completa: con <c>SoloEntrega</c> (el refresco) no se proyectan acciones.
+    /// completa: con <c>SoloEntrega</c> no se proyectan acciones.
     /// </summary>
     public IReadOnlySet<Guid> SeResuelvenEnQuienLee => _seResuelvenEnQuienLee;
 
     public static Task<EntregaDocumentalTec> ConsultarAsync(ISender mediator, CancellationToken ct) =>
-        ConsultarAsync(mediator, refresco: false, propagarDenegacion: false, ct);
+        ConsultarAsync(mediator, refresco: false, propagarDenegacion: false, soloEntrega: false, ct);
 
-    public static Task<EntregaDocumentalTec> ConsultarAsync(ISender mediator, bool refresco, CancellationToken ct) =>
-        ConsultarAsync(mediator, refresco, propagarDenegacion: true, ct);
+    public static Task<EntregaDocumentalTec> ConsultarAsync(ISender mediator, bool refresco, bool conAcciones, CancellationToken ct) =>
+        ConsultarAsync(mediator, refresco, propagarDenegacion: true, soloEntrega: refresco && !conAcciones, ct);
 
     private static async Task<EntregaDocumentalTec> ConsultarAsync(
-        ISender mediator, bool refresco, bool propagarDenegacion, CancellationToken ct)
+        ISender mediator, bool refresco, bool propagarDenegacion, bool soloEntrega, CancellationToken ct)
     {
         QuienLeeDto? panorama;
         try
         {
-            panorama = await mediator.Send(new ObtenerQuienLeeQuery(SoloEntrega: refresco), ct);
+            panorama = await mediator.Send(new ObtenerQuienLeeQuery(SoloEntrega: soloEntrega), ct);
             // La consulta reserva null para la denegación. Sin consentimiento hay un panorama sin entrega.
             if (propagarDenegacion && panorama is null) throw new AccesoListadoDenegadoException();
         }

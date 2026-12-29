@@ -89,7 +89,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await ReasignarDesdeOtroContextoAsync(id);
 
         cargada!.ClienteId.Should().Be(_clientePropio, "control del instrumento: el circuito sigue teniendo la versión de antes");
-        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         _whatsApp.Envios.Should().BeEmpty();
@@ -220,7 +220,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using var circuito = CrearRuntime();
 
         var resultado = await Responder(circuito, new RegistroSalidaDePrueba(() => ReasignarDesdeOtroContextoAsync(id)))
-            .Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+            .Handle(new ResponderConversacionWhatsAppCommand(id, "Hola", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         _whatsApp.Envios.Should().BeEmpty();
@@ -242,7 +242,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         }
 
         cargada!.VentanaServicioAbierta(DateTime.UtcNow).Should().BeFalse("control del instrumento: el circuito no ha visto el entrante");
-        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Aquí estamos"), CancellationToken.None);
+        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Aquí estamos", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _whatsApp.Envios.Should().Equal(Telefono);
@@ -297,7 +297,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             await otra.SaveChangesAsync();
         }
 
-        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.CambiosSinGuardar");
         _whatsApp.Envios.Should().BeEmpty();
@@ -313,7 +313,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using var circuito = CrearRuntime();
         (await new ConversacionRepository(circuito).ObtenerPorIdAsync(id))!.Asignar(Guid.NewGuid());
 
-        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.CambiosSinGuardar");
         _whatsApp.Envios.Should().BeEmpty();
@@ -439,13 +439,13 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         }
 
         await using var circuito = CrearRuntime();
-        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola", await VersionGuardadaAsync(origen)), CancellationToken.None))
             .Error.Codigo.Should().Be("Conversacion.VinculadaAOtra");
         _whatsApp.Envios.Should().BeEmpty();
 
-        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(destino, "Hola"), CancellationToken.None))
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(destino, "Hola", await VersionGuardadaAsync(destino)), CancellationToken.None))
             .EsExitoso.Should().BeTrue("la de destino es la que sigue viva");
-        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(cerrada, "Hola"), CancellationToken.None))
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(cerrada, "Hola", await VersionGuardadaAsync(cerrada)), CancellationToken.None))
             .EsExitoso.Should().BeTrue("un hilo Cerrado que no se vinculó a otro admite respuesta");
     }
 
@@ -458,7 +458,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         _whatsApp.AlAceptar = () => VincularDesdeOtroContextoAsync(origen, destino);
         await using var circuito = CrearRuntime();
 
-        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola", await VersionGuardadaAsync(origen)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
         _whatsApp.Envios.Should().ContainSingle();
@@ -491,7 +491,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             }
         });
 
-        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola", await VersionGuardadaAsync(origen)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
         guardado.Guardados.Should().Be(4, "control del instrumento: tres choques y el que no compara la versión");
@@ -518,7 +518,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             _ => Task.CompletedTask
         });
 
-        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola", await VersionGuardadaAsync(origen)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
         (guardado.Guardados, fallo.Errores).Should().Be((4, 1), "control del instrumento: tres choques, el error y el que escribe en la suya");
@@ -544,15 +544,15 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using var circuito = CrearRuntime(gestor, Roles.GestorCae);
         var (handler, _) = ResponderConCarteraReal(circuito, gestor);
 
-        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaAjena, "Hola"), CancellationToken.None))
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaAjena, "Hola", await VersionGuardadaAsync(porLaAjena)), CancellationToken.None))
             .Error.Codigo.Should().Be("ConversacionWhatsApp.LineaFueraDeCartera", "ve la conversación, pero no puede usar esa línea");
-        (await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacionDelOtroTenant, "Hola"), CancellationToken.None))
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacionDelOtroTenant, "Hola", await VersionGuardadaAsync(conversacionDelOtroTenant)), CancellationToken.None))
             .Error.Codigo.Should().Be("Conversacion.NoEncontrada",
                 "tener cartera también en el otro Tenant propietario no abre sus datos desde este");
         _whatsApp.Envios.Should().BeEmpty();
 
-        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaGeneral, "Hola"), CancellationToken.None)).EsExitoso.Should().BeTrue();
-        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaPropia, "Hola"), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaGeneral, "Hola", await VersionGuardadaAsync(porLaGeneral)), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaPropia, "Hola", await VersionGuardadaAsync(porLaPropia)), CancellationToken.None)).EsExitoso.Should().BeTrue();
         _whatsApp.Envios.Should().Equal(Telefono, "+34600333444");
     }
 
@@ -568,7 +568,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using var circuito = CrearRuntime(gestor, Roles.GestorCae);
         var (handler, alcance) = ResponderConCarteraReal(circuito, gestor, new RegistroSalidaDePrueba(() => RevocarCarteraAsync(gestor)));
 
-        var resultado = await handler.Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+        var resultado = await handler.Handle(new ResponderConversacionWhatsAppCommand(id, "Hola", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         _whatsApp.Envios.Should().BeEmpty();
@@ -601,7 +601,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         var registro = new RegistroSalidaDePrueba(() => contrataSoloInbound ? ContratarSoloInboundAsync() : Task.CompletedTask);
 
         var resultado = await Responder(circuito, registro, alcance, new MemoriasDeAutorizacion(alcance, [criterio], usuario, criterio))
-            .Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+            .Handle(new ResponderConversacionWhatsAppCommand(id, "Hola", await VersionGuardadaAsync(id)), CancellationToken.None);
 
         if (contrataSoloInbound)
         {

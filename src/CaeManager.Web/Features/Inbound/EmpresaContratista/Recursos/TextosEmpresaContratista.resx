@@ -9,6 +9,7 @@
   <data name="Buscador" xml:space="preserve"><value>Filtrar: Razón social o CIF</value></data>
   <data name="Centro" xml:space="preserve"><value>Centro</value></data>
   <data name="FiltroTodos" xml:space="preserve"><value>Todos</value></data>
+  <data name="FiltroTodas" xml:space="preserve"><value>Todas</value></data>
   <data name="FiltroEstadoAria" xml:space="preserve"><value>Filtrar por estado documental</value></data>
   <data name="ChipBusqueda" xml:space="preserve"><value>Búsqueda: {0}</value></data>
   <data name="ChipCentro" xml:space="preserve"><value>Centro: {0}</value></data>

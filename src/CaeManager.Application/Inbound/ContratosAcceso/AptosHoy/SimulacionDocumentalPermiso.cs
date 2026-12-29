@@ -59,7 +59,9 @@ internal sealed record CotejoPermiso(Guid ContratoId, Guid ParticipacionId, Guid
                     nivel.TiposQueLoCubren, new HashSet<Guid>())
                 {
                     RequisitoId = id,
-                    Revalidaciones = exigencias.RevalidacionesDelPermiso
+                    Revalidaciones = exigencias.RevalidacionesDelPermiso,
+                    ValidacionesMaterializadas = exigencias.ValidacionesMaterializadas,
+                    AceptadaDesdeUtc = nivel.AceptadaDesdeUtc
                 };
                 pedidos.Add(new(tipo.Nombre, tipo.Id, [exigido]));
             }

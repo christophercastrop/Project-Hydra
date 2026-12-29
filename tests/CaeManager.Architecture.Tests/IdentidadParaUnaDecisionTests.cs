@@ -47,7 +47,7 @@ public class IdentidadParaUnaDecisionTests
         Regex.Count(fuente, @"\.\s?(?:Send|Publish|Handle)\s?\(").Should().Be(1);
         fuente.Should().MatchRegex(
             @"await using var ambito = ambitoFactory\.CreateAsyncScope\(\); "
-            + @"if \(!await ambito\.ServiceProvider\.GetRequiredService<AperturaIdentidadParaUnaDecision>\(\)\.AbrirAsync\(autorId, ct\)\) "
+            + @"if \(!await ambito\.ServiceProvider\.GetRequiredService<AperturaIdentidadParaUnaDecision>\(\)\.AbrirAsync\(autorId, sello, ct\)\) "
             + @"\{ [^{}]*return; \} "
             + @"var resultado = await ambito\.ServiceProvider\.GetRequiredService<ISender>\(\) ?"
             + @"\.Send\(new MaterializarVeredictosInboundCommand\(decisionId\) \{ SoloElPedido = true \}, ct\);");

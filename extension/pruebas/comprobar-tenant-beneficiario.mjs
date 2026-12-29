@@ -191,6 +191,31 @@ comprobar("«Deshacer» va al mismo Tenant", resultado.ok && tenantDe("/subida/d
 comprobar("ninguna petición lleva cookies", llamadas.every((l) => l.credenciales === "omit"));
 
 console.log("Elegir");
+// La carga inicial de una pestaña o una elección anterior pueden terminar después de la última elección.
+for (const inicial of [true, false]) {
+  conectar();
+  const normal = globalThis.fetch;
+  const recibida = Promise.withResolvers();
+  const continuar = Promise.withResolvers();
+  globalThis.fetch = async (...args) => {
+    globalThis.fetch = normal;
+    const respuestaAnterior = await normal(...args);
+    recibida.resolve();
+    await continuar.promise;
+    return respuestaAnterior;
+  };
+  const anterior = inicial
+    ? mensaje({ accion: "listarPendientes" }, pestana)
+    : mensaje({ accion: "elegirTenant", tenantId: TENANT_A });
+  await recibida.promise;
+  const elegida = await mensaje({ accion: "elegirTenant", tenantId: TENANT_B });
+  continuar.resolve();
+  await anterior;
+  await mensaje({ accion: "listarPendientes" });
+  comprobar(`la respuesta tardía de ${inicial ? "la carga inicial" : "la primera elección"} conserva el último Tenant beneficiario elegido`,
+    elegida.ok && almacen.tenantSeleccionado === TENANT_B && tenantDe("/acreditaciones-pendientes").at(-1) === TENANT_B);
+}
+
 conectar();
 resultado = await mensaje({ accion: "elegirTenant", tenantId: TENANT_A }, pestana);
 comprobar("una pestaña del portal no cambia la selección", !resultado.ok && !almacen.tenantSeleccionado);

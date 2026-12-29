@@ -21,6 +21,7 @@ public class LecturaInboundAutoridadTests
     private readonly Guid _cliente = Guid.NewGuid();
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly LectorFalso _lector = new();
+    private readonly SinDecisionesInboundFalso _decididos = new();
     private readonly AlmacenOriginalesInboundFalso _originales = new();
     private readonly Guid _tenantContratista = Guid.NewGuid();
     private readonly ContratoAcceso _contrato;
@@ -37,7 +38,7 @@ public class LecturaInboundAutoridadTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: clienteVisible is { } id ? [id] : []);
 
     private ObtenerDocumentosInboundQueryHandler Documentos(string? rol, AlcanceDatosServiceFalso alcance) =>
-        new(_contratos, alcance, new UsuarioConRol(rol), _lector, new AutorizacionInboundQuePermite());
+        new(_contratos, alcance, new UsuarioConRol(rol), _lector, new AutorizacionInboundQuePermite(), _decididos, _decididos);
 
     [Theory]
     [InlineData("Administrador")]
@@ -121,7 +122,7 @@ public class LecturaInboundAutoridadTests
 
         (await new ObtenerAutorizacionInboundQueryHandler(_contratos, fueraDeCartera, new UsuarioConRol("GestorCae"), _lector, new AutorizacionInboundQuePermite())
             .Handle(new ObtenerAutorizacionInboundQuery(_contrato.Id), CancellationToken.None)).Should().BeNull();
-        (await new ObtenerArchivoInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("Consulta"), _lector, _originales, new AutorizacionInboundQuePermite())
+        (await new ObtenerArchivoInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("Consulta"), _lector, _originales, new AutorizacionInboundQuePermite(), _decididos, _decididos)
             .Handle(new ObtenerArchivoInboundQuery(_contrato.Id, documento), CancellationToken.None)).Should().BeNull();
         _lector.Llamadas.Should().BeEmpty();
         _originales.Aperturas.Should().BeEmpty();
@@ -132,7 +133,7 @@ public class LecturaInboundAutoridadTests
         _originales.Archivos[(_tenantContratista, _lector.Referencia)] = [1, 2, 3];
         (await new ObtenerAutorizacionInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector, new AutorizacionInboundQuePermite())
             .Handle(new ObtenerAutorizacionInboundQuery(_contrato.Id), CancellationToken.None)).Should().NotBeNull();
-        var abierto = await new ObtenerArchivoInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector, _originales, new AutorizacionInboundQuePermite())
+        var abierto = await new ObtenerArchivoInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector, _originales, new AutorizacionInboundQuePermite(), _decididos, _decididos)
             .Handle(new ObtenerArchivoInboundQuery(_contrato.Id, documento), CancellationToken.None);
         abierto!.Contenido.Should().Equal(1, 2, 3);
         abierto.TipoMime.Should().Be("application/pdf");
@@ -157,7 +158,7 @@ public class LecturaInboundAutoridadTests
         };
         _originales.Archivos[(_tenantContratista, _lector.Referencia)] = [1];
 
-        var abierto = await new ObtenerArchivoInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector, _originales, new AutorizacionInboundQuePermite())
+        var abierto = await new ObtenerArchivoInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector, _originales, new AutorizacionInboundQuePermite(), _decididos, _decididos)
             .Handle(new ObtenerArchivoInboundQuery(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
 
         abierto.Should().BeNull(caso);

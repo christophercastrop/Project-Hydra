@@ -65,7 +65,8 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
     private long _generacionCarpetas;
 
     private IReadOnlyList<MensajeResumenGraphDto> _mensajes = [];
-    private int _pagina = 1;
+    private readonly Stack<(int Vistos, string UltimoId)> _paginasAnteriores = new();
+    private int _pagina => _paginasAnteriores.Count + 1;
     private bool _cargandoMensajes;
     private string? _errorMensajes;
     private bool _sinMasMensajes;
@@ -241,6 +242,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         _conexionSeleccionadaId = Guid.TryParse(conexionIdTexto, out var id) ? id : null;
         _carpetas = [];
         _carpetaSeleccionadaId = null;
+        _paginasAnteriores.Clear();
         _mensajes = [];
         _sinMasMensajes = false;
         _errorCarpetas = null;
@@ -316,7 +318,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
     private Task SeleccionarCarpetaAsync(string carpetaId)
     {
         _carpetaSeleccionadaId = carpetaId;
-        _pagina = 1;
+        _paginasAnteriores.Clear();
         _sinMasMensajes = false;
         CancelarCargaMensajes();
         return CargarMensajesAsync();
@@ -336,10 +338,18 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
         try
         {
-            var resultado = await Mediator.Send(new ObtenerMensajesCarpetaQuery(conexionId, carpetaIdSeleccionada, pagina), token);
+            _paginasAnteriores.TryPeek(out var anterior);
+            var resultado = await Mediator.Send(new ObtenerMensajesCarpetaQuery(
+                conexionId, carpetaIdSeleccionada, pagina, anterior.Vistos, anterior.UltimoId), token);
             if (!EsCargaMensajesVigente(generacion, token)) return;
             if (resultado.EsFallido)
             {
+                if (resultado.Error.Codigo == ObtenerMensajesCarpetaQuery.CarpetaCambiada)
+                {
+                    _paginasAnteriores.Clear();
+                    _mensajes = [];
+                    _sinMasMensajes = false;
+                }
                 _errorMensajes = resultado.Error.Mensaje;
                 return;
             }
@@ -367,14 +377,15 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
     private Task PaginaSiguienteAsync()
     {
-        _pagina++;
+        if (_cargandoMensajes || _errorMensajes is not null || _mensajes.Count == 0) return Task.CompletedTask;
+        _paginasAnteriores.TryPeek(out var anterior);
+        _paginasAnteriores.Push((anterior.Vistos + _mensajes.Count, _mensajes[^1].MensajeExternoId));
         return CargarMensajesAsync();
     }
 
     private Task PaginaAnteriorAsync()
     {
-        if (_pagina <= 1) return Task.CompletedTask;
-        _pagina--;
+        if (_cargandoMensajes || _errorMensajes is not null || !_paginasAnteriores.TryPop(out _)) return Task.CompletedTask;
         return CargarMensajesAsync();
     }
 
@@ -417,6 +428,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
     private void QuitarAdjuntoRedactar(AdjuntoParaEnviarDto adjunto)
     {
+        if (_enviandoRedaccion) return;
         _redactarAdjuntos.Remove(adjunto);
         _redactarError = null;
     }
@@ -457,7 +469,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         catch (ValidationException ex) when (ex.Errors.Any())
         {
             // Un dato que falta o no vale no se arregla reintentando: se dice cuál es.
-            _redactarError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+            AvisarDelFallo(string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct()));
         }
         catch (Exception ex)
         {

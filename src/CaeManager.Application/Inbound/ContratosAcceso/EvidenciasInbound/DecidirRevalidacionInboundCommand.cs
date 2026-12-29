@@ -67,6 +67,8 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
         if (request.DecisionId.HasValue && (anterior is null
             || request.Accion == AccionRevalidacionInbound.Deshacer && anterior.RegistradoPorUsuarioId != usuarioId))
             return Oculto();
+        if (!await AdmiteAccionAsync(request, cancellationToken))
+            return Oculto();
 
         try
         {
@@ -144,6 +146,11 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
         return resultado.EsExitoso ? Result.Exito(decisionId) : Result.Fallo<Guid>(resultado.Error);
     }
 
+    // Con el Centro dado de baja se termina una decisión anterior, pero no se abre otra (RecepcionDelCentro).
+    private async Task<bool> AdmiteAccionAsync(DecidirRevalidacionInboundCommand request, CancellationToken ct) =>
+        request.Accion is AccionRevalidacionInbound.Confirmar or AccionRevalidacionInbound.Deshacer or AccionRevalidacionInbound.DescartarObsoleta
+        || await RecepcionDelCentro.AbiertaAsync(request.ContratoAccesoId, contratos, ct);
+
     private async Task<bool> AutorizadoAsync(Guid contratoId, Guid usuarioId, CancellationToken ct)
     {
         (invalidador ?? alcanceDatos as IInvalidadorAlcance)?.Invalidar();
@@ -196,7 +203,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
         }
 
         return await serializacion.EjecutarAsync<Result<Guid>>(contrato, documento, archivo.ArchivoUrl,
-            async token => await AutorizadoAsync(contrato, usuarioId, token) ? null : Oculto(),
+            async token => await AutorizadoAsync(contrato, usuarioId, token) && await AdmiteAccionAsync(request, token) ? null : Oculto(),
             async (original, bloqueo, token) =>
             {
                 if (original is null || bloqueo is not { ArchivoCoincide: true } || !bloqueo.CoincidenCon(original))

@@ -86,6 +86,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         public Guid IdDevuelto { get; private set; }
         public List<Guid> Publicados { get; } = [];
         public Action? AlPublicar { get; set; }
+        public Action? AntesDeConsultar { get; set; }
 
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
             where TNotification : INotification => Publish((object)notification, cancellationToken);
@@ -114,9 +115,12 @@ public class SubirDocumentoRequerimientoTecCommandTests
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerRequerimientosTecQuery query)
+            {
+                AntesDeConsultar?.Invoke();
                 return ConsultaExcluida
                     ? throw new ActoExcluidoDelEncargoException(nameof(ObtenerRequerimientosTecQuery))
                     : (TResponse)(object)await consulta.Handle(query, cancellationToken);
+            }
 
             Enviados.Add(request);
             AlEnviarComando?.Invoke();
@@ -434,6 +438,44 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().HaveCount(admitida ? 1 : 0);
         if (!admitida)
             resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.VencimientoYaPasado);
+    }
+
+    [Fact]
+    public async Task Si_el_centro_causa_baja_entre_lecturas_la_aceptacion_vencida_solo_se_consulta()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var aceptado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-13),
+            VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original");
+        var lector = _veredictosCorreccion = new LectorVeredictosTecFalso();
+        lector.Filas.Add(new VeredictoTecDto(_contrato, aceptado.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, aceptado.FechaEmision, aceptado.FechaVencimiento, false));
+        lector.Bajas[aceptado.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, aceptado.CreadoEnUtc);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        subida.EsperabaAlta.Should().BeTrue();
+        mediador.AntesDeConsultar = () => _requisitos[0] = requisito with { CentroEliminado = true };
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+        mediador.Enviados.Should().BeEmpty();
+        mediador.Publicados.Should().BeEmpty();
+        (await mediador.Send(Abrir)).Single().CentroEliminado.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Con_el_Centro_de_baja_no_se_sube_aunque_el_requisito_se_siga_leyendo()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos[0] = requisito with { CentroEliminado = true };
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+        mediador.Enviados.Should().BeEmpty();
     }
 
     [Fact]
@@ -2598,7 +2640,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
-        resultado.Error.Mensaje.Should().Contain("pide a Soporte TALVEG que lo añada");
+        resultado.Error.Mensaje.Should().Contain("Un Administrador puede crearlo en Tipos de documento, con ese mismo nombre y para Trabajador.");
         mediador.Enviados.Should().BeEmpty();
     }
 

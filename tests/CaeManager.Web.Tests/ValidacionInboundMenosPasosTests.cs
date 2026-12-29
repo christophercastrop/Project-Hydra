@@ -179,7 +179,7 @@ public partial class ValidacionInboundTests
         switch (abierto)
         {
             case "descartar": await Atajo(cut, "Escape"); break;
-            case "pendientes": await Pulsar(cut, "Pendientes"); break;
+            case "pendientes": await cut.Find(".vd-pendientes-boton").ClickAsync(new()); break;
             case "ayuda": await Atajo(cut, "?"); break;
             case "salir": await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/validacion")); break;
         }
@@ -193,7 +193,7 @@ public partial class ValidacionInboundTests
 
     [Theory]
     [InlineData("Rechazar documento")]
-    [InlineData("Marcar incompleto")]
+    [InlineData("Marcar documento incompleto")]
     public async Task Esc_con_texto_escrito_pregunta_antes_de_descartar(string accion)
     {
         var cut = Detalle();
@@ -515,7 +515,7 @@ public partial class ValidacionInboundTests
         var alAbrirFila = typeof(DocumentosPorValidar)
             .GetMethod("AbrirAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .CreateDelegate<Func<Guid, Task>>(cut.Instance);
-        var alEmpezarGrupo = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Empezar por este grupo")).Instance.OnClick;
+        var alEmpezarGrupo = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Empezar con este grupo")).Instance.OnClick;
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var otra = navegacion.ToAbsoluteUri($"/inbound/validacion?centro={CentroPedido}&trabajador={OtraPersona}").AbsoluteUri;
         Personas.Respuesta = new PersonaEnCentro(Filtro(false) with { TrabajadorId = OtraPersona }, "Luis Gil", "Planta Norte");

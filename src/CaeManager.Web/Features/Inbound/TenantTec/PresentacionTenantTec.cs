@@ -53,7 +53,7 @@ public static class PresentacionTenantTec
         _ => textos["AvisoEntregaDesconocida"].Value,
     };
 
-    private static bool ValidadoVencido(RequerimientoTec r) =>
+    internal static bool ValidadoVencido(RequerimientoTec r) =>
         r.Estado == EstadoRequerimientoTec.Validado
         && r.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia;
 
@@ -88,7 +88,8 @@ public static class PresentacionTenantTec
         vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente
             or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia;
 
-    public static bool PorGestionar(RequerimientoTec r) => PorGestionar(r.Estado, r.Vigencia, r.Sustituta, r.RevisionParaElPago);
+    /// <summary>En un Centro de baja no queda nada por gestionar.</summary>
+    public static bool PorGestionar(RequerimientoTec r) => r.Impedimento != ImpedimentoSubidaTec.CentroEliminado && PorGestionar(r.Estado, r.Vigencia, r.Sustituta, r.RevisionParaElPago);
 
     /// <summary>Las dos vigencias que se rotulan «Por vencer» son una sola opción del filtro.</summary>
     public static VigenciaRequerimientoTec VigenciaDeFiltro(VigenciaRequerimientoTec vigencia) =>
@@ -104,31 +105,41 @@ public static class PresentacionTenantTec
     public static string RotuloRequerimiento(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r) =>
         ValidadoVencido(r) ? Vigencia(textos, r.Vigencia) : Estado(textos, r.Estado);
 
-    /// <summary>
-    /// Con el documento ya Validado, el color es el de su vigencia cuando esta pide atención. Una vigencia sin confirmar
-    /// también la pide: no se sabe hasta cuándo vale.
-    /// </summary>
+    public static bool ValidadoPorVencer(RequerimientoTec r) =>
+        r.Estado == EstadoRequerimientoTec.Validado && r.Vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente;
+
     public static TonoBadge TonoRequerimiento(RequerimientoTec r) =>
-        r.Estado != EstadoRequerimientoTec.Validado || r.Vigencia == VigenciaRequerimientoTec.Vigente ? TonoEstado(r.Estado)
-        : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia
-        : TonoVigencia(r.Vigencia);
+        r.Estado != EstadoRequerimientoTec.Validado || r.Vigencia == VigenciaRequerimientoTec.Vigente || ValidadoPorVencer(r)
+            ? TonoEstado(r.Estado)
+            : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia : TonoVigencia(r.Vigencia);
 
     // El documento que hay no es lo que se pide (un registro sin archivo): decir «Vigente» parecería que ya está entregado.
     private static bool SoloFecha(RequerimientoTec r) =>
         r.Estado == EstadoRequerimientoTec.PendienteDeSubir && r.Vigencia == VigenciaRequerimientoTec.Vigente;
 
-    /// <summary>Lo que acompaña a la fecha en la columna «Vence»: «Por vencer · 2 vigencias». Nula si no hay nada que decir.</summary>
-    public static string? DetalleVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
+    /// <summary>Lo que acompaña a la fecha en la columna «Vence»: «Vence hoy · 2 vigencias». Nula si no hay nada que decir.</summary>
+    public static string? DetalleVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r, DateOnly hoy)
     {
         if (SoloFecha(r) || LineaVigencia(textos, r) is null)
             return null;
 
         var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
+        if (ValidadoPorVencer(r) && r.Hasta is { } hasta)
+        {
+            var dias = hasta.DayNumber - hoy.DayNumber;
+            rotulo = dias switch
+            {
+                0 => textos["ReqVenceHoy"],
+                1 => textos["ReqVenceManana"],
+                > 1 => textos["ReqVenceDias", dias],
+                _ => rotulo,
+            };
+        }
         // El número de vigencias acompaña a una fecha, como en la ficha: sin fecha no se pone.
         return r.Vigencias > 1 && r.Hasta is not null ? $"{rotulo} · {textos["ReqVigencias", r.Vigencias]}" : rotulo;
     }
 
-    /// <summary>La vigencia en una línea, bajo el estado de la ficha: «Por vencer · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
+    /// <summary>La vigencia en una línea, bajo el estado de la ficha: «hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
     public static string? LineaVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
     {
         if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)
@@ -139,9 +150,12 @@ public static class PresentacionTenantTec
 
         // Lo que el rótulo ya dice no se repite debajo: en un vencido, la línea conserva que el documento estaba validado.
         var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
-        return r.Hasta is { } hasta
-            ? $"{rotulo} · {textos["ReqHasta", Fecha(hasta)]} · {textos["ReqVigencias", r.Vigencias]}"
-            : rotulo;
+        if (r.Hasta is not { } hasta)
+            return rotulo;
+
+        var fecha = textos["ReqHasta", Fecha(hasta)].Value;
+        var linea = ValidadoPorVencer(r) ? fecha : $"{rotulo} · {fecha}";
+        return r.Vigencias > 1 ? $"{linea} · {textos["ReqVigencias", r.Vigencias]}" : linea;
     }
 
     /// <summary>
@@ -245,6 +259,7 @@ public static class PresentacionTenantTec
             ProblemaTipoPropioTec.Falta => "ReqTipoFalta",
             ProblemaTipoPropioTec.DeSalud => "ReqTipoDeSalud",
             ProblemaTipoPropioTec.NombrePedidoNoValido => "ReqTipoNombrePedido",
+            ProblemaTipoPropioTec.FaltaSinRemedioPropio => "ReqTipoFaltaSinRemedioPropio",
             _ => "ReqTipoNoUtilizable",
         }, tipo];
 
@@ -254,6 +269,7 @@ public static class PresentacionTenantTec
         {
             ImpedimentoSubidaTec.DocumentoDelCentro => textos["DetDocumentoDelCentro"],
             ImpedimentoSubidaTec.DocumentoDelCliente => textos["DetDocumentoDelCliente"],
+            ImpedimentoSubidaTec.CentroEliminado => textos["DetCentroEliminado"],
             _ => textos["DetVariosVigentes", vigentes],
         };
 

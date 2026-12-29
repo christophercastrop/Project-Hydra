@@ -115,12 +115,13 @@ public static class HechosAvisosInbound
         contratos.RemoveAll(c => c.ClienteEmpresarialId != clientesPorCentro[c.CentroId]);
         if (contratos.Count == 0)
             return _ => [];
-        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(datos, datos, datos, null, contratos, hoy,
-            ignorarInicioDelContrato: false, cancellationToken);
         var ids = contratos.Select(c => c.Id).ToArray();
         var evidencias = await datos.EvidenciasInbound.AsNoTracking()
             .Where(e => ids.Contains(e.ContratoAccesoId) && e.TrabajadorOrigenId == null)
             .ToListAsync(cancellationToken);
+        // Leer las fechas de decisión tras las evidencias incluye el veredicto de cada materialización ya visible.
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(datos, datos, datos, null, contratos, hoy,
+            ignorarInicioDelContrato: false, cancellationToken, evidenciasDelLote: evidencias);
         var rechazadas = evidencias.Where(EvidenciasInboundProyeccion.EstaRechazada).Select(e => e.Id).ToArray();
         var veredictos = await datos.VeredictosInbound.AsNoTracking()
             .Where(v => v.EvidenciaId != null && rechazadas.Contains(v.EvidenciaId.Value)

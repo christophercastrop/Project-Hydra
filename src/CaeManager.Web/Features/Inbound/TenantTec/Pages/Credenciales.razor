@@ -27,7 +27,7 @@
 <div class="contenedor-pagina lista-design" role="region" tabindex="-1" aria-label="@Textos["CrTitulo"]"
      data-listado-refrescable="@(_refresco.SinAcceso ? "retirado" : "activo")">
     <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_refresco.SinAcceso ? null : _carnes?.Count)" />
-    <p class="det-sub">@Textos["CrAvisoPresencia"]</p>
+    <p class="det-sub cr-aviso">@Textos["CrAvisoPresencia"]</p>
 
     <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
@@ -55,6 +55,7 @@
             </Pastillas>
         </FiltrosDePantallaTec>
         var visibles = Visibles;
+        var variasEmpresas = _carnes.Select(c => c.EmpresaNombre).Distinct().Skip(1).Any();
         @if (visibles.Count == 0 && HayFiltrosActivos)
         {
             <p class="det-sub" role="status">@Textos["FiltroSinCoincidencias"]</p>
@@ -79,8 +80,11 @@
                     var rotuloFin = TextosContratos["AltaFin"].Value;
                     <tr @key="c.CredencialId" data-credencial="@c.CredencialId">
                         <td>
-                            @c.TrabajadorNombre
-                            <div class="req-sub">@c.EmpresaNombre</div>
+                            <span class="cr-nombre">@c.TrabajadorNombre</span>
+                            @if (variasEmpresas)
+                            {
+                                <div class="req-sub">@c.EmpresaNombre</div>
+                            }
                         </td>
                         <td data-rotulo="@Textos["CrColCliente"]">@c.ClienteNombre</td>
                         <td>@CentrosDelCarne(c, rotuloFin, validezPorCentro)</td>
@@ -216,6 +220,8 @@
     {
         if (filas.All(c => c.TenantTceId.ToString() != _cliente)) _cliente = string.Empty;
         if (_carnes is not null && RefrescoListado<CarneTecDto>.Iguales(_carnes, filas, MismoCarne)) return;
+        // El aviso identifica al Trabajador de la lectura anterior.
+        _errorDescarga = null;
         _carnes = filas;
         StateHasChanged();
     }
@@ -286,19 +292,16 @@
                     Textos["CrPdfAccesoHasta"],
                     Textos["CrPdfCentrosYFin"],
                     numero => Textos["CrPdfVariosCentros", numero],
-                    Textos["CrPdfEmpresaContratista"],
+                    Textos["CrPdfEmpresaEmpleadora"],
                     Textos["CrPdfLlevaDocumento"],
                     Textos["CrPdfPie", PresentacionTenantTec.Fecha(DiaDeNegocio.De(carne.FechaDatosUtc))],
                     Textos["CrPdfRecortar"])));
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
         }
-        catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
-        {
-            return;
-        }
         catch (Exception excepcion)
         {
+            if (_desechado || !_refresco.ConservaContexto()) return;
             Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
             var texto = Textos[excepcion is NombreNoCabeEnElCarneException ? "CrErrorNoCabeNombre" : "CrErrorDescarga"].Value;
             var persona = _carnes?.FirstOrDefault(c => c.CredencialId == credencialId)?.TrabajadorNombre;

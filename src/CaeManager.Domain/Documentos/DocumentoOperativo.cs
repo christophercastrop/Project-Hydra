@@ -17,6 +17,13 @@ namespace CaeManager.Domain.Documentos;
 /// </para>
 ///
 /// <para>
+/// Una consulta de operativos da solo los generales. Un documento específico (<see cref="Documento.Destinatario"/>) se hizo para un
+/// Tenant TCE: no acredita, no se reclama ni sale hacia nadie más. Quien enseña o procesa también los específicos lo pide por su
+/// nombre, con <see cref="OperativosConEspecificos"/>. <see cref="Es"/> no mira el destinatario: pregunta por un documento
+/// concreto, y uno específico también se renueva, se firma y se corrige.
+/// </para>
+///
+/// <para>
 /// Incluye <c>!EstaEliminado</c> aunque el filtro global de <c>CaeManagerDbContext</c> ya excluya los
 /// eliminados: una consulta con <c>IgnoreQueryFilters</c> (que el filtro del Tenant también apaga) no debe
 /// contar un eliminado como operativo por haberse olvidado de esa mitad.
@@ -24,12 +31,17 @@ namespace CaeManager.Domain.Documentos;
 /// </summary>
 public static class DocumentoOperativo
 {
-    public static readonly Expression<Func<Documento, bool>> Expresion =
-        d => !d.EstaEliminado && d.SustituidoEnUtc == null;
+    /// <summary>Los operativos generales: los que cuentan y pueden salir hacia cualquier Cliente empresarial.</summary>
+    public static readonly Expression<Func<Documento, bool>> Expresion = CrearExpresion(incluirEspecificos: false);
 
-    private static readonly Func<Documento, bool> Compilada = Expresion.Compile();
+    private static readonly Expression<Func<Documento, bool>> DeCualquierDestinatario = CrearExpresion(incluirEspecificos: true);
 
-    /// <summary>La misma condición evaluada en memoria sobre un documento ya cargado.</summary>
+    private static Expression<Func<Documento, bool>> CrearExpresion(bool incluirEspecificos) =>
+        d => !d.EstaEliminado && d.SustituidoEnUtc == null && (incluirEspecificos || d.DestinatarioTenantTceId == null);
+
+    private static readonly Func<Documento, bool> Compilada = DeCualquierDestinatario.Compile();
+
+    /// <summary>Si un documento ya cargado está en uso, sea general o específico.</summary>
     public static bool Es(Documento documento)
     {
         ArgumentNullException.ThrowIfNull(documento);
@@ -37,7 +49,7 @@ public static class DocumentoOperativo
     }
 
     /// <summary>
-    /// Solo los documentos operativos de una consulta: <c>documentosContext.Documentos.Operativos()</c>. Es
+    /// Solo los documentos operativos generales de una consulta: <c>documentosContext.Documentos.Operativos()</c>. Es
     /// <c>Where(Expresion)</c> con nombre, para que la fuente de documentos de un lector diga a primera vista
     /// que el historial no cuenta. Todo lector que decide estado, alertas, bloqueo, faltantes o cifras la usa;
     /// <c>ReglasDeNegocioSinCopiasTests</c> inventaría los lectores de <c>.Documentos</c> y exige esto o una
@@ -51,4 +63,13 @@ public static class DocumentoOperativo
     /// </summary>
     public static IQueryable<Documento> Operativos(this IQueryable<Documento> documentos) =>
         documentos.Where(Expresion);
+
+    /// <summary>
+    /// Los operativos, también los específicos si <paramref name="incluirlos"/>. Para las pantallas del Tenant propietario que listan lo
+    /// suyo, con lo que diga el alcance de quien mira (el rol Cliente no los ve), y para los procesos que buscan un documento por su Id.
+    /// Nada que cuente cumplimiento, reclame, acredite o entregue documentos a un tercero la usa: <c>ReglasDeNegocioSinCopiasTests</c>
+    /// tiene la lista de quién puede.
+    /// </summary>
+    public static IQueryable<Documento> OperativosConEspecificos(this IQueryable<Documento> documentos, bool incluirlos) =>
+        documentos.Where(incluirlos ? DeCualquierDestinatario : Expresion);
 }

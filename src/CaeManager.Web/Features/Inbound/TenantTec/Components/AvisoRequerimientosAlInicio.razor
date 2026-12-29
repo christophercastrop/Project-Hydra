@@ -172,6 +172,8 @@
 
     private static bool EstaPorGestionar(RequerimientoTecDto fila, EstadoEntregaTec entrega)
     {
+        if (fila.CentroEliminado)
+            return false;
         var s = RequerimientosTenantTecConBackend.SituacionDe(fila, entrega);
         return PresentacionTenantTec.PorGestionar(s.Estado, s.Vigencia, s.Sustituta, s.RevisionParaElPago);
     }

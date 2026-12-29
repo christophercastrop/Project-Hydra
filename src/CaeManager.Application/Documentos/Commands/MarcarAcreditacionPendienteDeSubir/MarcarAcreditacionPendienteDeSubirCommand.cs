@@ -17,7 +17,7 @@ namespace CaeManager.Application.Documentos.Commands.MarcarAcreditacionPendiente
 /// comprobación de cartera del Gestor CAE. Una Rechazada no vuelve a pendiente sin versión nueva (ver la entidad).
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record MarcarAcreditacionPendienteDeSubirCommand(Guid AcreditacionId) : ICommand, ICambiaEstadoDeAcreditacion;
+public record MarcarAcreditacionPendienteDeSubirCommand(Guid AcreditacionId, Guid VersionEsperada) : ICommand, ICambiaEstadoDeAcreditacion;
 
 public class MarcarAcreditacionPendienteDeSubirCommandValidator : AbstractValidator<MarcarAcreditacionPendienteDeSubirCommand>
 {
@@ -42,8 +42,16 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandler(
         if (acreditacion is null)
             return Result.Fallo(Error.Crear("Acreditacion.NoEncontrada", "No encontramos esta acreditación."));
 
+        // Antes del atajo de «ya está»: sobre el historial no se responde éxito.
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo(fuera);
+
         if (acreditacion.Estado == EstadoAcreditacion.PendienteDeSubir)
             return Result.Exito();
+
+        // Lo que se ve «Validada» o «Subida» en una pantalla anterior puede haberse revisado después: no se deshace a ciegas.
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         if (!acreditacion.PuedeDevolverAPendienteDeSubir)
             return Result.Fallo(Error.Crear(

@@ -5,6 +5,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.EstadoMaterializado;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.EstadoMaterializado;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -113,6 +114,78 @@ public partial class DetectorEstadoMaterializadoTests
     }
 
     [Fact]
+    public async Task Rellenar_A_purga_sus_tres_filas_huerfanas_y_conserva_la_foto_completa_de_B()
+    {
+        var conPares = fixture.Relleno.Where(r => r.Value.Pares > 0).Select(r => r.Key).Take(2).ToArray();
+        conPares.Should().HaveCount(2);
+        var (a, b) = (conPares[0], conPares[1]);
+        var huerfano = Guid.NewGuid();
+        try
+        {
+            foreach (var tenant in conPares)
+                await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
+                {
+                    await SembrarHuerfanasAsync(db, tenant, huerfano);
+                    return true;
+                });
+
+            var antesB = await FotoConIdentidadAsync(b);
+            await fixture.Arnes.EnTenantAsync(a, (_, sp) =>
+                sp.GetRequiredService<IRecalculoEstadoMaterializado>().RellenarTenantAsync(CancellationToken.None));
+
+            (await FotoConIdentidadAsync(a)).Should().NotContain(f => f.Contains(huerfano.ToString()));
+            antesB.Count(f => f.Contains(huerfano.ToString())).Should().Be(3);
+            (await FotoConIdentidadAsync(b)).Should().Equal(antesB, "el relleno de A no puede borrar ni reescribir filas de B");
+        }
+        finally
+        {
+            // El piloto se comparte con las demás pruebas de la clase.
+            foreach (var tenant in conPares)
+                await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
+                {
+                    await db.Set<EstadoEnPlataforma>().Where(p => p.CentroId == huerfano).ExecuteDeleteAsync();
+                    await db.Set<EstadoRequisito>().Where(p => p.CentroId == huerfano).ExecuteDeleteAsync();
+                    return await db.Set<EstadoEntidad>().Where(e => e.EntidadId == huerfano).ExecuteDeleteAsync();
+                });
+        }
+
+        Task<List<string>> FotoConIdentidadAsync(Guid tenant) => fixture.Arnes.EnTenantAsync(tenant, (db, _) =>
+            EstadoMaterializadoCoincideConRecalculoCompletoTests.FotoAsync(db, conIdentidad: true));
+    }
+
+    private static async Task SembrarHuerfanasAsync(CaeManagerDbContext db, Guid tenant, Guid huerfano)
+    {
+        // Filas de entidades que no existen (una entidad borrada sin recalcular, o de antes del relleno).
+        (await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "EstadosEntidad" ("Id", "Ambito", "EntidadId", "Estado", "EstadoPlataforma", "Vencidos",
+                "VencidosSinBloqueo", "Urgentes", "Proximos", "Faltan", "SinConfirmar", "PendientesEnPlataforma",
+                "Requeridos", "AlDia", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId")
+            SELECT gen_random_uuid(), "Ambito", {huerfano}, "Estado", "EstadoPlataforma", "Vencidos",
+                "VencidosSinBloqueo", "Urgentes", "Proximos", "Faltan", "SinConfirmar", "PendientesEnPlataforma",
+                "Requeridos", "AlDia", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId"
+            FROM "EstadosEntidad" WHERE "TenantId" = {tenant} ORDER BY "Id" LIMIT 1
+            """)).Should().Be(1);
+        (await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "EstadosRequisito" ("Id", "CentroId", "AmbitoTitular", "TitularId", "TipoDocumentoId",
+                "DocumentoEfectivoId", "EstadoTalveg", "BloqueaAcceso", "CuentaParaCumplimiento", "EstadoPlataforma",
+                "VencimientoEfectivo", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId")
+            SELECT gen_random_uuid(), {huerfano}, "AmbitoTitular", "TitularId", "TipoDocumentoId",
+                "DocumentoEfectivoId", "EstadoTalveg", "BloqueaAcceso", "CuentaParaCumplimiento", "EstadoPlataforma",
+                "VencimientoEfectivo", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId"
+            FROM "EstadosRequisito" WHERE "TenantId" = {tenant} ORDER BY "Id" LIMIT 1
+            """)).Should().Be(1);
+        // El piloto puede no tener canales. Se crea una fila derivada a partir del par huérfano.
+        (await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "EstadosPlataforma" ("Id", "CentroId", "CanalGestionDocumentalId", "AmbitoTitular", "TitularId",
+                "TipoDocumentoId", "Estado", "EstadoVigencia", "FechaVencimientoEnPlataforma", "ProximoCambioEl",
+                "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId")
+            SELECT gen_random_uuid(), "CentroId", gen_random_uuid(), "AmbitoTitular", "TitularId", "TipoDocumentoId",
+                1, 1, NULL, NULL, "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId"
+            FROM "EstadosRequisito" WHERE "TenantId" = {tenant} AND "CentroId" = {huerfano}
+            """)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Un_Tenant_sin_version_se_rellena_en_la_cola_y_pierde_las_filas_huerfanas()
     {
         var tenant = await TenantConMasAsignacionesAsync();
@@ -121,25 +194,7 @@ public partial class DetectorEstadoMaterializadoTests
         var antes = await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
         {
             var foto = await EstadoMaterializadoCoincideConRecalculoCompletoTests.FotoAsync(db);
-            // Filas de entidades que no existen (una entidad borrada sin recalcular, o de antes del relleno).
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO "EstadosEntidad" ("Id", "Ambito", "EntidadId", "Estado", "EstadoPlataforma", "Vencidos",
-                    "VencidosSinBloqueo", "Urgentes", "Proximos", "Faltan", "SinConfirmar", "PendientesEnPlataforma",
-                    "Requeridos", "AlDia", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId")
-                SELECT gen_random_uuid(), "Ambito", {huerfano}, "Estado", "EstadoPlataforma", "Vencidos",
-                    "VencidosSinBloqueo", "Urgentes", "Proximos", "Faltan", "SinConfirmar", "PendientesEnPlataforma",
-                    "Requeridos", "AlDia", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId"
-                FROM "EstadosEntidad" WHERE "TenantId" = {tenant} ORDER BY "Id" LIMIT 1
-                """);
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO "EstadosRequisito" ("Id", "CentroId", "AmbitoTitular", "TitularId", "TipoDocumentoId",
-                    "DocumentoEfectivoId", "EstadoTalveg", "BloqueaAcceso", "CuentaParaCumplimiento", "EstadoPlataforma",
-                    "VencimientoEfectivo", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId")
-                SELECT gen_random_uuid(), {huerfano}, "AmbitoTitular", "TitularId", "TipoDocumentoId",
-                    "DocumentoEfectivoId", "EstadoTalveg", "BloqueaAcceso", "CuentaParaCumplimiento", "EstadoPlataforma",
-                    "VencimientoEfectivo", "ProximoCambioEl", "DiaCalculo", "CalculadoEnUtc", "VersionCalculo", "TenantId"
-                FROM "EstadosRequisito" WHERE "TenantId" = {tenant} ORDER BY "Id" LIMIT 1
-                """);
+            await SembrarHuerfanasAsync(db, tenant, huerfano);
             await db.Database.ExecuteSqlAsync($"""DELETE FROM "VersionesEstadoTenant" WHERE "TenantId" = {tenant}""");
             return foto;
         });

@@ -85,7 +85,7 @@
     <value>Canvia els filtres o restableix la vista.</value>
   </data>
   <data name="SinResultadosPorEstado" xml:space="preserve">
-    <value>L'estat és global: resumeix totes les assignacions de cada Treballador. Canvia els filtres o restableix la vista.</value>
+    <value>L'estat és global: resumeix les assignacions que pots veure de cada Treballador. Canvia els filtres o restableix la vista.</value>
   </data>
   <data name="RestablecerVista" xml:space="preserve">
     <value>Restableix la vista</value>
@@ -192,6 +192,12 @@
   <data name="SiguePorConfirmar" xml:space="preserve">
     <value>Per confirmar</value>
   </data>
+  <data name="CentroDeBaja" xml:space="preserve">
+    <value>Centre de baixa</value>
+  </data>
+  <data name="ErrorCentroDeBaja" xml:space="preserve">
+    <value>El Centre d’un dels contractes triats està de baixa i no admet Treballadors nous. No s’ha desat res: tria un altre contracte o restaura abans el Centre.</value>
+  </data>
   <data name="LimiteLleno" xml:space="preserve">
     <value>Límit assolit</value>
   </data>
@@ -236,6 +242,9 @@
   </data>
   <data name="YaDadoDeAlta" xml:space="preserve">
     <value>Ja està donat d'alta: {0}.</value>
+  </data>
+  <data name="RecargaAntesDeGuardar" xml:space="preserve">
+    <value>Recarrega la llista abans de tornar a desar.</value>
   </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No sabem si s'ha desat. Recarrega la llista i comprova-ho abans de tornar a desar.</value>

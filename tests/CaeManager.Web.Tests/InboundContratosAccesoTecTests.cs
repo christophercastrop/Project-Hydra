@@ -15,8 +15,11 @@ using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using System.Security.Claims;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -143,6 +146,23 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
+    public async Task El_filtro_de_Centro_recalcula_la_franja_y_se_quita_con_el_chip()
+    {
+        var cut = Pintar(new ContratosDoble(Datos()));
+        var todos = cut.FindAll("tr[data-contrato]").Count;
+        var filtro = cut.FindComponents<PastillaFiltro>().Single(p => p.Instance.Etiqueta == "Centro").Instance;
+        var centro = filtro.Opciones.First().Texto;
+        await cut.InvokeAsync(() => filtro.ValorChanged.InvokeAsync(centro));
+        var filas = cut.FindAll("tr[data-contrato]");
+        filas.Should().NotBeEmpty().And.HaveCountLessThan(todos);
+        filas.Select(f => f.QuerySelector("[data-enlace-contrato]")!.TextContent).Should().OnlyContain(nombre => nombre == centro);
+        cut.FindComponent<FranjaEstado>().Instance.Recuentos!.Values.Sum().Should().Be(filas.Count);
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be($"Centro: {centro}");
+        cut.Find(".chip-filtro-quitar").Click();
+        cut.FindAll("tr[data-contrato]").Should().HaveCount(todos);
+    }
+
+    [Fact]
     public void El_filtro_de_Cliente_sale_como_chip_y_Limpiar_todo_devuelve_la_lista()
     {
         var cut = Pintar(new ContratosDoble(Datos()));
@@ -224,6 +244,47 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         Botones(Fila(cut, "Fábrica Vigo Bouzas")).Should().Equal(aceptar, vista);
     }
 
+    [Theory]
+    [InlineData("es-ES", "documentos generales", "Trabajadores", "contratos de acceso pendientes")]
+    [InlineData("ca-ES", "documents generals", "Treballadors", "contractes d’accés pendents")]
+    public void Antes_de_confirmar_se_nombra_la_razon_social_y_la_lectura_y_cancelar_no_decide(
+        string cultura, string generales, string trabajadores, string pendientes)
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        var doble = new ContratosDoble(Datos());
+        var cut = Pintar(doble);
+        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+
+        var dialogo = cut.Find("[role=dialog], [role=alertdialog]");
+        dialogo.TextContent.Should().Contain("Conservas Rías Altas S.A.")
+            .And.Contain(generales).And.Contain(trabajadores).And.Contain(pendientes);
+        doble.VecesConfirmado.Should().Be(0);
+        dialogo.QuerySelector("[data-foco-inicial]")!.Click();
+        cut.FindAll("[role=dialog], [role=alertdialog]").Should().BeEmpty();
+        doble.VecesConfirmado.Should().Be(0);
+    }
+
+    [Fact]
+    public void La_confirmacion_abierta_se_retira_al_cambiar_de_cuenta_sin_navegar()
+    {
+        static Task<AuthenticationState> Cuenta() => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "cookie"))));
+        var doble = new ContratosDoble(Datos());
+        Services.AddScoped<IContratosAccesoTenantTec>(_ => doble);
+        var marco = Render<CascadingValue<Task<AuthenticationState>>>(p => p
+            .Add(c => c.Value, Cuenta()).AddChildContent<MisContratosAcceso>(_ => { }));
+        var lista = marco.FindComponent<MisContratosAcceso>();
+        Grupo(lista, ConservasId).QuerySelector("button")!.Click();
+        lista.Find("[data-confirma]");
+
+        doble.CargaRetenida = Task.FromResult<PanoramaContratosTec?>(null);
+        marco.Render(p => p.Add(c => c.Value, Cuenta()).AddChildContent<MisContratosAcceso>(_ => { }));
+
+        doble.VecesObtenido.Should().Be(2);
+        marco.FindAll("[data-confirma], tr[data-cliente]").Should().BeEmpty();
+        doble.VecesConfirmado.Should().Be(0);
+    }
+
     [Fact]
     public void Confirmar_al_Cliente_lo_envia_avisa_de_los_contratos_aceptados_y_recarga()
     {
@@ -232,6 +293,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var cargas = doble.VecesObtenido;
 
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        doble.VecesConfirmado.Should().Be(0);
+        cut.Find("[data-confirma]").Click();
 
         doble.Confirmado.Should().Be(ConservasId);
         _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito
@@ -301,6 +364,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var doble = new ContratosDoble(Datos()) { ConfirmacionIncierta = true };
         var cut = Pintar(doble);
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        doble.VecesConfirmado.Should().Be(0);
+        cut.Find("[data-confirma]").Click();
 
         doble.VecesConfirmado.Should().Be(1);
         doble.VecesObtenido.Should().Be(2);
@@ -336,6 +401,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var cut = Pintar(doble);
 
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        doble.VecesConfirmado.Should().Be(0);
+        cut.Find("[data-confirma]").Click();
 
         cut.Find("[data-sin-permiso]").TextContent.Should().Contain("Solo un Administrador con cuenta en esta Empresa contratista");
         cut.Find("table").QuerySelectorAll("button").Should().OnlyContain(b => b.TextContent.Trim() == "Vista rápida",
@@ -353,6 +420,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var cut = Pintar(doble);
 
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        doble.VecesConfirmado.Should().Be(0);
+        cut.Find("[data-confirma]").Click();
 
         _toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Este contrato de acceso ya no espera tu respuesta.");
         cut.FindAll("[data-sin-permiso]").Should().BeEmpty();
@@ -460,6 +529,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var cut = Pintar(doble);
 
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        doble.VecesConfirmado.Should().Be(0);
+        cut.Find("[data-confirma]").Click();
 
         _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error && m.Mensaje == "No se ha podido confirmar al Cliente. Inténtalo de nuevo.");
         cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(7);
@@ -474,6 +545,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var cut = Pintar(doble);
 
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        doble.VecesConfirmado.Should().Be(0);
+        cut.Find("[data-confirma]").Click();
         var otro = Grupo(cut, QuimicaId).QuerySelector("button")!;
         otro.HasAttribute("disabled").Should().BeTrue();
         try

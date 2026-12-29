@@ -33,11 +33,20 @@ namespace CaeManager.Application.Visitas.Commands.CrearVisita;
 /// (<see cref="IAltaDeVisitaConAsignaciones"/>). Sin él, la Visita se crea como antes y no asigna ni crea nada: así la crea el
 /// plan de Vega, que no enseña esa vista previa.
 /// </para>
+///
+/// <para>
+/// <paramref name="SinSuConversacion"/>: el Centro elegido puede no ser del Cliente empresarial de la conversación de la sugerencia.
+/// Entonces la Visita se crea y la sugerencia queda atendida, pero ni el paquete documental ni la Visita llegan a esa conversación. Hay
+/// que haberlo dicho antes en pantalla: sin este valor no se crea nada y se responde
+/// <see cref="CrearVisitaCommandHandler.CodigoCentroDeOtroCliente"/>. Con él se cumple lo que se dijo, aunque al guardar el Centro
+/// vuelva a ser suyo.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Visitas")]
 public record CrearVisitaCommand(
     Guid CentroId, DateOnly FechaInicio, DateOnly FechaFin, IReadOnlyList<Guid> TrabajadorIds, string? Notas,
-    Guid? SugerenciaVisitaCorreoId = null, TimeOnly? HoraEstimadaAcceso = null, bool AsignarYCrearGestiones = false)
+    Guid? SugerenciaVisitaCorreoId = null, TimeOnly? HoraEstimadaAcceso = null, bool AsignarYCrearGestiones = false,
+    bool SinSuConversacion = false)
     : ICommand<Guid>;
 
 public class CrearVisitaCommandValidator : AbstractValidator<CrearVisitaCommand>
@@ -86,6 +95,18 @@ public class CrearVisitaCommandHandler(
     /// </summary>
     public const string CodigoConversacionCambiada = "Visita.ConversacionCambiada";
 
+    /// <summary>
+    /// El Centro no es del Cliente empresarial de la conversación de la sugerencia y quien crea la Visita no ha aceptado que quede sin
+    /// ella (<see cref="CrearVisitaCommand.SinSuConversacion"/>): no se ha creado nada.
+    /// </summary>
+    public const string CodigoCentroDeOtroCliente = "Visita.CentroDeOtroCliente";
+
+    /// <summary>
+    /// De la sugerencia ya nació una Visita (otro formulario abierto, otra persona o un envío repetido): no se ha creado otra. Su Id es
+    /// <see cref="Visita.IdDeLaQueNaceDe"/>, salvo que sea anterior a esa regla.
+    /// </summary>
+    public const string CodigoYaCreadaDesdeLaSugerencia = "Visita.YaCreadaDesdeLaSugerencia";
+
     public async Task<Result<Guid>> Handle(CrearVisitaCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
@@ -93,7 +114,8 @@ public class CrearVisitaCommandHandler(
         // de la Visita (decisión de producto, 2026-10-16), que luego puede cambiarse en Visita 360.
         var centro = await centrosContext.Centros
             .Where(c => c.Id == request.CentroId)
-            .Select(c => new { c.Contacto, c.EmpresaId })
+            .ConIdDeClienteEmpresarial()
+            .Select(c => new { c.Centro.Contacto, c.ClienteEmpresarialId, c.Centro.EmpresaId })
             .FirstOrDefaultAsync(cancellationToken);
         if (centro is null)
             return CentroNoEncontrado();
@@ -148,7 +170,16 @@ public class CrearVisitaCommandHandler(
         {
             // Ni la Visita ni la sugerencia resuelta pueden quedar pendientes en el circuito: otro guardado suyo las escribiría.
             descarteCambios.DescartarCambiosPendientes();
-            throw;
+            // Dos altas a la vez desde la misma sugerencia: las dos comprobaron antes de que la otra guardara, y esta choca.
+            if (request.SugerenciaVisitaCorreoId is { } sugerenciaId && visita?.Id == Visita.IdDeLaQueNaceDe(sugerenciaId)
+                && await repositorio.ObtenerPorIdAsync(visita!.Id, cancellationToken) is { } guardada)
+            {
+                // La misma versión es la de esta petición: se guardó, se perdió la respuesta y el reintento chocó con ella. Falta lo de después de guardar.
+                if (guardada.Version != visita.Version)
+                    return Result.Fallo<Guid>(YaCreadaDesdeLaSugerencia);
+            }
+            else
+                throw;
         }
 
         return await DespuesDeGuardarAsync(visita!, destinoDelPaquete, cancellationToken);
@@ -193,6 +224,28 @@ public class CrearVisitaCommandHandler(
                 (sugerencia, destinoAutorizado, conversacionAutorizada) = obtenida.Valor;
             }
 
+            // Antes de decidir nada de la sugerencia, y solo si alcanza la conversación. Una confirmada sin esa Visita es anterior a que
+            // compartieran Id. Una descartada sí puede acabar en Visita: quien la tenía abierta la confirma. De las anteriores que no dicen
+            // cómo se resolvieron, o que se confirmaron ya descartadas, no se sabe que haya Visita: puede nacer una más, y solo una.
+            if (sugerencia is not null
+                && (await repositorio.ObtenerPorIdAsync(Visita.IdDeLaQueNaceDe(sugerencia.Id), ct) is not null
+                    || sugerencia.Resolucion is ResolucionSugerencia.Confirmada or ResolucionSugerencia.ConfirmadaConEdicion))
+                return Result.Fallo<VisitaAgregada>(YaCreadaDesdeLaSugerencia);
+
+            // Lo aceptado se cumple aunque la conversación vuelva a ser del Cliente empresarial del Centro: se le dijo que no se enviaría.
+            var suConversacion = !request.SinSuConversacion
+                && destinoAutorizado?.EsDelCentro(centro.ClienteEmpresarialId, centro.EmpresaId) == true;
+            if (sugerencia is not null && !suConversacion)
+            {
+                if (!request.SinSuConversacion)
+                    return Result.Fallo<VisitaAgregada>(Error.Crear(
+                        CodigoCentroDeOtroCliente,
+                        "Este centro no es del cliente de la conversación. Si guardas otra vez, la visita se crea sin enviar el paquete documental a esa conversación ni enlazarla con ella."));
+                logger.LogWarning(
+                    "La visita que nace de la sugerencia {SugerenciaId} se crea en el Centro {CentroId} sin su conversación {ConversacionId}, como aceptó quien la crea: ni se le envía el paquete documental ni se enlaza.",
+                    sugerencia.Id, request.CentroId, destinoAutorizado?.ConversacionId);
+            }
+
             // El origen sale del canal del mensaje del que nació la sugerencia, no de que exista una:
             // una sugerencia detectada por WhatsApp crea una Visita de origen WhatsApp.
             CanalConversacion? canalDelMensaje = null;
@@ -205,7 +258,7 @@ public class CrearVisitaCommandHandler(
             }
 
             var origen = Visita.OrigenAlCrear(sugerencia is not null, canalDelMensaje);
-            var nueva = new Visita(request.CentroId, request.FechaInicio, request.FechaFin, request.Notas, origen, request.HoraEstimadaAcceso);
+            var nueva = new Visita(request.CentroId, request.FechaInicio, request.FechaFin, request.Notas, origen, request.HoraEstimadaAcceso, sugerencia?.Id);
             nueva.RellenarContactoDesdeCentro(centro.Contacto);
             repositorio.Agregar(nueva);
             visita = nueva;
@@ -227,7 +280,7 @@ public class CrearVisitaCommandHandler(
                 sugerencia.Resolver(
                     huboEdicion ? ResolucionSugerencia.ConfirmadaConEdicion : ResolucionSugerencia.Confirmada,
                     await currentUserService.ObtenerUsuarioActualIdAsync());
-                destinoDelPaquete = destinoAutorizado;
+                destinoDelPaquete = suConversacion ? destinoAutorizado : null;
 
                 // Instante que el cliente considera "yo avisé": el primer mensaje entrante
                 // del hilo, no el mensaje del que la IA sacó la sugerencia — si el hilo
@@ -251,8 +304,9 @@ public class CrearVisitaCommandHandler(
             }
 
             // Las Gestiones que nacen con la Visita se enlazan al mensaje del que nació la sugerencia, ya comprobado dentro
-            // del alcance: así se ve en la Gestión de qué conversación salió.
-            return Result.Exito(new VisitaAgregada(nueva.Id, sugerencia?.MensajeId));
+            // del alcance: así se ve en la Gestión de qué conversación salió. Si el Centro es de otro Cliente empresarial, no.
+            return Result.Exito(new VisitaAgregada(nueva.Id, suConversacion ? sugerencia?.MensajeId : null,
+                sugerencia is null ? null : nueva.Version));
         }
     }
 
@@ -405,6 +459,9 @@ public class CrearVisitaCommandHandler(
         CodigoConversacionCambiada,
         "No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar. " +
         "Si vuelves a ver este aviso, recarga la página.");
+
+    private static readonly Error YaCreadaDesdeLaSugerencia = Error.Crear(
+        CodigoYaCreadaDesdeLaSugerencia, "Ya se creó una visita desde esta solicitud. No se ha creado otra.");
 
     private static Result<Guid> CentroNoEncontrado() =>
         Result.Fallo<Guid>(Error.Crear("Visita.CentroNoEncontrado", "No encontramos este centro."));

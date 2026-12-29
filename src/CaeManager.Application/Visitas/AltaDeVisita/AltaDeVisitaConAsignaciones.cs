@@ -8,7 +8,8 @@ using CaeManager.Domain.Visitas;
 namespace CaeManager.Application.Visitas.AltaDeVisita;
 
 /// <summary>Lo que el <c>agregarVisita</c> de <see cref="IAltaDeVisitaConAsignaciones.EjecutarAsync"/> deja agregado para guardar: la Visita y, si nació de un mensaje, su Id.</summary>
-public readonly record struct VisitaAgregada(Guid VisitaId, Guid? MensajeOrigenId);
+/// <param name="VersionDesdeSugerencia">Solo las Visitas de una misma sugerencia comparten Id entre intentos de distintas personas.</param>
+public readonly record struct VisitaAgregada(Guid VisitaId, Guid? MensajeOrigenId, Guid? VersionDesdeSugerencia);
 
 /// <summary>
 /// La parte de <c>CrearVisitaCommand</c> que asigna y crea Gestiones (decisión de Chris, 2026-11-19): en un solo guardado, la
@@ -64,7 +65,9 @@ public class AltaDeVisitaConAsignaciones(
             // intento anterior ya está en la base, y con ella sus Asignaciones y Gestiones (un solo guardado, una sola
             // transacción). Repetir crearía otra Visita con otro Id: se responde lo que ya se escribió, sin escribir nada.
             // Si no está, ese intento se deshizo entero y este empieza de cero. La consulta va a la base, no a lo rastreado.
-            if (visita.VisitaId != Guid.Empty && await visitas.ObtenerPorIdAsync(visita.VisitaId, ct) is not null)
+            // Con Id propio basta encontrarlo, aunque un cambio posterior de Trabajadores haya renovado la versión.
+            if (visita.VisitaId != Guid.Empty && await visitas.ObtenerPorIdAsync(visita.VisitaId, ct) is { } guardada
+                && (visita.VersionDesdeSugerencia is null || guardada.Version == visita.VersionDesdeSugerencia))
                 return Result.Exito();
 
             // La Asignación de Cartera pudo revocarse mientras se esperaba el candado (issue #2118).

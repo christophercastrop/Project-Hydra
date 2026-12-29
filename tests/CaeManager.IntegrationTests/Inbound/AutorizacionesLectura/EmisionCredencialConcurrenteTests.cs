@@ -9,6 +9,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -203,7 +204,9 @@ public partial class LecturaInboundBajoRuntimeTests
             var asignacion = await escritor.AsignacionesTrabajadorContratoAcceso
                 .Where(a => a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana).Select(a => a.Id).SingleAsync();
             (await RetiradaDelTec(escritor, antesDeConfirmar)
-                    .Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion), CancellationToken.None))
+                    .Handle(
+                        new RetirarTrabajadorContratoAccesoCommand(asignacion, EstadoAsignacionTrabajadorContrato.Confirmada),
+                        CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
             return;
         }

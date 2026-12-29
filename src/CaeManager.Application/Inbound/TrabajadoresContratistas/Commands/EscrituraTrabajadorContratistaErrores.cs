@@ -28,6 +28,11 @@ public static class EscrituraTrabajadorContratistaErrores
         "TrabajadorContratista.LimiteLleno",
         "Uno de los contratos elegidos ya tiene todas sus plazas ocupadas. No se ha guardado nada: quita ese contrato y vuelve a guardar.");
 
+    /// <summary>Con el Centro de baja no entra nadie nuevo. Corregir la ficha de quien ya estaba no lo comprueba.</summary>
+    public static readonly Error CentroDeBaja = Error.Crear(
+        "TrabajadorContratista.CentroDeBaja",
+        "El Centro de uno de los contratos elegidos está de baja y no admite Trabajadores nuevos. No se ha guardado nada: elige otro contrato o restaura antes el Centro.");
+
     public static readonly Error LimiteDeIntentos = Error.Crear(
         "TrabajadorContratista.LimiteDeIntentos",
         "Has hecho demasiados intentos con documentos de identidad. Espera un rato antes de volver a guardar.");

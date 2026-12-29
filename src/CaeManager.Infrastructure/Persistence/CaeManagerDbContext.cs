@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using System.Reflection;
 using CaeManager.Application.ApiKeys;
 using CaeManager.Application.Asignaciones;
@@ -149,6 +150,10 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.AjustesRequisitoContrato => AjustesRequisitoContrato.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RevalidacionesRequisito =>
         Set<CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound>().AsNoTracking();
+    IQueryable<CaeManager.Application.Inbound.Requisitos.ValidacionMaterializadaInbound>
+        CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.ValidacionesMaterializadas(
+            Guid[] contratos, Guid[]? evidencias) =>
+        CaeManager.Application.Inbound.Requisitos.ValidacionMaterializadaInbound.De(VeredictosInbound.AsNoTracking(), contratos, evidencias);
 
     // Catálogo base de Plataforma (B-13): global, sin Tenant ni RLS; el runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo> CatalogoActividades => Set<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo>();
@@ -271,7 +276,7 @@ public partial class CaeManagerDbContext(
     IQueryable<DeteccionTrabajador> ITrabajadoresQueryContext.DeteccionesTrabajador => DeteccionesDeDocumentosOperativos;
     internal IQueryable<DeteccionTrabajador> DeteccionesDeDocumentosOperativos =>
         from deteccion in DeteccionesTrabajador
-        join documento in Documentos.Operativos() on deteccion.DocumentoId equals documento.Id
+        join documento in Documentos.OperativosConEspecificos(incluirlos: true) on deteccion.DocumentoId equals documento.Id
         where documento.EmpresaId == deteccion.EmpresaId
         select deteccion;
     public DbSet<TipoDocumento> TiposDocumento => Set<TipoDocumento>();
@@ -1045,6 +1050,13 @@ public partial class CaeManagerDbContext(
         {
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is ArchivoSubidoNoDisponibleException noDisponible)
+        {
+            // Sin el envoltorio de EF: quien captura DbUpdateException espera un choque en la base, y esto no lo es. El lote no
+            // puede quedar en el contexto del circuito, o el siguiente guardado volvería a intentarlo.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw noDisponible;
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
         {

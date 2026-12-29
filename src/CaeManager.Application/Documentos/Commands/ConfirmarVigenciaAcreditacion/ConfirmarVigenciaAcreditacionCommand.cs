@@ -50,6 +50,9 @@ public class ConfirmarVigenciaAcreditacionCommandHandler(
         if (acreditacion is null)
             return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear("Acreditacion.NoEncontrada", "No encontramos esta acreditación."));
 
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo<ResultadoAnotacionAcreditacionDto>(fuera);
+
         // «Esta plataforma no lo pide» entre que se abrió la pantalla y se anota: no hay vigencia que anotar.
         if (!acreditacion.PuedeConfirmarVigencia)
             return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(

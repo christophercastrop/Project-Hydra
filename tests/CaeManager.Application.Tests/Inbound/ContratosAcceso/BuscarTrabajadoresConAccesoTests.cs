@@ -345,7 +345,7 @@ public class BuscarTrabajadoresConAccesoTests
         var plantilla = PlantillaRequisitos.ParaActividad(actividad);
         plantilla.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(OrigenRequisito.PropioTenant,
             ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
-            AmbitoDocumentoRequisito.GeneralTec));
+            AmbitoDocumentoRequisito.GeneralTec)).AnadidoEl(new DateOnly(2026, 1, 1));
         var suspendido = Contrato(_centro);
         _plantillas.Plantillas.Clear();
         _plantillas.Plantillas.AddRange([PlantillaRequisitos.ParaCentro(_centro), plantilla]);

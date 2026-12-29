@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
@@ -81,6 +82,32 @@ public class ObtenerBitacoraIngresosQueryTests
         cerrada.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
         cerrada.CentroId.Should().Be(_centroA.Id);
         cerrada.EmpresaContratistaId.Should().Be(_contratista.Id);
+    }
+
+    // Decisión del 2026-12-24: la bitácora rotula la salida que la portería registró sin leer un carné. El rótulo es del movimiento
+    // que cierra la fila, no de cualquier salida posterior del mismo Trabajador.
+    [Fact]
+    public async Task Rotula_sin_carne_solo_la_entrada_que_cerro_una_salida_manual()
+    {
+        var conCarne = Entrar(_contratoA, _ana, A(Dia, 8));
+        Salir(conCarne, A(Dia, 12));
+        var sinCarne = Entrar(_contratoA, _ana, A(Dia, 13));
+        SalirSinCarne(sinCarne, A(Dia, 17));
+        // Una entrada que tapa otra entrada, cerrada esta sin carné: la primera sigue sin salida y sin rótulo.
+        var tapada = Entrar(_contratoA, _luis, A(Dia, 9), "Luis Gil");
+        var ultima = Entrar(_contratoA, _luis, A(Dia, 10), "Luis Gil");
+        SalirSinCarne(ultima, A(Dia, 11));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.ToDictionary(i => i.EntradaId, i => (i.SalidaUtc, i.SalidaSinCarne)).Should().BeEquivalentTo(
+            new Dictionary<Guid, (DateTime?, bool)>
+            {
+                [conCarne.Id] = (A(Dia, 12), false),
+                [sinCarne.Id] = (A(Dia, 17), true),
+                [tapada.Id] = (null, false),
+                [ultima.Id] = (A(Dia, 11), true),
+            });
     }
 
     [Fact]
@@ -284,6 +311,63 @@ public class ObtenerBitacoraIngresosQueryTests
         ultima.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entradas[0].Id]);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task La_revocacion_de_cartera_se_aplica_al_abrir_y_al_reintentar_la_lectura(
+        bool soloOpciones, bool entreIntentos)
+    {
+        Entrar(_contratoA, _ana, A(Dia, 10));
+        var cartera = new AlcanceMemoizadoFalso(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]));
+        var handler = new ObtenerBitacoraIngresosQueryHandler(
+            _bitacora, _contratos, _centros, _empresas, cartera,
+            new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
+        var consulta = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia) { SoloOpciones = soloOpciones };
+
+        var antes = await handler.Handle(consulta, CancellationToken.None);
+        if (soloOpciones)
+        {
+            antes.Centros.Should().ContainSingle();
+            antes.EmpresasContratistas.Should().ContainSingle();
+        }
+        else
+            antes.Ingresos.Elementos.Should().ContainSingle();
+
+        if (entreIntentos)
+            _contratos.EntreIntentos = cartera.Revocar;
+        else
+            cartera.Revocar();
+
+        var despues = await handler.Handle(consulta, CancellationToken.None);
+        despues.Ingresos.Elementos.Should().BeEmpty();
+        (despues.Ingresos.TotalElementos, despues.EntradasSinSalida).Should().Be((0, 0));
+        despues.Centros.Should().BeEmpty();
+        despues.EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_pagina_vacia_conserva_los_recuentos_y_las_opciones_respetan_el_filtro()
+    {
+        Entrar(_contratoA, _ana, A(Dia, 10));
+        Entrar(_contratoB, _ana, A(Dia.AddDays(-1), 9));
+        Entrar(_contratoAOtra, _luis, A(Dia, 8), "Luis Gil");
+        var consulta = new ObtenerBitacoraIngresosQuery(
+            Desde: Dia, Hasta: Dia, Trabajador: "Ana", Pagina: 2, TamanoPagina: 1);
+
+        var vacia = await Handler().Handle(consulta, CancellationToken.None);
+        vacia.Ingresos.Elementos.Should().BeEmpty();
+        (vacia.Ingresos.TotalElementos, vacia.EntradasSinSalida).Should().Be((1, 1));
+        _contratos.InstantaneasAbiertas.Should().Be(1);
+
+        var opciones = await Handler().Handle(consulta with { SoloOpciones = true }, CancellationToken.None);
+        opciones.Centros.Should().ContainSingle().Which.Id.Should().Be(_centroA.Id);
+        opciones.EmpresasContratistas.Should().ContainSingle().Which.Id.Should().Be(_contratista.Id);
+        _contratos.InstantaneasAbiertas.Should().Be(2);
+    }
+
     [Fact]
     public async Task El_tamano_de_pagina_se_acota_a_500_y_la_pagina_minima_es_la_primera()
     {
@@ -450,6 +534,11 @@ public class ObtenerBitacoraIngresosQueryTests
         _bitacora.Lista.Add(registro);
         return registro;
     }
+
+    private void SalirSinCarne(RegistroAcceso entrada, DateTime ocurridoEnUtc) => _bitacora.Lista.Add(RegistroAcceso.RegistrarEnPorteria(
+        entrada, TipoRegistroAcceso.Salida, MedioRegistroAcceso.Manual, null,
+        new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
+        VeredictoRegistroAcceso.NoAutorizado, ocurridoEnUtc, Guid.NewGuid(), Guid.NewGuid(), null));
 
     private sealed class BitacoraAccesoQueryContextFalso : IBitacoraAccesoQueryContext
     {

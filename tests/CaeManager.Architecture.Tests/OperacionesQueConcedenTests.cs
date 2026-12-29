@@ -115,7 +115,6 @@ public class OperacionesQueConcedenTests
             "CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.AcabarAjusteRequisitoContratoCommandHandler.Handle",
             "CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.AnularAjusteRequisitoContratoCommandHandler.Handle",
             "CaeManager.Application.Operaciones.ApoyoCartera.Commands.TerminarApoyoCarteraCommandHandler.TerminarAsync",
-            "CaeManager.Application.Retencion.EjecucionPurgaService.EjecutarAsync",
             "CaeManager.Application.Tenants.Commands.DesactivarDelegacionTenant.DesactivarDelegacionTenantCommandHandler.Handle",
             "CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente.EliminarUsuarioPendienteCommandHandler.Handle",
             "CaeManager.Infrastructure.Operaciones.ExpiracionAsignacionesHostedService.CerrarExpiradasAsync",
@@ -146,7 +145,6 @@ public class OperacionesQueConcedenTests
             "CaeManager.Application.Inbound.ContratosAcceso.Riesgos.GestionarRiesgoContratoCommandHandler.Handle",
             "CaeManager.Application.Inbound.InformacionCentro.ConfigurarCuestionarioInduccionCommandHandler.Handle",
             "CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador.DeclararPerfilTrabajadorCommandHandler.Handle",
-            "CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.AutoridadEscrituraTrabajadorContratista.EscribirAsync",
             "CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual.GenerarDocumentoIndividualCommandHandler.Handle",
             "CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion.ProcesarItemLoteGeneracionCommandHandler.Handle",
             "CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento.EditarTipoDocumentoCommandHandler.Handle",
@@ -232,6 +230,9 @@ public class OperacionesQueConcedenTests
         Usos(EsConRecuperacion).Should().Contain(
         [
             "CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler.Handle",
+            "CaeManager.Application.Retencion.EjecucionPurgaService.EjecutarAsync",
+            "CaeManager.Application.Documentos.Acreditacion.HistorialDeAcreditacionBehavior`2.Handle",
+            "CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.AutoridadEscrituraTrabajadorContratista.EscribirAsync",
             "CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommandHandler.Handle",
             "CaeManager.Application.Clientes.Commands.ReasignarEjecutivoCliente.ReasignarEjecutivoClienteCommandHandler.Handle",
             "CaeManager.Application.Clientes.Commands.RestaurarCliente.RestaurarClienteCommandHandler.Handle",

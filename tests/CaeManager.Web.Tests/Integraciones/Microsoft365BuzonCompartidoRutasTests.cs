@@ -461,6 +461,51 @@ public class Microsoft365BuzonCompartidoRutasTests
         resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
     }
 
+    [Fact]
+    public async Task Si_anuncia_adjuntos_espera_a_que_aparezcan_al_releer_el_mensaje()
+    {
+        const string mensaje = """
+            {"from":{"emailAddress":{"address":"origen@ejemplo.test"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+             "conversationId":"hilo","body":{"content":"Hola"},"hasAttachments":true,"attachments":[]}
+            """;
+        var lecturas = 0;
+        var cliente = Cliente(new RespuestaPorPeticionHandler(_ => Json(HttpStatusCode.OK, ++lecturas == 1
+            ? mensaje
+            : mensaje.Replace("[]", """[{"id":"a","name":"informe.pdf"}]""", StringComparison.Ordinal))));
+
+        var primera = await cliente.ObtenerMensajeAsync("token", Compartido, "m", CancellationToken.None);
+        primera.EsFallido.Should().BeTrue();
+        primera.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+
+        var segunda = await cliente.ObtenerMensajeAsync("token", Compartido, "m", CancellationToken.None);
+        segunda.EsExitoso.Should().BeTrue();
+        segunda.Valor.Adjuntos.Should().ContainSingle().Which.AdjuntoExternoId.Should().Be("a");
+    }
+
+    [Fact]
+    public async Task Una_continuacion_de_adjuntos_impide_dar_por_completa_la_primera_pagina()
+    {
+        const string parcial = """
+            {"from":{"emailAddress":{"address":"origen@ejemplo.test"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+             "conversationId":"hilo","body":{"content":"Hola"},"hasAttachments":true,
+             "attachments":[{"id":"a"}],"attachments@odata.nextLink":"https://ejemplo.test/otra-pagina"}
+            """;
+        const string completo = """
+            {"from":{"emailAddress":{"address":"origen@ejemplo.test"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+             "conversationId":"hilo","body":{"content":"Hola"},"hasAttachments":true,
+             "attachments":[{"id":"a"},{"id":"b"}]}
+            """;
+        var lecturas = 0;
+        var cliente = Cliente(new RespuestaPorPeticionHandler(_ => Json(HttpStatusCode.OK, ++lecturas == 1 ? parcial : completo)));
+
+        var primera = await cliente.ObtenerMensajeAsync("token", Compartido, "m", CancellationToken.None);
+        primera.EsFallido.Should().BeTrue();
+        primera.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+        var segunda = await cliente.ObtenerMensajeAsync("token", Compartido, "m", CancellationToken.None);
+        segunda.EsExitoso.Should().BeTrue();
+        segunda.Valor.Adjuntos.Select(a => a.AdjuntoExternoId).Should().Equal("a", "b");
+    }
+
     /// <summary>Un adjunto sin nombre no retiene el correo ni se pierde: los dos llegan, y él con un nombre por defecto.</summary>
     [Theory]
     [InlineData("\"name\":null,")]

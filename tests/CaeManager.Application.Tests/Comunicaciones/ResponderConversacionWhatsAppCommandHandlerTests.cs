@@ -43,12 +43,28 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
     }
 
     [Fact]
+    public async Task Dos_pestanas_con_la_misma_version_solo_envian_una_vez_a_Meta()
+    {
+        var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddMinutes(-5));
+        var respuesta = new ResponderConversacionWhatsAppCommand(conversacion.Id, "Recibido", conversacion.Version);
+
+        (await CrearHandler().Handle(respuesta, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        conversacion.Version.Should().NotBe(respuesta.VersionVista);
+
+        var repetida = await CrearHandler().Handle(respuesta, CancellationToken.None);
+
+        repetida.Error.Codigo.Should().Be("Conversacion.CambioAntesDeEnviar");
+        _whatsApp.EnviosRealizados.Should().ContainSingle();
+        conversacion.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Saliente);
+    }
+
+    [Fact]
     public async Task Envia_y_persiste_el_saliente_con_su_wamid_dentro_de_la_ventana()
     {
         var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _whatsApp.EnviosRealizados.Should().ContainSingle().Which.Telefono.Should().Be(Telefono);
@@ -67,7 +83,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         _whatsApp.SinWamid = true;
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var saliente = conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente);
@@ -82,7 +98,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-25));
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Llego tarde"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Llego tarde", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ConversacionWhatsApp.FueraDeVentana");
@@ -97,7 +113,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         _whatsApp.FallarEnvios = true;
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Hola"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         conversacion.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
@@ -111,7 +127,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         _conversaciones.Agregar(conversacion);
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Hola"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ConversacionWhatsApp.CanalIncorrecto");
@@ -124,7 +140,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         _conexiones.Conexiones.Single().Deshabilitar();
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Hola"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ConversacionWhatsApp.LineaNoDisponible");
@@ -143,7 +159,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
 
         var resultado = await CrearHandler(new UnitOfWorkQueFallaFalso(), registro).Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora"), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("el mensaje ya salió de verdad por WhatsApp — un fallo aquí llevaría a reenviarlo duplicado");
         _whatsApp.EnviosRealizados.Should().ContainSingle();

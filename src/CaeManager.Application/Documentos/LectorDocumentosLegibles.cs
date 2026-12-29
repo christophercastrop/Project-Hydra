@@ -27,7 +27,8 @@ internal sealed class LectorDocumentosLegibles(
     {
         var idsDeTitulares = trabajadorIds.Count == 0 && empresaIds.Count == 0
             ? []
-            : await documentosContext.Documentos.Operativos()
+            // La puerta de lectura de abajo quita los específicos a quien no los ve.
+            : await documentosContext.Documentos.OperativosConEspecificos(incluirlos: true)
                 .Where(d => (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value))
                     || (d.EmpresaId != null && empresaIds.Contains(d.EmpresaId.Value)))
                 .Select(d => d.Id)

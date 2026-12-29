@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
@@ -8,6 +9,13 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary>Un contrato sin evidencias ni veredictos.</summary>
+internal sealed class SinDecisionesInboundFalso : IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext
+{
+    public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(Array.Empty<EvidenciaInbound>().AsQueryable());
+    public IQueryable<VeredictoInbound> VeredictosInbound => new TestAsyncQueryable<VeredictoInbound>(Array.Empty<VeredictoInbound>().AsQueryable());
+}
 
 public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
 {
@@ -192,6 +200,8 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
             _profundidadInstantanea--;
         }
     }
+
+    public bool DentroDeInstantanea => _profundidadInstantanea > 0;
 
     /// <summary>
     /// Anota una lectura de este contexto o de otro que comparte el mismo <c>DbContext</c> (el doble de evidencias de los

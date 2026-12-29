@@ -57,8 +57,11 @@
   <data name="ErrorSinAccesoCompartido" xml:space="preserve">
     <value>TALVEG no pot obrir aquesta bústia compartida. Comprova l&apos;adreça i demana a l&apos;administrador d&apos;Exchange de la teva organització que inclogui la bústia a l&apos;àmbit autoritzat per a TALVEG.</value>
   </data>
-  <data name="ErrorBuzonYaConectado" xml:space="preserve">
-    <value>Aquesta bústia ja està connectada, en aquesta organització o en una altra. Si ha de ser aquí, desconnecta-la primer on sigui.</value>
+  <data name="ErrorSuscripcion" xml:space="preserve">
+    <value>No hem pogut activar les notificacions de la bústia. Espera uns segons i torna-ho a provar.</value>
+  </data>
+  <data name="ErrorBuzonONombreOcupado" xml:space="preserve">
+    <value>Aquesta bústia ja està connectada o hi ha una connexió amb aquest nom. Revisa les connexions actives i deshabilitades. Per tornar a connectar la bústia, tria el mateix compte i el mateix propietari. Si el nom continua ocupat, contacta amb el suport de TALVEG.</value>
   </data>
   <data name="ErrorAltaCompartidaEnPausa" xml:space="preserve">
     <value>Alta de bústies compartides en pausa temporal mentre es completa la verificació; torna-ho a provar d'aquí a unes hores.</value>

@@ -11,6 +11,13 @@ public interface ICurrentUserService
     Task<Guid?> ObtenerUsuarioActualIdAsync();
 
     /// <summary>
+    /// SHA-256 del sello de seguridad que trae la sesión (el claim, no el de la cuenta hoy: una sesión revocada vive hasta
+    /// la siguiente revalidación), o <c>null</c> si no lo trae. Por defecto <c>null</c>: lo que se decida así no lo aplica
+    /// el servidor solo.
+    /// </summary>
+    Task<string?> ObtenerHuellaSelloDeLaSesionAsync() => Task.FromResult<string?>(null);
+
+    /// <summary>
     /// Rol <b>efectivo</b> del usuario en el Tenant que se está operando ahora
     /// (el sistema asigna exactamente uno por usuario y contexto). Es el único
     /// rol que vale para autorizar escritura, middleware y la UI

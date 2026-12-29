@@ -1,7 +1,7 @@
 @*
     Ventana del primer acceso de la Empresa contratista: ofrece la autorización única de lectura, con la casilla sin marcar y
     opcional. La monta el marco una vez por circuito (ComponenteDeEntrada, registrado en InboundServicios). No bloquea: se puede
-    autorizar, continuar sin autorizar o cerrarla. Cerrarla o recargar no responde nada, y vuelve a ofrecerse en la siguiente entrada.
+    autorizar, continuar sin autorizar o cerrarla. Cerrarla no responde nada. Hasta el siguiente inicio de sesión la sustituye el enlace en la cabecera.
 
     A quién se le enseña lo decide ObtenerPrimerAccesoTecQuery; aquí no hay ninguna comprobación de autoridad, y cada Command
     la repite al guardar. Sale después de las dos ventanas obligatorias (términos personales y documentos contractuales), aunque
@@ -17,6 +17,8 @@
     ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
     concede nada; si falla el guardado, la ventana lo dice y sigue abierta.
 *@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Sections
 @using CaeManager.Application.Common
 @using CaeManager.Application.Inbound.ConsentimientoLectura
 @using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.ContinuarSinAutorizarLectura
@@ -41,9 +43,20 @@
 @inject AvisoAutorizacionUnica Aviso
 @inject ILogger<PrimerAccesoTecGate> Registro
 
-@if (_pendiente is { } pendiente && PuedeVerse)
+@if (_mostrarAviso && PuedeVerse)
 {
-    <AutorizacionUnicaDialogo Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
+    <SectionContent SectionName="aviso-entrada">
+        <div data-aviso-sistema data-tono="info" role="status">
+            @Textos["AuAplazada"]
+            <a href="/inbound/quien-lee">@Textos["QlTitulo"]</a>
+        </div>
+    </SectionContent>
+}
+else if (_pendiente is { } pendiente && PuedeVerse)
+{
+    var claves = new ClavesDeHermanos();
+    <AutorizacionUnicaDialogo @key="claves.De((_contexto, pendiente.VersionTexto))"
+                              Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
                               MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
                               OnAutorizar="AutorizarAsync" OnContinuarSinAutorizar="ContinuarAsync" />
 }
@@ -51,8 +64,14 @@
 @code {
     private PrimerAccesoTecDto? _pendiente;
     private string? _error;
-    // Cerrada sin responder: no se vuelve a abrir en cada navegación de este circuito.
-    private bool _cerrada;
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+    private AvisoAutorizacionUnica.Oferta? _oferta;
+    private bool _mostrarAviso;
+    // Si la cuenta no lleva identificador de sesión no se comparte el aplazamiento entre circuitos.
+    private (Guid? Tenant, string Version)? _aplazadaEnCircuito;
+    private Guid? _tenantOferta;
+    private Task<AuthenticationState>? _estadoObservado;
+    private int _contexto;
     private bool _desechado;
     // Sube con cada consulta: una anterior que tarda no pisa lo que ya leyó la siguiente.
     private int _generacion;
@@ -74,6 +93,7 @@
 
     protected override void OnInitialized()
     {
+        _estadoObservado = EstadoAutenticacion;
         Navegacion.LocationChanged += AlNavegar;
         _avisoRetirada = Servicios.GetService<ITenantActual>() as IAvisoSeleccionRetirada;
         if (_avisoRetirada is not null)
@@ -81,6 +101,16 @@
         _habiaObligatoria = Obligatorias.HayObligatoria;
         Obligatorias.Cambio += AlCambiarLasVentanas;
         Obligatorias.Marcar(this, abierta: true, obligatoria: false);
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        // Una reconexión puede cambiar la cuenta sin navegar. Ni la casilla ni la consulta
+        // anterior pertenecen a la nueva identidad, aunque la Empresa sea la misma.
+        if (ReferenceEquals(_estadoObservado, EstadoAutenticacion))
+            return Task.CompletedTask;
+        _estadoObservado = EstadoAutenticacion;
+        return CambiarContextoAsync();
     }
 
     // En el circuito y no al prerenderizar: la ventana no bloquea nada, así que no retrasa la primera pintura de la página.
@@ -110,18 +140,43 @@
         });
     }
 
-    private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
+    private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(CambiarContextoAsync);
+
+    private Task CambiarContextoAsync()
     {
-        // Lo que hubiera en pantalla era de otro Tenant.
+        if (_desechado)
+            return Task.CompletedTask;
+        ++_generacion;
+        ++_contexto;
         _pendiente = null;
         _error = null;
-        _cerrada = false;
+        _aplazadaEnCircuito = null;
+        _tenantOferta = null;
+        _mostrarAviso = false;
+        _oferta = null;
+        _porSaber = true;
+        StateHasChanged();
         return ConsultarAsync();
-    });
+    }
+
+    private async Task<(AuthenticationState? Estado, Guid? Propietario)?> LeerContextoAsync()
+    {
+        try
+        {
+            var estado = EstadoAutenticacion is { } tarea ? await tarea : null;
+            return (estado, Servicios.GetService<ITenantActual>()?.TenantId);
+        }
+        catch (Exception ex)
+        {
+            Registro.LogWarning("No se pudo identificar la sesión para recordar el aplazamiento de la ventana. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
+            return null;
+        }
+    }
 
     private async Task ConsultarAsync()
     {
-        if (_cerrada || _enviando || _desechado)
+        if (_enviando || _desechado)
             return;
 
         _porSaber = true;
@@ -134,22 +189,35 @@
         // Tampoco donde ya se autoriza: lo que hubiera por ofrecer puede quedar respondido en la propia página.
         if (DondeYaSeAutoriza)
         {
+            _mostrarAviso = false;
             _pendiente = null;
             _error = null;
             StateHasChanged();
             return;
         }
 
+        var contexto = await LeerContextoAsync();
+        if (generacion != _generacion || _desechado)
+            return;
+        var propietario = contexto?.Propietario;
+        if ((_pendiente is not null || _mostrarAviso) && _tenantOferta != propietario)
+        {
+            await CambiarContextoAsync();
+            return;
+        }
         PrimerAccesoTecDto? pendiente = null;
         try
         {
-            pendiente = await Mediator.Send(new ObtenerPrimerAccesoTecQuery());
+            if (contexto is not null)
+                pendiente = await Mediator.Send(new ObtenerPrimerAccesoTecQuery());
         }
         catch (Exception ex)
         {
             Registro.LogWarning(ex, "No se pudo comprobar si hay que ofrecer la autorización única en el primer acceso.");
         }
 
+        if (generacion != _generacion || _desechado)
+            return;
         // Las dos obligatorias van antes; su consulta solo se hace a quien tendría algo que ver aquí o si quedaron sin resolver.
         var queda = pendiente is not null || _quedaLoObligatorio;
         if (queda)
@@ -164,10 +232,25 @@
             }
         }
 
-        if (generacion != _generacion || _cerrada || _desechado)
+        // Se comprueba siempre la oferta y el turno. Una marca de presentación nunca da acceso.
+        var actual = !queda && pendiente is not null ? await LeerContextoAsync() : contexto;
+        if (generacion != _generacion || _desechado)
             return;
+        if (actual is null)
+            pendiente = null;
+        else if (propietario != actual.Value.Propietario)
+        {
+            await CambiarContextoAsync();
+            return;
+        }
         _porSaber = _quedaLoObligatorio = queda;
-        _pendiente = queda ? null : pendiente;
+        _tenantOferta = propietario;
+        var oferta = !queda && pendiente is not null
+            ? Aviso.Identificar(contexto?.Estado?.User, propietario, pendiente.VersionTexto) : null;
+        _oferta = oferta;
+        _mostrarAviso = !queda && pendiente is not null
+            && (oferta is null ? _aplazadaEnCircuito == (propietario, pendiente.VersionTexto) : Aviso.EstaAplazada(oferta));
+        _pendiente = queda || _mostrarAviso ? null : pendiente;
         if (_pendiente is null)
             _error = null;
         StateHasChanged();
@@ -176,10 +259,15 @@
     private void AlCambiarVisibilidad(bool visible)
     {
         // Con una respuesta en curso no se cierra: el servidor puede guardarla igualmente y hay que decir en qué quedó.
-        if (visible || _enviando)
+        if (visible || _enviando || _pendiente is not { } pendiente)
             return;
-        _cerrada = true;
-        _porSaber = false;
+        // Aplazar no invalida una relectura en curso. Puede retirar la oferta o detectar
+        // una ventana obligatoria. Si devuelve la misma oferta ya encontrará la marca.
+        if (_oferta is { } oferta)
+            Aviso.Aplazar(oferta);
+        else
+            _aplazadaEnCircuito = (_tenantOferta, pendiente.VersionTexto);
+        _mostrarAviso = true;
         _pendiente = null;
         _error = null;
     }

@@ -145,6 +145,9 @@ public enum ImpedimentoSubidaTec
 
     /// <summary>El Centro pide un documento hecho para él.</summary>
     DocumentoDelCentro,
+
+    /// <summary>El Centro está de baja: no se le entrega nada más, y lo entregado queda para consulta.</summary>
+    CentroEliminado,
 }
 
 /// <summary>

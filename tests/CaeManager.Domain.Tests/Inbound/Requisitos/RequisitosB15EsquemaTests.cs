@@ -251,7 +251,9 @@ public class RequisitosB15EsquemaTests
         var tipo = Tipo();
         var requisito = PlantillaRequisitos.ParaCentro(Guid.NewGuid()).AnadirRequisito(
             tipo, new RequisitoBase("base-n1", "Base", "Fundamento", NivelExigencia.N1),
-            Basicos with { Origen = OrigenRequisito.LegalN1, ModoVigencia = modo, VigenciaMeses = meses, ToleranciaDias = tolerancia, BloqueaAcceso = bloquea });
+            Basicos with { Origen = OrigenRequisito.LegalN1, ModoVigencia = modo, VigenciaMeses = meses, ToleranciaDias = tolerancia, BloqueaAcceso = true });
+        if (!bloquea) // Simula un N1 anterior a la guarda de adopción.
+            typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.BloqueaAcceso))!.SetValue(requisito, false);
         return (requisito, tipo);
     }
 
@@ -308,6 +310,17 @@ public class RequisitosB15EsquemaTests
             .BloqueaAcceso.Should().BeTrue("pasar a bloquear endurece");
         FluentActions.Invoking(() => Modificacion(SoloBloqueo, N1(ModoVigenciaRequisito.LaPoneElDocumento)))
             .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Un_ajuste_no_escribe_falso_ni_sobre_un_N1_antiguo_en_aviso()
+    {
+        var fila = N1(ModoVigenciaRequisito.LaPoneElDocumento, bloquea: false);
+        FluentActions.Invoking(() => Modificacion(SoloBloqueo, fila)).Should().Throw<InvalidOperationException>();
+        var ajuste = Modificacion(new ValoresModificadosRequisito(null, null, null, true), fila, desde: Manana);
+        FluentActions.Invoking(() => ajuste.EditarModificacion(fila.Requisito, fila.Tipo, SoloBloqueo, "Motivo", Manana, null, Hoy))
+            .Should().Throw<InvalidOperationException>();
+        ajuste.BloqueaAcceso.Should().BeTrue();
     }
 
     [Fact]

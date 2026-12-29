@@ -94,7 +94,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     // El motivo literal de un rechazo puede describir datos de salud (un certificado de aptitud), como el de la evidencia
     // que materializa: no llega en claro al historial de auditoría.
     IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(MotivoRechazo)];
+        [nameof(MotivoRechazo), nameof(SelloAutorSha256)];
 
     /// <summary>Plazo para deshacer un veredicto (R-2). La base lo repite en <c>CK_VeredictosInbound_Ventana</c>.</summary>
     public static readonly TimeSpan VentanaDeshacer = TimeSpan.FromSeconds(10);
@@ -136,6 +136,28 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     public Guid RegistradoPorUsuarioId { get; private set; }
     public DateTime RegistradoEnUtc { get; private set; }
 
+    /// <summary>
+    /// SHA-256 del sello de seguridad que traía la sesión de quien decidió; nunca el sello, que firma
+    /// enlaces y cookies. No cambia después del alta. Nulo si la sesión no lo traía o la decisión es anterior a la columna:
+    /// el servidor no la aplica solo y queda para una persona.
+    /// </summary>
+    public string? SelloAutorSha256 { get; private set; }
+
+    /// <summary>
+    /// La primera vez que, pasada la ventana, el Documento original faltó en un listado bien leído con la autorización
+    /// vigente. Nulo si no ha faltado o si después volvió a listarse. Una lectura que falla no lo cambia.
+    /// </summary>
+    public DateTime? OriginalFaltaDesdeUtc { get; private set; }
+
+    /// <summary>
+    /// <see cref="OriginalFaltaDesdeUtc"/> cuando la ausencia está confirmada. Mientras no lo está, la columna guarda una fecha
+    /// de <see cref="AplazamientoSinConfirmar"/> en adelante, que no cuenta para ningún plazo.
+    /// </summary>
+    public DateTime? AusenciaConfirmadaDesdeUtc => OriginalFaltaDesdeUtc < InicioDeLoSinConfirmar ? OriginalFaltaDesdeUtc : null;
+
+    private const int AplazamientoSinConfirmar = 1000;
+    private static readonly DateTime InicioDeLoSinConfirmar = new(2500, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
     /// <summary>Fin de la ventana de Deshacer: <see cref="RegistradoEnUtc"/> más <see cref="VentanaDeshacer"/>.</summary>
     public DateTime EfectivoDesdeUtc { get; private set; }
 
@@ -158,13 +180,14 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
         DateOnly FechaEmision, DateOnly? FechaVencimiento);
 
     public static VeredictoInbound Validar(Objeto objeto, ViaVeredictoInbound via, Guid usuarioId, DateTime ahoraUtc,
-        string? criterioOficial = null) =>
-        Nuevo(objeto, TipoVeredictoInbound.Validado, via, causa: null, motivo: null, usuarioId, ahoraUtc, criterioOficial);
+        string? criterioOficial = null, string? selloAutorSha256 = null) =>
+        Nuevo(objeto, TipoVeredictoInbound.Validado, via, causa: null, motivo: null, usuarioId, ahoraUtc, criterioOficial,
+            selloAutorSha256);
 
     /// <summary>Rechazo con causa tipificada y motivo literal, los dos obligatorios, como <see cref="EvidenciaInbound.Rechazar(CausaRechazoEvidenciaInbound, string, Guid, DateTime)"/>.</summary>
     public static VeredictoInbound Rechazar(
         Objeto objeto, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound causa, string motivo, Guid usuarioId, DateTime ahoraUtc,
-        string? criterioOficial = null)
+        string? criterioOficial = null, string? selloAutorSha256 = null)
     {
         if (!Enum.IsDefined(causa) || (causa == CausaRechazoEvidenciaInbound.Incompleto && via != ViaVeredictoInbound.Manual))
             throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
@@ -172,12 +195,13 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             throw new ArgumentException("El motivo del rechazo es obligatorio.", nameof(motivo));
         if (motivo.Trim().Length > LongitudMaximaMotivoRechazo)
             throw new ArgumentException($"El motivo no puede superar {LongitudMaximaMotivoRechazo} caracteres.", nameof(motivo));
-        return Nuevo(objeto, TipoVeredictoInbound.Rechazado, via, causa, motivo.Trim(), usuarioId, ahoraUtc, criterioOficial);
+        return Nuevo(objeto, TipoVeredictoInbound.Rechazado, via, causa, motivo.Trim(), usuarioId, ahoraUtc, criterioOficial,
+            selloAutorSha256);
     }
 
     private static VeredictoInbound Nuevo(
         Objeto objeto, TipoVeredictoInbound tipo, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound? causa, string? motivo,
-        Guid usuarioId, DateTime ahoraUtc, string? criterioOficial)
+        Guid usuarioId, DateTime ahoraUtc, string? criterioOficial, string? selloAutorSha256)
     {
         ArgumentNullException.ThrowIfNull(objeto);
         ExigirId(objeto.ContratoAccesoId, "el contrato de acceso");
@@ -191,6 +215,8 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             throw new ArgumentException("La huella del original debe ser un SHA-256 en hexadecimal minúsculo.", nameof(objeto));
         if (objeto.FechaVencimiento is { } vencimiento && vencimiento < objeto.FechaEmision)
             throw new ArgumentException("El vencimiento no puede ser anterior a la emisión.", nameof(objeto));
+        if (selloAutorSha256 is not null && !EvidenciaInbound.EsHuellaSha256(selloAutorSha256))
+            throw new ArgumentException("El sello de quien decide va como SHA-256 en hexadecimal minúsculo.", nameof(selloAutorSha256));
         ExigirUtc(ahoraUtc);
 
         return new VeredictoInbound
@@ -209,6 +235,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             CriterioOficial = criterioOficial,
             RegistradoPorUsuarioId = usuarioId,
             RegistradoEnUtc = ahoraUtc,
+            SelloAutorSha256 = selloAutorSha256,
             EfectivoDesdeUtc = ahoraUtc + VentanaDeshacer,
             Estado = EstadoVeredictoInbound.EnVentana,
         };
@@ -263,6 +290,40 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
 
         Estado = EstadoVeredictoInbound.Descartado;
         DescartadoEnUtc = ahoraUtc;
+    }
+
+    /// <summary>
+    /// Primer paso: deja escrito que se va a confirmar una ausencia. El valor es distinto en cada intento, así que solo lo
+    /// confirma quien lo escribió, y quien vea el original entretanto lo borra como cualquier otra marca.
+    /// </summary>
+    public void ProponerOriginalAusente(DateTime ahoraUtc)
+    {
+        ExigirAusenciaAnotable(ahoraUtc);
+        if (AusenciaConfirmadaDesdeUtc is null)
+            OriginalFaltaDesdeUtc = ahoraUtc.AddYears(AplazamientoSinConfirmar);
+    }
+
+    /// <summary>Anota la ausencia confirmada, si todavía no había una.</summary>
+    public void AnotarOriginalAusente(DateTime ahoraUtc)
+    {
+        ExigirAusenciaAnotable(ahoraUtc);
+        if (AusenciaConfirmadaDesdeUtc is null)
+            OriginalFaltaDesdeUtc = ahoraUtc;
+    }
+
+    private void ExigirAusenciaAnotable(DateTime ahoraUtc)
+    {
+        ExigirUtc(ahoraUtc);
+        if (Estado != EstadoVeredictoInbound.EnVentana || !PasadaLaVentana(ahoraUtc))
+            throw new InvalidOperationException("Solo se anota la ausencia del original de un veredicto en ventana y vencido.");
+    }
+
+    /// <summary>El original volvió a listarse: la cuenta de <see cref="OriginalFaltaDesdeUtc"/> empieza de cero.</summary>
+    public void AnotarOriginalPresente()
+    {
+        if (Estado != EstadoVeredictoInbound.EnVentana)
+            throw new InvalidOperationException("Solo cambia un veredicto en su ventana.");
+        OriginalFaltaDesdeUtc = null;
     }
 
     /// <summary><see cref="Descartar"/> por decisión de una persona: la acción de su fila de auditoría dice la causa.</summary>

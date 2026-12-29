@@ -883,6 +883,9 @@
   <data name="AsigCerrado" xml:space="preserve">
     <value>El contracte està tancat. Ja no es poden decidir assignacions.</value>
   </data>
+  <data name="AsigCentroBaja" xml:space="preserve">
+    <value>El Centre d’aquest contracte està de baixa: no es poden confirmar Treballadors, però sí rebutjar-los. Per confirmar-los, restaura abans el Centre.</value>
+  </data>
   <data name="AsigNoEncontrada" xml:space="preserve">
     <value>No trobem aquesta assignació entre les dels teus contractes d’accés.</value>
   </data>
@@ -1195,6 +1198,12 @@
   <data name="CredNuevaSerie" xml:space="preserve">
     <value>Nova, sèrie {0}</value>
   </data>
+  <data name="CredEmitirNoAptoTitulo" xml:space="preserve">
+    <value>{0} no està apte avui en aquest Centre segons els contractes que pots veure.</value>
+  </data>
+  <data name="CredEmitirNoAptoTexto" xml:space="preserve">
+    <value>Pots emetre la credencial. A porteria es comprova si pot entrar en aquell moment.</value>
+  </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
     <value>El carnet inclou el nom de la persona, el de la teva empresa, els Centres amb la data fins a la qual val a cadascun i el codi QR. També mostra l'empresa i el lloc de treball de la persona quan consten. Mai el seu document d'identitat ni dades mèdiques.</value>
   </data>
@@ -1314,6 +1323,12 @@
   </data>
   <data name="InvSinContacto" xml:space="preserve">
     <value>No es pot enviar la invitació perquè el contracte d’accés es va crear sense un correu de contacte vàlid.</value>
+  </data>
+  <data name="InvEmpresaFuera" xml:space="preserve">
+    <value>No es pot enviar la invitació perquè l’Empresa contractista d’aquest contacte ja no és al contracte d’accés.</value>
+  </data>
+  <data name="InvSinIdentificacion" xml:space="preserve">
+    <value>No es pot enviar la invitació perquè l’Empresa contractista no té una identificació fiscal vàlida o no la pots veure.</value>
   </data>
   <data name="InvActualizarEstado" xml:space="preserve">
     <value>Actualitza la fitxa per consultar l’estat de la invitació.</value>

@@ -186,7 +186,8 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
         libro.SaveAs(flujo);
         flujo.Position = 0;
         await using var contexto = CrearContexto();
-        return await new ClosedXmlPlantillaCombinadaService(contexto, contexto, contexto).AnalizarAsync(flujo, null);
+        return await new ClosedXmlPlantillaCombinadaService(contexto, contexto, contexto, Limite(contexto))
+            .AnalizarAsync(flujo, null);
     }
 
     /// <summary>Un Centro toma el nombre que a la vez estrena otro, dado de alta a mano o en una carga masiva: lo tiene uno solo.</summary>

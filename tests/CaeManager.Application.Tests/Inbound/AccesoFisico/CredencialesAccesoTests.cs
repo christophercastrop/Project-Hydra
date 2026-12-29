@@ -508,6 +508,29 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task Con_el_Centro_de_baja_revoca_por_fin_solo_quien_ya_lo_veia()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version)
+        {
+            ContratoFinalizadoId = _contrato.Id
+        };
+        (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "el Centro está vigente y no lo ve");
+        _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        (await Revocar(Alcance(Guid.NewGuid())).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "es de otro Cliente empresarial");
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+            (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+
+        (await Revocar(Alcance(_cliente)).Handle(orden, default)).EsExitoso.Should().BeTrue();
+
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    [Fact]
     public async Task El_fin_sin_identificador_exige_un_contrato_finalizado_visible_y_comprueba_los_demas_bajo_bloqueo()
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));

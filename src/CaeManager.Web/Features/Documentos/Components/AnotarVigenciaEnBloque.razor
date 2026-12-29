@@ -66,6 +66,7 @@
 
     /// <summary>
     /// Abre el modal para estas acreditaciones (las «Sin vigencia» seleccionadas del grupo, o la de la fila del menú «Acreditación ▾»).
+    /// Cada una va con la versión que se veía en la lista.
     /// <paramref name="plataformaNombre"/> es la Plataforma CAE de todas ellas: con una sola acreditación da nombre a la ayuda.
     /// Cada una va con la versión que se vio: si cambia con el diálogo abierto, no se anota.
     /// Con <paramref name="soloSinConfirmar"/> (la anotación del grupo) no se cambia la vigencia que otra persona confirme
@@ -118,7 +119,9 @@
             {
                 var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, version, _soloSinConfirmar));
                 if (uno.EsFallido)
+                {
                     primerFallo ??= uno.Error;
+                }
                 else
                 {
                     anotadas++;
@@ -130,7 +133,7 @@
             {
                 _errorServidor = primerFallo?.Mensaje;
                 // Lo que hay detrás ya no es lo que se vio. El diálogo conserva sus versiones: hay que cerrarlo y volver a mirar.
-                if (primerFallo?.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                if (primerFallo?.Codigo == ConcurrenciaOptimista.CodigoConflicto || primerFallo?.Codigo == CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo)
                     await OnAnotado.InvokeAsync();
                 return;
             }
@@ -173,8 +176,8 @@
                     : Textos["PlatDeshacerParcial", restaurados, recibos.Count, string.Join(" ", errores)].Value,
                 errores.Count == 0 ? TonoToast.Exito : TonoToast.Advertencia);
 
-            if (restaurados > 0)
-                await OnAnotado.InvokeAsync();
+            // También si no se restauró nada: el rechazo dice que la lista ha quedado atrás.
+            await OnAnotado.InvokeAsync();
         }
         finally
         {

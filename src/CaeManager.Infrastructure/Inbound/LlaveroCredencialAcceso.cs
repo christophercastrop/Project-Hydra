@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Infrastructure.FileStorage;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
 
@@ -46,6 +47,11 @@ public sealed class LlaveroCredencialAcceso
     private List<ClaveLlavero>? _claves;
     private (bool Existe, DateTime Escritura, long Longitud) _sello;
     private (bool Existe, DateTime Escritura, long Longitud) _selloAvisado;
+    private (bool Existe, DateTime Escritura, long Longitud)? _selloAsegurado;
+    private bool _avisadoSinVolcado;
+
+    /// <summary>Cómo se vuelca la carpeta del llavero. Solo las pruebas lo cambian.</summary>
+    internal Func<string, bool> VolcarCarpeta { get; init; } = SincronizacionDeCarpeta.Volcar;
 
     /// <param name="reloj">
     /// Fecha de creación de cada clave (<c>CreadaUtc</c>) y plazo de espera del cerrojo; la espera usa la marca monótona
@@ -175,7 +181,10 @@ public sealed class LlaveroCredencialAcceso
             // Aunque el fichero actual sea ilegible: la emergencia lo sustituye entero.
             using var candado = TomarCandado();
             if (kidNuevo is not null && YaRotadaDeEmergencia(kidNuevo))
+            {
+                AsegurarNombre();
                 return;
+            }
             Guardar([NuevaClave(kidNuevo)]);
         }
     }
@@ -223,17 +232,15 @@ public sealed class LlaveroCredencialAcceso
             MaxFechaFirmada: null);
     }
 
-    /// <summary>Cerrojo entre procesos, relectura del disco, mutación sobre una copia y escritura; la caché solo se actualiza si se guardó.</summary>
+    /// <summary>Cerrojo entre procesos, relectura del disco, mutación sobre una copia y escritura; la caché solo se actualiza si se publicó.</summary>
     private void Mutar(Func<List<ClaveLlavero>, bool> cambio)
     {
         using var candado = TomarCandado();
         var copia = new List<ClaveLlavero>(LeerDeDisco());
-        if (cambio(copia))
-        {
-            if (!CambioReal(copia))
-                return;
+        if (cambio(copia) && CambioReal(copia))
             Guardar(copia);
-        }
+        else
+            AsegurarNombre();
     }
 
     private bool CambioReal(List<ClaveLlavero> copia) =>
@@ -345,5 +352,35 @@ public sealed class LlaveroCredencialAcceso
         _claves = claves;
         var info = new FileInfo(_ruta);
         _sello = (true, info.LastWriteTimeUtc, info.Length);
+        _selloAsegurado = null;
+        AsegurarNombre();
+    }
+
+    /// <summary>
+    /// Vuelca a disco el nombre del fichero: el cambio de nombre publica el llavero, pero una caída del servidor podría devolver el
+    /// anterior. Con el cerrojo de fichero tomado y una vez por versión del fichero, la haya escrito quien la haya escrito: así, quien
+    /// firma o repite una rotación sobre lo que otro no llegó a asegurar lo asegura antes de darlo por bueno.
+    /// </summary>
+    private void AsegurarNombre()
+    {
+        if (_selloAsegurado == _sello)
+            return;
+
+        bool volcada;
+        try
+        {
+            volcada = VolcarCarpeta(Path.GetDirectoryName(Path.GetFullPath(_ruta))!);
+        }
+        catch (IOException ex)
+        {
+            throw new LlaveroSinAsegurarException(ex);
+        }
+
+        _selloAsegurado = _sello;
+        if (volcada || _avisadoSinVolcado || !OperatingSystem.IsLinux())
+            return;
+        _avisadoSinVolcado = true;
+        _registrador?.LogWarning(
+            "El sistema de archivos del llavero de credenciales de acceso no permite volcar carpetas a disco: una caída del servidor podría devolver la versión anterior del llavero.");
     }
 }

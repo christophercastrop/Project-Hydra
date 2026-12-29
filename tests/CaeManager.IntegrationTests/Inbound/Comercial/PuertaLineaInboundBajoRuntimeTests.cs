@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Empresas.Commands.EliminarEmpresa;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
@@ -33,6 +34,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,6 +107,18 @@ public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
         (await ContarFilasAsync(_tce.Id)).Should().Be((1, 1),
             "control del instrumento: con la puerta abierta, la escritura del handler llega a la base bajo RLS");
+    }
+
+    [Fact]
+    public async Task La_linea_Inbound_vigente_y_el_rol_de_sesion_sin_cuenta_en_el_Tenant_propietario_no_bastan()
+    {
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
+
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id],
+            new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
+
+        resultado.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+        (await ContarFilasAsync()).Should().Be((0, 0));
     }
 
     [Fact]
@@ -554,9 +568,31 @@ public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         copiados.Should().OnlyContain(r => !r.Validado && !r.Descartado && r.DescripcionOtro == null);
     }
 
-    private Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles) =>
-        EnviarComoAdministradorAsync(tenantId, beneficiariosVisibles,
+    private async Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles)
+    {
+        // El cambio de interruptor vuelve a comprobar la cuenta y su rol en el Tenant propietario.
+        // La línea Inbound es la única diferencia de autorización entre los cuatro casos de la puerta.
+        await using var contexto = ContextoDeSiembra(tenantId);
+        var rol = await contexto.Roles.SingleAsync(r => r.Name == Roles.Administrador);
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = _administrador,
+            TenantId = tenantId,
+            UserName = $"{_administrador:N}@caemanager.local",
+            NormalizedUserName = $"{_administrador:N}@CAEMANAGER.LOCAL",
+            Email = $"{_administrador:N}@caemanager.local",
+            NormalizedEmail = $"{_administrador:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Administrador del Tenant TCE",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _administrador, RoleId = rol.Id });
+        await contexto.SaveChangesAsync();
+
+        return await EnviarComoAdministradorAsync(tenantId, beneficiariosVisibles,
             new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
+    }
 
     private async Task<TRespuesta> EnviarComoAdministradorAsync<TRespuesta>(
         Guid tenantId, Guid[] beneficiariosVisibles, IRequest<TRespuesta> comando, Action<CaeManagerDbContext>? alGuardar = null,

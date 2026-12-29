@@ -57,6 +57,7 @@ public partial class DocumentosPorValidar : IDisposable
     private string _empresa = string.Empty;
     private string _centro = string.Empty;
     private string _lectura = string.Empty;
+    private bool _mostrarMasFiltros;
     private string _tramo = string.Empty;
     private AgrupacionCola _agrupar = AgrupacionCola.Requerimiento;
 
@@ -95,6 +96,7 @@ public partial class DocumentosPorValidar : IDisposable
         && LogicaValidacionInbound.Paginar(cola, new(1, 1, new FiltrosCola(Persona: _persona.Filtro)), cola.Ahora).Ids.Count == 0;
 
     private bool HayFiltrosActivos => Filtros.Hay;
+    private string TextoMasFiltros => _mostrarMasFiltros ? TextosValidacion["OcultarMasFiltros"] : TextosValidacion["MostrarMasFiltros"];
 
     private IReadOnlyList<DocumentoPorValidar> Visibles => _cola?.Documentos ?? [];
     private int Total => _cola?.Ids.Count ?? 0;
@@ -338,6 +340,8 @@ public partial class DocumentosPorValidar : IDisposable
     private Task Cambiar(Action cambio)
     {
         cambio();
+        // Se pueden plegar a mano. Al cambiar la vista, vuelve a mostrar los criterios que la restringen.
+        if (_entidad != "" || _lectura != "") _mostrarMasFiltros = true;
         _lecturaCola?.Cancel();
         _cargando = false;
         _numeroPagina = 1;

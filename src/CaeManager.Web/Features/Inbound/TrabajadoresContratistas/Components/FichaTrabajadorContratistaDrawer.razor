@@ -5,15 +5,17 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosTrabajadoresContratistas> Textos
 
-<DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" HayCambios="() => HayCambiosSinGuardar"
+<DrawerFormulario @ref="_formulario" Visible="Visible" VisibleChanged="CambiarVisibleAsync"
+                  Titulo="@Titulo" HayCambios="() => HayCambiosSinGuardar"
                   Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)"
-                  SinContenido="@(EsAlta && _empresas.Count == 0 ? SinEmpresas : null)" MotivoGuardarDeshabilitado="@(EsAlta && _empresas.Count == 0 ? Textos["SinEmpresasTitulo"].Value : null)" MostrarGuardar="@(EsAlta || PuedeCorregir)"
+                  SinContenido="@(EsAlta && _empresas.Count == 0 ? SinEmpresas : null)"
+                  MotivoGuardarDeshabilitado="@MotivoSinGuardar" MostrarGuardar="@(EsAlta || PuedeCorregir)"
                   AvisoFijo="@(DocumentoCambiado ? AvisoDocumento : null)" PieExtra="@(_pideRecargar ? BotonRecargar : null)"
                   TextoGuardar="@Textos[EsAlta ? "DarDeAlta" : "GuardarTrabajador"]"
                   TextoCancelar="@(EsAlta || PuedeCorregir ? Textos["Cancelar"] : Textos["Cerrar"])" OnGuardar="GuardarAsync">
     @if (EsAlta)
     {
-        <CampoSelect Etiqueta="@Textos["EmpresaContratista"]" Valor="@_empresaId" ValorChanged="ElegirEmpresa" MensajeError="@ErrorDe(CampoEmpresa)">
+        <CampoSelect Deshabilitado="_guardando" Etiqueta="@Textos["EmpresaContratista"]" Valor="@_empresaId" ValorChanged="ElegirEmpresa" MensajeError="@ErrorDe(CampoEmpresa)">
             <option value="">@Textos["EligeEmpresaOpcion"]</option>
             @foreach (var empresa in _empresas)
             {
@@ -28,17 +30,17 @@
 
     @if (EsAlta || PuedeCorregir)
     {
-        <CampoTexto Etiqueta="@Textos["Nombre"]" Valor="@_nombre" ValorChanged="v => Escribir(CampoNombre, () => _nombre = v)" MensajeError="@ErrorDe(CampoNombre)" />
-        <CampoTexto Etiqueta="@Textos["Apellidos"]" Valor="@_apellidos" ValorChanged="v => Escribir(CampoApellidos, () => _apellidos = v)" MensajeError="@ErrorDe(CampoApellidos)" />
-        <CampoTexto Etiqueta="@Textos["DocumentoIdentidad"]" Valor="@_dni" ValorChanged="v => Escribir(CampoDni, () => _dni = v)" OnBlur="ValidarDocumento" MensajeError="@ErrorDe(CampoDni)" />
+        <CampoTexto Deshabilitado="_guardando" Etiqueta="@Textos["Nombre"]" Valor="@_nombre" ValorChanged="v => Escribir(CampoNombre, () => _nombre = v)" MensajeError="@ErrorDe(CampoNombre)" />
+        <CampoTexto Deshabilitado="_guardando" Etiqueta="@Textos["Apellidos"]" Valor="@_apellidos" ValorChanged="v => Escribir(CampoApellidos, () => _apellidos = v)" MensajeError="@ErrorDe(CampoApellidos)" />
+        <CampoTexto Deshabilitado="_guardando" Etiqueta="@Textos["DocumentoIdentidad"]" Valor="@_dni" ValorChanged="v => Escribir(CampoDni, () => _dni = v)" OnBlur="ValidarDocumento" MensajeError="@ErrorDe(CampoDni)" />
         @if (SeGuardaComoPasaporte)
         {
             <p class="inbound-secundario" data-pista="documento">@Textos["AvisoPasaporte"]</p>
         }
-        <CampoTexto Etiqueta="@Textos["PuestoOpcional"]" Valor="@_puesto" ValorChanged="v => Escribir(CampoPuesto, () => _puesto = v)" MensajeError="@ErrorDe(CampoPuesto)" />
+        <CampoTexto Deshabilitado="_guardando" Etiqueta="@Textos["PuestoOpcional"]" Valor="@_puesto" ValorChanged="v => Escribir(CampoPuesto, () => _puesto = v)" MensajeError="@ErrorDe(CampoPuesto)" />
         @if (EsAlta)
         {
-            <CampoSelect Etiqueta="@Textos["TipoContratacion"]" Valor="@_tipoContratacion" ValorChanged="v => _tipoContratacion = v">
+            <CampoSelect Deshabilitado="_guardando" Etiqueta="@Textos["TipoContratacion"]" Valor="@_tipoContratacion" ValorChanged="v => Escribir(nameof(TipoContratacion), () => _tipoContratacion = v)">
                 @foreach (var tipo in new[] { nameof(TipoContratacion.CuentaAjena), nameof(TipoContratacion.Autonomo), nameof(TipoContratacion.Voluntario) })
                 {
                     <option value="@tipo">@Textos[$"Contratacion{tipo}"]</option>
@@ -65,7 +67,7 @@
                 @foreach (var opcion in _contratos)
                 {
                     <label class="campo-checkbox" @key="opcion.ContratoId" data-contrato="@opcion.ContratoId">
-                        <input type="checkbox" checked="@(opcion.Asignado || _destinos.Contains(opcion.ContratoId))" disabled="@(!opcion.SePuedeMarcar)"
+                        <input type="checkbox" checked="@(opcion.Asignado || _destinos.Contains(opcion.ContratoId))" disabled="@(_guardando || !opcion.SePuedeMarcar)"
                                @onchange="() => Alternar(opcion.ContratoId)" />
                         <span>@opcion.Centro<span class="trabajador-contratos-detalle">@opcion.Detalle</span></span>
                     </label>
@@ -76,7 +78,7 @@
     @if (PideContratoDelAlta)
     {
         <div data-pieza="contrato-del-alta">
-            <CampoSelect Etiqueta="@Textos["ContratoDelAlta"]" Valor="@_contratoDelAlta" ValorChanged="v => Escribir(CampoContrato, () => _contratoDelAlta = v)" MensajeError="@ErrorDe(CampoContrato)">
+            <CampoSelect Deshabilitado="_guardando" Etiqueta="@Textos["ContratoDelAlta"]" Valor="@_contratoDelAlta" ValorChanged="v => Escribir(CampoContrato, () => _contratoDelAlta = v)" MensajeError="@ErrorDe(CampoContrato)">
                 <option value="">@Textos["EligeContratoOpcion"]</option>
                 @foreach (var opcion in _contratos)
                 {

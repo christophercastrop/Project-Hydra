@@ -31,6 +31,18 @@ public class VisitaTests
     }
 
     [Fact]
+    public void Dos_visitas_de_la_misma_sugerencia_comparten_Id_y_las_demas_no()
+    {
+        var sugerencia = Guid.NewGuid();
+        Visita Nueva(Guid? sugerenciaId) => new(
+            Guid.NewGuid(), new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 2), null, sugerenciaId: sugerenciaId);
+
+        Nueva(sugerencia).Id.Should().Be(Visita.IdDeLaQueNaceDe(sugerencia)).And.Be(Nueva(sugerencia).Id);
+        Nueva(null).Id.Should().NotBe(Nueva(null).Id);
+        FluentActions.Invoking(() => Nueva(Guid.Empty)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void Crea_una_visita_valida()
     {
         var inicio = new DateOnly(2026, 8, 1);

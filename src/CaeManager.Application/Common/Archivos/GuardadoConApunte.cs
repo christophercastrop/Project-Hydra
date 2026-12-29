@@ -9,6 +9,9 @@ namespace CaeManager.Application.Common.Archivos;
 public sealed class GuardadoConApunte(
     IFileStorageService almacen, ITenantActual tenantActual, IRegistroArchivosPendientes registro)
 {
+    internal Task EliminarSinReferenciaAsync(string clave, CancellationToken cancellationToken) =>
+        almacen.EliminarAsync(clave, cancellationToken);
+
     public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken) =>
         almacen.GuardarApuntandoAsync(contenido, nombreArchivoOriginal, (clave, ct) =>
             tenantActual.TenantId is { } tenantId && ClavesDeAlmacen.EsDeLaCarpetaDelTenant(clave, tenantId)

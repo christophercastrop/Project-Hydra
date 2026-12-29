@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -40,6 +41,27 @@ public class ConcurrenciaBehaviorTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Concurrencia.Conflicto");
+    }
+
+    [Fact]
+    public async Task Un_archivo_subido_que_ya_no_esta_o_no_se_puede_comprobar_falla_con_su_propio_texto()
+    {
+        var behavior = new ConcurrenciaBehavior<FalsoConValorCommand, Result<Guid>>();
+
+        async Task<Error> FallarCon(ArchivoSubidoNoDisponibleException excepcion)
+        {
+            var resultado = await behavior.Handle(new FalsoConValorCommand(), _ => throw excepcion, CancellationToken.None);
+            resultado.EsFallido.Should().BeTrue();
+            return resultado.Error;
+        }
+
+        (await FallarCon(ArchivoSubidoNoDisponibleException.Ausente())).Mensaje.Should().Contain("ya no está disponible").And.Contain("Vuelve a adjuntarlo");
+        (await FallarCon(ArchivoSubidoNoDisponibleException.SinComprobar())).Mensaje.Should().Contain("no podemos comprobar")
+            .And.NotContain("ya no está").And.NotContain("adjunt", "el archivo puede seguir ahí");
+
+        var consulta = () => new ConcurrenciaBehavior<FalsaQuery, string>().Handle(
+            new FalsaQuery(), _ => throw ArchivoSubidoNoDisponibleException.Ausente(), CancellationToken.None);
+        await consulta.Should().ThrowAsync<ArchivoSubidoNoDisponibleException>();
     }
 
     [Fact]

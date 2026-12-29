@@ -235,14 +235,14 @@
                 DestinoAlDia => (await Mediator.Send(new MarcarAcreditacionAceptadaCommand(id, VigenciaEnPlataforma.SinConfirmar, version))) is { EsFallido: true } fallo
                     ? Result.Fallo(fallo.Error) : Result.Exito(),
                 DestinoPendienteValidacion => await Mediator.Send(new MarcarAcreditacionSubidaCommand(id, version)),
-                DestinoPendienteSubir => await Mediator.Send(new MarcarAcreditacionPendienteDeSubirCommand(id)),
+                DestinoPendienteSubir => await Mediator.Send(new MarcarAcreditacionPendienteDeSubirCommand(id, version)),
                 DestinoRechazada => await Mediator.Send(new MarcarAcreditacionRechazadaCommand(id, Enum.Parse<CausaRechazoAcreditacion>(_causaRechazo), _motivoRechazo, version)),
                 _ => Result.Fallo(Error.Crear("Acreditacion.SinDestino", T("MotivoSinDestino")))
             };
 
             if (resultado.EsFallido)
             {
-                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                if (!CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
                 {
                     _errorServidor = resultado.Error.Mensaje;
                     return;

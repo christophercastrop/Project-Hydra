@@ -175,10 +175,18 @@ public class PorteriaCentroTests : BunitContext
     /// </summary>
     private static ComprobacionCredencialDto Dto(
         ResultadoComprobacionCredencial resultado, IReadOnlyList<RequisitoPendienteDto>? pendientes = null,
-        Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null) =>
-        new(resultado, false, "Lucía Ferrer Gil", "***4567**", Guid.NewGuid(), "Montajes Moncayo S.L.", new DateOnly(2026, 12, 31),
-            pendientes ?? [], trabajadorId, contratoId)
-        { DentroDesdeUtc = dentroDesde, EntradaAbiertaId = dentroDesde is null ? null : EntradaId };
+        Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null)
+    {
+        DateOnly? limite = resultado == ResultadoComprobacionCredencial.Autorizado ? new DateOnly(2026, 12, 31) : null;
+        return new ComprobacionCredencialDto(resultado, false, "Lucía Ferrer Gil", "****678Z", Guid.NewGuid(), "Montajes Moncayo S.L.",
+            limite, pendientes ?? [], trabajadorId, contratoId)
+        {
+            LimiteContractualDelPase = limite,
+            CaducidadQr = new DateOnly(2027, 1, 31),
+            DentroDesdeUtc = dentroDesde,
+            EntradaAbiertaId = dentroDesde is null ? null : EntradaId
+        };
+    }
 
     private static RequisitoPendienteDto Pendiente(string nombre, EstadoRequisitoPendiente estado, DateOnly? fecha = null) =>
         new(nombre, SujetoDelRequisitoInbound.Trabajador, estado, fecha, false);
@@ -240,7 +248,7 @@ public class PorteriaCentroTests : BunitContext
         var resultado = cut.Find("[data-pieza=porteria-resultado]");
         resultado.GetAttribute("data-estado").Should().Be("verde");
         resultado.ClassList.Should().Contain("porteria-verde");
-        resultado.TextContent.Should().Contain("Puede entrar").And.Contain("Lucía Ferrer Gil").And.Contain("***4567**")
+        resultado.TextContent.Should().Contain("Puede entrar").And.Contain("Lucía Ferrer Gil").And.Contain("****678Z")
             .And.Contain("Montajes Moncayo S.L.");
         cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle();
         cut.FindAll("[data-accion=registrar-salida]").Should().BeEmpty("no hay ninguna entrada que cerrar");
@@ -250,8 +258,8 @@ public class PorteriaCentroTests : BunitContext
     // Decisión del 2026-12-24: la salida solo se ofrece con una entrada abierta que la credencial puede cerrar, y se dice desde
     // cuándo está dentro. El veredicto no cambia nada de esto (D-4); «Registrar entrada» tampoco depende de la entrada abierta.
     [Theory]
-    [InlineData(ResultadoComprobacionCredencial.Autorizado, false, true, "registrar-entrada,registrar-salida")]
-    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, false, true, "registrar-entrada,registrar-salida")]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, false, true, "registrar-salida,registrar-entrada")]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, false, true, "registrar-salida,registrar-entrada")]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado, false, true, "registrar-salida")]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado, true, true, "registrar-salida")]
     [InlineData(ResultadoComprobacionCredencial.Autorizado, false, false, "registrar-entrada")]
@@ -266,11 +274,52 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
+        cut.FindAll("[data-pieza=porteria-resultado] .boton-primario").Should().HaveCount(acciones.Length > 0 ? 1 : 0);
         string.Join(",", cut.FindAll("[data-accion^=registrar-]").Select(b => b.GetAttribute("data-accion"))).Should().Be(acciones);
         cut.FindAll("[data-dato=dentro-desde]").Should().HaveCount(dentro ? 1 : 0);
+        cut.FindAll("[data-dato=fecha-maxima]").Should().HaveCount(veredicto == ResultadoComprobacionCredencial.Autorizado ? 1 : 0,
+            "la fecha del pase es independiente de la hora de entrada y de la caducidad del código");
         cut.FindAll(".porteria-acciones").Should().HaveCount(acciones.Length > 0 ? 1 : 0, "sin botones no se pinta su contenedor");
         cut.Find("[data-pieza=porteria-resultado]").TextContent.Should().NotContain("no está dentro",
             "sin la hora no se asegura nada: la entrada puede ser de una credencial que esta no cierra");
+    }
+
+    // Quien está dentro casi siempre sale: con la salida en pantalla es la acción principal, y la entrada queda de secundaria.
+    [Theory]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, true, "registrar-salida:primario,registrar-entrada:secundario")]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, true, "registrar-salida:primario,registrar-entrada:secundario")]
+    [InlineData(ResultadoComprobacionCredencial.NoAutorizado, true, "registrar-salida:primario")]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, false, "registrar-entrada:primario")]
+    public async Task La_accion_principal_es_la_salida_si_hay_entrada_abierta_y_si_no_la_entrada(
+        ResultadoComprobacionCredencial veredicto, bool dentro, string esperado)
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(veredicto, dentroDesde: dentro ? EntroEnUtc : null));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.FindAll("[data-pieza=porteria-resultado] .boton-primario").Should().ContainSingle();
+        string.Join(",", cut.FindAll("[data-accion^=registrar-]").Select(b =>
+                $"{b.GetAttribute("data-accion")}:{(b.ClassList.Contains("boton-primario") ? "primario" : "secundario")}"))
+            .Should().Be(esperado);
+    }
+
+    // La frase que manda a la lista depende solo del Centro: decir otra cosa cuando el titular está dentro revelaría que lo está.
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public async Task Sin_poder_leer_el_carne_manda_a_la_lista_de_quien_esta_dentro_salvo_en_un_Centro_cerrado(
+        bool caducado, bool centroCerrado, bool esperado)
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = centroCerrado }];
+        _mediador.Comprobacion = Result.Exito(caducado ? ComprobacionCredencialDto.Caducado : ComprobacionCredencialDto.NoValida);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.FindAll("[data-pieza=porteria-aviso-salida-sin-carne]").Should().HaveCount(esperado ? 1 : 0);
+        cut.FindAll("[data-accion=ver-quien-esta-dentro]").Select(a => a.GetAttribute("href")).Should()
+            .Equal(esperado ? new[] { $"/inbound/porteria/{CentroId}/dentro" } : new string[] { });
     }
 
     [Theory]
@@ -290,6 +339,43 @@ public class PorteriaCentroTests : BunitContext
             var dato = cut.Find("[data-dato=dentro-desde]");
             dato.TextContent.Should().Be("24/12/2026 08:15", "la hora es la peninsular, no la UTC, con el formato único en pantalla");
             dato.ParentElement!.QuerySelector("dt")!.TextContent.Should().Be(rotulo);
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = (anterior, anteriorUi);
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Carné caducado", "Pide a tu empresa que descargue uno nuevo.",
+        "Si está saliendo, busca su nombre en la lista de quién está dentro.")]
+    [InlineData("ca-ES", "Carnet caducat", "Demana a la teva empresa que en descarregui un de nou.",
+        "Si està sortint, busca'n el nom a la llista de qui és a dins.")]
+    public async Task Un_carne_caducado_sale_en_rojo_con_que_hacer_y_sin_datos_ni_botones(
+        string cultura, string veredicto, string descripcion, string siSale)
+    {
+        var (anterior, anteriorUi) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            var info = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = (info, info);
+            _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.Caducado);
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            var resultado = cut.Find("[data-pieza=porteria-resultado]");
+            resultado.GetAttribute("data-estado").Should().Be("rojo");
+            resultado.QuerySelector("h2")!.TextContent.Trim().Should().Be(veredicto);
+            resultado.QuerySelectorAll("p").Select(p => p.TextContent).Should().Equal([descripcion, siSale]);
+            cut.FindAll("[data-dato], .porteria-acciones, [data-accion^=registrar-]").Should().BeEmpty();
+
+            foreach (var metodo in new[] { "RegistrarEntradaAsync", "RegistrarSalidaAsync" })
+            {
+                var manejador = typeof(PorteriaCentro).GetMethod(metodo, BindingFlags.NonPublic | BindingFlags.Instance)!;
+                await cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
+            }
+            Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+            Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
         }
         finally
         {
@@ -563,6 +649,7 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
+        cut.FindAll("[data-pieza=porteria-resultado] .boton-primario").Should().ContainSingle();
         var resultado = cut.Find("[data-pieza=porteria-resultado]");
         resultado.GetAttribute("data-estado").Should().Be("rojo");
         resultado.TextContent.Should().Contain("Credencial no válida");
@@ -1125,7 +1212,7 @@ public class PorteriaCentroTests : BunitContext
         var aLaVista = cut.Find("[data-pieza=porteria-resultado]");
         aLaVista.GetAttribute("data-estado").Should().Be("rojo");
         aLaVista.GetAttribute("data-anterior").Should().Be("si");
-        aLaVista.QuerySelector("h2")!.TextContent.Should().StartWith("Credencial anterior: ");
+        aLaVista.QuerySelector("h2")!.TextContent.Trim().Should().StartWith("Credencial anterior: ");
         if (rojo == ResultadoComprobacionCredencial.NoAutorizado)
             aLaVista.QuerySelector("[data-accion=registrar-salida]")!.HasAttribute("disabled").Should().BeTrue();
         else
@@ -1602,6 +1689,33 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
     }
 
+    // Vencido y además falsificado, revocado o de otra serie llega como no válida: en ningún idioma se dice que esté caducado.
+    [Theory]
+    [InlineData("es-ES", "Credencial no válida", "Vuelve a leerla. Si se repite, consulta a coordinación.")]
+    [InlineData("ca-ES", "Credencial no vàlida", "Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.")]
+    public async Task Una_credencial_no_valida_no_dice_en_ningun_idioma_que_este_caducada(
+        string cultura, string veredicto, string descripcion)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.NoValida);
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            var resultado = cut.Find("[data-pieza=porteria-resultado]");
+            resultado.GetAttribute("data-estado").Should().Be("rojo");
+            resultado.QuerySelector("h2")!.TextContent.Trim().Should().Be(veredicto);
+            resultado.QuerySelector("p")!.TextContent.Should().Be(descripcion);
+            resultado.TextContent.Should().NotContainEquivalentOf("caduca");
+            cut.FindAll("[data-dato], [data-accion^=registrar-]").Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
     // Verde, ámbar y rojo en los dos idiomas: el color, el veredicto y el rótulo del requisito de salud. En verde el backend no
     // manda requisitos pendientes; aquí se le pasa uno para medir que la página tampoco contradiría «Puede entrar» con él.
     [Theory]
@@ -1626,6 +1740,10 @@ public class PorteriaCentroTests : BunitContext
             seccion.GetAttribute("data-estado").Should().Be(color);
             seccion.ClassList.Should().Contain($"porteria-{color}");
             cut.Find(".porteria-veredicto").TextContent.Trim().Should().Be(veredicto);
+            var icono = Render<CaeManager.Web.Components.DesignSystem.Icono>(p => p
+                .Add(i => i.Nombre, color switch { "verde" => "exito-circulo", "ambar" => "advertencia", _ => "error-circulo" })
+                .Add(i => i.Tamano, CaeManager.Web.Components.DesignSystem.TamanoIcono.Grande));
+            cut.Find(".porteria-veredicto svg").OuterHtml.Should().Be(icono.Find("svg").OuterHtml, "el resultado no depende solo del color");
             var linea = cut.Find("[data-pendiente=coordinacion]");
             linea.TextContent.Trim().Should().Be(rotulo);
             linea.Children.Should().BeEmpty();
@@ -1871,12 +1989,30 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_otro_puesto_cierra_la_entrada_en_un_Centro_de_baja_la_salida_deja_de_ofrecerse_y_el_aviso_queda()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent
+            .Should().Contain("No consta una entrada abierta en este Centro"), Plazo);
+        cut.FindAll("[data-accion=registrar-salida], [data-accion=registrar-entrada]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Lucía Ferrer Gil", "sin salida que confirmar no queda a la vista de quién era");
+        cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle("se puede leer otra credencial");
+        Enviadas<RegistrarSalidaCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Un_Centro_que_no_le_asignaron_no_se_ofrece_y_muestra_el_estado_de_no_asignado()
     {
         var cut = await AbrirAsync(OtroCentroId);
 
         cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle();
-        cut.Markup.Should().Contain("Este Centro no está entre tus Centros");
+        cut.Markup.Should().Contain("Este Centro no está entre los tuyos");
         cut.FindAll("[data-pieza=porteria-codigo]").Should().BeEmpty("sin Centro asignado no hay lectura");
         Enviadas<ComprobarCredencialQuery>().Should().BeEmpty();
     }

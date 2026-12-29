@@ -26,7 +26,11 @@ internal sealed class RelojManual : TimeProvider
             return _ticks;
     }
 
-    public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 10, 4, 12, 0, 0, TimeSpan.Zero).AddTicks(GetTimestamp());
+    /// <summary>Corrección de la hora de pared (un ajuste por NTP, por ejemplo): no mueve el reloj monótono ni los temporizadores.</summary>
+    public TimeSpan CorreccionDePared { get; set; }
+
+    public override DateTimeOffset GetUtcNow() =>
+        new DateTimeOffset(2026, 10, 4, 12, 0, 0, TimeSpan.Zero).AddTicks(GetTimestamp()) + CorreccionDePared;
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {

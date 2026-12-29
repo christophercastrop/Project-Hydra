@@ -54,6 +54,35 @@ public record ConfirmarSubidaDesdeExtensionCommand(Guid AcreditacionId, Guid Ver
 [AreaDelEncargo("Documentos")]
 public record DeshacerSubidaDesdeExtensionCommand(Guid AcreditacionId, Guid CambioId, Guid VersionEsperada) : ICommand, ICambiaEstadoDeAcreditacion;
 
+/// <summary>
+/// El «Lo he enviado» de la extensión que llega cuando el Documento ya se renovó se rechaza, pero lo enviado llegó a la
+/// plataforma: queda en el historial de la acreditación de la versión anterior, sin tocar su estado ni la de la versión
+/// nueva. Conserva la confirmación rechazada para contrastar de nuevo la visibilidad de la acreditación, la versión
+/// entregada y el portal del canal. Devuelve true solo cuando escribe la línea en el historial.
+/// </summary>
+[AreaDelEncargo("Documentos")]
+public record RegistrarEnvioDeVersionSustituidaCommand(ConfirmarSubidaDesdeExtensionCommand EnvioRechazado) : ICommand<bool>
+{
+    /// <summary>El rechazo que ve la persona. Solo promete la línea del historial cuando se ha escrito.</summary>
+    public static Error Rechazo(bool quedaEnElHistorial) => Error.Crear(
+        DocumentoEnHistorial.Codigo,
+        "Lo que enviaste es la versión anterior de este documento, que ya se ha renovado. Envía la nueva en la plataforma."
+        + (quedaEnElHistorial ? " El envío de la anterior queda en el historial." : string.Empty));
+}
+
+public class RegistrarEnvioDeVersionSustituidaCommandValidator : AbstractValidator<RegistrarEnvioDeVersionSustituidaCommand>
+{
+    public RegistrarEnvioDeVersionSustituidaCommandValidator()
+    {
+        RuleFor(c => c.EnvioRechazado).NotNull();
+        When(c => c.EnvioRechazado is not null, () =>
+        {
+            RuleFor(c => c.EnvioRechazado.AcreditacionId).NotEmpty();
+            RuleFor(c => c.EnvioRechazado.VersionEsperada).NotEmpty();
+        });
+    }
+}
+
 public class ConfirmarSubidaDesdeExtensionCommandValidator : AbstractValidator<ConfirmarSubidaDesdeExtensionCommand>
 {
     public ConfirmarSubidaDesdeExtensionCommandValidator() => RuleFor(c => c.AcreditacionId).NotEmpty();
@@ -75,7 +104,8 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
     IAlcanceDatosService alcanceDatos, IProyectosQueryContext proyectosContext,
     ICentrosQueryContext centrosContext, IProveedoresPlataformaCaeQueryContext proveedoresContext,
     ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
-    : IRequestHandler<ConfirmarSubidaDesdeExtensionCommand, Result<CambioEstadoAnotadoDto>>
+    : IRequestHandler<ConfirmarSubidaDesdeExtensionCommand, Result<CambioEstadoAnotadoDto>>,
+    IRequestHandler<RegistrarEnvioDeVersionSustituidaCommand, Result<bool>>
 {
     public const string CodigoConectorInactivo = "Acreditacion.ConectorInactivo";
     public const string CodigoPortalNoDeclarado = "Acreditacion.PortalNoDeclarado";
@@ -90,6 +120,21 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
             recargar: true, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionSubible.NoEncontrada);
+
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+        {
+            // La pestaña puede haber cambiado de portal desde el envío. PortalAjeno conserva el intento
+            // para que se pueda dejar constancia al volver. Documento.EnHistorial lo retira definitivamente.
+            if (fuera.Codigo == DocumentoEnHistorial.Codigo && request.VersionEsperada != Guid.Empty
+                && request.VersionEsperada == acreditacion.Version
+                && ResolucionProveedorPlataformaCaeService.ExtraerHost(request.DominioPortal) is { } portal
+                && !await PortalDelCanalAcreditacion.HostEsDelProveedorAsync(
+                    acreditacion.CanalGestionDocumentalId, portal, centrosContext, proveedoresContext, cancellationToken))
+                return Result.Fallo<CambioEstadoAnotadoDto>(Error.Crear(
+                    CodigoPortalAjeno, await MensajePortalAjenoAsync(acreditacion.CanalGestionDocumentalId, cancellationToken)));
+
+            return Result.Fallo<CambioEstadoAnotadoDto>(fuera);
+        }
 
         if (!ReglaSubidaAcreditacion.PermiteSubir(acreditacion))
             return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionSubible.RechazadaSinVersionNueva);
@@ -141,6 +186,34 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
             ? "Este documento es de otra Plataforma CAE: no se puede anotar como enviado en este portal."
             : $"Este documento es de otra Plataforma CAE: debe subirse en la Plataforma CAE {nombre}, no se puede anotar como enviado en este portal.";
     }
+
+    public async Task<Result<bool>> Handle(RegistrarEnvioDeVersionSustituidaCommand request, CancellationToken cancellationToken)
+    {
+        var envio = request.EnvioRechazado;
+        var acreditacion = await AcreditacionSubible.CargarVisibleAsync(
+            envio.AcreditacionId, acreditacionRepositorio, documentoRepositorio, alcanceDatos, proyectosContext, centrosContext,
+            recargar: true, cancellationToken);
+        if (acreditacion is null)
+            return Result.Fallo<bool>(AcreditacionSubible.NoEncontrada);
+
+        // Solo para una versión sustituida: la vigente se anota confirmando el envío.
+        if ((await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken))?.Codigo
+            != DocumentoEnHistorial.Codigo)
+            return Result.Exito(false);
+
+        var host = ResolucionProveedorPlataformaCaeService.ExtraerHost(envio.DominioPortal);
+        if (acreditacion.Version != envio.VersionEsperada || host is null
+            || !await PortalDelCanalAcreditacion.HostEsDelProveedorAsync(
+                acreditacion.CanalGestionDocumentalId, host, centrosContext, proveedoresContext, cancellationToken))
+            return Result.Exito(false);
+
+        if (!acreditacion.AnotarEnvioDeVersionSustituida(
+                DiaDeNegocio.Hoy(), await currentUserService.ObtenerUsuarioActualIdAsync(), DateTime.UtcNow))
+            return Result.Exito(false);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result.Exito(true);
+    }
 }
 
 public class DeshacerSubidaDesdeExtensionCommandHandler(
@@ -157,6 +230,9 @@ public class DeshacerSubidaDesdeExtensionCommandHandler(
             recargar: true, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo(AcreditacionSubible.NoEncontrada);
+
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo(fuera);
 
         // Un cambio que no es de la extensión, o que no es de esta acreditación, no existe para este comando.
         if (!acreditacion.CambiosEstado.Any(c => c.Id == request.CambioId && c.Origen == OrigenCambioEstadoAcreditacion.Extension))

@@ -172,6 +172,7 @@ internal sealed class AlcanceTenantEnteroDeProceso : IAlcanceDatosService
 
     public Task<bool> TieneAccesoTotalAsync(CancellationToken cancellationToken = default) => NoSoportado<bool>();
     public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => NoSoportado<bool>();
+    public Task<IReadOnlyCollection<Guid>> ObtenerDocumentoIdsHechosParaOtroClienteAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyCollection<Guid>>();
     public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();
     public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsVisiblesAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();
     public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsParaGestionAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();

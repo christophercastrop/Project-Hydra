@@ -502,7 +502,7 @@
     <value>Sin avisos de vencimiento. La automatización está inactiva.</value>
   </data>
   <data name="Cobertura" xml:space="preserve">
-    <value>Solo se avisa sobre requisitos de la Empresa contratista. Se excluyen los requisitos de Trabajadores, los documentos que revelan datos de salud y las subidas a contratos con más de una Participación.</value>
+    <value>Solo se avisa sobre requisitos de la Empresa contratista. Se excluyen los requisitos de Trabajadores, los documentos protegidos como dato de salud y las subidas a contratos con más de una Participación. También están protegidos los requisitos escritos a mano en una plantilla: la plantilla dice cuáles quedan fuera.</value>
   </data>
   <data name="FalloTecnico" xml:space="preserve">
     <value>Se ha producido un error técnico. Vuelve a cargar las reglas en unos minutos.</value>

@@ -203,7 +203,9 @@ public class LecturaInboundPorParticipacionTests
             nameof(RevisionRequisitoPorAltaTec),
             nameof(VeredictosTecPorNivel),
             // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
-            nameof(ContrastaIdentidadCredencialAcceso));
+            nameof(ContrastaIdentidadCredencialAcceso),
+            // Parte de ContrastaIdentidadCredencialAcceso y solo añade el filtro de la Empresa que emplea; lo fija la prueba de abajo.
+            nameof(LimitaAccesoALaParticipacionDeLaEmpleadora));
     }
 
     [Fact]
@@ -459,6 +461,28 @@ public class LecturaInboundPorParticipacionTests
         carne.Should().Be(anterior
             .Replace("(cr.\"Estado\" = 'Emitida') AS disponible", inicio + cotejo + fin, StringComparison.Ordinal)
             .Replace("AND NOT e.\"EstaEliminado\")", "AND e.\"Estado\" = 'Aceptada' AND NOT e.\"EstaEliminado\")", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void El_carne_por_Empresa_empleadora_parte_del_cotejo_de_identidad_y_solo_anade_un_filtro()
+    {
+        const string cabecera = "CREATE OR REPLACE FUNCTION public.app_inbound_tec_credenciales(";
+        var anterior = SqlDe(new ContrastaIdentidadCredencialAcceso().UpOperations)[0].ReplaceLineEndings("\n");
+        var migracion = new LimitaAccesoALaParticipacionDeLaEmpleadora();
+        var up = SqlDe(migracion.UpOperations).Single(s => s.StartsWith(cabecera, StringComparison.Ordinal)).ReplaceLineEndings("\n");
+        var down = SqlDe(migracion.DownOperations).Single(s => s.StartsWith(cabecera, StringComparison.Ordinal)).ReplaceLineEndings("\n");
+        down.Should().Be(anterior, "el Down devuelve la última definición anterior del carné");
+
+        // Lo añadido es un solo tramo, y es una condición más: quitarlo devuelve el texto anterior.
+        var desde = up.IndexOf("AND NOT COALESCE((", StringComparison.Ordinal);
+        desde.Should().BePositive();
+        var anadido = up.Substring(desde, up.Length - anterior.Length);
+        up.Remove(desde, anadido.Length).Should().Be(anterior, "fuera del filtro, la función es la misma");
+        Plano(anadido).Should().StartWith("AND NOT COALESCE((").And.EndWith("), false)")
+            .And.Contain("pa.\"TenantId\" = c.\"TenantId\" AND pa.\"ContratoAccesoId\" = c.\"Id\" AND NOT pa.\"EstaEliminado\"")
+            .And.Contain("t.\"TenantId\" = v_tec AND t.\"Id\" = v.\"TrabajadorOrigenId\"");
+        Regex.Matches(Plano(up), Regex.Escape(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)))
+            .Should().ContainSingle("la Participación vigente del Tenant TEC se sigue exigiendo aparte");
     }
 
     [Fact]

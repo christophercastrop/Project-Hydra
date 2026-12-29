@@ -19,6 +19,19 @@ public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantilla
 
     /// <summary>Si la plantilla o el requisito ya se retiró. Uno así no se exige: solo dice qué vigencia fijó.</summary>
     public bool Retirado { get; init; }
+
+    /// <summary>
+    /// Desde cuándo alcanza esta capa al contrato, si pudo ser después de añadirse el requisito: el alta de su Actividad o la
+    /// validación de su riesgo. Nulo en las del Centro y del Cliente empresarial, que no cambian en un contrato.
+    /// </summary>
+    public DateTime? AlcanzaDesdeUtc { get; init; }
+
+    /// <summary>
+    /// Desde cuándo pide esta capa su documento específico en el contrato (CA-16): cuando se añadió el requisito, que nace con su
+    /// ámbito y solo puede pasar a general, o cuando la capa alcanzó al contrato si fue después. Nulo si lo pide general.
+    /// </summary>
+    public DateTime? PideEspecificoDesdeUtc => Requisito.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec ? null
+        : AlcanzaDesdeUtc is { } alcanza && alcanza > Requisito.CreadoEnUtc ? alcanza : Requisito.CreadoEnUtc;
 }
 
 /// <summary>Proyección de la lectura vigente para una simulación. No contiene el convenio ni otorga acceso al perfil.</summary>
@@ -91,8 +104,9 @@ public sealed record NivelExigido(
     public string? Criterio { get; init; } = Requisito?.Criterio;
 
     /// <summary>
-    /// Desde cuándo cuenta lo aceptado en un «Incluir» que pide un documento específico (CA-16): lo aceptado antes se aceptó
-    /// cuando no se pedía ese ámbito. Nulo si no hay corte.
+    /// Desde cuándo cuenta lo aceptado en un nivel que pide un documento específico (CA-16), de una plantilla
+    /// (<see cref="RequisitoEnCapa.PideEspecificoDesdeUtc"/>) o de un «Incluir»: lo aceptado antes se aceptó cuando no se pedía ese
+    /// ámbito. Nulo si no hay corte.
     /// </summary>
     public DateTime? AceptadaDesdeUtc { get; init; }
 }
@@ -154,6 +168,8 @@ public sealed record RequisitoEfectivo(
 /// el campo conserva el valor del requisito; una vigencia que endurece se suma a la del requisito y cada evidencia se valora con
 /// la que peor la deja. Un ajuste sobre
 /// un requisito que no alcanza al contrato no añade nada.</item>
+/// <item>Documento específico (CA-16): el ámbito no decide lo que se exige, solo desde cuándo cuenta lo aceptado
+/// (<see cref="NivelExigido.AceptadaDesdeUtc"/>), igual en una plantilla que en un «Incluir».</item>
 /// <item>Ajuste «Incluir» vigente y sin anular del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
 /// contratación y su bloqueo de pago (decisión 6); si faltara un valor que decide un bloqueo, bloquea. Si pide un documento
 /// específico del Tenant TCE o del Centro, solo lo acredita lo aceptado desde que se pide ese ámbito (CA-16).</item>
@@ -380,7 +396,10 @@ public static class ResolucionRequisitosPorCapas
             : Sustituidos(requisito, modificaciones[0]);
         return new NivelExigido(
             requisito, enCapa.Capa, requisito.NivelOrigen, valores.Vigencias, valores.ToleranciaDias, valores.BloqueaAcceso,
-            requisito.BloqueaPago, equivalentes.Append(requisito.TipoDocumentoId).ToHashSet());
+            requisito.BloqueaPago, equivalentes.Append(requisito.TipoDocumentoId).ToHashSet())
+        {
+            AceptadaDesdeUtc = enCapa.PideEspecificoDesdeUtc
+        };
     }
 
     /// <summary>

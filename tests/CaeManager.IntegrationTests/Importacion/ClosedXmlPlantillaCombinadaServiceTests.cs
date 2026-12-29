@@ -1,4 +1,6 @@
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
@@ -720,14 +722,94 @@ public class ClosedXmlPlantillaCombinadaServiceTests
 
     private static XLWorkbook NuevoLibroBase() => LibroCombinadoEnBlanco.Crear();
 
+    [Fact]
+    public async Task Los_Trabajadores_de_una_Empresa_de_la_Papelera_dicen_que_no_se_va_a_crear()
+    {
+        var libro = NuevoLibroBase();
+        EscribirEmpresaValida(libro, fila: 2, razonSocial: "Empresa Sur S.L.");
+        EscribirTrabajador(libro, fila: 2, DniValido);
+        var identidades = await CatalogoIdentidadesEmpresa.CargarAsync(
+            new SoloIdentidades(new IdentidadEmpresa(Guid.NewGuid(), null, "Empresa Sur S.L.", EstaEliminado: true)), default);
+
+        var servicio = new ClosedXmlPlantillaCombinadaService(new CentrosQueryContextFalso(), new EmpresasQueryContextFalso(),
+            new TrabajadoresQueryContextFalso(), new LimiteEmpresaPropiaSinAplicar());
+        using var flujo = new MemoryStream();
+        libro.SaveAs(flujo);
+        flujo.Position = 0;
+        var plan = await servicio.AnalizarAsync(flujo, null, default, identidades);
+
+        plan.Omitidos.Should().ContainSingle(o => o.Hoja == "Trabajadores")
+            .Which.Motivo.Should().Contain("no se va a crear");
+        plan.LimiteEmpresaRechazado.Should().BeFalse();
+    }
+
+    private sealed class SoloIdentidades(params IdentidadEmpresa[] identidades) : IEmpresaRepository
+    {
+        public Task<IReadOnlyList<IdentidadEmpresa>> ListarIdentidadesIncluyendoBajasAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<IdentidadEmpresa>>(identidades);
+
+        public Task<Empresa?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Empresa>> ListarActualizadasAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExisteConRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Empresa>> ListarActivasPorRazonSocialAsync(string razonSocial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Empresa?> ObtenerDuplicadaPorCifAsync(string cif, Guid? excluirId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Empresa?> ObtenerDuplicadaPorRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Empresa>> ListarPorRazonSocialIncluyendoBajasAsync(string razonSocial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExisteConCifAsync(string cif, Guid? excluirId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TieneTrabajadoresAsync(Guid empresaId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TieneCentrosComoTitularAsync(Guid empresaId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TieneVehiculosAsync(Guid empresaId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public void Agregar(Empresa empresa) => throw new NotSupportedException();
+    }
+
     private static Task<PlanImportacionCombinadaDto> AnalizarAsync(XLWorkbook libro) =>
         AnalizarAsync(libro, new EmpresasQueryContextFalso());
+
+    [Fact]
+    public async Task La_vista_previa_omite_las_Empresas_que_el_limite_no_dejara_crear_y_sus_Trabajadores()
+    {
+        var libro = NuevoLibroBase();
+        var empresas = libro.Worksheets.Worksheet("Empresas");
+        empresas.Cell(2, 1).Value = "Primera S.L.";
+        empresas.Cell(3, 1).Value = "Segunda S.L.";
+        var trabajadores = libro.Worksheets.Worksheet("Trabajadores");
+        trabajadores.Cell(2, 1).Value = "Marta";
+        trabajadores.Cell(2, 2).Value = "Ruiz";
+        trabajadores.Cell(2, 3).Value = DniValido;
+        trabajadores.Cell(2, 4).Value = "Segunda S.L.";
+
+        var servicio = new ClosedXmlPlantillaCombinadaService(
+            new CentrosQueryContextFalso(), new EmpresasQueryContextFalso(), new TrabajadoresQueryContextFalso(),
+            new LimiteDeUnaEmpresa());
+        using var flujo = new MemoryStream();
+        libro.SaveAs(flujo);
+        flujo.Position = 0;
+        var plan = await servicio.AnalizarAsync(flujo, null);
+
+        plan.Empresas.Should().ContainSingle().Which.RazonSocial.Should().Be("Primera S.L.");
+        plan.Trabajadores.Should().BeEmpty();
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Trabajadores", 2));
+        plan.Omitidos[0].Motivo.Should().Be(ErroresLimiteEmpresaPropia.UnaSolaEmpresaPropia.Mensaje);
+    }
+
+    private sealed class LimiteDeUnaEmpresa : ILimiteEmpresaPropia
+    {
+        public Task<Error?> ComprobarAltaAsync(int propiasAnadidasSinGuardar, bool esIntento, CancellationToken cancellationToken) =>
+            Task.FromResult(propiasAnadidasSinGuardar >= 1 ? ErroresLimiteEmpresaPropia.UnaSolaEmpresaPropia : null);
+
+        public Task<Error?> ComprobarGuardadoAsync(int propiasSinGuardar, CancellationToken cancellationToken) =>
+            Task.FromResult<Error?>(null);
+
+        public Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken) =>
+            operacion(cancellationToken);
+    }
 
     private static async Task<PlanImportacionCombinadaDto> AnalizarAsync(
         XLWorkbook libro, EmpresasQueryContextFalso empresas, CentrosQueryContextFalso? centros = null)
     {
         var servicio = new ClosedXmlPlantillaCombinadaService(
-            centros ?? new CentrosQueryContextFalso(), empresas, new TrabajadoresQueryContextFalso());
+            centros ?? new CentrosQueryContextFalso(), empresas, new TrabajadoresQueryContextFalso(), new LimiteEmpresaPropiaSinAplicar());
 
         using var flujo = new MemoryStream();
         libro.SaveAs(flujo);

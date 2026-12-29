@@ -465,7 +465,7 @@ public class CaducidadesInboundBajoRuntimeTests
 
         publicaciones.Should().Be(1);
         var primerDia = await EventosAsync(arnes, _tenantZ.Id, RecalcularCumplimientoInbound.TipoEstable);
-        primerDia.Should().ContainSingle().Which.ClaveIdempotencia.Should().Be($"dia:{Hoy.DayNumber}:{contrato:N}");
+        primerDia.Should().ContainSingle().Which.ClaveIdempotencia.Should().Be($"dia:exigencia-04:{Hoy.DayNumber}:{contrato:N}");
 
         var diaSiguiente = Hoy.AddDays(1);
         _reloj.Avanzar(TimeSpan.FromDays(1));
@@ -475,7 +475,7 @@ public class CaducidadesInboundBajoRuntimeTests
         var eventos = await EventosAsync(arnes, _tenantZ.Id, RecalcularCumplimientoInbound.TipoEstable);
         eventos.Should().OnlyContain(e => e.AgregadoId == contrato);
         eventos.Select(e => e.ClaveIdempotencia).Should()
-            .BeEquivalentTo([$"dia:{Hoy.DayNumber}:{contrato:N}", $"dia:{diaSiguiente.DayNumber}:{contrato:N}"]);
+            .BeEquivalentTo([$"dia:exigencia-04:{Hoy.DayNumber}:{contrato:N}", $"dia:exigencia-04:{diaSiguiente.DayNumber}:{contrato:N}"]);
         (await ContarAsync(arnes, _tenantZ.Id, null)).Should().Be(0);
     }
 
@@ -605,7 +605,7 @@ public class CaducidadesInboundBajoRuntimeTests
                 (await ContarAsync(arnes, tenant.Id, DocumentoCaducado.TipoEstable)).Should().Be(2);
             var eventos = await EventosAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable);
             eventos.Should().ContainSingle().Which.ClaveIdempotencia.Should()
-                .Be($"dia:{diaSiguiente.DayNumber}:{_contratoPorTenant[_tenantX.Id]:N}");
+                .Be($"dia:exigencia-04:{diaSiguiente.DayNumber}:{_contratoPorTenant[_tenantX.Id]:N}");
             (await ContarAsync(arnes, _tenantZ.Id, null)).Should().Be(0);
         }
         finally

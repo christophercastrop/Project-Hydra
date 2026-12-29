@@ -96,6 +96,38 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         resultado.EsExitoso.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Al_reintentar_la_segunda_pagina_comprueba_el_ultimo_correo_visto(int cambio)
+    {
+        var conexion = CrearBuzonPersonalDeOtroGestor(out var conexiones, out var credenciales);
+        var ahora = DateTime.UtcNow;
+        var correos = Enumerable.Range(1, 26).Select(n => new MensajeResumenGraphDto(
+            $"m{n}", "hilo", "Asunto", "origen@ejemplo.test", ahora.AddMinutes(-n), false)).ToList();
+        var graph = new Microsoft365GraphClientFalso { MensajesADevolver = correos };
+        var handler = new ObtenerMensajesCarpetaQueryHandler(conexiones, new AccesoGraphService(credenciales, graph),
+            graph, new AlcanceDatosServiceFalso(conexionIntegracionVisible: true));
+        var primera = await handler.Handle(new ObtenerMensajesCarpetaQuery(conexion.Id, "entrada"), CancellationToken.None);
+        primera.Valor.Should().HaveCount(25);
+        var siguiente = new ObtenerMensajesCarpetaQuery(conexion.Id, "entrada", 2, primera.Valor.Count, primera.Valor[^1].MensajeExternoId);
+
+        graph.ErrorListado = CaeManager.Domain.Common.Error.Crear("Prueba", "Lectura interrumpida");
+        (await handler.Handle(siguiente, CancellationToken.None)).Error.Codigo.Should().Be("Prueba");
+        graph.ErrorListado = null;
+        if (cambio < 0) correos.RemoveAt(0);
+        if (cambio > 0) correos.Insert(0, correos[0] with { MensajeExternoId = "nuevo", FechaUtc = ahora });
+
+        var resultado = await handler.Handle(siguiente, CancellationToken.None);
+
+        if (cambio == 0)
+            resultado.Valor.Should().ContainSingle().Which.MensajeExternoId.Should().Be("m26");
+        else
+            resultado.Error.Codigo.Should().Be(ObtenerMensajesCarpetaQuery.CarpetaCambiada);
+        graph.ListadosPedidos.Should().Equal(("entrada", 25, 0), ("entrada", 26, 24), ("entrada", 26, 24));
+    }
+
     /// <summary>Un buzón compartido se lee como lo que es: la consulta pasa a Graph el buzón de la Conexión, no el de quien consintió.</summary>
     [Fact]
     public async Task Las_dos_consultas_leen_un_buzon_compartido_por_su_propia_direccion()

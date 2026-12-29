@@ -1,3 +1,5 @@
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.MarcarAcreditacionPendienteDeSubir;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Plantillas;
@@ -21,7 +23,7 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandlerTests
         acreditacion.MarcarAceptada(VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 1, 1)));
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
@@ -36,7 +38,7 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandlerTests
         acreditacion.MarcarSubida();
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
@@ -50,7 +52,7 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandlerTests
         acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Firma ilegible", DateTime.UtcNow);
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(MarcarAcreditacionPendienteDeSubirCommandHandler.CodigoTransicionNoPermitida);
@@ -64,7 +66,7 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandlerTests
         var (documento, acreditacion) = Crear();
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         unitOfWork.VecesGuardado.Should().Be(0);
@@ -79,7 +81,7 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandlerTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]);
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion, alcance);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -95,9 +97,41 @@ public class MarcarAcreditacionPendienteDeSubirCommandHandlerTests
             new AcreditacionDocumentoPlataformaRepositorioFalso(), new DocumentoRepositorioFalso(), new AlcanceDatosServiceFalso(),
             new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(Guid.NewGuid()), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(Guid.NewGuid(), Guid.Empty), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_una_version_anterior_a_la_que_hay_no_se_devuelve_a_pendiente()
+    {
+        var (documento, acreditacion) = Crear();
+        acreditacion.MarcarAceptada(VigenciaEnPlataforma.NoVenceAqui);
+        var vista = Guid.NewGuid();
+        var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
+
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, vista), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        acreditacion.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        acreditacion.EstadoVigencia.Should().Be(EstadoVigenciaEnPlataforma.NoVenceAqui);
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sobre_un_documento_ya_sustituido_falla_aunque_ya_estuviera_pendiente(bool subida)
+    {
+        var (documento, acreditacion) = Crear();
+        if (subida) acreditacion.MarcarSubida();
+        documento.SustituirPor(Documento.DeTrabajador(documento.TrabajadorId!.Value, documento.TipoDocumentoId, new DateOnly(2026, 2, 1), VigenciaDocumento.NoCaduca), MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
+
+        var resultado = await handler.Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(DocumentoEnHistorial.NuevoError().Codigo);
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 

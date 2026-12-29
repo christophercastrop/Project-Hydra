@@ -11,12 +11,12 @@ public class ReinicioAcreditacionesTrasFirmaEnCampo(IAcreditacionDocumentoPlataf
     public async Task PrepararAsync(Guid documentoId, CancellationToken cancellationToken)
     {
         // Releídas: se decide según el estado de cada una, y el contexto de un circuito puede tener la copia de hace un rato.
-        // El guardado compara la versión de todas: si alguien cambia una entre esta lectura y el guardado, la firma recibe el
-        // conflicto. La reiniciada renueva además la suya, y quien la tuviera leída de antes no puede anotarla.
+        // Todas renuevan su versión: quien las tuviera leídas de antes no puede anotarlas, y si alguien cambia una entre esta
+        // lectura y el guardado, la firma recibe el conflicto.
         foreach (var acreditacion in await repositorio.ObtenerPorDocumentoIdActualizadasAsync(documentoId, cancellationToken))
         {
             if (acreditacion.Estado == EstadoAcreditacion.NoRequerida)
-                repositorio.ExigirMismaVersionAlGuardar(acreditacion);
+                acreditacion.RenovarPorCambioDeArchivo();
             else
                 acreditacion.ReiniciarPorRenovacionDocumento();
         }

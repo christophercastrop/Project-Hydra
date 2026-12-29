@@ -88,8 +88,8 @@ public static class DuplicadosEmpresa
     /// <summary>
     /// Con el CIF nuevo, los Trabajadores de la Empresa superarían un límite de un contrato de acceso en el que están asignados.
     /// </summary>
-    public static Error ErrorCifSuperaLimite() =>
-        Error.Crear("Empresa.CifSuperaLimite", Textos.GetString("CifSuperaLimite")!);
+    public static Error ErrorCifSuperaLimite(bool centroDeBaja = false) =>
+        Error.Crear("Empresa.CifSuperaLimite", Textos.GetString(centroDeBaja ? "CifSuperaLimiteCentroDeBaja" : "CifSuperaLimite")!);
 
     /// <summary>
     /// La Empresa es subcontratista activa en un contrato de acceso vinculado y con límite de Trabajadores: su CIF dice en qué

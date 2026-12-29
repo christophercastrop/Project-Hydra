@@ -60,6 +60,63 @@ public sealed class DeteccionGestionCorreoInyeccionTests
         digitosDelCorreo.Should().NotContain("12345678");
     }
 
+    [Theory]
+    [InlineData("12345678Z", "123456")]
+    [InlineData("612345678", "612345")]
+    [InlineData("123<b>456</b>78Z", "123456")]
+    [InlineData("612<b>345</b>678", "612345")]
+    public async Task El_recorte_no_expone_el_principio_de_un_identificador(string identificador, string prefijo)
+    {
+        var cuerpo = new string('a', 7993) + " " + identificador + " fin";
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new
+        {
+            esActualizacionDocumento = false,
+            resumen = "x",
+            confianza = 0,
+            items = Array.Empty<object>(),
+        }));
+        await Servicio(manejador).DetectarAsync(cuerpo, [Ana], [Epi]);
+
+        var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
+        var texto = usuario.Split(PromptCorreoEntrante.MarcaInicio)[1].Split(PromptCorreoEntrante.MarcaFin)[0].Trim();
+        texto.Should().Contain("aaaa").And.NotContain(prefijo).And.NotContain("fin");
+        texto.Length.Should().BeLessThanOrEqualTo(8000);
+    }
+
+    [Theory]
+    [InlineData("trabajadorId12345678Z")]
+    [InlineData("trabaja<b>dorId123</b>45678Z")]
+    public void Al_retirar_un_campo_se_enmascara_el_DNI_que_estaba_pegado_a_el(string campo)
+    {
+        var cuerpo = $"DNI 87654321X, {campo}. Copia [DOC_2]";
+        var correo = PromptCorreoEntrante.Preparar(cuerpo, PromptCorreoEntrante.CamposDeLaRespuesta, 8000);
+
+        correo.Texto.Should().NotContain("12345678").And.NotContain("87654321");
+        correo.Texto.Should().Contain("DNI [DOC_1]").And.Contain("[DOC_2]. Copia (DOC_2)");
+        correo.Buscar("[DOC_2]")!.ValorOriginal.Should().Be("12345678Z");
+    }
+
+    [Fact]
+    public void El_corte_dentro_del_DNI_pegado_al_campo_no_deja_salir_digitos()
+    {
+        const string campo = "esActualizacionDocumento";
+        var cuerpo = new string('a', 7993 - campo.Length) + " " + campo + "12345678Z";
+        var correo = PromptCorreoEntrante.Preparar(cuerpo, PromptCorreoEntrante.CamposDeLaRespuesta, 8000);
+
+        correo.Texto.Should().HaveLength(8000).And.NotContain("123");
+        correo.Identificadores.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_sustitucion_de_campos_no_amplia_el_tope_ni_conserva_un_DNI_fuera_de_la_salida()
+    {
+        var cuerpo = "trabajadorId " + new string('a', 7976) + " 12345678Z";
+        var correo = PromptCorreoEntrante.Preparar(cuerpo, PromptCorreoEntrante.CamposDeLaRespuesta, 8000);
+
+        correo.Texto.Should().HaveLength(8000);
+        correo.Identificadores.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Un_emoji_partido_por_el_recorte_del_cuerpo_no_tumba_la_deteccion()
     {

@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CaeManager.Architecture.Tests;
 
@@ -9,15 +11,10 @@ namespace CaeManager.Architecture.Tests;
 /// usos ya revisados" como convención — nada la hacía cumplir. Este test la
 /// convierte en gate.
 ///
-/// Es el único test de <c>CaeManager.Architecture.Tests</c> que escanea texto
-/// fuente en vez de reflexionar sobre el ensamblado compilado, y es deliberado:
-/// <c>IgnoreQueryFilters()</c> y el SQL crudo (<c>FromSqlRaw</c>,
-/// <c>ExecuteSqlRaw</c>, comandos ADO.NET construidos a mano) son llamadas a
-/// método, no dependencias de tipo — verlas por IL con
-/// <see cref="System.Reflection"/> exigiría desensamblar cada cuerpo de método
-/// (frágil y mucho más código que el problema que resuelve). Grepear el texto
-/// es la solución pragmática: barata, legible, y suficiente porque lo único
-/// que hace falta es "avisa si aparece una línea nueva que no estaba".
+/// El escaneo de líneas vigila los usos directos. Roslyn vigila además quién
+/// llama a cada método que recibe SQL o expone la consulta sin materializar,
+/// incluso a través de otros envoltorios. Cada llamador necesita su propio
+/// motivo y recuento. El SQL debe estar escrito en la llamada.
 ///
 /// Ratchet igual que <see cref="FronterasEntrePersistenciaDeFeaturesTests"/>:
 /// se congela cada línea de hoy que usa uno de estos mecanismos, identificada
@@ -29,7 +26,7 @@ namespace CaeManager.Architecture.Tests;
 /// cada (ruta, línea) — no solo si se permite — así que una repetición nueva
 /// por encima de ese número también hace fallar el test.
 /// </summary>
-public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
+public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
 {
     /// <summary>
     /// <c>.SqlQuery&lt;</c> se añadió al patrón con la resolución de ClaveApi
@@ -68,7 +65,7 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Comando manual con identidad de bootstrap: detecta referencias de todos los Tenants propietarios;
         // las escrituras conservan el ámbito explícito de cada Tenant propietario y los interceptores.
         [("src/CaeManager.Infrastructure/FileStorage/ReparacionAdjuntosTemporales.cs", "var filas = await db.Set<T>().IgnoreQueryFilters()")] = 1,
-        // Exportación completa: la papelera sale mientras siga en el servidor; repone el TenantId en la misma línea.
+        // ConsultaDeTenant incluye las bajas y repone el Tenant propietario para exportación, Centros de baja y recuento de archivos.
         [("src/CaeManager.Infrastructure/Exportacion/ExportacionCompletaTenant.cs", "contexto.Set<T>().IgnoreQueryFilters().AsNoTracking().Where(e => e.TenantId == tenantId);")] = 1,
         // Unicidad de CIF y razón social incluye bajas; la consulta común repone explícitamente el Tenant propietario.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/EmpresaRepository.cs", "return dbContext.Empresas.IgnoreQueryFilters().AsNoTracking()")] = 1,
@@ -275,13 +272,6 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
             """var certificados = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_certificado_aptitud({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);""")] = 1,
 
-        // IN-43b: app_inbound_perfiles_del_contrato de la migración AnadeLecturaPerfilesDelContratoInbound. El perfil es del
-        // Tenant TEC y RLS lo oculta, como debe, a la conexión del Tenant TCE; la función toma el Tenant lector y el usuario del
-        // contexto firmado, exige la condición de X-1 y deja la traza. Solo el identificador del contrato, parametrizado por EF.
-        // Fuera de toda transacción del llamante: LectorPerfilesInboundFueraDeTransaccionTests.
-        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaPerfil>($"SELECT * FROM app_inbound_perfiles_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
-
         // IN-43b (revisión Codex de la #383, media 3): cerrojo de DeclararPerfilTrabajadorCommand por Tenant propietario y
         // Trabajador, como CandadoEmpresaPropia. Con la clave parametrizada del Tenant propietario y del Trabajador, el SQL
         // toma pg_advisory_xact_lock y después FOR SHARE sobre el Trabajador disponible, en el orden de la purga. El día se lee
@@ -292,6 +282,7 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Primer acceso de la Empresa contratista: pone en fila, por Tenant, autorizar y continuar sin autorizar, que escriben en
         // tablas distintas. Solo toma pg_advisory_xact_lock con la clave parametrizada; no toca filas.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/ConsentimientoLecturaRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+
 
         // El día de negocio de la transacción activa, al proponer en el panel o confirmar la revocación de un carné por fin de
         // la relación, con la misma expresión que las funciones de asignaciones: se compara con el de la aplicación. No lee
@@ -345,7 +336,7 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de
         // acceso Activos y vinculados con la línea Inbound vigente del Tenant TCE (D10). Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorRequerimientosTecEnBase.cs",
-            """.SqlQuery<FilaRequisito>($"SELECT * FROM app_inbound_tec_requerimientos()")""")] = 1,
+            """.SqlQuery<FilaRequisito>($"SELECT r.*, r.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_requerimientos() r")""")] = 1,
 
         // Qué documentos propios no recibe cada contrato de X-2 porque se hicieron para otro. El Tenant TEC sale del
         // contexto firmado y solo vuelven identificadores que ya ve: ni la identificación fiscal comparada ni el motivo.
@@ -420,12 +411,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorInformacionCentroTecEnBase.cs",
             """.SqlQuery<Guid>($"SELECT app_inbound_tec_acusar_informacion_centro({versionId}, {firmanteNombre}, {firmanteCargo}) AS \"Value\"")""")] = 1,
 
+        // Las dos lecturas marcan el contrato con el Centro de baja por app_inbound_tec_estado_centros(), sin parámetros.
         // Quién lee mis documentos (B-09b): app_inbound_tec_contratos_vinculados() de la migración
         // AnadeAsignacionYCorteLecturaInbound. Los contratos de acceso son de los Tenants TCE y RLS los oculta a la conexión
         // del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de contexto y no
         // devuelve ningún dato de Trabajadores ni de documentos del Tenant TCE. Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT v.*, v.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_contratos_vinculados() v").ToListAsync(cancellationToken);""")] = 1,
 
         // Quién lee mis documentos con el criterio de la lectura efectiva (hallazgo 11): app_inbound_tec_participacion_vigente()
         // de la migración AnadeParticipacionVigenteContratosTec. Las Participaciones son de los Tenants TCE y RLS las oculta a
@@ -1074,6 +1066,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // de avisos lee app.tenant_id (texto fijo, sin parámetros ni datos de usuario) para descartar avisos de otro Tenant.
         // Es un interceptor de transacciones: no hay DbContext utilizable a mitad del COMMIT. Solo lee; no salta la RLS.
         [("src/CaeManager.Infrastructure/EstadoMaterializado/AvisoEstadoTrasConfirmarInterceptor.cs", "var comando = (transaction.Connection ?? throw new InvalidOperationException(\"La transacción no tiene conexión.\")).CreateCommand();")] = 1,
+        // Incluye bajas: eliminar el generado no hace general a su renovación. Repone el Tenant propietario en la misma consulta, proyecta solo Ids y la RLS sigue aplicando.
+        [("src/CaeManager.Application/Documentos/PaqueteDocumental/DocumentosHechosParaOtroCliente.cs", "documentosContext.Documentos.IgnoreQueryFilters()")] = 1,
+        // Dentro del guardado de EF, en su conexión y transacción: quita el apunte por Tenant propietario y Clave parametrizados, bajo RLS, y lee el rol efectivo. No hay más sentencias.
+        [("src/CaeManager.Infrastructure/Persistence/Interceptors/TomaDeArchivoApuntadoInterceptor.cs", "var comando = delLote.Connection!.CreateCommand();")] = 1,
+        // Contratos de otro Tenant: función SECURITY DEFINER que exige contexto firmado con Tenant y usuario y filtra por participación. Devuelve un booleano; el Id va parametrizado y solo filtra.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs", "var bajas = await dbContext.Database.SqlQuery<bool>($\"SELECT s.\\\"CentroEliminado\\\" AS \\\"Value\\\" FROM app_inbound_tec_estado_centros() s WHERE s.\\\"ContratoAccesoId\\\" = {contratoAccesoId} AND s.\\\"OcupaPlazas\\\"\").ToListAsync(cancellationToken);")] = 1,
+        // FOR UPDATE de la Asignación antes de releerla para retirarla: EF no expresa el bloqueo. Tenant propietario e Id parametrizados, bajo RLS; lo fija la prueba de B030.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/DecisionesTenantTecRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
     };
 
     /// <summary>
@@ -1109,10 +1109,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
     /// línea por duplicado.
     /// </para>
     /// </summary>
-    private static Dictionary<(string Ruta, string Linea), int> EscanearUsos()
+    private static IEnumerable<(string Ruta, string Archivo)> FuentesEscaneadas()
     {
         var raiz = RaizDelRepositorio();
-        var apariciones = new Dictionary<(string Ruta, string Linea), int>();
 
         foreach (var carpeta in CarpetasEscaneadas)
         {
@@ -1128,19 +1127,70 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             foreach (var archivo in archivos)
             {
                 var rutaRelativa = Path.GetRelativePath(raiz, archivo).Replace(Path.DirectorySeparatorChar, '/');
+                yield return (rutaRelativa, archivo);
+            }
+        }
+    }
 
-                foreach (var lineaCruda in File.ReadLines(archivo))
-                {
-                    var linea = lineaCruda.Trim();
-                    if (!PatronSospechoso.IsMatch(linea)) continue;
+    private static Dictionary<(string Ruta, string Linea), int> EscanearUsos()
+    {
+        var apariciones = new Dictionary<(string Ruta, string Linea), int>();
+        foreach (var (rutaRelativa, archivo) in FuentesEscaneadas())
+        {
+            foreach (var lineaCruda in File.ReadLines(archivo))
+            {
+                var linea = lineaCruda.Trim();
+                if (!PatronSospechoso.IsMatch(linea)) continue;
 
-                    var entrada = (rutaRelativa, linea);
-                    apariciones[entrada] = apariciones.GetValueOrDefault(entrada) + 1;
-                }
+                var entrada = (rutaRelativa, linea);
+                apariciones[entrada] = apariciones.GetValueOrDefault(entrada) + 1;
             }
         }
 
         return apariciones;
+    }
+
+    [Fact]
+    public void El_SQL_de_B030_solo_se_permite_en_la_relectura_para_retirar()
+    {
+        var fuente = File.ReadAllText(Path.Combine(RaizDelRepositorio(),
+            "src/CaeManager.Infrastructure/Inbound/Persistence/DecisionesTenantTecRepository.cs"));
+
+        ContieneCerrojoDeRetirada(fuente).Should().BeTrue();
+        foreach (var control in new[] { " AND \"Id\" = {asignacion.Id}", "FOR UPDATE",
+                     "await dbContext.Database.", "await entrada.ReloadAsync(cancellationToken);" })
+            ContieneCerrojoDeRetirada(fuente.Replace(control, "", StringComparison.Ordinal))
+                .Should().BeFalse("falta {0}", control);
+        const string recarga = "await entrada.ReloadAsync(cancellationToken);";
+        ContieneCerrojoDeRetirada(fuente.Replace(recarga, "", StringComparison.Ordinal)
+            .Replace("await dbContext.Database.", recarga + "\n        await dbContext.Database.", StringComparison.Ordinal))
+            .Should().BeFalse("la recarga debe esperar al bloqueo");
+        // La misma línea en otro método conservaría la ruta y el recuento de la lista.
+        ContieneCerrojoDeRetirada(fuente.Replace("ReleerParaRetirarAsync", "OtroMetodoAsync", StringComparison.Ordinal))
+            .Should().BeFalse();
+        // RLS podría ocultar la pérdida del predicado en una prueba con datos del Tenant propietario activo.
+        ContieneCerrojoDeRetirada(fuente.Replace("\"TenantId\" = {tenantId} AND ", "", StringComparison.Ordinal))
+            .Should().BeFalse();
+    }
+
+    private static bool ContieneCerrojoDeRetirada(string fuente)
+    {
+        var llamadas = CSharpSyntaxTree.ParseText(fuente).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ExecuteSqlAsync" })
+            .ToArray();
+        if (llamadas is not [var llamada]
+            || llamada.Parent is not AwaitExpressionSyntax { Parent: ExpressionStatementSyntax sentencia }
+            || sentencia.Parent?.Parent is not MethodDeclarationSyntax metodo)
+            return false;
+
+        return metodo.Parent is ClassDeclarationSyntax { Identifier.ValueText: "DecisionesTenantTecRepository" }
+               && metodo.Identifier.ValueText == "ReleerParaRetirarAsync"
+               && llamada.Expression.ToString() == "dbContext.Database.ExecuteSqlAsync"
+               && llamada.ArgumentList.Arguments.FirstOrDefault()?.Expression is InterpolatedStringExpressionSyntax sql
+               && Regex.IsMatch(sql.ToString(), """WHERE "TenantId" = \{tenantId\} AND "Id" = \{asignacion.Id\}\s+FOR UPDATE""")
+               && metodo.Body!.Statements.OfType<ExpressionStatementSyntax>().Any(s =>
+                   s.SpanStart > sentencia.Span.End && s.Expression is AwaitExpressionSyntax espera
+                   && espera.Expression.ToString() == "entrada.ReloadAsync(cancellationToken)");
     }
 
     [Fact]

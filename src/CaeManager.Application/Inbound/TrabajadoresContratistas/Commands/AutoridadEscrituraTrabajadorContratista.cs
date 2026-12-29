@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
@@ -19,7 +20,9 @@ public sealed record ResultadoEscrituraTrabajadorContratista(
 /// (<see cref="DisponibilidadEscrituraTrabajadoresContratistas"/>, y sin registrar se rechaza); el lado de gestión; ninguna
 /// Sesión Privilegiada ni impersonación; y cada contrato, el de la relación y los de destino, dentro del ámbito efectivo y
 /// con su Centro visible. Después, en una transacción, bloquea la cartera como <c>DecidirAsignacionTrabajadorCommand</c> y
-/// vuelve a comprobar interruptor y ámbito antes de la función, y el ámbito otra vez después.
+/// vuelve a comprobar interruptor y ámbito antes de la función, y el ámbito otra vez después. Con el ámbito va siempre el Centro
+/// de los contratos en los que entra el Trabajador (<see cref="RecepcionDelCentro"/>): de baja, no se admite; corregir a quien ya
+/// estaba en él, sí.
 /// <para>
 /// Toda respuesta de la función que no aborta la transacción se confirma, también la negativa: un documento que ya existe
 /// queda registrado y cuenta para el límite de intentos, y deshacer la transacción borraría las dos cosas. Se convierte en
@@ -39,8 +42,9 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
 {
     protected IEscritorTrabajadoresContratistas Escritor { get; } = escritor;
 
+    /// <param name="esAlta">El Trabajador también entra por <paramref name="contratoAccesoId"/>, no solo por los de destino.</param>
     protected async Task<Result<ResultadoEscrituraTrabajadorContratista>> EscribirAsync(
-        Guid trabajadorId, Guid contratoAccesoId, IReadOnlyList<Guid> contratosDestino,
+        Guid trabajadorId, Guid contratoAccesoId, IReadOnlyList<Guid> contratosDestino, bool esAlta,
         Func<IReadOnlyList<DestinoTrabajadorContratista>, ViaDeRegistro, CancellationToken, Task<EscrituraTrabajadorLeida>> escribir,
         CancellationToken cancellationToken)
     {
@@ -60,21 +64,24 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
             return Fallo(EscrituraTrabajadorContratistaErrores.SinActuarEnNombreDeOtro);
 
         Guid[] contratos = [.. contratosDestino.Append(contratoAccesoId).Distinct()];
-        if (await ComprobarAmbitoAsync(usuarioId, contratos, null, cancellationToken) is { } fueraDeAmbito)
+        Guid[] entradas = esAlta ? contratos : [.. contratosDestino.Distinct()];
+        if (await ComprobarAmbitoAsync(usuarioId, contratos, entradas, null, cancellationToken) is { } fueraDeAmbito)
             return Fallo(fueraDeAmbito);
 
-        // Fuera del bloque que se reintenta: repetir tras perder la respuesta no puede crear otra asignación.
+        // Fuera del bloque que se reintenta: repetir no puede crear otra asignación.
         var destinos = contratosDestino.Distinct()
             .Select(c => new DestinoTrabajadorContratista(c, IdentificadorEntidad.Nuevo()))
             .ToList();
         EscrituraTrabajadorLeida? leida = null;
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        // Solo se repite con la reversión acreditada: un intento confirmado ya contó para el límite. La auditoría la escribe la
+        // función, fuera de EF, así que una confirmación sin respuesta no se puede atribuir y sale como incierta.
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             leida = null;
             if (disponibilidad is not { Disponible: true })
                 return Result.Fallo(EscrituraTrabajadorContratistaErrores.NoDisponible);
             var bloqueados = await Escritor.BloquearCarteraAsync(usuarioId, ct);
-            if (await ComprobarAmbitoAsync(usuarioId, contratos, bloqueados, ct) is { } errorInicial)
+            if (await ComprobarAmbitoAsync(usuarioId, contratos, entradas, bloqueados, ct) is { } errorInicial)
                 return Result.Fallo(errorInicial);
 
             var respuesta = await escribir(destinos, via, ct);
@@ -86,7 +93,7 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
                 return Result.Fallo(EscrituraTrabajadorContratistaErrores.LimiteDeIntentos);
 
             // La función también puede esperar. Quien perdió el ámbito no guarda ni conoce la respuesta.
-            if (await ComprobarAmbitoAsync(usuarioId, contratos, bloqueados, ct) is { } errorFinal)
+            if (await ComprobarAmbitoAsync(usuarioId, contratos, entradas, bloqueados, ct) is { } errorFinal)
                 return Result.Fallo(errorFinal);
             leida = respuesta;
             return Result.Exito();
@@ -121,18 +128,19 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
     /// <summary>
     /// Todos los contratos existen, están en el ámbito efectivo y su Centro se ve; null si es así. Con
     /// <paramref name="bloqueados"/>, los que retuvo <paramref name="usuarioId"/>, sin nada
-    /// memorizado y contando solo a los miembros del equipo que quedaron bloqueados.
+    /// memorizado y contando solo a los miembros del equipo que quedaron bloqueados. Solo después de eso se dice si está de baja
+    /// el Centro de alguna de las <paramref name="entradas"/>.
     /// </summary>
     private async Task<Error?> ComprobarAmbitoAsync(
-        Guid usuarioId, Guid[] contratos, IReadOnlySet<Guid>? bloqueados, CancellationToken cancellationToken)
+        Guid usuarioId, Guid[] contratos, Guid[] entradas, IReadOnlySet<Guid>? bloqueados, CancellationToken cancellationToken)
     {
         if (bloqueados is null)
-            return await TodosVisiblesAsync(null) ? null : EscrituraTrabajadorContratistaErrores.NoEncontrada;
+            return await TodosVisiblesAsync(null) ? await CentroDeBajaAsync() : EscrituraTrabajadorContratistaErrores.NoEncontrada;
 
         invalidadorAlcance.Invalidar();
         var equipo = new EquipoBloqueado(usuarioId, bloqueados);
         if (await TodosVisiblesAsync(equipo))
-            return null;
+            return await CentroDeBajaAsync();
         if (!equipo.HayIncorporaciones)
             return EscrituraTrabajadorContratistaErrores.NoEncontrada;
 
@@ -148,6 +156,12 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
         {
             invalidadorAlcance.Invalidar();
         }
+
+        async Task<Error?> CentroDeBajaAsync() =>
+            await contratosContext.ContratosAcceso.AsNoTracking().Where(c => entradas.Contains(c.Id))
+                .ConCentroVigente(contratosContext).CountAsync(cancellationToken) == entradas.Length
+                ? null
+                : EscrituraTrabajadorContratistaErrores.CentroDeBaja;
 
         async Task<bool> TodosVisiblesAsync(EquipoBloqueado? delEquipo)
         {

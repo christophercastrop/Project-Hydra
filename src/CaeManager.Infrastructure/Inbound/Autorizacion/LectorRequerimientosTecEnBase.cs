@@ -44,7 +44,8 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
     public async Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
     {
         var filas = await dbContext.Database
-            .SqlQuery<FilaRequisito>($"SELECT * FROM app_inbound_tec_requerimientos()")
+            // En la misma sentencia y con su instantánea: qué contratos tienen el Centro de baja.
+            .SqlQuery<FilaRequisito>($"SELECT r.*, r.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_requerimientos() r")
             .ToListAsync(cancellationToken);
 
         return filas
@@ -54,7 +55,10 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
                 f.BloqueaAcceso, f.AmbitoDocumento, f.CapaPlantilla, f.SePideA, f.TiposContratacion, f.ModoVigenciaAdicional,
                 f.VigenciaMesesAdicional, f.NoAplicaSujetoIds ?? [], f.TiposEquivalentesNombres ?? [],
                 f.TratamientoReingreso is null ? null : Enum.Parse<TratamientoRequisitosReingreso>(f.TratamientoReingreso),
-                f.ReingresoEnUtc))
+                f.ReingresoEnUtc)
+            {
+                CentroEliminado = f.CentroEliminado
+            })
             .ToList();
     }
 
@@ -97,5 +101,6 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
         public string[]? TiposEquivalentesNombres { get; init; }
         public string? TratamientoReingreso { get; init; }
         public DateTime? ReingresoEnUtc { get; init; }
+        public bool CentroEliminado { get; init; }
     }
 }

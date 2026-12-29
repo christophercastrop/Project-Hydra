@@ -6,6 +6,7 @@
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
 @using CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Components
 @using CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Recursos
+@using CaeManager.Web.Features.Inbound.Validacion.Components
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosTrabajadoresContratistas> Textos
@@ -20,7 +21,11 @@
         <Primaria>
             @if (PuedeEscribir)
             {
-                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirFicha(null)">@Textos["DarDeAlta"]</Boton></SoloConEscritura>
+                <SoloConEscritura>
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="_guardandoFicha" OnClick="() => AbrirFicha(null)">
+                        @Textos["DarDeAlta"]
+                    </Boton>
+                </SoloConEscritura>
             }
         </Primaria>
     </CabeceraListado>
@@ -46,19 +51,19 @@
     else
     {
         <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
-            <div class="barra-filtros-pastillas-fila">
+            <div class="barra-filtros-pastillas-fila filtros-configuracion-inbound">
                 <div class="barra-filtros-buscador-pantalla">
                     <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
                     <CampoTexto Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v ?? string.Empty"
                                 aria-label="@Textos["BuscadorPlaceholder"]" data-filtro-pantalla="" />
                 </div>
-                <PastillaFiltro Etiqueta="@Textos["EmpresaContratista"]" TextoTodos="@Textos["FiltroTodas"]" Valor="@_empresa"
+                <PastillaFiltroBuscable Etiqueta="@Textos["EmpresaContratista"]" TextoTodos="@Textos["FiltroTodas"]" Valor="@_empresa"
                                 ValorChanged="v => _empresa = v" Opciones="OpcionesEmpresa" />
-                <PastillaFiltro Etiqueta="@Textos["Centro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
+                <PastillaFiltroBuscable Etiqueta="@Textos["Centro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
                                 ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
                 @if (PuedeEscribir)
                 {
-                    <PastillaFiltro Etiqueta="@Textos["Puesto"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_puesto"
+                    <PastillaFiltroBuscable Etiqueta="@Textos["Puesto"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_puesto"
                                     ValorChanged="v => _puesto = v" Opciones="OpcionesPuesto" />
                 }
             </div>
@@ -108,7 +113,7 @@
         {
             <TarjetaListado>
                 <Contenido>
-                    <table class="tabla-datos" aria-label="@Textos["Trabajadores"]">
+                    <table class="tabla-datos tabla-apilada-movil" aria-label="@Textos["Trabajadores"]">
                         <thead><tr>
                             <th scope="col">@Textos["Trabajador"]</th>
                             <th scope="col">@Textos["Dni"]</th>
@@ -128,19 +133,21 @@
                                     @if (PuedeEscribir)
                                     {
                                         <button type="button" class="enlace-nombre-fila nombre-fila-entidad" aria-label="@Textos["AbrirFicha", fila.Nombre]"
-                                                @onclick="() => AbrirFicha(fila.Trabajador)">@fila.Nombre</button>
+                                                disabled="@_guardandoFicha" @onclick="() => AbrirFicha(fila.Trabajador)">
+                                            @fila.Nombre
+                                        </button>
                                     }
                                     else
                                     {
                                         <span class="nombre-fila-entidad">@fila.Nombre</span>
                                     }
                                 </td>
-                                <td>@(fila.Dni ?? Textos[PuedeEscribir ? "DniNoVisible" : "DniAlConfirmar"].Value)</td>
-                                <td>@(fila.Empresa ?? Textos["EmpresaNoDisponible"].Value)</td>
-                                <td>@(fila.NombresDeCentros ?? Textos["SinAsignar"].Value)</td>
+                                <td data-rotulo="@Textos["Dni"]">@(fila.Dni ?? Textos[PuedeEscribir ? "DniNoVisible" : "DniAlConfirmar"].Value)</td>
+                                <td data-rotulo="@Textos["EmpresaContratista"]">@(fila.Empresa ?? Textos["EmpresaNoDisponible"].Value)</td>
+                                <td data-rotulo="@Textos["Centros"]">@(fila.NombresDeCentros ?? Textos["SinAsignar"].Value)</td>
                                 @if (PuedeEscribir)
                                 {
-                                    <td>@(fila.Trabajador.Puesto ?? Textos["SinPuesto"].Value)</td>
+                                    <td data-rotulo="@Textos["Puesto"]">@(fila.Trabajador.Puesto ?? Textos["SinPuesto"].Value)</td>
                                 }
                                 <td class="col-estado">
                                     <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)" Correcto="fila.Estado == EstadoTrabajador.Confirmado" />
@@ -158,6 +165,7 @@
 @if (PuedeEscribir)
 {
     <FichaTrabajadorContratistaDrawer Visible="_fichaVisible" VisibleChanged="v => _fichaVisible = v" Trabajador="_abierto"
-                                      Trabajadores="_trabajadores" Contratos="_contratos" AlCambiar="CargarAsync" />
+                                      Trabajadores="_trabajadores" Contratos="_contratos" AlCambiar="CargarAsync"
+                                      GuardandoChanged="v => _guardandoFicha = v" />
 }
 </LimiteDeErrores>

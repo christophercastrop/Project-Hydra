@@ -13,21 +13,37 @@
 @inject IStringLocalizer<TextosComunes> Comunes
 @inject ILogger<SubirDocumento> Registro
 
-@* «Subir documento» del Tenant TEC, en un drawer sobre la lista de requerimientos. La subida guarda el documento desde la demo
+@* «Subir documento» del Tenant TEC, en la página de gestión o en el panel de la ruta /subir. La subida guarda el documento desde la demo
    Inbound P2 (SubidaDocumentoTenantTecConBackend); las comprobaciones C0/C1 siguen siendo de B-20. Sin backend, «Subir documento» queda deshabilitado y lo dice. *@
 @{
     var claves = new ClavesDeHermanos();
     var r = Requerimiento;
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
     var avisoSustitucion = r is null ? null : PresentacionTenantTec.AvisoSustitucion(Textos, r);
-}
-<DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
-                  CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
-                  HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@(_error ?? (r is null ? _denegacion?.Motivo : null))"
-                  TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
-                  OnGuardar="SubirAsync" MostrarGuardar="@(_respuesta is null && r is not null)"
-                  MotivoGuardarDeshabilitado="@MotivoSinSubir">
-    <ChildContent>
+    RenderFragment campos = @<div class="sub-fechas">
+        <div class="sub-campos">
+            @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
+            <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" MensajeError="@ErrorEmision" />
+            <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" MensajeError="@VencimientoAntesDeEmision" />
+        </div>
+        <p class="det-sub" data-ayuda-vencimiento>@Textos["SbVencimientoAyuda"]</p>
+
+        <section>
+            <h3 class="det-titulo">@Textos["SbComprobacion"]</h3>
+            <ul class="sub-comprobaciones">
+                @foreach (var c in Comprobaciones())
+                {
+                    <li class="sub-check sub-check-@c.Clase"><span aria-hidden="true">@c.Signo</span> @c.Texto</li>
+                }
+            </ul>
+        </section>
+
+        <label class="sub-comentarios">
+            <span>@Textos["SbComentarios"]</span>
+            <textarea class="campo-input" rows="3" maxlength="@CaeManager.Domain.Documentos.Documento.LongitudMaximaComentarios" @bind="_comentarios" @bind:event="oninput"></textarea>
+        </label>
+    </div>;
+    RenderFragment Cuerpo() => @<div class="sub-contenido">
         @if (r is null)
         {
             <p class="det-sub">@Textos[LecturaFallida ? "ErrorCarga" : "SbNoEncontrado"]</p>
@@ -64,186 +80,246 @@
         }
         else
         {
-            <dl class="sub-datos">
-                <dt>@Textos["SbPara"]</dt>
-                <dd>@r.EntidadIdentificada</dd>
-                <dt>@Textos["SbCentro"]</dt>
-                <dd>@r.Centro</dd>
-                <dt>@Textos["SbCliente"]</dt>
-                <dd>@r.ClienteEmpresarial</dd>
-            </dl>
-
-            @if (avisoEntrega is not null)
-            {
-                <p role="note">@avisoEntrega</p>
-            }
-            @if (avisoSustitucion is not null)
-            {
-                <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
-            }
-            @* El mismo texto para todos los tipos: en el certificado de aptitud no puede dar a entender si ya está validado. *@
-            @if (_original is not null && (r.Estado == EstadoRequerimientoTec.PendienteDeValidar
-                || r.Estado == EstadoRequerimientoTec.Guardado && r.Entrega == EstadoEntregaTec.AsignacionSinConfirmar))
-            {
-                <p role="note" data-aviso-sustituye-pendiente>@Textos["SbSustituyePendiente"]</p>
-            }
-            @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
-            @if (_original is { Fechas: var fechas })
-            {
-                <p data-documento-sustituido>@Textos[fechas.SinArchivo ? "SbRegistroCompletado" : "SbDocumentoSustituido", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc), PresentacionTenantTec.Fecha(fechas.Emision)]</p>
-            }
-            @if (r.RevisionParaElPago is { } pago)
-            {
-                <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
-            }
-            @if (r.Sustituta is { } sustituta)
-            {
-                <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
-                @if (sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
+            <div class="sub-archivo">
+                @if (!EnPagina)
                 {
-                    var fechaRechazo = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(rechazada));
-                    var claveRechazo = sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado";
-                    <p class="det-motivo">@Textos[claveRechazo, fechaRechazo, motivoSustituta]</p>
+                    <dl class="sub-datos">
+                        <dt>@Textos["SbPara"]</dt>
+                        <dd>@r.EntidadIdentificada</dd>
+                        <dt>@Textos["SbCentro"]</dt>
+                        <dd>@r.Centro</dd>
+                        <dt>@Textos["SbCliente"]</dt>
+                        <dd>@r.ClienteEmpresarial</dd>
+                    </dl>
                 }
-                else if (sustituta.Estado is EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado)
+                else if (r.HayDocumento)
                 {
-                    <p role="note">@Textos["SbReemplazaSustituta"]</p>
+                    <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
                 }
-            }
-            @if (r.Historial.Count > 0 && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
-            {
-                var ultimo = r.Historial[0];
-                var motivo = r.Motivo ?? ultimo.Motivo;
-                @if (!string.IsNullOrWhiteSpace(motivo))
+                @if (avisoEntrega is not null)
                 {
-                    var fecha = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(ultimo.Fecha));
-                    @if (r.Estado == EstadoRequerimientoTec.Incompleto)
+                    <p role="note">@avisoEntrega</p>
+                }
+                @if (avisoSustitucion is not null && (!EnPagina || r.Sustituta is null))
+                {
+                    <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
+                }
+                @* El mismo texto para todos los tipos: en el certificado de aptitud no puede dar a entender si ya está validado. *@
+                @if (_original is not null && (r.Estado == EstadoRequerimientoTec.PendienteDeValidar
+                    || r.Estado == EstadoRequerimientoTec.Guardado && r.Entrega == EstadoEntregaTec.AsignacionSinConfirmar))
+                {
+                    <p role="note" data-aviso-sustituye-pendiente>@Textos["SbSustituyePendiente"]</p>
+                }
+                @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
+                @if (_original is { Fechas: var fechas })
+                {
+                    <p data-documento-sustituido>@Textos[fechas.SinArchivo ? "SbRegistroCompletado" : "SbDocumentoSustituido", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc), PresentacionTenantTec.Fecha(fechas.Emision)]</p>
+                }
+                @if (!EnPagina && r.RevisionParaElPago is { } pago)
+                {
+                    <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
+                }
+                @if (r.Sustituta is { } sustituta)
+                {
+                    @if (!EnPagina)
                     {
-                        <p class="det-motivo">@Textos["SbIncompleto", fecha, motivo]</p>
+                        <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                    }
+                    @if (!EnPagina && sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
+                    {
+                        var fechaRechazo = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(rechazada));
+                        var claveRechazo = sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado";
+                        <p class="det-motivo">@Textos[claveRechazo, fechaRechazo, motivoSustituta]</p>
+                    }
+                    else if (sustituta.Estado is EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado)
+                    {
+                        <p role="note">@Textos["SbReemplazaSustituta"]</p>
+                    }
+                }
+                @if ((!EnPagina || string.IsNullOrWhiteSpace(r.Motivo)) && r.Historial.Count > 0 && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
+                {
+                    var ultimo = r.Historial[0];
+                    var motivo = r.Motivo ?? ultimo.Motivo;
+                    @if (!string.IsNullOrWhiteSpace(motivo))
+                    {
+                        var fecha = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(ultimo.Fecha));
+                        @if (r.Estado == EstadoRequerimientoTec.Incompleto)
+                        {
+                            <p class="det-motivo">@Textos["SbIncompleto", fecha, motivo]</p>
+                        }
+                        else
+                        {
+                            <p class="det-motivo">@Textos["SbRechazado", fecha, motivo]</p>
+                        }
+                    }
+                }
+
+                @if (r.EsAptitudMedica)
+                {
+                    <AvisoCertificadoAptitud />
+                }
+
+                @if (!EnPagina)
+                {
+                    @if (r.Historial.Count > 0)
+                    {
+                        <section>
+                            <h3 class="det-titulo">@Textos["SbAnteriores"]</h3>
+                            <ul class="det-historial">
+                                @foreach (var version in r.Historial)
+                                {
+                                    <li>
+                                        <span class="det-sub">@Textos["SbFechaDecision", PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)]</span>
+                                        <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
+                                        @if (!string.IsNullOrWhiteSpace(version.Motivo))
+                                        {
+                                            <span class="det-sub">@version.Motivo</span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        </section>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(r.Criterio))
+                    {
+                        <section>
+                            <h3 class="det-titulo">@Textos["DetCriterio"]</h3>
+                            <p>@r.Criterio</p>
+                        </section>
+                    }
+                }
+
+                @* Cada InputFile conserva los identificadores de su última selección. Se mantiene montado
+                   mientras queden archivos suyos y se ofrece uno nuevo para añadir más, también con la cámara. *@
+                @{ var clavesSelector = new ClavesDeHermanos(); }
+                @foreach (var selector in _selectores)
+                {
+                    var anterior = selector != _selectores[0];
+                    <div @key="clavesSelector.De(selector)" hidden="@anterior">
+                        <label class="sub-zona">
+                            <span><strong>@Textos["SbZona"]</strong></span>
+                            <span class="det-sub">@Textos["SbFormatos", LimitesArchivoSubido.TamanoMaximoMb, LimitesUnionPdf.MaximoFicheros, LimitesUnionPdf.TamanoMaximoTotalMb]</span>
+                            <InputFile @ref="selector.Entrada" class="sub-oculto" multiple accept=".pdf,.docx,.jpg,.jpeg,.png"
+                                       disabled="@(anterior || _subiendo)" OnChange="@AlElegir(selector)" />
+                        </label>
+                        <label class="sub-camara">
+                            @Textos["SbCamara"]
+                            <InputFile class="sub-oculto" accept="image/jpeg,image/png" capture="environment"
+                                       disabled="@(anterior || _subiendo)" OnChange="@AlElegir(selector)" />
+                        </label>
+                    </div>
+                }
+                <span class="sub-anuncio" aria-live="polite" aria-atomic="true">@_anuncio</span>
+                <ol class="sub-archivos" hidden="@(_archivos.Count == 0)">
+                    @{ var clavesArchivo = new ClavesDeHermanos(); }
+                    @foreach (var adjunto in _archivos)
+                    {
+                        <li @key="clavesArchivo.De(adjunto)" @ref="adjunto.Fila" tabindex="-1">
+                            <span>@adjunto.Archivo.Name</span>
+                            <div>
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, -1)"
+                                       aria-label="@Textos["SbAntesArchivo", adjunto.Archivo.Name]"
+                                       Deshabilitado="@(_subiendo || adjunto == _archivos[0])">@Textos["SbAntes"]</Boton>
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, 1)"
+                                       aria-label="@Textos["SbDespuesArchivo", adjunto.Archivo.Name]"
+                                       Deshabilitado="@(_subiendo || adjunto == _archivos[^1])">@Textos["SbDespues"]</Boton>
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, 0)"
+                                       aria-label="@Textos["SbQuitarArchivo", adjunto.Archivo.Name]"
+                                       Deshabilitado="_subiendo">@Textos["SbQuitar"]</Boton>
+                            </div>
+                        </li>
+                    }
+                </ol>
+                @if (_seConvierte)
+                {
+                    <p class="det-sub">@TextoConversion</p>
+                }
+                @if (_archivos.Count > 1)
+                {
+                    <label class="campo-checkbox sub-mismo-documento" for="sub-mismo-documento">
+                        <input type="checkbox" id="sub-mismo-documento" @bind="_mismoDocumento" disabled="@_subiendo" />
+                        <span>@Textos["SbMismoDocumento", _archivos.Count, r.EntidadIdentificada]</span>
+                    </label>
+                }
+            </div>
+
+            @if (!EnPagina)
+            {
+                @campos
+            }
+        }
+    </div>;
+}
+
+@if (EnPagina)
+{
+    @if (r is not null)
+    {
+        <div class="sub-gestion" @key="claves.De(_versionPanel)">
+            @if (_respuesta is null)
+            {
+                <DetalleRequerimiento Requerimiento="r" EnPagina="true" Visible="true"
+                                       Campos="@(Visible ? campos : null)" />
+            }
+            @if (Visible)
+            {
+                @Cuerpo()
+                <div class="sub-accion">
+                    @if (!string.IsNullOrWhiteSpace(_error))
+                    {
+                        <AvisoFormulario EnPanel="true" Mensaje="@_error" />
+                    }
+                    @if (_respuesta is null)
+                    {
+                        <Boton Variante="@(r.Accion == AccionRequerimientoTec.SubirOtro ? VarianteBoton.Secundario : VarianteBoton.Primario)"
+                               OnClick="SubirAsync" Cargando="SubidaPropia"
+                               Deshabilitado="@(MotivoSinSubir is not null)" title="@MotivoSinSubir" data-subir-gestion>
+                            @(r.Accion == AccionRequerimientoTec.SubirOtro ? Textos["SubirOtro"] : Textos["Subir"])
+                        </Boton>
                     }
                     else
                     {
-                        <p class="det-motivo">@Textos["SbRechazado", fecha, motivo]</p>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="ContinuarAsync">@Textos["Continuar"]</Boton>
                     }
-                }
+                </div>
+                <AvisoCambiosSinGuardar HayCambios="HayCambios" AlDescartar="CerrarFormulario" />
             }
-
-            @if (r.EsAptitudMedica)
+            else
             {
-                <AvisoCertificadoAptitud />
-            }
-
-            @if (r.Historial.Count > 0)
-            {
-                <section>
-                    <h3 class="det-titulo">@Textos["SbAnteriores"]</h3>
-                    <ul class="det-historial">
-                        @foreach (var version in r.Historial)
-                        {
-                            <li>
-                                <span class="det-sub">@Textos["SbFechaDecision", PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)]</span>
-                                <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
-                                @if (!string.IsNullOrWhiteSpace(version.Motivo))
-                                {
-                                    <span class="det-sub">@version.Motivo</span>
-                                }
-                            </li>
-                        }
-                    </ul>
-                </section>
-            }
-
-            @if (!string.IsNullOrWhiteSpace(r.Criterio))
-            {
-                <section>
-                    <h3 class="det-titulo">@Textos["DetCriterio"]</h3>
-                    <p>@r.Criterio</p>
-                </section>
-            }
-
-            @* Cada InputFile conserva los identificadores de su última selección. Se mantiene montado
-               mientras queden archivos suyos y se ofrece uno nuevo para añadir más, también con la cámara. *@
-            var clavesSelector = new ClavesDeHermanos();
-            @foreach (var selector in _selectores)
-            {
-                var anterior = selector != _selectores[0];
-                <div @key="clavesSelector.De(selector)" hidden="@anterior">
-                    <label class="sub-zona">
-                        <span><strong>@Textos["SbZona"]</strong></span>
-                        <span class="det-sub">@Textos["SbFormatos", LimitesArchivoSubido.TamanoMaximoMb, LimitesUnionPdf.MaximoFicheros, LimitesUnionPdf.TamanoMaximoTotalMb]</span>
-                        <InputFile @ref="selector.Entrada" class="sub-oculto" multiple accept=".pdf,.docx,.jpg,.jpeg,.png"
-                                   disabled="@(anterior || _subiendo)" OnChange="@AlElegir(selector)" />
-                    </label>
-                    <label class="sub-camara">
-                        @Textos["SbCamara"]
-                        <InputFile class="sub-oculto" accept="image/jpeg,image/png" capture="environment"
-                                   disabled="@(anterior || _subiendo)" OnChange="@AlElegir(selector)" />
-                    </label>
+                <div class="sub-archivo">
+                    @if (r.Impedimento is { } impedimento)
+                    {
+                        <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
+                    }
+                    else if (r.HayDocumento)
+                    {
+                        <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
+                    }
                 </div>
             }
-            <span class="sub-anuncio" aria-live="polite" aria-atomic="true">@_anuncio</span>
-            <ol class="sub-archivos">
-                @{ var clavesArchivo = new ClavesDeHermanos(); }
-                @foreach (var adjunto in _archivos)
+        </div>
+    }
+}
+else
+{
+    <div class="sub-panel">
+        <DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
+                          CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
+                          HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@(_error ?? (r is null ? _denegacion?.Motivo : null))"
+                          TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
+                          OnGuardar="SubirAsync" MostrarGuardar="@(_respuesta is null && r is not null)"
+                          MotivoGuardarDeshabilitado="@MotivoSinSubir">
+            <ChildContent>@Cuerpo()</ChildContent>
+            <PieExtra>
+                @if (_respuesta is not null)
                 {
-                    <li @key="clavesArchivo.De(adjunto)" @ref="adjunto.Fila" tabindex="-1">
-                        <span>@adjunto.Archivo.Name</span>
-                        <div>
-                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, -1)"
-                                   aria-label="@Textos["SbAntesArchivo", adjunto.Archivo.Name]"
-                                   Deshabilitado="@(_subiendo || adjunto == _archivos[0])">@Textos["SbAntes"]</Boton>
-                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, 1)"
-                                   aria-label="@Textos["SbDespuesArchivo", adjunto.Archivo.Name]"
-                                   Deshabilitado="@(_subiendo || adjunto == _archivos[^1])">@Textos["SbDespues"]</Boton>
-                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, 0)"
-                                   aria-label="@Textos["SbQuitarArchivo", adjunto.Archivo.Name]"
-                                   Deshabilitado="_subiendo">@Textos["SbQuitar"]</Boton>
-                        </div>
-                    </li>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="ContinuarAsync">@Textos["Continuar"]</Boton>
                 }
-            </ol>
-            @if (_seConvierte)
-            {
-                <p class="det-sub">@TextoConversion</p>
-            }
-            @if (_archivos.Count > 1)
-            {
-                <label class="campo-checkbox sub-mismo-documento" for="sub-mismo-documento">
-                    <input type="checkbox" id="sub-mismo-documento" @bind="_mismoDocumento" disabled="@_subiendo" />
-                    <span>@Textos["SbMismoDocumento", _archivos.Count, r.EntidadIdentificada]</span>
-                </label>
-            }
-
-            <div class="sub-campos">
-                @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
-                <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" MensajeError="@ErrorEmision" />
-                <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" MensajeError="@VencimientoAntesDeEmision" />
-            </div>
-            <p class="det-sub" data-ayuda-vencimiento>@Textos["SbVencimientoAyuda"]</p>
-
-            <section>
-                <h3 class="det-titulo">@Textos["SbComprobacion"]</h3>
-                <ul class="sub-comprobaciones">
-                    @foreach (var c in Comprobaciones())
-                    {
-                        <li class="sub-check sub-check-@c.Clase"><span aria-hidden="true">@c.Signo</span> @c.Texto</li>
-                    }
-                </ul>
-            </section>
-
-            <label class="sub-comentarios">
-                <span>@Textos["SbComentarios"]</span>
-                <textarea class="campo-input" rows="3" maxlength="@CaeManager.Domain.Documentos.Documento.LongitudMaximaComentarios" @bind="_comentarios" @bind:event="oninput"></textarea>
-            </label>
-        }
-    </ChildContent>
-    <PieExtra>
-        @if (_respuesta is not null)
-        {
-            <Boton Variante="VarianteBoton.Secundario" OnClick="ContinuarAsync">@Textos["Continuar"]</Boton>
-        }
-    </PieExtra>
-</DrawerFormulario>
+            </PieExtra>
+        </DrawerFormulario>
+    </div>
+}
 
 @code {
     private const long TamanoMaximo = LimitesArchivoSubido.TamanoMaximoBytes;
@@ -307,6 +383,7 @@
     [Parameter] public Guid RequerimientoId { get; set; }
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
+    [Parameter] public bool EnPagina { get; set; }
     [Parameter] public bool Visible { get; set; }
 
     /// <summary>La lista no se ha podido leer: sin fila no se sabe si el requerimiento existe.</summary>

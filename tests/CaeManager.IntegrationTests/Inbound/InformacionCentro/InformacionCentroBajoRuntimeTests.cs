@@ -869,6 +869,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         servicios.AddScoped<TenantRlsConnectionInterceptor>();
         servicios.AddScoped<TenantSelladoInterceptor>();
         servicios.AddSingleton<ConcurrenciaOptimistaInterceptor>();
+        servicios.AddScoped<TomaDeArchivoApuntadoInterceptor>();
         servicios.AddSingleton<INotificadorEstadoTenant, NotificadorEstadoTenant>();
         servicios.AddScoped<AvisoEstadoTrasConfirmarInterceptor>();
         servicios.AddScoped<DetectorCambiosEstadoInterceptor>();

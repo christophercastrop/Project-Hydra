@@ -490,7 +490,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         // D-P11: alguna fila de Empresas omitida por el límite. El aviso a Soporte TALVEG no sale de esa fila sino del
         // guardado, uno por comando, igual que en EjecutarImportacionCommand.
-        var limiteRechazado = false;
+        // También los rechazos que ya anticipó la vista previa: esas filas no llegan aquí.
+        var limiteRechazado = plan.LimiteEmpresaRechazado;
         var empresasActualizadas = 0;
         const string EmpresaOClientesAsociados = "Esta empresa o alguno de sus Clientes empresariales asociados";
 

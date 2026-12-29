@@ -105,7 +105,8 @@ public sealed record AltasConAcreditacion
 /// </list>
 /// Un Centro sin ningún acceso de tipo Plataforma no recibe acreditaciones.
 /// Solo Trabajador y Empresa tienen accesos de plataforma que acreditar
-/// (Cliente, Vehículo y Proyecto quedan fuera a propósito).
+/// (Cliente, Vehículo y Proyecto quedan fuera a propósito). Un Documento específico
+/// (<see cref="Documento.Destinatario"/>) no se acredita ante ninguno: se hizo para un Tenant TCE.
 ///
 /// Todos los caminos de alta —Documento creado a mano, importado o generado
 /// desde plantilla; Asignación individual, en lote, importada o reabierta; acceso de
@@ -156,7 +157,7 @@ public class AltaAcreditacionesPlataformaService(
     public async Task<int> AgregarPendientesAsync(AltasConAcreditacion altas, CancellationToken cancellationToken = default)
     {
         var documentosNuevos = altas.Documentos
-            .Where(d => d.TrabajadorId is not null || d.EmpresaId is not null)
+            .Where(d => d.Destinatario is null && (d.TrabajadorId is not null || d.EmpresaId is not null))
             .Select(d => new DocumentoCandidato(d.Id, d.TipoDocumentoId, d.TrabajadorId, d.EmpresaId))
             .ToList();
         var asignacionesNuevas = altas.Asignaciones.Where(a => a.FechaBaja is null).ToList();

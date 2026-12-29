@@ -614,6 +614,55 @@ public class TiempoAgotadoDeProveedorHttpTests
         AfirmarTiempoAgotado(llamada, resultado);
     }
 
+    [Theory]
+    [InlineData(Llamada.Adjunto, HttpStatusCode.PartialContent, false, false)]
+    [InlineData(Llamada.BinarioDeMedia, HttpStatusCode.PartialContent, false, true)]
+    [InlineData(Llamada.BinarioDeMedia, HttpStatusCode.OK, false, true)]
+    [InlineData(Llamada.BinarioDeMedia, HttpStatusCode.PartialContent, false, false)]
+    [InlineData(Llamada.Adjunto, HttpStatusCode.OK, true, false)]
+    [InlineData(Llamada.BinarioDeMedia, HttpStatusCode.OK, true, false)]
+    public async Task Un_archivo_parcial_se_reintenta_y_solo_se_entregan_los_bytes_completos(
+        Llamada llamada, HttpStatusCode estado, bool conIntervalo, bool conTamanoDeclarado)
+    {
+        var descargas = 0;
+        var red = new Red((peticion, _) =>
+        {
+            if (EsLaLlamada(Llamada.MetadatosDeMedia, peticion))
+                return Task.FromResult(ConCuerpo(new StringContent(conTamanoDeclarado
+                    ? """{"url":"https://lookaside.fbsbx.com/binario-1","file_size":4}"""
+                    : """{"url":"https://lookaside.fbsbx.com/binario-1"}""")));
+            if (!EsLaLlamada(llamada, peticion))
+                return Task.FromResult(Correcta(peticion));
+            if (++descargas > 1)
+                return Task.FromResult(ConCuerpo(new ByteArrayContent([1, 2, 3, 4])));
+
+            var fragmento = new ByteArrayContent([1, 2]);
+            if (conIntervalo)
+                fragmento.Headers.ContentRange = new ContentRangeHeaderValue(0, 1, 4);
+            return Task.FromResult(ConCuerpo(fragmento, estado));
+        });
+        await using var servicios = Componer(red);
+
+        var parcial = await LlamarAsync(servicios, llamada, CancellationToken.None);
+        parcial.EsFallido.Should().BeTrue();
+        parcial.Error.Codigo.Should().Be(llamada == Llamada.Adjunto
+            ? CodigosErrorMicrosoft365.Transitorio : CodigosErrorWhatsApp.Transitorio);
+
+        if (llamada == Llamada.Adjunto)
+        {
+            var completo = await servicios.GetRequiredService<Microsoft365GraphClient>()
+                .ObtenerContenidoAdjuntoAsync(Token, Buzon, "mensaje-1", "adjunto-1", CancellationToken.None);
+            completo.Valor.Should().Equal(1, 2, 3, 4);
+        }
+        else
+        {
+            var completo = await servicios.GetRequiredService<IWhatsAppCloudApiClient>()
+                .DescargarMediaAsync(Token, "media-1", CancellationToken.None);
+            completo.Valor.Contenido.Should().Equal(1, 2, 3, 4);
+        }
+        descargas.Should().Be(2);
+    }
+
     private static async Task<byte[]> DescargarPorFragmentosAsync(Llamada llamada, RelojManual reloj, TimeSpan espera)
     {
         var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)

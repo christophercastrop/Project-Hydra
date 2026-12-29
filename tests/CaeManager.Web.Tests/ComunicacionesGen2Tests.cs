@@ -5184,9 +5184,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(atiende.ToString());
     }
 
-    /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>
     [Fact]
-    public async Task Un_rechazo_por_conversacion_cambiada_en_WhatsApp_conserva_el_texto_y_no_relee_el_hilo()
+    public async Task WhatsApp_conserva_el_texto_y_exige_revisar_el_hilo_cambiado_antes_de_reenviar()
     {
         var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
         var escenario = new Escenario
@@ -5194,17 +5193,29 @@ public partial class ComunicacionesGen2Tests : BunitContext
             Detalle = _ => DetalleDe(conversacion) with { Canal = CanalConversacion.WhatsApp, FechaUltimoMensajeEntranteUtc = DateTime.UtcNow }
         };
         escenario.Conversaciones.Add(conversacion);
-        escenario.Interceptar = p => p is ResponderConversacionWhatsAppCommand ? Ya(ConversacionCambiada()) : null;
+        var vista = FijarVersion(escenario);
+        escenario.Interceptar = p => p is ResponderConversacionWhatsAppCommand c
+            ? Ya(c.VersionVista == vista ? ConversacionCambiada() : Result.Exito())
+            : null;
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, "Documentación pendiente");
         await cut.Find(".composer-whatsapp-input").InputAsync(new ChangeEventArgs { Value = "Recibido." });
         var antes = DetallesPedidos(mediador, conversacion.Id);
+        var nueva = FijarVersion(escenario);
 
         await cut.Find(".composer-boton-enviar-circular").ClickAsync(new MouseEventArgs());
 
-        mediador.Enviados.OfType<ResponderConversacionWhatsAppCommand>().Should().ContainSingle();
-        DetallesPedidos(mediador, conversacion.Id).Should().Be(antes);
+        DetallesPedidos(mediador, conversacion.Id).Should().Be(antes + 1, "el rechazo pide una sola lectura del hilo actualizado");
         Campo(cut, "_textoRespuesta").Should().Be("Recibido.");
+        cut.Find(".composer-boton-enviar-circular").HasAttribute("disabled").Should().BeTrue();
+        await cut.Find(".composer-whatsapp-input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        mediador.Enviados.OfType<ResponderConversacionWhatsAppCommand>().Should().ContainSingle().Which.VersionVista.Should().Be(vista);
+
+        DetallesPedidos(mediador, conversacion.Id).Should().Be(antes + 1, "Intro no vuelve a pedir el hilo mientras falta la revisión");
+        await ConfirmarRevision(cut);
+        DetallesPedidos(mediador, conversacion.Id).Should().Be(antes + 1, "se confirma la versión que se acaba de mostrar");
+        await cut.Find(".composer-whatsapp-input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        mediador.Enviados.OfType<ResponderConversacionWhatsAppCommand>().Select(c => c.VersionVista).Should().Equal(vista, nueva);
     }
 
     /// <summary>El rechazo por una conversación cambiada conserva también los adjuntos y la sugerencia de Vega: salen al confirmar la revisión y volver a enviar.</summary>

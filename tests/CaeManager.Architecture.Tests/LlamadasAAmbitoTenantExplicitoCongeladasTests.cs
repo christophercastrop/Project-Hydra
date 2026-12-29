@@ -427,6 +427,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId de los Tenants que el detector anotó en el ámbito sin recálculo de una siembra, un CreateScope por Tenant propietario; solo encola su recálculo entero (2026-10-24, PR 4b)"),
         ["src/CaeManager.Application/Dashboard/ReabrirMesCuadroDireccionCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado, "request.TenantBeneficiarioId, solo tras comprobar que está en ObtenerClientesAutorizadosQuery; después exige AlcanzaElTenantEnteroAsync"),
+        ["src/CaeManager.Infrastructure/FileStorage/RecuentoArchivosSinDuenoHostedService.cs"] =
+            new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants (activos y suspendidos) desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que CierreConversacionesResueltasHostedService; solo cuenta archivos y está apagado de serie"),
         ["src/CaeManager.Infrastructure/Comunicaciones/CierreConversacionesResueltasHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants (activos y suspendidos) desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que CierreEventosTerminadosHostedService (2026-10-17: cierre automático de conversaciones 4 días Resueltas)"),
         ["src/CaeManager.Infrastructure/Documentos/ConciliacionAcreditacionesEmpresaHostedService.cs"] =
@@ -543,7 +545,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Infrastructure/Identity/RegistroSesionesUsuario.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "2 llamadas — el Tenant propietario de la cuenta: user.TenantId que SignInManagerCuentaDesactivada acaba de resolver al emitir la cookie, para insertar su SesionUsuario; y cuenta.TenantId leída con AmbitoIdentificacionSinTenant para revocar una o todas sus sesiones, nunca el Tenant del workspace abierto; revocar una sesión exige además, por la RLS (solo_la_propia_cuenta_revoca), que la cuenta firme el contexto, y revocar varias va por app_revocar_sesiones_de_cuenta, que exige ese Tenant firmado"),
         ["src/CaeManager.Infrastructure/DocumentosIa/ReservaLecturasIa.cs"] =
-            new(Categoria.DelegacionOClienteYaValidado, "1 llamada — ITenantActual.TenantId de quien llama, sin cambiarlo: solo lleva a un ámbito de servicios propio el mismo Tenant ya autorizado, para contar y reservar sus lecturas de pago"),
+            new(Categoria.DelegacionOClienteYaValidado, "1 llamada — ITenantActual.TenantId de quien llama, sin cambiarlo, para contar y reservar sus lecturas de pago en un ámbito de servicios propio; al cerrar una lectura, el Tenant en el que esa misma instancia la reservó (recordado en memoria, solo para completar esa fila), aunque la sesión ya no lo tenga seleccionado"),
         ["src/CaeManager.Infrastructure/Identity/SelloSeguridadCuenta.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "1 llamada — user.TenantId que SignInManagerCuentaDesactivada acaba de resolver al emitir la cookie, para comprobar el sello vigente de esa misma cuenta en su Tenant propietario, nunca en el del Workspace operativo derivado abierto"),
         ["src/CaeManager.Web/Program.cs"] =

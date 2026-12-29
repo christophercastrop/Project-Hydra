@@ -135,20 +135,82 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
     private IReadOnlyList<OpcionBuscable> OpcionesCliente =>
         _clientesDisponibles.Select(c => new OpcionBuscable(c.Id.ToString(), c.RazonSocial)).ToList();
 
+    private bool _cargandoClientes;
+    private bool _falloClientes;
+    private bool ClientePendiente => _falloClientes
+        || ClienteIdActual is { } id && !_clientesDisponibles.Any(c => c.Id == id);
+    private bool CentroPendiente => CentroIdActual is { } id && !_centrosDisponibles.Any(c => c.Id == id);
+
     protected override async Task OnInitializedAsync()
     {
-        _clientesDisponibles = await Mediator.Send(new ObtenerClientesParaSelectorQuery());
+        // El enlace fija el destino antes del primer await. Un selector que falla
+        // no equivale a haber elegido toda la cartera o todos los Centros.
+        AplicarEnlace();
 
-        if (Guid.TryParse(ClienteIdQuery, out var clienteId) && _clientesDisponibles.Any(c => c.Id == clienteId))
-        {
-            _clienteId = clienteId.ToString();
+        await CargarFiltrosAsync();
+        await CargarHistorialAsync();
+    }
+
+    private static string IdDelEnlace(string? valor) =>
+        Guid.TryParse(valor, out var id) ? id.ToString() : string.Empty;
+
+    private bool SeleccionarClienteEmpresarial(string valor)
+    {
+        if (valor == _clienteId) return false;
+        _clienteId = valor;
+        return true;
+    }
+
+    private bool AplicarEnlace()
+    {
+        var cambio = SeleccionarClienteEmpresarial(IdDelEnlace(ClienteIdQuery));
+        var centro = IdDelEnlace(CentroIdQuery);
+        if (!cambio && centro == _centroId) return false;
+        _centroId = centro;
+        return true;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Blazor puede mantener esta instancia al navegar a otro informe.
+        // La navegación que genera SincronizarUrl ya tiene estos criterios.
+        if (!AplicarEnlace()) return;
+        _solicitudCentros++;
+        _cargandoCentros = false;
+        _centrosDisponibles = [];
+        InvalidarVistaPrevia();
+
+        // La lectura en curso validará el último enlace al terminar.
+        if (_cargandoClientes) return;
+        if (ClientePendiente)
+            await CargarFiltrosAsync();
+        else
             await CargarCentrosAsync();
+    }
 
-            if (Guid.TryParse(CentroIdQuery, out var centroId) && _centrosDisponibles.Any(c => c.Id == centroId))
-                _centroId = centroId.ToString();
+    private async Task CargarFiltrosAsync()
+    {
+        _cargandoClientes = true;
+        try
+        {
+            _clientesDisponibles = await Mediator.Send(new ObtenerClientesParaSelectorQuery());
+            _falloClientes = false;
+        }
+        catch (Exception)
+        {
+            _falloClientes = true;
+        }
+        finally
+        {
+            _cargandoClientes = false;
         }
 
-        await CargarHistorialAsync();
+        if (ClientePendiente)
+        {
+            _errorGeneracion = true;
+            return;
+        }
+        await CargarCentrosAsync();
     }
 
     private async Task CargarHistorialAsync()
@@ -357,9 +419,7 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task CambiarClienteAsync(string clienteId)
     {
-        if (clienteId == _clienteId) return;
-
-        _clienteId = clienteId;
+        if (!SeleccionarClienteEmpresarial(clienteId)) return;
         _centroId = string.Empty;
         InvalidarVistaPrevia();
         SincronizarUrl();
@@ -400,15 +460,16 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (Exception)
         {
-            // Sin centros el informe sigue pudiéndose pedir para todo el
-            // cliente empresarial; solo se pierde el filtro por centro.
             if (solicitud != _solicitudCentros) return;
             _centrosDisponibles = [];
         }
         finally
         {
             if (solicitud == _solicitudCentros)
+            {
                 _cargandoCentros = false;
+                _errorGeneracion = CentroPendiente;
+            }
         }
     }
 
@@ -421,7 +482,7 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
     {
         _solicitudInforme++;
         _generando = false;
-        _errorGeneracion = false;
+        _errorGeneracion = ClientePendiente || CentroPendiente;
         _sinInforme = false;
         _errorRegistroHistorial = false;
         _generado = null;
@@ -431,10 +492,11 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
 
     private void SincronizarUrl()
     {
+        var (cliente, centro) = FiltrosActuales;
         var destino = Navegacion.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
-            ["clienteId"] = ClienteIdActual?.ToString(),
-            ["centroId"] = CentroIdActual?.ToString()
+            ["clienteId"] = cliente?.ToString(),
+            ["centroId"] = centro?.ToString()
         });
 
         if (destino != Navegacion.Uri)
@@ -443,6 +505,7 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
 
     private Guid? ClienteIdActual => Guid.TryParse(_clienteId, out var id) ? id : null;
     private Guid? CentroIdActual => Guid.TryParse(_centroId, out var id) ? id : null;
+    private (Guid? ClienteEmpresarial, Guid? Centro) FiltrosActuales => (ClienteIdActual, CentroIdActual);
 
     private bool TienePlan => _generado is not null && (_informeVigencia is not null || _informeAsignaciones is not null);
 
@@ -465,11 +528,12 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task GenerarVistaPreviaAsync()
     {
+        if (_cargandoClientes || _cargandoCentros) return;
+
         InvalidarVistaPrevia();
         var solicitud = _solicitudInforme;
         var tipo = _tipoInforme;
-        var clienteId = ClienteIdActual;
-        var centroId = CentroIdActual;
+        var (clienteId, centroId) = FiltrosActuales;
         var incluirVigentes = tipo != TipoAsignaciones && _incluirVigentes;
 
         _generando = true;
@@ -477,6 +541,14 @@ public partial class Reportes : CaeManager.Web.Components.PaginaInteractiva
 
         try
         {
+            if (ClientePendiente)
+                await CargarFiltrosAsync();
+            else if (CentroPendiente)
+                await CargarCentrosAsync();
+
+            if (solicitud != _solicitudInforme || ClientePendiente || CentroPendiente) return;
+            _errorGeneracion = false;
+
             var vigencia = tipo == TipoAsignaciones
                 ? Task.FromResult<InformeVigenciaDto?>(null)
                 : Mediator.Send(new GenerarInformeVigenciaQuery(clienteId, centroId, incluirVigentes));

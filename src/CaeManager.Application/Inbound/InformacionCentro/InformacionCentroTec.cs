@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
@@ -88,6 +89,15 @@ public class AcusarInformacionCentroCommandHandler(
 
         if (!request.FirmanteValido())
             return Result.Fallo<Guid>(InformacionCentroErrores.FaltaFirmante);
+
+        // El lector comprueba la cuenta en el Tenant de origen bajo la misma RLS que el acuse.
+        // La operación Outbound sigue siendo necesaria cuando el Tenant TEC no es el de origen.
+        if (lector is not IAdministradorDelTenantPropietario cuentas
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } actor
+            || await currentUser.ObtenerTenantOrigenIdAsync() is not { } origen
+            || !await AutorizacionLecturaAutoridad.SigueSiendoAdministradorAsync(currentUser, cuentas, actor, origen, cancellationToken)
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
         return await lector.AcusarAsync(request.VersionId, request.FirmanteNombre, request.FirmanteCargo, cancellationToken);
     }

@@ -196,10 +196,10 @@ public class SolicitudPurga : EntidadConTenant
     /// <summary>
     /// Registra el resultado de la ejecución que <see cref="Ejecutar"/> acaba
     /// de autorizar — cuántos candidatos había, cuántos se suprimieron y
-    /// cuántos quedaron pendientes. Se llama una sola vez, en la misma unidad
-    /// de trabajo que <see cref="Ejecutar"/>: el resultado se persiste junto
-    /// al cambio de estado, no en un paso aparte que pudiera perderse o
-    /// quedar desincronizado.
+    /// cuántos quedaron pendientes. Se llama una sola vez: junto a
+    /// <see cref="Ejecutar"/> si no hay archivos que borrar y, si los hay,
+    /// después de borrarlos, con la ejecución ya confirmada. Hasta entonces
+    /// la solicitud consta ejecutada y sin resultado.
     ///
     /// No decide él mismo qué hacer con los fallidos — de eso se encargan las
     /// <see cref="IncidenciaPurga"/> que el llamador registre aparte y, hoy,

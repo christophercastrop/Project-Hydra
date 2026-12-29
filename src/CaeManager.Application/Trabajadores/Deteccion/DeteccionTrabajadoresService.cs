@@ -72,7 +72,7 @@ public class DeteccionTrabajadoresService(
             return "No consta habilitado el tratamiento con IA para el Tenant propietario: no se buscaron altas ni bajas.";
 
         // Solo se analiza lo que está en uso: el análisis tardío de un documento que ya pasó al historial no lo toca.
-        var documento = await documentosContext.Documentos.Operativos().FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
+        var documento = await documentosContext.Documentos.OperativosConEspecificos(incluirlos: true).FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
 
         if (documento is null || documento.EmpresaId is null || string.IsNullOrWhiteSpace(documento.ArchivoUrl))
             return "El Documento ya no está en uso, no es de una Empresa o no tiene archivo: no hay nada que leer.";
@@ -160,7 +160,7 @@ public class DeteccionTrabajadoresService(
             .Where(t => t.EmpresaId == empresaId && !t.EstaEliminado)
             .ToListAsync(cancellationToken);
 
-        var sigueOperativo = await documentosContext.Documentos.Operativos()
+        var sigueOperativo = await documentosContext.Documentos.OperativosConEspecificos(incluirlos: true)
             .AnyAsync(d => d.Id == documentoId && d.EmpresaId == empresaId, cancellationToken);
         if (!sigueOperativo)
             return "El documento dejó de estar en uso durante la lectura.";

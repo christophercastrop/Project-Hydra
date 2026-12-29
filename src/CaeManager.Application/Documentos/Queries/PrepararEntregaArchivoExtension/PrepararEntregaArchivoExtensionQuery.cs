@@ -2,9 +2,12 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtension;
 using CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Plantillas;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -22,7 +25,8 @@ namespace CaeManager.Application.Documentos.Queries.PrepararEntregaArchivoExtens
 /// Exige, en este orden: que la Acreditación sea visible para quien pide (<see cref="AcreditacionSubible"/>: Tenant por
 /// RLS, Centro en su Asignación de Cartera y Documento en su alcance), que siga pendiente de subir por un canal de
 /// plataforma de un Centro con gestión CAE y con su Documento operativo (lo mismo que la lista de la extensión), que el
-/// Proveedor del canal esté activo (kill switch) y que <see cref="DominioPortal"/> sea uno de sus dominios. Lo que no es
+/// Proveedor del canal esté activo (kill switch), que <see cref="DominioPortal"/> sea uno de sus dominios y que el Documento no se
+/// generara para otro Cliente empresarial (<see cref="DocumentosHechosParaOtroCliente"/>). Lo que no es
 /// visible o ya no está pendiente sale como «no encontrada», sin decir cuál de las dos.
 /// </para>
 ///
@@ -42,9 +46,12 @@ public record EntregaArchivoExtensionDto(Guid DocumentoId, string HostPortal);
 public class PrepararEntregaArchivoExtensionQueryHandler(
     IAcreditacionDocumentoPlataformaRepository acreditacionRepositorio, IDocumentoRepository documentoRepositorio,
     IAlcanceDatosService alcanceDatos, IProyectosQueryContext proyectosContext, ICentrosQueryContext centrosContext,
-    IProveedoresPlataformaCaeQueryContext proveedoresContext, IDocumentosQueryContext documentosContext)
+    IProveedoresPlataformaCaeQueryContext proveedoresContext, IDocumentosQueryContext documentosContext,
+    IDestinoDeEntregaEnCanal destino)
     : IRequestHandler<PrepararEntregaArchivoExtensionQuery, Result<EntregaArchivoExtensionDto>>
 {
+    public const string CodigoHechoParaOtroCliente = "Acreditacion.HechoParaOtroCliente";
+
     public async Task<Result<EntregaArchivoExtensionDto>> Handle(PrepararEntregaArchivoExtensionQuery request, CancellationToken cancellationToken)
     {
         var acreditacion = await AcreditacionSubible.CargarVisibleAsync(
@@ -67,6 +74,12 @@ public class PrepararEntregaArchivoExtensionQueryHandler(
         if (!await PortalDelCanalAcreditacion.HostEsDelProveedorAsync(canalId, host, centrosContext, proveedoresContext, cancellationToken))
             return Result.Fallo<EntregaArchivoExtensionDto>(Error.Crear(
                 ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, await MensajePortalAjenoAsync(canalId, cancellationToken)));
+
+        // Sigue en la lista hasta que alguien la marque «No requerida», aunque ya esté el de este Cliente empresarial: quien la pide lee por qué
+        // este no vale y qué hacer.
+        if (await destino.EsParaOtroClienteEmpresarialAsync(canalId, acreditacion.DocumentoId, cancellationToken))
+            return Result.Fallo<EntregaArchivoExtensionDto>(Error.Crear(
+                CodigoHechoParaOtroCliente, "Este documento se generó para otro cliente o para un centro que ya no está. Genera o sube el de este centro; si ya lo tienes, marca esta acreditación como «No requerida»."));
 
         return Result.Exito(new EntregaArchivoExtensionDto(acreditacion.DocumentoId, host));
     }
@@ -100,5 +113,28 @@ public class PrepararEntregaArchivoExtensionQueryHandler(
         return nombre is null
             ? "Este documento es de otra Plataforma CAE: no se puede poner en este portal."
             : $"Este documento es de otra Plataforma CAE: debe subirse en la Plataforma CAE {nombre}, no se puede poner en este portal.";
+    }
+}
+
+public interface IDestinoDeEntregaEnCanal
+{
+    Task<bool> EsParaOtroClienteEmpresarialAsync(Guid canalId, Guid documentoId, CancellationToken cancellationToken);
+}
+
+/// <summary>Contrasta el destino del documento y sus renovaciones con el Centro del canal ya autorizado.</summary>
+public sealed class DestinoDeEntregaEnCanal(
+    ICentrosQueryContext centrosContext, IPlantillasQueryContext plantillasContext,
+    ITrabajadoresQueryContext trabajadoresContext, IDocumentosQueryContext documentosContext) : IDestinoDeEntregaEnCanal
+{
+    public async Task<bool> EsParaOtroClienteEmpresarialAsync(Guid canalId, Guid documentoId, CancellationToken cancellationToken)
+    {
+        var destino = await (
+            from canal in centrosContext.CanalesGestionDocumental
+            where canal.Id == canalId
+            join fila in centrosContext.Centros.ConIdDeClienteEmpresarial() on canal.CentroId equals fila.Centro.Id
+            select new { fila.Centro.TenantId, fila.ClienteEmpresarialId }).FirstAsync(cancellationToken);
+        return (await DocumentosHechosParaOtroCliente.FiltrarAsync(
+            plantillasContext, centrosContext, trabajadoresContext, documentosContext, destino.TenantId,
+            [documentoId], destino.ClienteEmpresarialId, cancellationToken)).Count > 0;
     }
 }

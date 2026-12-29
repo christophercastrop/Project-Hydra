@@ -493,6 +493,49 @@ public class IngestaWebhookServiceTests
         return (conexion, repositorio);
     }
 
+    [Fact]
+    public async Task Un_aviso_sin_id_abre_un_hueco_y_se_ingiere_el_resto_una_sola_vez()
+    {
+        var (conexion, conexiones) = ConexionCompartida();
+        var conversaciones = new ConversacionRepositorioFalso();
+        var graph = new Microsoft365GraphClientFalso
+        {
+            MensajeIdsADevolver = [null, "m", "m"],
+            MensajeADevolver = new MensajeGraphDto(
+                "m", "hilo", "Asunto", "origen@ejemplo.test", "Hola", DateTime.UtcNow,
+                [new ParticipanteGraphDto("origen@ejemplo.test", RolParticipante.De)], []),
+        };
+        var evento = new EventoWebhook(conexion.Id, "{}");
+
+        await CrearServicio(conexiones, conversaciones, graph).ProcesarAsync(evento, CancellationToken.None);
+
+        conexion.HuecoPendienteDesdeUtc.Should().Be(evento.FechaRecepcionUtc - ConexionIntegracion.RetrasoMaximoNotificacion);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        conversaciones.Conversaciones.Should().ContainSingle().Which.Mensajes.Should().ContainSingle(m => m.MensajeExternoId == "m");
+        graph.BuzonesUsados.Should().ContainSingle();
+
+        var eventos = new EventoWebhookRepositorioFalso();
+        var suscripciones = new SuscripcionWebhookRepositorioFalso();
+        suscripciones.Agregar(new SuscripcionWebhook(conexion.Id, "sub-1", "estado", DateTime.UtcNow.AddDays(2)));
+        var recuperacion = new RecuperacionHuecoCorreoService(conexiones, eventos, conversaciones, suscripciones, graph,
+            new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graph), new UnitOfWorkFalso(),
+            new CerrojoVerificacionBuzonFalso(), new DescarteCambiosPendientesFalso(), NullLogger<RecuperacionHuecoCorreoService>.Instance);
+        var fecha = evento.FechaRecepcionUtc.AddMinutes(-5);
+        graph.PaginasRecibidos.Add(Result.Exito(new PaginaMensajesRecibidosGraphDto(
+            [new("m", fecha), new("omitido", fecha.AddMinutes(1))], false)));
+
+        (await recuperacion.RecuperarConexionAsync(conexion.Id, CancellationToken.None)).Should().Be(ResultadoRecuperacionHueco.PendienteIngesta);
+        var pendiente = eventos.Eventos.Should().ContainSingle().Which;
+        pendiente.PayloadCrudo.Should().Be("recuperacion:omitido");
+        graph.MensajesPorId["omitido"] = graph.MensajeADevolver! with { MensajeExternoId = "omitido", HiloExternoId = "otro" };
+        pendiente.MarcarEnProceso();
+        await CrearServicio(conexiones, conversaciones, graph).ProcesarAsync(pendiente, CancellationToken.None);
+
+        (await recuperacion.RecuperarConexionAsync(conexion.Id, CancellationToken.None)).Should().Be(ResultadoRecuperacionHueco.Limpiada);
+        conversaciones.Conversaciones.SelectMany(c => c.Mensajes).Select(m => m.MensajeExternoId)
+            .Should().BeEquivalentTo(["m", "omitido"]);
+    }
+
     /// <summary>Un buzón compartido se lee por <c>users/{buzón}</c> con el token de aplicación, sin credencial de nadie.</summary>
     [Fact]
     public async Task Ingiere_un_mensaje_de_un_buzon_compartido_con_el_token_de_aplicacion()

@@ -10,8 +10,9 @@ public static class AplicacionDecisionesEnServidor
 
     /// <summary>
     /// Mientras sea falso, la clave no enciende nada: ni el servicio de fondo arranca ni la pantalla promete que se aplica sola.
-    /// Pasa a cierto en el cambio que complete la pieza que falta: comprobar que la cuenta del autor no cambió de sello de
-    /// seguridad desde que decidió.
+    /// El código que las aplica está entero, con el sello de seguridad de quien decidió. Pasa a cierto en un cambio aparte, cuando
+    /// la base ya tenga las columnas <c>SelloAutorSha256</c> y <c>OriginalFaltaDesdeUtc</c> y no quede en marcha ninguna versión
+    /// anterior: esa guarda sus decisiones sin sello y cierra a las 24 h con su propia regla.
     /// </summary>
     public static bool Completa => false;
 

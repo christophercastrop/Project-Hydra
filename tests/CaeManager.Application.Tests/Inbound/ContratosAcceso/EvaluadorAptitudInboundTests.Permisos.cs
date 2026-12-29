@@ -6,6 +6,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 
@@ -52,6 +53,33 @@ public partial class EvaluadorAptitudInboundTests
         _evidencias.RemoveAll(e => e.TipoDocumentoId == entrega.Id);
         _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(curso, epi));
         (await Simular(mapa))!.EntregaEpi.Should().Be(EstadoDocumentalPermiso.RevisarSeleccion);
+    }
+
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, EstadoAptitudInbound.Apto, EstadoDocumentalPermiso.VigenteHoy)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, EstadoAptitudInbound.NoApto, EstadoDocumentalPermiso.Pendiente)]
+    public async Task El_permiso_cuenta_un_documento_especifico_desde_la_misma_fecha_que_la_aptitud(
+        AmbitoDocumentoRequisito ambito, EstadoAptitudInbound aptitud, EstadoDocumentalPermiso permiso)
+    {
+        var dia = new DateOnly(2026, 11, 17);
+        var actividad = new ActividadCatalogo("montaje", "Montaje");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        var curso = Tipo("Curso", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.FormacionPrl,
+            SensibilidadDocumental.DatosPersonales);
+        var requisito = plantilla.AnadirRequisito(curso, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], ambito));
+        _plantillas.Plantillas.Add(plantilla);
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, actividad, _usuario));
+        var pilar = PilarAcreditada();
+        Dar(pilar, "Pilar", curso, dia.AddMonths(-1));
+
+        var resultado = await new EvaluadorAptitudInbound(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso()).EvaluarAsync(_centro, pilar, default, dia: dia,
+            permisos: [new(_contrato.Id, _contrato.Participaciones.Single().Id, pilar,
+                new SimulacionDocumentalPermiso(actividad.Id, TipoPermisoTrabajo.EnAltura, [requisito.Id], []))]);
+
+        resultado.Trabajadores.Single().Dto.Estado.Should().Be(aptitud, "control: es lo que decide «Aptos hoy»");
+        resultado.DocumentosPermisos.Values.Single().Formacion.Should().Be(permiso);
     }
 
     [Fact]

@@ -480,7 +480,8 @@ public partial class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
         }
     }
 
-    private static IAlcanceDatosService Alcance => Doble.De<IAlcanceDatosService>();
+    // Sin límites (null) salvo lo hecho para otro Cliente empresarial, que nunca es null: aquí, nada.
+    private static IAlcanceDatosService Alcance => Doble.De<IAlcanceDatosService>(new HashSet<Guid>());
     private static ISituacionDocumentosEnCentrosService Situacion =>
         Doble.De<ISituacionDocumentosEnCentrosService>(SituacionDocumentosEnCentros.Vacia);
 

@@ -229,14 +229,19 @@ public class ObtenerCatalogoKpisQueryHandler(
 
         // En una sola consulta: una lectura que termine entre dos daría una media con el peso de otro conjunto. Una sin terminar aún
         // no tiene confianza ni tiempo, y la de un listado de personal no da confianza: contarlas como cero bajaría las dos medias.
+        // Una cerrada sin proveedor (cancelada o sin lectura) tampoco da confianza, y el tiempo de una cancelada es el que se esperó.
         var totales = await auditoriasQuery.GroupBy(_ => 1).Select(g => new
         {
             Coste = g.Sum(a => (a.CosteEstimado ?? 0) + (a.CosteEstimadoOcr ?? 0)),
-            Terminadas = g.Count(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva),
-            Tiempo = g.Sum(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva ? a.TiempoProcesamientoMs : 0L),
+            Terminadas = g.Count(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva
+                && a.Incidencias != AuditoriaExtraccionIa.IncidenciaInterrumpida),
+            Tiempo = g.Sum(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva
+                && a.Incidencias != AuditoriaExtraccionIa.IncidenciaInterrumpida ? a.TiempoProcesamientoMs : 0L),
             ConConfianza = g.Count(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva
+                && a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorNinguno
                 && a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal),
             Confianza = g.Sum(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva
+                && a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorNinguno
                 && a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal ? (long)a.ConfianzaGeneral : 0L),
         }).SingleOrDefaultAsync(cancellationToken);
 

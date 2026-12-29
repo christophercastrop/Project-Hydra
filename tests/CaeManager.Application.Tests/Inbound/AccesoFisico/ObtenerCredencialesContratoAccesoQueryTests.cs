@@ -100,6 +100,8 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         return credencial;
     }
 
+    private Action? _alListarCredenciales;
+
     private AlcanceDatosServiceFalso EnCartera(bool ladoDeGestion = true) =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro], ladoDeGestion: ladoDeGestion);
 
@@ -111,7 +113,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         plantillas.Ajustes.AddRange(_ajustes);
         var handler = new ObtenerCredencialesContratoAccesoQueryHandler(
             _contratos, new EvidenciasFalsas(_evidencias), plantillas,
-            _tipos, new CredencialesFalsas(_credenciales, _desfaseDeLaBase), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
+            _tipos, new CredencialesFalsas(_credenciales, _desfaseDeLaBase, _alListarCredenciales), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerCredencialesContratoAccesoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
     }
@@ -248,21 +250,84 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         (fila.RequiereReemision, fila.PuedeRegenerar, fila.PuedeRevocar).Should().Be((true, false, true));
     }
 
-    /// <summary>A-4: tras la baja del Centro, el panel no ofrece emitir ni regenerar, y sí revocar, como los comandos.</summary>
+    /// <summary>
+    /// A-4: tras la baja del Centro, el panel no ofrece emitir ni regenerar, y sí revocar, como los comandos. Tampoco da un
+    /// acceso de hoy a nadie, y conserva las filas.
+    /// </summary>
     [Fact]
     public async Task Con_el_Centro_dado_de_baja_el_panel_no_ofrece_emitir_ni_regenerar_y_si_revocar()
     {
         (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeTrue("control antes de la baja");
         Credencial(_ana);
         (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).PuedeRegenerar.Should().BeTrue("control antes de la baja");
+        (await Consultar())!.Trabajadores.Should().OnlyContain(t => t.AccesoHoy == EstadoAptitudInbound.Apto, "control antes de la baja");
         _contratos.CentrosDeBaja.Add(_centro);
 
         var filas = (await Consultar())!.Trabajadores;
 
+        filas.Should().HaveCount(2).And.OnlyContain(t => t.AccesoHoy == null);
         filas.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeFalse();
         var ana = filas.Single(t => t.TrabajadorOrigenId == _ana);
         (ana.PuedeRegenerar, ana.PuedeRevocar).Should().Be((false, true));
         ana.RevisarRevocacionPorFin.Should().BeFalse();
+    }
+
+    /// <summary>La baja quita el Centro de los visibles de la cartera, pero el carné sigue emitido: hay que poder revocarlo.</summary>
+    [Fact]
+    public async Task Con_el_Centro_dado_de_baja_solo_lee_el_panel_quien_ya_veia_el_Centro_y_solo_para_revocar()
+    {
+        AlcanceDatosServiceFalso Cartera(Guid cliente) => new(tieneAccesoTotal: false, clienteIdsVisibles: [cliente], centroIdsVisibles: []);
+        Credencial(_ana);
+        (await Consultar(Cartera(_cliente))).Should().BeNull("el Centro está vigente y no lo ve");
+        (await Consultar())!.Trabajadores.Should().OnlyContain(t => t.AccesoHoy == EstadoAptitudInbound.Apto, "control antes de la baja");
+        _contratos.CentrosDeBaja.Add(_centro);
+
+        (await Consultar(Cartera(Guid.NewGuid()))).Should().BeNull("es de otro Cliente empresarial");
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+            (await Consultar(Cartera(_cliente))).Should().BeNull();
+        foreach (var alcance in new[] { Cartera(_cliente), new AlcanceDatosServiceFalso() })
+        {
+            var filas = (await Consultar(alcance))!.Trabajadores;
+            filas.Should().HaveCount(2).And.OnlyContain(t => t.AccesoHoy == null && !t.PuedeEmitir && !t.PuedeRegenerar && !t.FaltaValidarDocumento);
+            filas.Single(t => t.TrabajadorOrigenId == _ana).PuedeRevocar.Should().BeTrue();
+        }
+    }
+
+    /// <summary>Otro contrato del mismo Trabajador, con su Centro vigente, permite emitir y regenerar desde su propia ficha, no desde esta.</summary>
+    [Fact]
+    public async Task Desde_el_contrato_de_un_Centro_de_baja_no_se_emite_ni_regenera_aunque_otro_contrato_lo_permita()
+    {
+        var otro = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _evidencias.Add(Evidencia(otro.Id, _ana, "Ana Pérez"));
+        _evidencias.Add(Evidencia(otro.Id, _luis, "Luis Gómez"));
+        Credencial(_ana);
+        var alcance = new AlcanceDatosServiceFalso();
+        _contratos.CentrosDeBaja.Add(_centro);
+
+        (await Consultar(alcance))!.Trabajadores.Should().HaveCount(2).And.OnlyContain(t => !t.PuedeEmitir && !t.PuedeRegenerar);
+        var desdeElOtro = (await Consultar(alcance, contratoId: otro.Id))!.Trabajadores;
+        desdeElOtro.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeTrue();
+        desdeElOtro.Single(t => t.TrabajadorOrigenId == _ana).PuedeRegenerar.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_finalizar_el_contrato_el_fin_de_la_relacion_se_propone_con_el_Centro_de_baja_y_no_si_esta_vigente_y_no_se_ve(bool deBaja)
+    {
+        Credencial(_ana);
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        if (deBaja)
+            _contratos.CentrosDeBaja.Add(_centro);
+
+        var panel = await Consultar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: []));
+
+        if (deBaja)
+            panel!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).RevisarRevocacionPorFin.Should().BeTrue();
+        else
+            panel.Should().BeNull();
     }
 
     [Theory]
@@ -294,6 +359,20 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         _contrato.Reanudar();
         _contrato.Finalizar(new DateOnly(2026, 11, 19));
         (await Consultar())!.Trabajadores.Should().OnlyContain(t => !t.RevisarRevocacionPorFin);
+    }
+
+    [Fact]
+    public async Task Las_credenciales_se_leen_en_la_misma_foto_que_lo_que_decide_las_acciones()
+    {
+        Credencial(_ana);
+        _evidencias.Add(Evidencia(_contrato.Id, _ana, "Ana Pérez"));
+        var leidasDentro = new List<bool>();
+        _alListarCredenciales = () => leidasDentro.Add(_contratos.DentroDeInstantanea);
+
+        (await Consultar()).Should().NotBeNull();
+
+        leidasDentro.Should().Equal(true);
+        _contratos.LecturasFueraDeInstantanea.Should().Be(0);
     }
 
     [Fact]
@@ -572,9 +651,24 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             .RevisarRevocacionPorFin.Should().BeFalse("otra asignación confirmada basta, incluso sin evidencia aceptada");
     }
 
+    [Fact]
+    public async Task Al_cambiar_el_dia_no_se_ofrece_emitir_ni_regenerar_con_asignaciones_de_ayer()
+    {
+        Credencial(_ana);
+        var antes = (await Consultar())!.Trabajadores;
+        antes.Single(t => t.TrabajadorOrigenId == _ana).PuedeRegenerar.Should().BeTrue();
+        antes.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeTrue();
+        _desfaseDeLaBase = -1;
+
+        var filas = (await Consultar())!.Trabajadores;
+
+        filas.Should().OnlyContain(t => !t.PuedeEmitir && !t.PuedeRegenerar);
+        filas.Single(t => t.TrabajadorOrigenId == _ana).PuedeRevocar.Should().BeTrue();
+    }
+
     /// <summary>
-    /// La base filtra las asignaciones con su día y el contrato se evalúa con el de la aplicación. Si no coinciden, Revocar
-    /// rechaza el fin de la relación, así que el panel no lo propone; la revocación ordinaria no depende del día.
+    /// Si el día de la transacción y el de la aplicación no coinciden, Revocar
+    /// rechaza el fin de la relación, así que el panel no lo propone. La revocación ordinaria sigue disponible.
     /// </summary>
     [Theory]
     [InlineData(-1)]
@@ -602,7 +696,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         }
     }
 
-    private sealed class CredencialesFalsas(List<CredencialAcceso> filas, int desfaseDeLaBase) : ICredencialAccesoRepository
+    private sealed class CredencialesFalsas(List<CredencialAcceso> filas, int desfaseDeLaBase, Action? alListar) : ICredencialAccesoRepository
     {
         public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) =>
             Task.FromResult(DiaDeNegocio.Hoy().AddDays(desfaseDeLaBase));
@@ -613,8 +707,11 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(
-            IReadOnlyCollection<Guid> trabajadorOrigenIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<CredencialAcceso>>(filas.Where(c => trabajadorOrigenIds.Contains(c.TrabajadorOrigenId)).ToList());
+            IReadOnlyCollection<Guid> trabajadorOrigenIds, CancellationToken cancellationToken = default)
+        {
+            alListar?.Invoke();
+            return Task.FromResult<IReadOnlyList<CredencialAcceso>>(filas.Where(c => trabajadorOrigenIds.Contains(c.TrabajadorOrigenId)).ToList());
+        }
 
         public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("La lectura no modifica: no lee con seguimiento.");

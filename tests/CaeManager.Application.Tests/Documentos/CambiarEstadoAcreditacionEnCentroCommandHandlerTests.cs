@@ -38,6 +38,34 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
     }
 
     [Fact]
+    public async Task Sobre_un_documento_ya_sustituido_ni_se_anota_ni_se_deshace()
+    {
+        var escenario = Escenario.Crear();
+        var (anotar, unitOfWork) = escenario.Handler();
+        var anotado = (await anotar.Handle(
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
+            CancellationToken.None)).Valor;
+        var documento = escenario.Documento;
+        documento.SustituirPor(
+            Documento.DeTrabajador(documento.TrabajadorId!.Value, documento.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca),
+            MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        var (deshacer, unitOfWorkDeshacer) = escenario.HandlerDeshacer();
+
+        var otra = await anotar.Handle(
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Aceptada, Hoy, null, null, anotado.Version),
+            CancellationToken.None);
+        var deshecho = await deshacer.Handle(
+            new DeshacerCambioEstadoAcreditacionCommand(escenario.CentroId, escenario.Acreditacion.Id, anotado.CambioId, anotado.Version),
+            CancellationToken.None);
+
+        otra.Error.Codigo.Should().Be(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo);
+        deshecho.Error.Codigo.Should().Be(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo);
+        escenario.Acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);
+        unitOfWork.VecesGuardado.Should().Be(1);
+        unitOfWorkDeshacer.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Marca_validado_guarda_el_cambio_con_su_usuario_y_devuelve_su_id()
     {
         var escenario = Escenario.Crear();

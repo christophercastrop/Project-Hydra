@@ -1017,7 +1017,11 @@ public class Microsoft365GraphClient(
 
             // Campos obligatorios (CodigosErrorMicrosoft365.MensajeIncompleto): sin ellos no se inventa remitente, fecha
             // ni hilo; el evento espera sin gastar intento y sin marcarse procesado.
-            if (CampoObligatorioAusente(mensaje) is { } campoAusente)
+            // Una colección expandida con continuación solo trae la primera parte. Si se da por
+            // completa, la ingesta guarda esos archivos sin aviso y descarta las siguientes notificaciones.
+            var faltanAdjuntos = documento.RootElement.TryGetProperty("attachments@odata.nextLink", out var continuacion)
+                && continuacion.ValueKind != JsonValueKind.Null;
+            if ((faltanAdjuntos ? "attachments" : CampoObligatorioAusente(mensaje)) is { } campoAusente)
             {
                 logger.LogWarning(
                     "Microsoft Graph devolvió el mensaje {MensajeId} sin {Campo}: se reintentará sin darlo por procesado.",
@@ -1123,7 +1127,7 @@ public class Microsoft365GraphClient(
             return "conversationId";
         if (mensaje.Body?.Content is null)
             return "body.content";
-        if (mensaje.Attachments is null)
+        if (mensaje.Attachments is null || (mensaje.HasAttachments == true && mensaje.Attachments.Count == 0))
             return "attachments";
         if (mensaje.Attachments.Any(a => string.IsNullOrWhiteSpace(a?.Id)))
             return "attachments[].id";
@@ -1166,6 +1170,11 @@ public class Microsoft365GraphClient(
                         ? CodigosErrorMicrosoft365.AdjuntoNoDescargable
                         : "Integraciones.Microsoft365.ErrorApi",
                     "No pudimos descargar este adjunto."));
+
+            // Se pidió el archivo entero. El final de un intervalo también es un fin de flujo limpio.
+            if (respuesta.StatusCode != System.Net.HttpStatusCode.OK || respuesta.Content.Headers.ContentRange is not null)
+                return Result.Fallo<byte[]>(Error.Crear(
+                    CodigosErrorMicrosoft365.Transitorio, "Microsoft devolvió el adjunto incompleto."));
 
             var contenido = await respuesta.Content.LeerConPlazoAsync(
                 LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes, _reloj, cancellationToken);
@@ -1599,14 +1608,14 @@ public class Microsoft365GraphClient(
         return JsonSerializer.Serialize(new { value = mensajeIds.Select(id => new { resourceData = new { id } }) });
     }
 
-    public IReadOnlyList<string> ExtraerMensajeIdsDeNotificacion(string payloadJson)
+    public IReadOnlyList<string?> ExtraerMensajeIdsDeNotificacion(string payloadJson)
     {
         try
         {
             var notificacion = JsonSerializer.Deserialize<NotificacionesGraph>(payloadJson);
             return notificacion?.Value?
-                .Where(n => !string.IsNullOrWhiteSpace(n?.ResourceData?.Id))
-                .Select(n => n!.ResourceData!.Id!)
+                .Select(n => n?.ResourceData?.Id)
+                .Select(id => string.IsNullOrWhiteSpace(id) ? null : id)
                 .ToList() ?? [];
         }
         catch (JsonException ex)

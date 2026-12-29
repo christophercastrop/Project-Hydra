@@ -12,6 +12,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsigna
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
@@ -118,9 +119,9 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
             return AutoridadRetenida ?? Task.FromResult(PuedeRetirar);
         }
 
-        public Task<RespuestaRetiradaTec> RetirarAsync(Guid asignacionId, CancellationToken ct = default)
+        public Task<RespuestaRetiradaTec> RetirarAsync(AsignacionTec fila, CancellationToken ct = default)
         {
-            Retiradas.Add(asignacionId);
+            Retiradas.Add(fila.AsignacionId);
             AlRetirar?.Invoke();
             if (ExcepcionAlRetirar is not null)
                 throw ExcepcionAlRetirar;
@@ -183,7 +184,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     // ---------- Página (2.1) ----------
 
     private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
-        cut.FindComponents<Boton>().Single(b => b.Markup.Contains(">Volver a cargar<", StringComparison.Ordinal));
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("aria-label=\"Volver a cargar\"", StringComparison.Ordinal));
 
     [Fact]
     public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
@@ -191,7 +192,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         var detalle = Detalle();
         var doble = new AsignacionesDoble(detalle);
         var cut = Pintar(doble);
-        cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("1");
+        cut.Find("[data-pendientes]").TextContent.Trim().Should().Be("1 pendiente de confirmar");
         cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Pendiente de confirmar");
 
         doble.Servidor = Detalle(asignaciones: detalle.Asignaciones.Select(a => a with { Confirmada = true }).ToList(),
@@ -200,7 +201,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         Recargar(cut).Find("button").Click();
 
         cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Asignado").And.NotContain("Pendiente de confirmar");
-        cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("0");
+        cut.FindAll("[data-pendientes], .tarjeta-metrica").Should().BeEmpty();
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Asignar Trabajadores"));
         BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeTrue();
     }
@@ -372,6 +373,22 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         cut.Markup.Should().Contain("Mis contratos de acceso");
     }
 
+    [Theory]
+    [InlineData(EstadoContratoTec.Activo, true)]
+    [InlineData(EstadoContratoTec.Finalizado, false)]
+    public void El_vacio_de_asignaciones_solo_invita_a_asignar_si_se_puede(EstadoContratoTec estado, bool puede)
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle(estado, asignaciones: [], puedeAsignar: puede)));
+        cut.FindAll(".ct-tabla, [data-pendientes], .tarjeta-metrica").Should().BeEmpty();
+        cut.Find(".ct-lista").TextContent.Should().Contain("No hay Trabajadores asignados");
+        cut.FindAll(".ct-lista button").Should().HaveCount(puede ? 1 : 0);
+        if (puede)
+        {
+            cut.Find(".ct-lista button").Click();
+            cut.Find("[role=dialog]").TextContent.Should().Contain("Asignar Trabajadores");
+        }
+    }
+
     [Fact]
     public void Con_el_contrato_Activo_el_primario_abre_el_drawer()
     {
@@ -422,12 +439,14 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     }
 
     [Fact]
-    public void La_tarjeta_cuenta_las_asignaciones_pendientes_de_confirmar()
+    public void El_estado_cuenta_las_asignaciones_pendientes_de_confirmar()
     {
         var cut = Pintar(new AsignacionesDoble(Detalle()));
 
-        var tarjeta = cut.Find(".tarjeta-metrica");
-        tarjeta.TextContent.Should().Contain("Pendientes de confirmar").And.Contain("1").And.Contain("No ocupan máximo hasta que se confirmen");
+        var linea = cut.Find("[data-pendientes]");
+        linea.TextContent.Trim().Should().Be("1 pendiente de confirmar");
+        linea.GetAttribute("title").Should().Be("No ocupan máximo hasta que se confirmen");
+        Recargar(cut).Find("button svg").Should().NotBeNull();
     }
 
     [Fact]
@@ -615,6 +634,8 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
             typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery), typeof(ObtenerPlanDocumentalTecQuery),
             typeof(ObtenerAsignacionesContratoTecQuery), typeof(RetirarTrabajadorContratoAccesoCommand),
             typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery), typeof(ObtenerPlanDocumentalTecQuery));
+        mediador.Recibidos.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().Equal(
+            new RetirarTrabajadorContratoAccesoCommand(AsignacionPendienteId, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
     }
 
     [Fact]
@@ -871,7 +892,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         fila.QuerySelector(".badge")!.TextContent.Should().Contain("Rechazada");
         fila.TextContent.Should().Contain("Rechazada el 05/12/2026");
         BotonRetirar(cut, AsignacionConfirmadaId).TextContent.Trim().Should().Be("Retirar asignación");
-        cut.Find(".tarjeta-metrica").TextContent.Should().Contain("Pendientes de confirmar").And.Contain("0",
+        cut.FindAll("[data-pendientes], .tarjeta-metrica").Should().BeEmpty(
             "una Rechazada no está pendiente de confirmar");
         cut.FindAll("[data-sin-autoridad-retirar]").Should().BeEmpty("con solo una Rechazada no hay nada que explicar");
     }
@@ -973,7 +994,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         cut.FindAll("[data-rechazada-sin-accion]").Should().ContainSingle();
         doble.CargaRetenida = new TaskCompletionSource<DetalleContratoTec?>().Task;
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar").Click();
+        Recargar(cut).Find("button").Click();
 
         cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").QuerySelector("[data-rechazada-sin-accion]").Should().BeNull();
     }
@@ -1111,6 +1132,20 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
 
         cut.FindAll("[data-asignacion]").Should().ContainSingle();
         cut.FindAll("[data-sin-autoridad-retirar]").Should().BeEmpty("la única fila es Rechazada: no tiene acción de retirar que explicar");
+    }
+
+    [Fact]
+    public void Si_el_estado_cambia_despues_de_la_ultima_lectura_avisa_y_recarga_sin_reintentar()
+    {
+        var doble = new AsignacionesDoble(Detalle()) { RespuestaRetirada = new RespuestaRetiradaTec(ResultadoRetiradaTec.EstadoCambiado) };
+
+        var cut = RetirarConfirmando(doble, AsignacionPendienteId);
+
+        Avisos.Should().ContainSingle().Which.Mensaje.Should()
+            .Be("Esta asignación ha cambiado. No se ha retirado nada. Revisa la lista actualizada.");
+        doble.Retiradas.Should().Equal(AsignacionPendienteId);
+        doble.VecesObtenido.Should().Be(3);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
     [Fact]
@@ -2156,18 +2191,23 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     {
         var mediador = new MediadorFijo(alRetirar: Result.Exito());
 
-        (await Adaptador(mediador).RetirarAsync(AsignacionConfirmadaId)).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Hecho));
+        var fila = Detalle().Asignaciones.Single(a => a.Confirmada);
+        (await Adaptador(mediador).RetirarAsync(fila)).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Hecho));
 
-        mediador.Recibidos.Should().ContainSingle().Which.Should().Be(new RetirarTrabajadorContratoAccesoCommand(AsignacionConfirmadaId));
+        mediador.Recibidos.Should().ContainSingle().Which.Should().Be(
+            new RetirarTrabajadorContratoAccesoCommand(AsignacionConfirmadaId, EstadoAsignacionTrabajadorContrato.Confirmada));
     }
 
     [Fact]
     public async Task El_adaptador_distingue_no_encontrada_ya_retirada_y_falta_de_autoridad()
     {
         async Task<RespuestaRetiradaTec> Con(Error error) =>
-            await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error))).RetirarAsync(AsignacionConfirmadaId);
+            await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error)))
+                .RetirarAsync(Detalle().Asignaciones.Single(a => a.Confirmada));
 
         (await Con(DecisionesTenantTecErrores.AsignacionNoEncontrada)).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.NoEncontrada));
+        (await Con(RetirarTrabajadorContratoAccesoCommand.EstadoCambiado))
+            .Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.EstadoCambiado));
         (await Con(DecisionesTenantTecErrores.YaRetirada)).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.YaRetirada));
         foreach (var sinAutoridad in new[]
                  {
@@ -2185,7 +2225,8 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     public async Task El_adaptador_traduce_con_recursos_los_codigos_conocidos_de_los_behaviors()
     {
         async Task<RespuestaRetiradaTec> Con(Error error) =>
-            await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error))).RetirarAsync(AsignacionConfirmadaId);
+            await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error)))
+                .RetirarAsync(Detalle().Asignaciones.Single(a => a.Confirmada));
 
         foreach (var (codigo, esperado) in new[]
                  {
@@ -2216,7 +2257,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
 
             var respuesta = await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(Error.Crear(codigo, "Texto en castellano."))))
-                .RetirarAsync(AsignacionConfirmadaId);
+                .RetirarAsync(Detalle().Asignaciones.Single(a => a.Confirmada));
 
             respuesta.Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo, esperado));
         }
@@ -2234,7 +2275,8 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     public async Task El_adaptador_no_ensena_el_mensaje_de_otros_rechazos_ni_el_de_un_codigo_de_autorizacion_sin_recurso()
     {
         async Task<RespuestaRetiradaTec> Con(Error error) =>
-            await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error))).RetirarAsync(AsignacionConfirmadaId);
+            await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error)))
+                .RetirarAsync(Detalle().Asignaciones.Single(a => a.Confirmada));
 
         foreach (var error in new[]
                  {

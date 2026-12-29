@@ -379,8 +379,14 @@ public class WhatsAppCloudApiClient(
             var tipoContenido = metadatos.RootElement.TryGetProperty("mime_type", out var mime)
                 ? mime.GetString()
                 : null;
-            if (metadatos.RootElement.TryGetProperty("file_size", out var tamano) &&
-                tamano.TryGetInt64(out var bytes) && bytes > LimitesMediaWhatsApp.TamanoMaximoBytes)
+            long? tamanoDeclarado = null;
+            if (metadatos.RootElement.TryGetProperty("file_size", out var tamano))
+            {
+                if (tamano.ValueKind != JsonValueKind.Number || !tamano.TryGetInt64(out var bytes) || bytes < 0)
+                    return Result.Fallo<MediaDescargadoWhatsAppDto>(MediaIncompleto);
+                tamanoDeclarado = bytes;
+            }
+            if (tamanoDeclarado > LimitesMediaWhatsApp.TamanoMaximoBytes)
                 return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
                     "Integraciones.WhatsApp.MediaDemasiadoGrande", "El adjunto supera el tamaño máximo admitido."));
             if (string.IsNullOrWhiteSpace(urlEfimera))
@@ -416,6 +422,9 @@ public class WhatsAppCloudApiClient(
                 return Result.Fallo<MediaDescargadoWhatsAppDto>(ErrorDeDescarga(
                     respuestaBinario.StatusCode, "No pudimos descargar el archivo adjunto de Meta."));
 
+            if (respuestaBinario.StatusCode != HttpStatusCode.OK || respuestaBinario.Content.Headers.ContentRange is not null)
+                return Result.Fallo<MediaDescargadoWhatsAppDto>(MediaIncompleto);
+
             // El file_size de los metadatos ya se comprobó arriba, pero es un
             // dato declarado por Meta, no una garantía sobre los bytes reales
             // — se vuelve a acotar mientras se copia, en vez de confiar solo
@@ -425,6 +434,9 @@ public class WhatsAppCloudApiClient(
             if (contenido is null)
                 return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
                     "Integraciones.WhatsApp.MediaDemasiadoGrande", "El adjunto supera el tamaño máximo admitido."));
+
+            if (tamanoDeclarado.HasValue && contenido.LongLength != tamanoDeclarado.Value)
+                return Result.Fallo<MediaDescargadoWhatsAppDto>(MediaIncompleto);
 
             return Result.Exito(new MediaDescargadoWhatsAppDto(
                 contenido, tipoContenido ?? "application/octet-stream"));
@@ -443,6 +455,9 @@ public class WhatsAppCloudApiClient(
             return Result.Fallo<MediaDescargadoWhatsAppDto>(ErrorTiempoAgotado);
         }
     }
+
+    private static readonly Error MediaIncompleto = Error.Crear(
+        CodigosErrorWhatsApp.Transitorio, "Meta devolvió el adjunto incompleto.");
 
     private static Error ErrorDeDescarga(HttpStatusCode estado, string mensaje) =>
         estado is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests || (int)estado is >= 500 and < 600

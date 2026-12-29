@@ -154,7 +154,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     /// <summary>Empresas propias entre las que elegir en «Contratada por»; vacío hasta la primera carga.</summary>
     private IReadOnlyList<EmpresaSelectorDto> _contratantesParaFiltro = [];
 
-    /// <summary>Empresa elegida en «Contratada por» (Id en texto) o vacío. Solo vale si es una de las ofrecidas.</summary>
+    /// <summary>Empresa elegida en «Contratada por» (Id en texto) o vacío. Se valida antes de consultar la lista.</summary>
     private string _contratadaPorFiltro = string.Empty;
 
     /// <summary>Orden de columna en la URL. Nace por razón social; la lista pagina en servidor.</summary>
@@ -167,13 +167,15 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     ], claveDeFabrica: "subcontrata");
 
     private string ContratadaPorValida(string? valor) =>
-        Guid.TryParse(valor, out var id) && _contratantesParaFiltro.Any(e => e.Id == id) ? id.ToString() : string.Empty;
+        Guid.TryParse(valor, out var id) && (_falloSelector || _contratantesParaFiltro.Any(e => e.Id == id)) ? id.ToString() : string.Empty;
 
     private IReadOnlyList<OpcionEstado> OpcionesContratadaPor =>
-        _contratantesParaFiltro.Select(e => new OpcionEstado(e.Id.ToString(), e.RazonSocial)).ToList();
+        FiltroPendiente
+            ? [new OpcionEstado(_contratadaPorFiltro, Comunes["LimiteErroresCompacto"].Value)]
+            : _contratantesParaFiltro.Select(e => new OpcionEstado(e.Id.ToString(), e.RazonSocial)).ToList();
 
     private string TextoContratadaPorFiltro =>
-        OpcionesContratadaPor.FirstOrDefault(o => o.Valor == _contratadaPorFiltro)?.Texto ?? _contratadaPorFiltro;
+        OpcionesContratadaPor.FirstOrDefault(o => o.Valor == _contratadaPorFiltro)?.Texto ?? string.Empty;
 
     private async Task OrdenarAsync(string clave)
     {
@@ -309,10 +311,6 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     {
         WorkspaceService.OnCambio += AlCambiarWorkspace;
         WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
-        _busqueda = TerminoBusquedaInicial ?? string.Empty;
-        _nivelFiltro = NivelDesdeUrl();
-        _estadoFiltro = EstadoDesdeUrl();
-        _orden.Leer(OrdenInicial);
 
         // Hasta resolver la empresa activa no se monta la lista ni sus acciones: con la consulta en
         // vuelo el render saldría con «hay empresa» y lanzaría la carga del Tenant de origen.
@@ -320,25 +318,40 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         {
             var contexto = await ContextoEmpresaActiva.ResolverAsync(Mediator, TenantActual, _ciclo.Token);
             _sinEmpresaSeleccionada = contexto.SinSeleccion;
+
+            // La página se retiró mientras se resolvía la empresa: nada más que pedir.
+            if (_ciclo.IsCancellationRequested)
+                return;
+
+            // Sin empresa elegida no se piden los datos de la organización de origen.
+            if (_sinEmpresaSeleccionada)
+                return;
+
+            _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
+            await CargarContratantesParaFiltroAsync();
         }
         finally
         {
+            // Hasta leer el selector tampoco se ofrece la exportación de una vista sin filtrar.
             _resolviendoEmpresa = false;
         }
 
-        // La página se retiró mientras se resolvía la empresa: nada más que pedir.
-        if (_ciclo.IsCancellationRequested)
-            return;
-
-        // Sin empresa elegida no se piden los datos de la organización de origen.
-        if (_sinEmpresaSeleccionada)
-            return;
-
-        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
-        await CargarContratantesParaFiltroAsync();
+        // La URL pudo cambiar durante la lectura del selector. Capturar juntos
+        // los criterios evita lanzar la primera consulta con la búsqueda anterior.
+        _busqueda = TerminoBusquedaInicial ?? string.Empty;
+        _nivelFiltro = NivelDesdeUrl();
+        _estadoFiltro = EstadoDesdeUrl();
+        _orden.Leer(OrdenInicial);
         _contratadaPorFiltro = ContratadaPorValida(ContratadaPorInicial);
         _agruparPor = Agrupacion.Leer(AgruparInicial);
-        await CargarAsync();
+        _cargadoAgrupado = _agruparPor is not null;
+        if (FiltroPendiente)
+        {
+            _errorCarga = true;
+            _cargando = false;
+        }
+        else
+            await CargarAsync();
 
         if (Accion == "crear")
             await AbrirCrear();
@@ -500,11 +513,14 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         StateHasChanged();
     }
 
+    private int _cargaVigente;
+
     private async Task CargarAsync(bool resetPagina = false)
     {
         if (resetPagina)
             _pagina = 1;
 
+        var carga = ++_cargaVigente;
         _cargando = true;
         _errorCarga = false;
         SoltarSeleccionDeLote();
@@ -513,7 +529,20 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         try
         {
             _cargadoAgrupado = _agruparPor is not null;
+            if (FiltroPendiente)
+            {
+                await CargarContratantesParaFiltroAsync();
+                if (carga != _cargaVigente) return;
+                if (FiltroPendiente)
+                {
+                    _errorCarga = true;
+                    OlvidarListaFallida();
+                    return;
+                }
+            }
+
             var resultado = await Mediator.Send(ConsultaDePaginaActual());
+            if (carga != _cargaVigente) return;
 
             _totalElementos = resultado.TotalElementos;
             _elementosPagina = resultado.Elementos.ToList();
@@ -524,13 +553,17 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception)
         {
+            if (carga != _cargaVigente) return;
             _errorCarga = true;
             OlvidarListaFallida();
         }
         finally
         {
-            _cargando = false;
-            StateHasChanged();
+            if (carga == _cargaVigente)
+            {
+                _cargando = false;
+                StateHasChanged();
+            }
         }
     }
 
@@ -587,16 +620,27 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         await CargarAsync(resetPagina: true);
     }
 
+    // Un fallo no equivale a una lectura correcta sin opciones. Hasta validar el
+    // criterio se conserva en la URL y en la descarga filtrada, y se permite quitarlo.
+    private bool _falloSelector;
+    private bool FiltroPendiente => _falloSelector && _contratadaPorFiltro.Length > 0;
+
     private async Task CargarContratantesParaFiltroAsync()
     {
+        var carga = _cargaVigente;
         try
         {
-            _contratantesParaFiltro = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
+            var contratantes = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
+            if (carga != _cargaVigente || _ciclo.IsCancellationRequested) return;
+            if (FiltroPendiente && Guid.TryParse(_contratadaPorFiltro, out var id) && !contratantes.Any(x => x.Id == id))
+                return;
+
+            _contratantesParaFiltro = contratantes;
+            _falloSelector = false;
         }
         catch (Exception)
         {
-            // Sin la lista la pastilla queda sin opciones; la lista de Subcontratas sigue funcionando.
-            _contratantesParaFiltro = [];
+            if (carga == _cargaVigente) _falloSelector = true;
         }
     }
 

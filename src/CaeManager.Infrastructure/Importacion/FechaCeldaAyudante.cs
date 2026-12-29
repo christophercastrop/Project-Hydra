@@ -1,4 +1,6 @@
+using System.Globalization;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
 
 namespace CaeManager.Infrastructure.Importacion;
 
@@ -27,9 +29,35 @@ internal readonly record struct ResultadoFechaCelda(EstadoCeldaFecha Estado, Dat
 /// </summary>
 internal static class FechaCeldaAyudante
 {
+    // Una fecha escrita como texto solo se lee en el orden de España (día/mes/año, año de cuatro cifras) o en ISO. Lo demás
+    // (año de dos cifras, otro orden que dé un mes o un día imposible) no se adivina: queda como ilegible y se avisa.
+    private static readonly string[] FormatosDeTexto = ["d/M/yyyy", "yyyy-MM-dd"];
+
     public static ResultadoFechaCelda Leer(IXLCell celda)
     {
         if (celda.IsEmpty()) return new ResultadoFechaCelda(EstadoCeldaFecha.Vacia, null, null);
+
+        // El texto va aparte: no depende de la cultura del proceso, que leería «3/4/1985» de dos maneras.
+        XLCellValue valor;
+        try
+        {
+            valor = celda.Value;
+        }
+        catch (Exception ex) when (ex is NotImplementedException or ExpressionParseException or InvalidOperationException)
+        {
+            // Sin valor guardado y sin poder calcularlo (otro libro, fórmula que ClosedXML no entiende, referencia circular):
+            // se avisa, no tumba el análisis.
+            return new ResultadoFechaCelda(EstadoCeldaFecha.Ilegible, null, "=" + celda.FormulaA1);
+        }
+
+        if (valor.IsText)
+        {
+            var texto = celda.GetString().Trim();
+            return DateOnly.TryParseExact(texto, FormatosDeTexto, CultureInfo.InvariantCulture, DateTimeStyles.None, out var escrita) && escrita.Year >= 1900
+                ? new ResultadoFechaCelda(EstadoCeldaFecha.Valida, escrita, null)
+                : new ResultadoFechaCelda(EstadoCeldaFecha.Ilegible, null, texto);
+        }
+
         if (celda.TryGetValue<DateTime>(out var fecha)) return new ResultadoFechaCelda(EstadoCeldaFecha.Valida, DateOnly.FromDateTime(fecha), null);
         return new ResultadoFechaCelda(EstadoCeldaFecha.Ilegible, null, celda.GetString().Trim());
     }

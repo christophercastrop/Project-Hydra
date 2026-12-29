@@ -132,7 +132,7 @@ public class OrigenContenidoEnvioTests
         new ResponderConversacionWhatsAppCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, _unidad,
                 NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
-            .Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, texto, respuestaSugeridaId), CancellationToken.None);
+            .Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, texto, conversacion.Version, respuestaSugeridaId), CancellationToken.None);
 
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo, Guid? respuestaSugeridaId = null) =>
         new MigrarConversacionACorreoCommandHandler(

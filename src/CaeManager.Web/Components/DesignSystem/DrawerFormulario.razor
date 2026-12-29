@@ -365,6 +365,11 @@
 
     private Task CancelarAsync() => _drawer is { } drawer ? drawer.SolicitarCierreAsync() : VisibleChanged.InvokeAsync(false);
 
+    /// <summary>
+    /// Para una acción del pie que cierra la ficha: cierra como «Cancelar», preguntando antes si hay cambios sin guardar.
+    /// </summary>
+    public Task SolicitarCierreAsync() => CancelarAsync();
+
     private bool _guardadoEnCurso;
 
     private async Task GuardarAsync()

@@ -17,6 +17,7 @@
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
 @using CaeManager.Web.Features.Inbound.EmpresaContratista.Components
 @using CaeManager.Web.Features.Inbound.EmpresaContratista.Recursos
+@using CaeManager.Web.Features.Inbound.Validacion.Components
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
@@ -51,18 +52,18 @@
     else
     {
         <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
-            <div class="barra-filtros-pastillas-fila">
+            <div class="barra-filtros-pastillas-fila filtros-configuracion-inbound">
                 <div class="barra-filtros-buscador-pantalla">
                     <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
                     <CampoTexto Placeholder="@Textos["Buscador"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v ?? string.Empty"
                                 aria-label="@Textos["Buscador"]" data-filtro-pantalla="" />
                 </div>
-                <PastillaFiltro Etiqueta="@Textos["Centro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
+                <PastillaFiltroBuscable Etiqueta="@Textos["Centro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
                                 ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
             </div>
 
             <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos" TotalTodos="SinFiltroDeEstado.Count()"
-                          EtiquetaAccesible="@Textos["FiltroEstadoAria"]" />
+                          TextoTodos="@Textos["FiltroTodas"]" EtiquetaAccesible="@Textos["FiltroEstadoAria"]" />
 
             @if (HayFiltrosActivos)
             {

@@ -1,5 +1,6 @@
 .atd-fila {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     margin-bottom: var(--space-3);
@@ -43,6 +44,8 @@
 }
 
 .atd-sel-txt {
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -59,8 +62,20 @@
     align-items: flex-start;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-info-500);
+    border: var(--border-default);
+    border-color: var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-info-50);
     color: var(--color-text);
+}
+
+@media (max-width: 767px) {
+    .atd-fila ::deep .buscador-lista {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .atd-seleccion-cab {
+        flex-wrap: wrap;
+    }
 }

@@ -16,7 +16,12 @@ public class PlantillaDocumentoVersionRepositorioFalso : IPlantillaDocumentoVers
 {
     public List<PlantillaDocumentoVersion> Lista { get; } = [];
 
+    /// <summary>Lo que respondería la base al preguntar si la versión consta.</summary>
+    public Func<bool> Consta { get; set; } = () => false;
+
     public void Agregar(PlantillaDocumentoVersion version) => Lista.Add(version);
+
+    public Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(Consta());
 
     public Task<PlantillaDocumentoVersion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Lista.FirstOrDefault(v => v.Id == id));

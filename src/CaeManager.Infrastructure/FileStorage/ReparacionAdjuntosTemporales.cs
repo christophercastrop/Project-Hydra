@@ -1,15 +1,11 @@
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
-using CaeManager.Domain.Blindaje42;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
-using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -65,31 +61,8 @@ public sealed class ReparacionAdjuntosTemporales
     /// </summary>
     public static ReparacionAdjuntosTemporales Crear(IServiceProvider servicios, DbContext db, ILogger? logger = null)
     {
-        // Todas las declaraciones, no la última: con GetService, un segundo registro taparía al primero.
-        var declaraciones = servicios.GetServices<ModulosConReferenciasArchivo>().ToList();
-        if (declaraciones.Count == 0)
-            throw new InvalidOperationException(
-                "La composición no declara qué módulos aportan referencias de archivo: la reparación no se ejecuta.");
-        if (declaraciones.Count > 1)
-            throw new InvalidOperationException(
-                "La composición declara más de una vez qué módulos aportan referencias de archivo: la reparación no se ejecuta.");
-        var declarados = declaraciones[0];
-        if (declarados.Modulos.Count == 0)
-            throw new InvalidOperationException(
-                "La composición declara vacía la lista de módulos que aportan referencias de archivo: la reparación no se ejecuta.");
-        var contribuciones = servicios.GetServices<IContribucionReferenciasArchivo>().ToList();
-        // Un módulo que aporta dos veces es un error de composición (el barrido recorrería sus campos dos veces): falla
-        // cerrada, como la declaración repetida (deuda baja de la revisión de la #2247).
-        var repetidos = contribuciones.GroupBy(c => c.Modulo, StringComparer.Ordinal)
-            .Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-        if (repetidos.Count > 0)
-            throw new InvalidOperationException(
-                $"Las referencias de archivo de {string.Join(", ", repetidos)} se aportan más de una vez: la reparación no se ejecuta.");
-        var faltan = declarados.Modulos.Except(contribuciones.Select(c => c.Modulo), StringComparer.Ordinal).ToList();
-        if (faltan.Count > 0)
-            throw new InvalidOperationException(
-                $"Faltan las referencias de archivo de {string.Join(", ", faltan)}: la reparación no se ejecuta, porque " +
-                "podría renombrar archivos que esas referencias comparten.");
+        var contribuciones = ModulosConReferenciasArchivo.ExigirContribuciones(servicios,
+            "la reparación no se ejecuta, porque podría renombrar archivos que otras referencias comparten");
         return new(db, contribuciones, logger);
     }
 
@@ -121,15 +94,11 @@ public sealed class ReparacionAdjuntosTemporales
         await using var transaccion = aplicar ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var referencias = new List<PropertyEntry>();
         await RecogerAsync<Documento>("ArchivoUrl", referencias, cancellationToken);
-        await RecogerAsync<AdjuntoMensaje>("ArchivoUrl", referencias, cancellationToken);
         await RecogerAsync<TipoDocumentoCentro>("ArchivoUrl", referencias, cancellationToken);
-        // Los campos aportados se recogen donde se recogía la evidencia Inbound antes de ADR-013 M2 (K-17): el orden de
-        // recogida fija el del informe, que así no cambia.
+        // El orden de recogida fija el del informe: primero el Núcleo y, después, cada módulo en el orden de registro.
         foreach (var campo in CamposAportados)
             await campo.Recoger(this, referencias, cancellationToken);
         await RecogerAsync<PlantillaDocumentoVersion>("ArchivoOriginalUrl", referencias, cancellationToken);
-        await RecogerAsync<SolicitudCertificacionTgss>("EvidenciaArchivoRuta", referencias, cancellationToken);
-        await RecogerAsync<VerificacionExternaSubcontrata>("EvidenciaArchivoRuta", referencias, cancellationToken);
         await RecogerAsync<FirmaGuardadaUsuario>("ImagenUrl", referencias, cancellationToken);
         await RecogerAsync<SelloEmpresa>("ImagenUrl", referencias, cancellationToken);
         await RecogerAsync<Tenant>("LogoArchivoClave", referencias, cancellationToken);

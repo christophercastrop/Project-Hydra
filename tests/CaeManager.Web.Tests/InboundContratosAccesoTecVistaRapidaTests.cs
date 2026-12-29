@@ -277,6 +277,19 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_retirarse_la_seleccion_se_retiran_la_confirmacion_conjunta_y_su_lista()
+    {
+        var lista = Lista(Contrato(EstadoContratoTec.PendienteDeAceptar), ConfirmacionClienteTec.SinConfirmar);
+        await PulsarAsync(lista.Find($"tr[data-cliente='{ClienteId}'] button"));
+        lista.Find("[data-confirma]");
+
+        await lista.InvokeAsync(_seleccion.Retirar);
+
+        lista.WaitForAssertion(() => lista.FindAll("[data-confirma], tr[data-cliente]").Should().BeEmpty());
+        _doble.Lecturas.Should().Be(1);
+    }
+
+    [Fact]
     public void Al_retirarse_la_seleccion_el_panel_retira_los_datos()
     {
         var panel = Panel(Panorama(Contrato(EstadoContratoTec.Activo)));
@@ -335,6 +348,7 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
         _doble.AlDecidir = () => Panorama(Contrato(EstadoContratoTec.Activo));
 
         await PulsarAsync(lista.Find($"tr[data-cliente='{ClienteId}'] button"));
+        await PulsarAsync(lista.Find("[data-confirma]"));
 
         marco.WaitForAssertion(() => marco.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Confirmado").And.Contain("Activo"));
     }
@@ -586,7 +600,7 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
         public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AvisoContratoTec>>(
             [new(ClienteId, "Conservas Rías Altas S.A.", "CR", null, null, 1, null, null, null, null, [], null, null, TienePendientes: true)]);
 
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => Task.FromResult(confirmar());
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default) => Task.FromResult(confirmar());
     }
 
     private sealed class RolCambiante : AuthenticationStateProvider

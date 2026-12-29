@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
@@ -22,6 +23,9 @@ namespace CaeManager.IntegrationTests.Autenticacion;
 /// </summary>
 public class IdentidadParaUnaDecisionBajoRuntimeTests
 {
+    private const string Sello = "sello-de-la-prueba";
+    private static readonly string HuellaDelSello = HuellaSelloSeguridad.De(Sello);
+
     [Fact]
     public async Task La_conexion_firma_al_autor_y_su_Tenant_y_el_siguiente_ambito_empieza_sin_usuario()
     {
@@ -35,7 +39,7 @@ public class IdentidadParaUnaDecisionBajoRuntimeTests
             (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, null, null), "control: sin abrirla no hay autor");
 
             (await ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>()
-                .AbrirAsync(autor, CancellationToken.None)).Should().BeTrue();
+                .AbrirAsync(autor, HuellaDelSello, CancellationToken.None)).Should().BeTrue();
 
             (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, tenant, autor));
         }
@@ -55,7 +59,7 @@ public class IdentidadParaUnaDecisionBajoRuntimeTests
         (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, null, null));
 
         (await ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>()
-            .AbrirAsync(autor, CancellationToken.None)).Should().BeTrue();
+            .AbrirAsync(autor, HuellaDelSello, CancellationToken.None)).Should().BeTrue();
 
         (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, tenant, autor));
         (await ProcesoAsync(db)).Should().Be(conexion, "control: es la misma conexión");
@@ -75,7 +79,7 @@ public class IdentidadParaUnaDecisionBajoRuntimeTests
         using var ambito = arnes.Servicios.CreateScope();
 
         (await ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>()
-            .AbrirAsync(ajeno, CancellationToken.None)).Should().BeFalse();
+            .AbrirAsync(ajeno, HuellaDelSello, CancellationToken.None)).Should().BeFalse();
 
         (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, null, null));
     }
@@ -117,7 +121,7 @@ public class IdentidadParaUnaDecisionBajoRuntimeTests
             Email = correo,
             NormalizedEmail = correo.ToUpperInvariant(),
             NombreCompleto = "Autor de prueba",
-            SecurityStamp = Guid.NewGuid().ToString("N"),
+            SecurityStamp = Sello,
             TenantId = tenant.Id,
         }).ToList();
         using (AmbitoTenantExplicito.Establecer(tenant.Id))

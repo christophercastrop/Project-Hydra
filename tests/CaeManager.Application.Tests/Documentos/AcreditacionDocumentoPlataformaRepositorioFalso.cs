@@ -4,6 +4,9 @@ namespace CaeManager.Application.Tests.Documentos;
 
 public class AcreditacionDocumentoPlataformaRepositorioFalso : IAcreditacionDocumentoPlataformaRepository
 {
+    public Task BloquearEnvioDeVersionSustituidaAsync(Guid tenantId, Guid acreditacionId, CancellationToken cancellationToken)
+        => Task.CompletedTask;
+
     public List<AcreditacionDocumentoPlataforma> Acreditaciones { get; } = [];
 
     public Task<AcreditacionDocumentoPlataforma?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -41,11 +44,6 @@ public class AcreditacionDocumentoPlataformaRepositorioFalso : IAcreditacionDocu
         Guid canalGestionDocumentalId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<AcreditacionDocumentoPlataforma>>(
             Acreditaciones.Where(a => a.CanalGestionDocumentalId == canalGestionDocumentalId).ToList());
-
-    /// <summary>Las que el próximo guardado compara sin cambiarlas.</summary>
-    public List<AcreditacionDocumentoPlataforma> SoloComparadas { get; } = [];
-
-    public void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion) => SoloComparadas.Add(acreditacion);
 
     /// <summary>Lo agregado con <see cref="Agregar"/> y no marcado como guardado con <see cref="MarcarGuardadas"/>.</summary>
     public List<AcreditacionDocumentoPlataforma> SinGuardar { get; } = [];

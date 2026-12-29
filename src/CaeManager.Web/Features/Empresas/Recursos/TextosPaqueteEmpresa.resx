@@ -39,6 +39,12 @@
   <data name="Falta" xml:space="preserve">
     <value>Falta</value>
   </data>
+  <data name="HechoParaOtroCliente" xml:space="preserve">
+    <value>Solo hay uno hecho para otro cliente o para un centro que ya no está</value>
+  </data>
+  <data name="HechoParaUnCliente" xml:space="preserve">
+    <value>Hecho para un cliente concreto: elígelo en «Para». Si su centro ya no está, genera otro</value>
+  </data>
   <data name="VencidoEl" xml:space="preserve">
     <value>Vencido {0}</value>
   </data>

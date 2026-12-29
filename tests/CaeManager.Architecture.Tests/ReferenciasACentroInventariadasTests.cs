@@ -58,6 +58,9 @@ public class ReferenciasACentroInventariadasTests
         // lectura (app_inbound_documentos_del_contrato compara con el Centro actual del contrato).
         "AsignacionTrabajadorContratoAcceso",
         "FranjaActividad", // IN-26. Intervalo calculado en memoria para el Centro consultado, sin fila persistida.
+        // CA-17: vista de Documento.DestinatarioTenantTceId y Documento.DestinatarioCentroTceId, las columnas que F5 tiene que
+        // re-anclar (su nombre no acaba en CentroId y este instrumento no las ve). El Centro es de otro Tenant: sin FK posible.
+        "DestinatarioDocumento",
         "GeneracionFormularioCentroTec", // El Centro destinatario pertenece al Tenant TCE y la copia al Tenant TEC.
     ];
 

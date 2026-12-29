@@ -7,6 +7,7 @@ using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Plantillas;
 using FluentAssertions;
 using Xunit;
 
@@ -30,9 +31,11 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
 
     private static Escenario Crear(
         Action<AcreditacionDocumentoPlataforma>? preparar = null, bool proveedorActivo = true, Func<Guid, AlcanceDatosServiceFalso>? alcance = null,
-        bool canalPorCorreo = false, ModalidadGestionCae? gestion = null, bool documentoOperativo = true)
+        bool canalPorCorreo = false, ModalidadGestionCae? gestion = null, bool documentoOperativo = true,
+        GeneradoPara generadoPara = GeneradoPara.Nadie, bool especifico = false)
     {
-        var documento = Documento.DeTrabajador(TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca,
+            destinatario: especifico ? new DestinatarioDocumento(Guid.NewGuid()) : null);
         var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Almacén Norte");
         if (gestion is { } modalidad)
             centro.EstablecerGestionCae(modalidad);
@@ -56,10 +59,52 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
         var documentosContext = new DocumentosQueryContextFalso();
         if (documentoOperativo)
             documentosContext.ListaDocumentos.Add(documento);
+        var plantillasContext = new PlantillasQueryContextFalso();
+        if (generadoPara != GeneradoPara.Nadie)
+        {
+            var hechoPara = generadoPara switch
+            {
+                GeneradoPara.SuCentro => centro,
+                GeneradoPara.OtroCliente or GeneradoPara.OtroClienteSinSusDatos => new Centro(Guid.NewGuid(), centro.EmpresaId, "Planta de otro"),
+                _ => new Centro(centro.ClienteId, centro.EmpresaId, "Almacén Sur"),
+            };
+            if (generadoPara is not (GeneradoPara.SuCentro or GeneradoPara.CentroIlegible))
+                centrosContext.ListaCentros.Add(hechoPara);
+            plantillasContext.ListaDocumentosGenerados.Add(new DocumentoGenerado(
+                generadoPara == GeneradoPara.OtroClienteSinSusDatos ? plantillasContext.AgregarExterna([FuenteDatoPlantilla.TrabajadorDni]) : Guid.NewGuid(),
+                documento.Id, "{}", Guid.NewGuid(), DateTime.UtcNow, trabajadorId: TrabajadorId, centroId: hechoPara.Id));
+        }
 
         return new Escenario(documento, acreditacion, new PrepararEntregaArchivoExtensionQueryHandler(
             acreditacionRepositorio, documentoRepositorio, alcance?.Invoke(centro.Id) ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
-            centrosContext, proveedoresContext, documentosContext));
+            centrosContext, proveedoresContext, documentosContext,
+            new DestinoDeEntregaEnCanal(centrosContext, plantillasContext, new TrabajadoresQueryContextFalso(), documentosContext)));
+    }
+
+    public enum GeneradoPara { Nadie, SuCentro, OtroCentroSuyo, OtroCliente, OtroClienteSinSusDatos, CentroIlegible }
+
+    [Theory]
+    [InlineData(GeneradoPara.OtroCliente, false)]
+    [InlineData(GeneradoPara.CentroIlegible, false)]
+    [InlineData(GeneradoPara.SuCentro, true)]
+    [InlineData(GeneradoPara.OtroCentroSuyo, true)]
+    [InlineData(GeneradoPara.OtroClienteSinSusDatos, true)]
+    public async Task Un_documento_generado_para_otro_Cliente_empresarial_no_se_entrega_a_este_portal(GeneradoPara para, bool seEntrega)
+    {
+        var resultado = await Crear(generadoPara: para).PedirAsync();
+
+        resultado.EsExitoso.Should().Be(seEntrega);
+        if (!seEntrega)
+            resultado.Error.Codigo.Should().Be(PrepararEntregaArchivoExtensionQueryHandler.CodigoHechoParaOtroCliente);
+    }
+
+    [Fact]
+    public async Task Un_documento_hecho_para_un_Tenant_TCE_no_se_entrega_a_ningun_portal()
+    {
+        var resultado = await Crear(especifico: true).PedirAsync();
+
+        resultado.EsFallido.Should().BeTrue("una acreditación suya, de donde venga, no lo saca hacia una plataforma de terceros");
+        resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
     }
 
     [Fact]

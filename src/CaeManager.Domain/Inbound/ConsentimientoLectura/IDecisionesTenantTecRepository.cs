@@ -24,6 +24,13 @@ public interface IDecisionesTenantTecRepository
     /// <summary>La asignación con ese Id, vigente o retirada, o null si no existe en el Tenant activo.</summary>
     Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Tras bloquear la pareja, bloquea la fila hasta el fin de la transacción y actualiza la entidad en seguimiento.
+    /// La decisión del Tenant TCE puede haber cambiado desde la primera lectura. Devuelve null si la fila desapareció.
+    /// </summary>
+    Task<AsignacionTrabajadorContratoAcceso?> ReleerParaRetirarAsync(
+        AsignacionTrabajadorContratoAcceso asignacion, CancellationToken cancellationToken = default);
+
     void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion);
 
     /// <summary>
