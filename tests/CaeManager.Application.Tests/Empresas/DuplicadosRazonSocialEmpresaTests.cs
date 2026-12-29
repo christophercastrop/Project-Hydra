@@ -415,6 +415,11 @@ public class DuplicadosRazonSocialEmpresaTests
             new CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(),
             new CaeManager.Application.Centros.RequisitosMinimosDeCentro(new CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso(), new CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso()),
             new CaeManager.Application.RelacionesEmpresariales.GuardDeCierreDeArista(new CaeManager.Application.Tests.Plantillas.CentrosQueryContextFalso(), new CaeManager.Application.Tests.Reportes.AsignacionesQueryContextFalso(), new CaeManager.Application.Tests.Plantillas.TrabajadoresQueryContextFalso()));
+        plan = plan with
+        {
+            ClientesAlAnalizar = plan.Clientes.Where(c => c.YaExiste)
+                .ToDictionary(c => c.Fila, c => contexto.ListaEmpresas.Single(e => e.Cif == c.Cif).Id),
+        };
         return handler.Handle(new EjecutarImportacionCombinadaCommand(plan, reemplazar), default);
     }
 

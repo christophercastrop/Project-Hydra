@@ -64,7 +64,7 @@
         </div>
 
         <div class="seguridad-acciones">
-            <Boton Variante="VarianteBoton.Primario" OnClick="GuardarAsync" Cargando="_guardando">@(_guardando ? Textos["SeguridadGuardando"] : Textos["SeguridadGuardar"])</Boton>
+            <Boton Variante="VarianteBoton.Primario" OnClick="GuardarAsync" Cargando="_guardando" Deshabilitado="@(!HayCambios)">@(_guardando ? Textos["SeguridadGuardando"] : Textos["SeguridadGuardar"])</Boton>
         </div>
     </section>
 }
@@ -72,8 +72,12 @@
 @code {
     private bool _puedeEditar;
     private bool _guardando;
+    private int _minutosVistos;
+    private bool _exigeTodosVisto;
     private string _minutos = string.Empty;
     private bool _exigeTodos;
+    private int MinutosEscritos => int.TryParse(_minutos, out var minutos) ? minutos : 0;
+    private bool HayCambios => MinutosEscritos != _minutosVistos || _exigeTodos != _exigeTodosVisto;
     private string? _errorMinutos;
     private string? _mensajeError;
 
@@ -83,8 +87,10 @@
         {
             if (await Mediator.Send(new ObtenerSeguridadAccesoQuery()) is not { PuedeEditar: true } ajuste) return;
 
-            _minutos = ajuste.MinutosInactividadSesion.ToString();
-            _exigeTodos = ajuste.ExigeSegundoFactorTodosLosPerfiles;
+            _minutosVistos = ajuste.MinutosInactividadSesion;
+            _exigeTodosVisto = ajuste.ExigeSegundoFactorTodosLosPerfiles;
+            _minutos = _minutosVistos.ToString();
+            _exigeTodos = _exigeTodosVisto;
             _puedeEditar = true;
         }
         catch (Exception ex)
@@ -103,6 +109,8 @@
 
     private async Task GuardarAsync()
     {
+        if (_guardando || !HayCambios) return;
+
         _guardando = true;
         _errorMinutos = null;
         _mensajeError = null;
@@ -110,8 +118,11 @@
 
         try
         {
+            var minutos = MinutosEscritos;
+            var exige = _exigeTodos;
             var resultado = await Mediator.Send(new ActualizarSeguridadAccesoCommand(
-                int.TryParse(_minutos, out var minutos) ? minutos : 0, _exigeTodos));
+                minutos == _minutosVistos ? null : new(_minutosVistos, minutos),
+                exige == _exigeTodosVisto ? null : new(_exigeTodosVisto, exige)));
 
             if (resultado.EsFallido)
             {
@@ -119,6 +130,8 @@
                 return;
             }
 
+            _minutosVistos = minutos;
+            _exigeTodosVisto = exige;
             ToastService.Mostrar(Textos["ToastSeguridadActualizada"], TonoToast.Exito);
         }
         catch (ValidationException ex)

@@ -2365,6 +2365,54 @@ public partial class UsuariosGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Guardar_el_nombre_desde_una_ficha_anterior_no_deshace_la_promocion_por_Soporte_TALVEG()
+    {
+        Sembrar(
+            (Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador),
+            (Cuenta(AnderId, "a.beitia@talveg.es", "Ander Beitia"), RolesIdentidad.Consulta));
+        var cut = Renderizar(actorId: MartaId);
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Editar");
+        await EscribirAsync(cut, "Nombre completo", "Ander Beitia Zabala");
+
+        _identidad.RolesPorCuenta[AnderId] = [RolesIdentidad.Administrador];
+        _identidad.Cuentas[AnderId].ConcurrencyStamp = Guid.NewGuid().ToString();
+        await GuardarAsync(cut);
+
+        cut.Find(".alerta-formulario").TextContent.Should().Contain("La cuenta ha cambiado");
+        _identidad.Cuentas[AnderId].NombreCompleto.Should().Be("Ander Beitia");
+        _identidad.RolesPorCuenta[AnderId].Should().Equal(RolesIdentidad.Administrador);
+        _identidad.Actualizadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Guardar_el_nombre_no_restituye_el_permiso_ni_el_equipo_retirados(bool permiso)
+    {
+        var ander = Cuenta(AnderId, "a.beitia@talveg.es", "Ander Beitia");
+        ander.PermisoConsultarAccesoDocumentosSensibles = permiso;
+        ander.CoordinadorUsuarioId = permiso ? null : JonId;
+        Sembrar(
+            (Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador),
+            (Cuenta(JonId, "j.ibarra@talveg.es", "Jon Ibarra"), RolesIdentidad.CoordinadorCae),
+            (ander, permiso ? RolesIdentidad.Administrador : RolesIdentidad.GestorCae));
+        var cut = Renderizar(actorId: MartaId);
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Editar");
+        await EscribirAsync(cut, "Nombre completo", "Ander Beitia Zabala");
+
+        ander.CoordinadorUsuarioId = null;
+        ander.PermisoConsultarAccesoDocumentosSensibles = false;
+        ander.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await GuardarAsync(cut);
+
+        cut.Find(".alerta-formulario").TextContent.Should().Contain("La cuenta ha cambiado");
+        ander.CoordinadorUsuarioId.Should().BeNull();
+        ander.PermisoConsultarAccesoDocumentosSensibles.Should().BeFalse();
+        ander.NombreCompleto.Should().Be("Ander Beitia");
+        _identidad.Actualizadas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Otro_Administrador_si_puede_concederlo()
     {
         var ander = Cuenta(AnderId, "a.beitia@talveg.es", "Ander Beitia");
@@ -3022,6 +3070,24 @@ public partial class UsuariosGen2Tests : BunitContext
         cut.Find("[role=dialog]").TextContent.Should().Contain("Ese correo ya es de otra cuenta.");
         _correo.Enviados.Should().BeEmpty("sin corrección no hay enlace nuevo que enviar");
         cut.FindAll(".enlace-activacion").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_confirmacion_de_baja_anterior_a_la_promocion_conserva_la_cuenta_pendiente()
+    {
+        var ander = Cuenta(AnderId, "a.beitia@talveg.es", "Ander Beitia", pendienteActivacion: true);
+        Sembrar(
+            (Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador),
+            (ander, RolesIdentidad.GestorCae));
+        var cut = Renderizar(actorId: MartaId);
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Eliminar");
+        _identidad.RolesPorCuenta[AnderId] = [RolesIdentidad.Administrador];
+        ander.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await cut.InvokeAsync(() => cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible).Instance.OnConfirmar.InvokeAsync());
+
+        _identidad.Eliminadas.Should().BeEmpty();
+        _identidad.Cuentas.Should().ContainKey(AnderId);
+        _toasts.Mensajes.Should().ContainSingle().Which.Mensaje.Should().Contain("La cuenta ha cambiado");
     }
 
     [Fact]

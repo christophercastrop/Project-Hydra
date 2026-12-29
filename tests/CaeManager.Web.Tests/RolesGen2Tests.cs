@@ -57,10 +57,10 @@ public class RolesGen2Tests : BunitContext
     private static readonly Guid MirenId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     private static readonly UsuarioPendienteDto Aitor =
-        new(AitorId, "aitor.zabala@talveg.es", "Aitor Zabala", new DateTime(2026, 9, 4, 9, 12, 0));
+        new(AitorId, "aitor.zabala@talveg.es", "Aitor Zabala", new DateTime(2026, 9, 4, 9, 12, 0), Guid.NewGuid());
 
     private static readonly UsuarioPendienteDto Miren =
-        new(MirenId, "m.echeverria@talveg.es", "Miren Echeverría", new DateTime(2026, 9, 4, 16, 47, 0));
+        new(MirenId, "m.echeverria@talveg.es", "Miren Echeverría", new DateTime(2026, 9, 4, 16, 47, 0), Guid.NewGuid());
 
     private readonly FuenteRolesFalsa _fuente = new();
     private readonly ToastService _toasts = new();
@@ -188,6 +188,20 @@ public class RolesGen2Tests : BunitContext
         public Guid? TenantId => Id;
     }
 
+    private sealed class OtroAdministradorSiempre : CaeManager.Application.Usuarios.IAdministradoresDelTenant
+    {
+        public Task BloquearAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<bool> EsElUltimoAdministradorAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
+
+    /// <summary>El candado de cartera se prueba contra PostgreSQL; aquí no protege nada.</summary>
+    private sealed class SinBloqueoCartera : CaeManager.Application.Clientes.IBloqueoCarteraUsuario
+    {
+        public Task BloquearExclusivoAsync(Guid usuarioId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task BloquearCompartidoAsync(IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     /// <summary>
     /// Registra lo que se le pide a Identity. <c>FindByIdAsync</c> resuelve
     /// cualquier cuenta sembrada, sea o no del tenant: si la página dejara de
@@ -310,7 +324,7 @@ public class RolesGen2Tests : BunitContext
 
         var cuentas = new GestionCuentasControlada(_usuarios, CrearDirectorio(), _fuente);
         var administrador = new AdministradorFalso(() => _mediador.RolesNoAsignables.Count > 0);
-        _mediador.Asignar = c => new AsignarRolACuentaCommandHandler(cuentas, administrador, ContextWorkspaceDelArnes.Instancia, new TransaccionSinBaseDeDatos(), new AsignacionAutomaticaInerte())
+        _mediador.Asignar = c => new AsignarRolACuentaCommandHandler(cuentas, administrador, ContextWorkspaceDelArnes.Instancia, new TransaccionSinBaseDeDatos(), new AsignacionAutomaticaInerte(), new OtroAdministradorSiempre(), new SinBloqueoCartera())
             .Handle(c, CancellationToken.None);
 
         return Render<RolesControlados>(p => p.Add(c => c.IntegradaEnConfiguracion, integrada));
@@ -320,6 +334,7 @@ public class RolesGen2Tests : BunitContext
         _usuarios.Cuentas[pendiente.Id] = new ApplicationUser
         {
             Id = pendiente.Id,
+            ConcurrencyStamp = pendiente.Version.ToString(),
             Email = pendiente.Email,
             NombreCompleto = pendiente.NombreCompleto
         };
@@ -625,6 +640,22 @@ public class RolesGen2Tests : BunitContext
     }
 
     // ---------------------------------------------------------------- asignar rol
+
+    [Fact]
+    public async Task Al_confirmar_no_sustituye_la_version_de_la_lista_por_una_lectura_reciente()
+    {
+        SembrarCuenta(Aitor);
+        _fuente.Pendientes = _ => [Aitor];
+        var cut = await AbrirPendientesAsync();
+        await BotonAsignar(cut, "Aitor Zabala").ClickAsync(new MouseEventArgs());
+        _usuarios.Cuentas[AitorId].ConcurrencyStamp = Guid.NewGuid().ToString();
+
+        await BotonDelDialogo(cut, "Asignar rol").ClickAsync(new MouseEventArgs());
+
+        _usuarios.Asignaciones.Should().BeEmpty();
+        _correo.Destinatarios.Should().BeEmpty();
+        _fuente.LlamadasPendientes.Should().Be(2);
+    }
 
     [Fact]
     public async Task Asignar_no_cambia_nada_hasta_confirmar_y_envia_el_rol_elegido_a_esa_cuenta()

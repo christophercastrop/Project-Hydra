@@ -11,6 +11,11 @@ public sealed record ExistentesEnAmbito(
     HashSet<(string Dni, string Centro)> Asignaciones, HashSet<string> ClientesCentros,
     HashSet<Guid> IdsDeClientes)
 {
+    // La plantilla combinada solo puede conservar identidades visibles, incluso si se repite el nombre.
+    public required HashSet<Guid> IdsDeEmpresas { get; init; }
+    public required HashSet<Guid> IdsDeCentros { get; init; }
+    public required HashSet<Guid> IdsDeTrabajadores { get; init; }
+
     public static string ClaveCentro(string cliente, string centro) => cliente + "\u001f" + centro;
 
     public bool Cliente(string razonSocial) => Clientes.Contains(razonSocial);

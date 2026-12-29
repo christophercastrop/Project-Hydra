@@ -44,8 +44,8 @@ public interface IGestionCuentasUsuario
     /// </summary>
     Task<bool> TieneVinculoOperativoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
-    /// <summary>Crea la cuenta sin contraseña y sin rol, y devuelve su Id.</summary>
-    Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default);
+    /// <summary>Crea la cuenta sin contraseña y sin rol, y devuelve su Id y la versión para asignar el primer rol.</summary>
+    Task<Result<CuentaCreada>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default);
 
     /// <summary>Si el índice único de la cuenta detectó el duplicado después de la validación.</summary>
     bool EsConflictoDeCorreo(Exception excepcion) => false;
@@ -55,10 +55,10 @@ public interface IGestionCuentasUsuario
     /// misma escritura (SEG-1): una sesión abierta sin rol no conserva ese estado. Una
     /// cuenta pendiente de activación no tiene sesión y su enlace lleva el sello: no se rota.
     /// </summary>
-    Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default);
+    Task<Result> AsignarRolAsync(Guid usuarioId, string rol, Guid version, CancellationToken cancellationToken = default);
 
-    /// <summary>Guarda nombre, Coordinador CAE, Cliente vinculado y permiso sensible.</summary>
-    Task<Result> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, CancellationToken cancellationToken = default);
+    /// <summary>Guarda los datos de la versión indicada y devuelve la nueva versión para el cambio de rol.</summary>
+    Task<Result<Guid>> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, Guid version, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Sustituye todos los roles de la cuenta por <paramref name="rolNuevo"/>.
@@ -74,7 +74,7 @@ public interface IGestionCuentasUsuario
     /// sesión y cuyo enlace de activación ya enviado lleva el sello.
     /// </para>
     /// </summary>
-    Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, CancellationToken cancellationToken = default);
+    Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, Guid version, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Desactiva (bloqueo y sello de seguridad nuevo, en la misma escritura: ver
@@ -96,7 +96,7 @@ public interface IGestionCuentasUsuario
     /// comprobado sobre la misma lectura que se borra; si no, falla con
     /// <see cref="AutoridadSobreCuentas.YaNoPendiente"/>.
     /// </summary>
-    Task<Result> EliminarAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<Result> EliminarAsync(Guid usuarioId, Guid version, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Token de un solo uso para establecer la contraseña (el mismo proveedor que
@@ -113,7 +113,7 @@ public interface IGestionCuentasUsuario
     /// quien la pide. Vale igual para el enlace del alta y para un reenvío.
     /// </para>
     /// </summary>
-    Task<Result<string>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<Result<ActivacionEmitida>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Cambia el correo (y el nombre de usuario, que es el mismo) de una cuenta <b>solo
@@ -133,6 +133,7 @@ public interface IGestionCuentasUsuario
     Task<Result<string>> CorregirCorreoPendienteAsync(Guid usuarioId, string correoNuevo, CancellationToken cancellationToken = default);
 }
 
+/// <param name="Version">Versión leída con la cuenta. Las escrituras sobre rol o equipo exigen conservarla.</param>
 /// <param name="PendienteActivacion">Sin contraseña y sin login externo: la persona nunca entró.</param>
 public record CuentaUsuario(
     Guid Id,
@@ -143,6 +144,7 @@ public record CuentaUsuario(
     bool PendienteActivacion,
     bool Activa,
     bool PermisoConsultarAccesoDocumentosSensibles,
+    Guid Version,
     Guid? CoordinadorUsuarioId = null,
     Guid? ClienteId = null);
 
@@ -174,6 +176,27 @@ public enum DesenlaceCambioRol
 
     /// <summary>Se quitaron los anteriores pero no se pudo poner el nuevo: la cuenta queda sin rol.</summary>
     FalloAlPonerQuedaSinRol,
+    CuentaModificada,
 }
 
 public record ResultadoCambioRol(DesenlaceCambioRol Desenlace, string? MotivoIdentity = null);
+
+public record CuentaCreada(Guid Id, Guid Version);
+
+/// <summary>Token para la URL y versiones de la misma cuenta justo antes y después de la escritura de emisión.</summary>
+public sealed record ActivacionEmitida(string TokenCodificado, Guid VersionAnterior, Guid VersionNueva)
+{
+    public override string ToString() => nameof(ActivacionEmitida);
+}
+
+/// <summary>La versión de Identity se conserva desde la lectura hasta la escritura. Un sello ausente nunca autoriza guardar.</summary>
+public static class VersionCuenta
+{
+    public static readonly Error Modificada = Error.Crear(
+        "Usuarios.CuentaModificada",
+        "La cuenta ha cambiado. Vuelve a abrirla y revisa los datos antes de guardar.");
+
+    public static Guid DesdeSello(string? sello) => Guid.TryParse(sello, out var version) ? version : Guid.Empty;
+
+    public static bool Coincide(Guid esperada, Guid actual) => esperada != Guid.Empty && esperada == actual;
+}

@@ -37,7 +37,15 @@ public record PlanImportacionCombinadaDto(
     IReadOnlyList<ItemImportacionDto> Advertencias,
     IReadOnlyList<ItemImportacionDto> Omitidos,
     IReadOnlyList<ClienteOmitidoDto>? ClientesOmitidos = null,
-    IReadOnlyDictionary<string, Guid>? ClientesCitados = null);
+    IReadOnlyDictionary<string, Guid>? ClientesCitados = null)
+{
+    // Por fila de cada hoja. «Reemplazar» exige la misma identidad que en la vista previa.
+    // Guid.Empty indica que la clave no identificaba una única ficha.
+    public IReadOnlyDictionary<int, Guid>? ClientesAlAnalizar { get; init; }
+    public IReadOnlyDictionary<int, Guid>? EmpresasAlAnalizar { get; init; }
+    public IReadOnlyDictionary<int, Guid>? CentrosAlAnalizar { get; init; }
+    public IReadOnlyDictionary<int, Guid>? TrabajadoresAlAnalizar { get; init; }
+}
 
 public record ClienteOmitidoDto(string RazonSocial, string Cif);
 

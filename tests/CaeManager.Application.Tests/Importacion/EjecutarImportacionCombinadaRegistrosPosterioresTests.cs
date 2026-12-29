@@ -196,8 +196,27 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
         ExistenLasEmpresas();
         ExistenElCentroYElTrabajador();
 
-        (await ConfirmarAsync(PlanDe(hoja, yaExiste: true))).EsExitoso.Should().BeTrue();
+        var plan = PlanDe(hoja, yaExiste: true) with
+        {
+            CentrosAlAnalizar = new Dictionary<int, Guid> { [2] = _escenario.CentrosContexto.ListaCentros.Single().Id },
+            TrabajadoresAlAnalizar = new Dictionary<int, Guid> { [2] = _escenario.TrabajadoresContexto.ListaTrabajadores.Single().Id },
+        };
+        (await ConfirmarAsync(plan)).EsExitoso.Should().BeTrue();
         _guardado.Should().BeTrue();
+    }
+
+    [Theory]
+    [MemberData(nameof(Hojas))]
+    public async Task Reemplazar_sin_la_identidad_de_la_fila_existente_exige_otro_analisis(string hoja)
+    {
+        ExistenLasEmpresas();
+        ExistenElCentroYElTrabajador();
+
+        NoSeHaEscritoNada(await ConfirmarAsync(PlanDe(hoja, yaExiste: true) with
+        {
+            ClientesAlAnalizar = new Dictionary<int, Guid>(),
+            EmpresasAlAnalizar = new Dictionary<int, Guid>(),
+        }));
     }
 
     /// <summary>Entre el análisis y la confirmación, el nombre citado pasa a otro Cliente.</summary>
@@ -285,7 +304,10 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
         var resultado = await ConfirmarAsync(EscenarioImportacionCombinada.Plan(
             clientes: [new ClienteImportadoDto("Cliente Uno Renovado S.A.", CifCliente, EsCritico: false, YaExiste: true, Fila: 2)],
             empresas: [new EmpresaCombinadaImportadaDto(citado, [], citadoYaExiste, Fila: 2)],
-            centros: [new CentroImportadoDto("Centro A", citado, Proveedora, "C-2", null, null, null, YaExiste: true, Fila: 2)]));
+            centros: [new CentroImportadoDto("Centro A", citado, Proveedora, "C-2", null, null, null, YaExiste: true, Fila: 2)]) with
+        {
+            CentrosAlAnalizar = new Dictionary<int, Guid> { [2] = _escenario.CentrosContexto.ListaCentros.Single().Id },
+        });
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.CentrosActualizados.Should().Be(1);
@@ -382,7 +404,7 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
 
     private Task<Result<ResultadoImportacionCombinadaDto>> ConfirmarAsync(
         PlanImportacionCombinadaDto plan, bool reemplazar = true, AlcanceDatosServiceFalso? ambito = null) =>
-        _escenario.Handler(ambito, ambito is null ? AutoridadCargaMasiva.Total : AutoridadCargaMasiva.Acotada).Handle(new EjecutarImportacionCombinadaCommand(plan, reemplazar), CancellationToken.None);
+        _escenario.Handler(ambito, ambito is null ? AutoridadCargaMasiva.Total : AutoridadCargaMasiva.Acotada).Handle(new EjecutarImportacionCombinadaCommand(_escenario.ConIdentidades(plan), reemplazar), CancellationToken.None);
 
     private void NoSeHaEscritoNada(Result<ResultadoImportacionCombinadaDto> resultado)
     {

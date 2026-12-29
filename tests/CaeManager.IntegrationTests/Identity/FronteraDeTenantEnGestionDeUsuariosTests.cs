@@ -337,7 +337,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
 
         var filaDelegada = new UsuarioListaDto(
             _usuarioAjenoDelegado, "gestor-ajeno@x.test", "Gestor Ajeno", Roles.GestorCae,
-            Activo: true, EsOperadorDelegado: true, PendienteActivacion: false, Alcance: null!);
+            Activo: true, EsOperadorDelegado: true, PendienteActivacion: false, Alcance: null!, Version: Guid.NewGuid());
 
         // Los mismos argumentos que manda el diálogo de desactivar al confirmar «A nadie por ahora»
         // (ConfirmarDesactivacionAsync): sin destino, SinDestinoConfirmado y los errores de decisión de
@@ -365,7 +365,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
 
         var filaDelegada = new UsuarioListaDto(
             _usuarioAjenoDelegado, "gestor-ajeno@x.test", "Gestor Ajeno", Roles.GestorCae,
-            Activo: true, EsOperadorDelegado: true, PendienteActivacion: true, Alcance: null!);
+            Activo: true, EsOperadorDelegado: true, PendienteActivacion: true, Alcance: null!, Version: Guid.NewGuid());
 
         await InvocarAsync(pagina, "ReenviarCredencialesAsync", filaDelegada);
 
@@ -389,7 +389,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
 
         var filaDelegada = new UsuarioListaDto(
             _usuarioAjenoDelegado, "gestor-ajeno@x.test", "Gestor Ajeno", Roles.GestorCae,
-            Activo: true, EsOperadorDelegado: true, PendienteActivacion: true, Alcance: null!);
+            Activo: true, EsOperadorDelegado: true, PendienteActivacion: true, Alcance: null!, Version: Guid.NewGuid());
         EscribirCampoPrivado(pagina, "_usuarioACorregirCorreo", filaDelegada);
         EscribirCampoPrivado(pagina, "_correoCorregido", "desviado@x.test");
 
@@ -415,7 +415,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
 
         var filaDelegada = new UsuarioListaDto(
             _usuarioAjenoDelegado, "gestor-ajeno@x.test", "Gestor Ajeno", Roles.GestorCae,
-            Activo: true, EsOperadorDelegado: true, PendienteActivacion: true, Alcance: null!);
+            Activo: true, EsOperadorDelegado: true, PendienteActivacion: true, Alcance: null!, Version: Guid.NewGuid());
         EscribirCampoPrivado(pagina, "_usuarioAEliminar", filaDelegada);
 
         await InvocarToleraRecargaSinRendererAsync(pagina, "EliminarUsuarioAsync");
@@ -507,7 +507,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
             sp.GetRequiredService<DirectorioUsuariosTenant>(),
             sp.GetRequiredService<CaeManagerDbContext>());
 
-        (await cuentas.EliminarAsync(activada)).Error.Should().Be(AutoridadSobreCuentas.YaNoPendiente);
+        (await cuentas.EliminarAsync(activada, (await cuentas.ObtenerAsync(activada))!.Version)).Error.Should().Be(AutoridadSobreCuentas.YaNoPendiente);
         (await cuentas.GenerarTokenActivacionAsync(activada)).Error.Should().Be(AutoridadSobreCuentas.YaNoPendiente);
 
         using var comprobacion = _servicios.CreateScope();
@@ -542,7 +542,8 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
 
         using (var ambito = _servicios.CreateScope())
         {
-            var cambio = await CrearCuentas(ambito.ServiceProvider).CambiarRolAsync(cuentaId, Roles.Consulta);
+            var cuentas = CrearCuentas(ambito.ServiceProvider);
+            var cambio = await cuentas.CambiarRolAsync(cuentaId, Roles.Consulta, (await cuentas.ObtenerAsync(cuentaId))!.Version);
             cambio.Desenlace.Should().Be(DesenlaceCambioRol.Cambiado);
         }
 
@@ -582,7 +583,11 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
         }
 
         using (var ambito = _servicios.CreateScope())
-            (await CrearCuentas(ambito.ServiceProvider).AsignarRolAsync(cuentaId, Roles.Consulta)).EsExitoso.Should().BeTrue();
+        {
+            var cuentas = CrearCuentas(ambito.ServiceProvider);
+            (await cuentas.AsignarRolAsync(cuentaId, Roles.Consulta, (await cuentas.ObtenerAsync(cuentaId))!.Version))
+                .EsExitoso.Should().BeTrue();
+        }
 
         using var comprobacion = _servicios.CreateScope();
         var releidos = comprobacion.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -611,12 +616,15 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
             var generado = await CrearCuentas(emision.ServiceProvider).GenerarTokenActivacionAsync(cuentaId);
             generado.EsExitoso.Should().BeTrue();
             // El puerto lo devuelve en Base64Url para el enlace; Identity verifica el token en claro.
-            token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(generado.Valor));
+            token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(generado.Valor.TokenCodificado));
         }
 
         using (var ambito = _servicios.CreateScope())
-            (await CrearCuentas(ambito.ServiceProvider).CambiarRolAsync(cuentaId, Roles.Consulta))
+        {
+            var cuentas = CrearCuentas(ambito.ServiceProvider);
+            (await cuentas.CambiarRolAsync(cuentaId, Roles.Consulta, (await cuentas.ObtenerAsync(cuentaId))!.Version))
                 .Desenlace.Should().Be(DesenlaceCambioRol.Cambiado);
+        }
 
         using var comprobacion = _servicios.CreateScope();
         var releidos = comprobacion.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();

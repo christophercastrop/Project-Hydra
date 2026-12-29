@@ -102,9 +102,10 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             var puerta = new PuertaAccesoDatos();
             var directorio = new DirectorioUsuariosTenant(usuarios, contexto, tenant, puerta, contexto, editor);
             var cuentas = new GestionCuentasUsuarioIdentity(usuarios, puerta, directorio, contexto);
+            var vista = (await cuentas.ObtenerAsync(gestora.Id, ct))!;
             var edicion = await new EditarUsuarioCommandHandler(cuentas, editor, tenant, new TransaccionDeComando(contexto),
                     new AsignacionAutomaticaInerte(), new AdministradoresDelTenant(contexto, directorio), new BloqueoCarteraUsuario(contexto))
-                .Handle(new EditarUsuarioCommand(gestora.Id, gestora.NombreCompleto, Roles.GestorCae, coordinadorId, null, false), ct);
+                .Handle(new EditarUsuarioCommand(gestora.Id, vista.NombreCompleto, Roles.GestorCae, coordinadorId, null, false, vista.Version), ct);
             edicion.EsExitoso.Should().BeTrue(edicion.Error.Mensaje);
         }
 
@@ -159,8 +160,9 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             var actor = new CurrentUserServiceFalso(plataforma.ActorId, tenantOrigenId: TenantSeedData.IdPorDefecto);
             await using var db = escenario.Runtime(tenant, actor, interceptor, plataforma);
             await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+            var sello = await db.Users.Where(u => u.Id == gestora.Id).Select(u => u.ConcurrencyStamp).SingleAsync(ct);
             var concesion = await new ConcesionAdministradorPorPlataforma(db, new PuertaAccesoDatos())
-                .ConcederAsync(plataforma.SesionId, gestora.Id, "Reposición del Administrador del Tenant TCE", ct);
+                .ConcederAsync(plataforma.SesionId, gestora.Id, "Reposición del Administrador del Tenant TCE", Guid.Parse(sello!), ct);
             concesion.EsExitoso.Should().BeTrue(concesion.Error.Mensaje);
             await transaccion.CommitAsync(ct);
         }

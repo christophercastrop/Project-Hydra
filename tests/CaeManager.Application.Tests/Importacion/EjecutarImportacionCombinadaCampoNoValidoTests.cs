@@ -49,7 +49,10 @@ public class EjecutarImportacionCombinadaCampoNoValidoTests
         existente.Actualizar("Lucía", "Fernández", null, null, "Observaciones", "Alias", "600000000", "Soldadora");
         escenario.TrabajadoresContexto.ListaTrabajadores.Add(existente);
         var plan = EscenarioImportacionCombinada.Plan(trabajadores:
-            [new TrabajadorImportadoDto(Proveedora, "Lucía", "Fernández", "99999999R", null, "nuevo@ejemplo.es", YaExiste: true, Hoja: "Trabajadores", Fila: 2)]);
+            [new TrabajadorImportadoDto(Proveedora, "Lucía", "Fernández", "99999999R", null, "nuevo@ejemplo.es", YaExiste: true, Hoja: "Trabajadores", Fila: 2)]) with
+        {
+            TrabajadoresAlAnalizar = new Dictionary<int, Guid> { [2] = existente.Id },
+        };
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar: reemplazar);
 
@@ -72,7 +75,10 @@ public class EjecutarImportacionCombinadaCampoNoValidoTests
         [
             new TrabajadorImportadoDto(Proveedora, "Lucía", "Fernández", "99999999R", new DateOnly(1990, 5, 5), correoLargo, YaExiste: true, Hoja: "Trabajadores", Fila: 2),
             new TrabajadorImportadoDto(Proveedora, "Marta", "Ruiz", "12345678Z", null, null, YaExiste: false, Hoja: "Trabajadores", Fila: 3),
-        ]);
+        ]) with
+        {
+            TrabajadoresAlAnalizar = new Dictionary<int, Guid> { [2] = existente.Id },
+        };
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
 

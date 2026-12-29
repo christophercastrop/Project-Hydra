@@ -169,6 +169,11 @@ public sealed class RecorteDeAnalisisAlAmbito(
                 .Select(a => (dniPorId[a.TrabajadorId], centroPorId[a.CentroId]))],
             new HashSet<string>(
                 centrosConCliente.Select(c => ExistentesEnAmbito.ClaveCentro(c.RazonSocialClienteEmpresarial, c.NombreCentro)), comparador),
-            [.. clientesEnAmbito.Select(x => x.Id)]);
+            [.. clientesEnAmbito.Select(x => x.Id)])
+        {
+            IdsDeEmpresas = [.. empresas.Where(x => ambito.Empresa(x.Id)).Select(x => x.Id)],
+            IdsDeCentros = [.. centroPorId.Keys],
+            IdsDeTrabajadores = [.. dniPorId.Keys],
+        };
     }
 }

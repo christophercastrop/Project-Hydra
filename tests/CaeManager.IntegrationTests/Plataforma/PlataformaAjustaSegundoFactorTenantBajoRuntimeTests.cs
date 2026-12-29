@@ -1,6 +1,8 @@
 using System.Data;
 using CaeManager.Application.Common;
+using CaeManager.Application.Configuracion.Commands.ActualizarSeguridadAcceso;
 using CaeManager.Application.Plataforma.Commands.AbrirSesionPrivilegiada;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
@@ -8,6 +10,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -112,6 +115,60 @@ public class PlataformaAjustaSegundoFactorTenantBajoRuntimeTests : IAsyncLifetim
         fila.DatosAntes.Should().Contain("\"ExigeSegundoFactorTodosLosPerfiles\" : false");
         fila.DatosDespues.Should().Contain("\"ExigeSegundoFactorTodosLosPerfiles\" : true").And.Contain(Motivo);
         (fila.DatosAntes + fila.DatosDespues).Should().NotContain("MinutosInactividadSesion");
+    }
+
+    [Fact]
+    public async Task El_plazo_respeta_el_segundo_factor_cambiado_por_Sesion_Privilegiada_incluso_con_la_fila_rastreada()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, actor: _administradorDeA, tenantOrigen: _tenantA);
+        var parametros = await contexto.ParametrosSistema.SingleAsync();
+        var cambio = new ActualizarSeguridadAccesoCommand(new(parametros.MinutosInactividadSesion, 10), null);
+        parametros.ExigeSegundoFactorTodosLosPerfiles.Should().BeFalse();
+        (await CambiarComoPlataformaAsync(_tenantA, sesion)).Should().Be("cambiado");
+
+        var manejador = ManejadorDelTenant(contexto);
+        (await manejador.Handle(cambio, default)).EsExitoso.Should().BeTrue();
+        (await MinutosAsync(_tenantA)).Should().Be(10);
+        (await ExigeAsync(_tenantA)).Should().BeTrue();
+
+        var ambos = new ActualizarSeguridadAccesoCommand(new(10, 5), new(true, false));
+        (await CambiarComoPlataformaAsync(_tenantA, sesion, exige: false)).Should().Be("cambiado");
+        var antes = await ParametrosAsync(_tenantA);
+        (await manejador.Handle(ambos, default)).Error.Should().Be(ActualizarSeguridadAccesoCommandHandler.Conflicto);
+        (await ParametrosAsync(_tenantA)).Should().Be(antes, "se revierten también el plazo y la generación");
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task La_Sesion_Privilegiada_respeta_el_plazo_y_rechaza_una_confirmacion_ya_aplicada_por_el_Tenant()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        var vista = await ExigeAsync(_tenantA);
+        await using var contexto = CrearContexto(_tenantA, actor: _administradorDeA, tenantOrigen: _tenantA);
+        var manejador = ManejadorDelTenant(contexto);
+        (await manejador.Handle(new(new(MinutosDeA, 10), null), default)).EsExitoso.Should().BeTrue();
+        (await manejador.Handle(new(null, new(vista, !vista)), default)).EsExitoso.Should().BeTrue();
+
+        var antes = await InstantaneaAsync();
+        (await CambiarComoPlataformaAsync(_tenantA, sesion, exige: !vista)).Should().Be("sin_cambios");
+        (await InstantaneaAsync()).Should().Be(antes);
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().BeEmpty();
+
+        (await CambiarComoPlataformaAsync(_tenantA, sesion, exige: vista)).Should().Be("cambiado");
+        (await MinutosAsync(_tenantA)).Should().Be(10);
+        (await ExigeAsync(_tenantA)).Should().Be(vista);
+    }
+
+    private ActualizarSeguridadAccesoCommandHandler ManejadorDelTenant(CaeManagerDbContext contexto) =>
+        new(new TenantActualAmbiental { TenantId = _tenantA }, Usuario(_administradorDeA, _tenantA),
+            new AdministradorDePrueba(_administradorDeA, _tenantA), contexto, new ParametroSistemaRepository(contexto),
+            contexto, new TransaccionDeComando(contexto));
+
+    private sealed class AdministradorDePrueba(Guid usuario, Guid tenant) : IAdministradorDelTenantPropietario
+    {
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(usuarioId == usuario && tenantId == tenant);
     }
 
     [Fact]

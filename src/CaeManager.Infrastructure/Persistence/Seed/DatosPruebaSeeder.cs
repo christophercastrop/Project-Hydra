@@ -1587,7 +1587,10 @@ public static class DatosPruebaSeeder
             foreach (var gestor in gestoresPrueba)
             {
                 gestor.CoordinadorUsuarioId = coordinadorPrincipal.Id;
-                await userManager.UpdateAsync(gestor);
+                // Identity comprueba la versión de la misma cuenta leída. Un conflicto
+                // interrumpe la siembra antes de usar el equipo que no llegó a guardarse.
+                if (!(await userManager.UpdateAsync(gestor)).Succeeded)
+                    throw new InvalidOperationException("No se pudo asignar el Coordinador CAE de demostración.");
             }
         }
 

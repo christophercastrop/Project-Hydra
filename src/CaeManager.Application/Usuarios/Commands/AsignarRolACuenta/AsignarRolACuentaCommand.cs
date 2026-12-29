@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using CaeManager.Application.Clientes;
+using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -36,7 +37,7 @@ namespace CaeManager.Application.Usuarios.Commands.AsignarRolACuenta;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
-public record AsignarRolACuentaCommand(Guid UsuarioId, string Rol) : ICommand<CuentaConRolAsignado>;
+public record AsignarRolACuentaCommand(Guid UsuarioId, string Rol, Guid Version) : ICommand<CuentaConRolAsignado>;
 
 /// <summary>Lo que la pantalla necesita para avisar al titular por correo.</summary>
 public record CuentaConRolAsignado(Guid UsuarioId, string NombreCompleto, string Email);
@@ -47,6 +48,8 @@ public class AsignarRolACuentaCommandHandler(
     ITenantActual tenantActual,
     ITransaccionDeComando transaccion,
     IAsignacionAutomaticaDePrincipal asignacionAutomatica,
+    IAdministradoresDelTenant administradores,
+    IBloqueoCarteraUsuario bloqueoCartera,
     IEncargoDeAdministracionActual? encargoActual = null)
     : IRequestHandler<AsignarRolACuentaCommand, Result<CuentaConRolAsignado>>
 {
@@ -91,6 +94,9 @@ public class AsignarRolACuentaCommandHandler(
         if (cuenta.Roles.Count > 0)
             return Result.Fallo<CuentaConRolAsignado>(CuentaConRol);
 
+        if (!VersionCuenta.Coincide(request.Version, cuenta.Version))
+            return Result.Fallo<CuentaConRolAsignado>(VersionCuenta.Modificada);
+
         // Primer usuario elegible (ADR-011 § 2.7, enmienda 2026-10-08, punto 4): si con este rol
         // la cuenta es la única elegible de su Operador CAE, recibe en la misma transacción las
         // operaciones sin principal.
@@ -100,7 +106,18 @@ public class AsignarRolACuentaCommandHandler(
 
         var resultado = await transaccion.EjecutarConcesionAsync(async ct =>
         {
-            var asignado = await cuentas.AsignarRolAsync(request.UsuarioId, request.Rol, ct);
+            if (request.Rol == AutoridadSobreCuentas.Administrador && tenantActual.TenantId is { } tenantId)
+                await administradores.BloquearAsync(tenantId, ct);
+            await bloqueoCartera.BloquearExclusivoAsync(request.UsuarioId, ct);
+            var actual = await cuentas.ObtenerAsync(request.UsuarioId, ct);
+            if (actual is null || !actual.EsPropiaDelTenantActual)
+                return Result.Fallo(AutoridadSobreCuentas.NoEncontrado);
+            if (!VersionCuenta.Coincide(request.Version, actual.Version))
+                return Result.Fallo(VersionCuenta.Modificada);
+            if (actual.Roles.Count > 0)
+                return Result.Fallo(CuentaConRol);
+
+            var asignado = await cuentas.AsignarRolAsync(request.UsuarioId, request.Rol, request.Version, ct);
             if (asignado.EsFallido || !puedeSerElegible)
                 return asignado;
 

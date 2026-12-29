@@ -34,6 +34,7 @@ public class ExigeSegundoFactorTodosLosPerfilesE2ETests(WebAppFixtureCuentaAMedi
         await AfirmarMismoTenantQueElAdministradorAsync();
         try
         {
+            await DejarSinExigenciaAsync();
             await ConmutarComoAdministradorAsync(exigir: true);
 
             foreach (var perfil in Perfiles)
@@ -129,21 +130,12 @@ public class ExigeSegundoFactorTodosLosPerfilesE2ETests(WebAppFixtureCuentaAMedi
             }
         }
 
-        // Guardar es idempotente: repetirlo mientras no salga el aviso solo cuesta otra escritura del mismo valor.
+        // Una confirmación consume la edición. Sin cambios pendientes no se reenvía la lectura.
         var guardar = tarjeta.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Guardar", Exact = true });
-        for (var intento = 1; ; intento++)
-        {
-            await guardar.ClickAsync();
-            try
-            {
-                await Expect(pagina.Locator(".toast")).ToContainTextAsync(
-                    "Seguridad de acceso actualizada.", new LocatorAssertionsToContainTextOptions { Timeout = 8_000 });
-                break;
-            }
-            catch (PlaywrightException) when (intento < 3)
-            {
-            }
-        }
+        await guardar.ClickAsync();
+        await Expect(pagina.Locator(".toast")).ToContainTextAsync(
+            "Seguridad de acceso actualizada.", new LocatorAssertionsToContainTextOptions { Timeout = 8_000 });
+        await Expect(guardar).ToBeDisabledAsync();
 
         Assert.Equal(exigir ? "true" : "false", await LeerExigenciaAsync());
     }

@@ -40,7 +40,7 @@ public class ExclusionesDelEncargoBehaviorTests
         { "Integraciones (por tipo)", new DesconectarBuzonCommand(Guid.NewGuid()) },
         { "TiposDocumento (por tipo)", new ActualizarLecturaIaGlobalCommand(Guid.NewGuid(), true) },
         { "Configuracion (por tipo)", new ActualizarPresupuestoIaCommand(10m) },
-        { "Seguridad de acceso (por tipo)", new ActualizarSeguridadAccesoCommand(30, false) },
+        { "Seguridad de acceso (por tipo)", new ActualizarSeguridadAccesoCommand(new(20, 30), null) },
     };
 
     public static TheoryData<string, object> ConsultasExcluidas => new()

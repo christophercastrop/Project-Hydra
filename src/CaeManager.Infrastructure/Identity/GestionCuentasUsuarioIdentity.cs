@@ -29,7 +29,8 @@ namespace CaeManager.Infrastructure.Identity;
 /// entonces, desactivar una cuenta en uso —cuyo sello cambia cada vez que abre un
 /// circuito— fallaría por concurrencia y dejaría la entidad modificada en el
 /// contexto; y «pendiente de activación» se decidiría con un <c>PasswordHash</c>
-/// caducado (revisión puente de P1-I2).
+/// caducado (revisión puente de P1-I2). Para escribir el rol o el equipo, o eliminar la cuenta,
+/// la recarga debe coincidir con la versión recibida. Desde ahí actúa el control de Identity.
 /// </para>
 /// </remarks>
 public class GestionCuentasUsuarioIdentity(
@@ -61,6 +62,7 @@ public class GestionCuentasUsuarioIdentity(
                 pendiente,
                 !usuario.EstaDesactivada(DateTimeOffset.UtcNow),
                 usuario.PermisoConsultarAccesoDocumentosSensibles,
+                VersionCuenta.DesdeSello(usuario.ConcurrencyStamp),
                 usuario.CoordinadorUsuarioId,
                 usuario.ClienteId);
         }, cancellationToken);
@@ -76,7 +78,7 @@ public class GestionCuentasUsuarioIdentity(
     public virtual Task<bool> EsPropiaDelTenantActualAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
         directorio.EsCuentaPropiaDelTenantActualAsync(usuarioId, cancellationToken);
 
-    public Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default) =>
+    public Task<Result<CuentaCreada>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             var usuario = new ApplicationUser
@@ -97,7 +99,7 @@ public class GestionCuentasUsuarioIdentity(
             };
 
             var resultado = await userManager.CreateAsync(usuario);
-            if (resultado.Succeeded) return Result.Exito(usuario.Id);
+            if (resultado.Succeeded) return Result.Exito(new CuentaCreada(usuario.Id, VersionCuenta.DesdeSello(usuario.ConcurrencyStamp)));
 
             // El nombre de usuario es el correo. No se interpreta el texto localizado de Identity.
             var codigo = "Usuarios.FalloAlCrear";
@@ -107,30 +109,35 @@ public class GestionCuentasUsuarioIdentity(
             else if (cuenta.DistinguirCorreoNoValido && resultado.Errors.Any(e =>
                 e.Code is nameof(IdentityErrorDescriber.InvalidUserName) or nameof(IdentityErrorDescriber.InvalidEmail)))
                 codigo = IGestionCuentasUsuario.CodigoCorreoNoValido;
-            return Result.Fallo<Guid>(ErrorDeIdentity(codigo, resultado, logger));
+            return Result.Fallo<CuentaCreada>(ErrorDeIdentity(codigo, resultado, logger));
         }, cancellationToken);
 
     public bool EsConflictoDeCorreo(Exception excepcion) =>
         excepcion is DbUpdateException { InnerException: PostgresException pg }
         && pg.SqlState == PostgresErrorCodes.UniqueViolation && pg.ConstraintName == "UserNameIndex";
 
-    public Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default) =>
+    public Task<Result> AsignarRolAsync(Guid usuarioId, string rol, Guid version, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             var usuario = await CargarEnFrescoAsync(usuarioId);
             if (usuario is null) return Result.Fallo(ErrorCuentaNoEncontrada);
+            if (!VersionCuenta.Coincide(version, VersionCuenta.DesdeSello(usuario.ConcurrencyStamp)))
+                return Result.Fallo(VersionCuenta.Modificada);
 
             // SEG-1: AddToRoleAsync no rota el sello; lo persiste la propia escritura del rol.
             await RotarSelloSiPuedeTenerSesionAsync(usuario);
             var resultado = await userManager.AddToRoleAsync(usuario, rol);
+            if (ConflictoDeVersion(resultado)) return Result.Fallo(VersionCuenta.Modificada);
             return resultado.Succeeded ? Result.Exito() : Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlAsignarRol", resultado, logger));
         }, cancellationToken);
 
-    public Task<Result> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, CancellationToken cancellationToken = default) =>
+    public Task<Result<Guid>> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, Guid version, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             var usuario = await CargarEnFrescoAsync(usuarioId);
-            if (usuario is null) return Result.Fallo(ErrorCuentaNoEncontrada);
+            if (usuario is null) return Result.Fallo<Guid>(ErrorCuentaNoEncontrada);
+            if (!VersionCuenta.Coincide(version, VersionCuenta.DesdeSello(usuario.ConcurrencyStamp)))
+                return Result.Fallo<Guid>(VersionCuenta.Modificada);
 
             usuario.NombreCompleto = datos.NombreCompleto;
             // EditarUsuarioCommand ya tiene el exclusivo de cartera de esta cuenta hasta el COMMIT.
@@ -139,14 +146,18 @@ public class GestionCuentasUsuarioIdentity(
             usuario.PermisoConsultarAccesoDocumentosSensibles = datos.PermisoConsultarAccesoDocumentosSensibles;
 
             var resultado = await userManager.UpdateAsync(usuario);
-            return resultado.Succeeded ? Result.Exito() : Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlActualizar", resultado));
+            if (ConflictoDeVersion(resultado)) return Result.Fallo<Guid>(VersionCuenta.Modificada);
+            return resultado.Succeeded ? Result.Exito(VersionCuenta.DesdeSello(usuario.ConcurrencyStamp))
+                : Result.Fallo<Guid>(ErrorDeIdentity("Usuarios.FalloAlActualizar", resultado));
         }, cancellationToken);
 
-    public Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, CancellationToken cancellationToken = default) =>
+    public Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, Guid version, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             var usuario = await CargarEnFrescoAsync(usuarioId);
             if (usuario is null) return new ResultadoCambioRol(DesenlaceCambioRol.NoEncontrada);
+            if (!VersionCuenta.Coincide(version, VersionCuenta.DesdeSello(usuario.ConcurrencyStamp)))
+                return new ResultadoCambioRol(DesenlaceCambioRol.CuentaModificada);
 
             var rolesActuales = await userManager.GetRolesAsync(usuario);
 
@@ -162,12 +173,14 @@ public class GestionCuentasUsuarioIdentity(
             // sello puede quedar rotado o no: rotarlo de más solo obliga a volver a entrar.
             await RotarSelloSiPuedeTenerSesionAsync(usuario);
             var quitar = await userManager.RemoveFromRolesAsync(usuario, rolesActuales);
+            if (ConflictoDeVersion(quitar)) return new ResultadoCambioRol(DesenlaceCambioRol.CuentaModificada);
             if (!quitar.Succeeded)
                 return new ResultadoCambioRol(DesenlaceCambioRol.FalloAlQuitarConservaElAnterior, DescribirErrores(quitar));
 
             // Si esto falla la cuenta queda sin rol. Identity no ofrece la pareja
             // como transacción: no se inventa una compensación, se dice tal cual.
             var poner = await userManager.AddToRoleAsync(usuario, rolNuevo);
+            if (ConflictoDeVersion(poner)) return new ResultadoCambioRol(DesenlaceCambioRol.CuentaModificada);
             return poner.Succeeded
                 ? new ResultadoCambioRol(DesenlaceCambioRol.Cambiado)
                 : new ResultadoCambioRol(DesenlaceCambioRol.FalloAlPonerQuedaSinRol, DescribirErrores(poner));
@@ -222,11 +235,13 @@ public class GestionCuentasUsuarioIdentity(
             return Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlDesbloquear", resultado, logger));
         }, cancellationToken);
 
-    public Task<Result> EliminarAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+    public Task<Result> EliminarAsync(Guid usuarioId, Guid version, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             var usuario = await CargarEnFrescoAsync(usuarioId);
             if (usuario is null) return Result.Fallo(ErrorCuentaNoEncontrada);
+            if (!VersionCuenta.Coincide(version, VersionCuenta.DesdeSello(usuario.ConcurrencyStamp)))
+                return Result.Fallo(VersionCuenta.Modificada);
 
             // Sobre la MISMA instancia que se borra (revisión Codex de P1-I2): si la
             // persona se activó después de que el Command lo comprobara, esta lectura
@@ -235,25 +250,27 @@ public class GestionCuentasUsuarioIdentity(
             if (!await EsPendienteAsync(usuario)) return Result.Fallo(AutoridadSobreCuentas.YaNoPendiente);
 
             var resultado = await userManager.DeleteAsync(usuario);
+            if (ConflictoDeVersion(resultado)) return Result.Fallo(VersionCuenta.Modificada);
             return resultado.Succeeded ? Result.Exito() : Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlEliminar", resultado));
         }, cancellationToken);
 
-    public Task<Result<string>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+    public Task<Result<ActivacionEmitida>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             var usuario = await CargarEnFrescoAsync(usuarioId);
-            if (usuario is null) return Result.Fallo<string>(ErrorCuentaNoEncontrada);
+            if (usuario is null) return Result.Fallo<ActivacionEmitida>(ErrorCuentaNoEncontrada);
 
             // Mismo motivo que en EliminarAsync: el token lleva el SecurityStamp de
             // esta instancia, así que la comprobación va sobre ella. Si la persona
             // establece su contraseña después, el sello cambia y el token no vale.
-            if (!await EsPendienteAsync(usuario)) return Result.Fallo<string>(AutoridadSobreCuentas.YaNoPendiente);
+            if (!await EsPendienteAsync(usuario)) return Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.YaNoPendiente);
 
             // Sello nuevo antes de generar: los enlaces emitidos hasta ahora dejan de
             // valer y la emisión queda en la auditoría de la cuenta (ver
             // ApplicationUser.PrepararEmisionDeEnlaceDeActivacion). Si la persona se
             // activó entre la lectura y esta escritura, el ConcurrencyStamp la hace
             // fallar y no se emite nada.
+            var versionAnterior = VersionCuenta.DesdeSello(usuario.ConcurrencyStamp);
             usuario.PrepararEmisionDeEnlaceDeActivacion();
             IdentityResult sellado;
             try
@@ -271,11 +288,13 @@ public class GestionCuentasUsuarioIdentity(
             if (!sellado.Succeeded)
             {
                 DescartarEscrituraFallida(usuarioId);
-                return Result.Fallo<string>(ErrorDeIdentity("Usuarios.FalloAlEmitirActivacion", sellado, logger));
+                return Result.Fallo<ActivacionEmitida>(ErrorDeIdentity("Usuarios.FalloAlEmitirActivacion", sellado, logger));
             }
 
+            var versionNueva = VersionCuenta.DesdeSello(usuario.ConcurrencyStamp);
             var token = await userManager.GeneratePasswordResetTokenAsync(usuario);
-            return Result.Exito(WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token)));
+            return Result.Exito(new ActivacionEmitida(
+                WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token)), versionAnterior, versionNueva));
         }, cancellationToken);
 
     public Task<Result<string>> CorregirCorreoPendienteAsync(
@@ -330,6 +349,9 @@ public class GestionCuentasUsuarioIdentity(
     /// </summary>
     protected virtual async Task<bool> TieneLoginExternoAsync(ApplicationUser usuario) =>
         (await directorio.LeerIdsConLoginExternoAsync([usuario.Id], CancellationToken.None)).Contains(usuario.Id);
+
+    private static bool ConflictoDeVersion(IdentityResult resultado) =>
+        resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure));
 
     private async Task<ApplicationUser?> CargarEnFrescoAsync(Guid usuarioId)
     {

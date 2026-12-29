@@ -213,12 +213,15 @@ public partial class OrigenDeOperacionExternaBajoRuntimeTests
         var tenant = servicios.GetRequiredService<ITenantActual>();
         var directorio = Directorio(servicios, contexto, tenant, administrador);
         using (AmbitoTenantExplicito.Establecer(_operador))
+        {
+            var cuentas = new GestionCuentasUsuarioIdentity(
+                servicios.GetRequiredService<UserManager<ApplicationUser>>(), new PuertaAccesoDatos(), directorio, contexto);
+            var cuenta = (await cuentas.ObtenerAsync(usuarioId))!;
             return await new EliminarUsuarioPendienteCommandHandler(
-                    new GestionCuentasUsuarioIdentity(
-                        servicios.GetRequiredService<UserManager<ApplicationUser>>(), new PuertaAccesoDatos(), directorio, contexto),
-                    administrador, tenant, new TransaccionDeComando(contexto),
+                    cuentas, administrador, tenant, new TransaccionDeComando(contexto),
                     new AdministradoresDelTenant(contexto, directorio), new BloqueoCarteraUsuario(contexto))
-                .Handle(new EliminarUsuarioPendienteCommand(usuarioId), CancellationToken.None);
+                .Handle(new EliminarUsuarioPendienteCommand(usuarioId, cuenta.Version), CancellationToken.None);
+        }
     }
 
     private async Task<OperacionDeConversacion?> ResolverContextoOperativoAsync()

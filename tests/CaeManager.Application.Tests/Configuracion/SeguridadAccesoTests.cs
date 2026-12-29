@@ -30,11 +30,67 @@ public class SeguridadAccesoTests
         var unidad = new UnitOfWorkFalso();
 
         var resultado = await Manejador(tenant.Id, tenant.Id, tenants, parametros, unidad)
-            .Handle(new ActualizarSeguridadAccesoCommand(20, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 20), new(false, true)), default);
 
         resultado.EsExitoso.Should().BeTrue();
         parametros.MinutosInactividadSesion.Should().Be(20);
         parametros.ExigeSegundoFactorTodosLosPerfiles.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_solo_el_plazo_respeta_la_exigencia_actual(bool exige)
+    {
+        var (tenant, tenants) = Tenants();
+        var parametros = new ParametroSistema(30, 15);
+        parametros.ActualizarSeguridadAcceso(20, exige);
+
+        var resultado = await Manejador(tenant.Id, tenant.Id, tenants, parametros, new UnitOfWorkFalso())
+            .Handle(new ActualizarSeguridadAccesoCommand(new(20, 10), null), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        parametros.MinutosInactividadSesion.Should().Be(10);
+        parametros.ExigeSegundoFactorTodosLosPerfiles.Should().Be(exige);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_solo_la_exigencia_respeta_el_plazo_actual(bool exige)
+    {
+        var (tenant, tenants) = Tenants();
+        var parametros = new ParametroSistema(30, 15);
+        parametros.ActualizarSeguridadAcceso(10, exige);
+        var comando = new ActualizarSeguridadAccesoCommand(null, new(exige, !exige));
+        new ActualizarSeguridadAccesoCommandValidator().TestValidate(comando).IsValid.Should().BeTrue();
+
+        var resultado = await Manejador(tenant.Id, tenant.Id, tenants, parametros, new UnitOfWorkFalso())
+            .Handle(comando, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        parametros.MinutosInactividadSesion.Should().Be(10);
+        parametros.ExigeSegundoFactorTodosLosPerfiles.Should().Be(!exige);
+    }
+
+    [Theory]
+    [InlineData(30, true)]
+    [InlineData(20, false)]
+    public async Task Si_un_valor_editado_ya_cambio_no_guarda_ninguno(int minutos, bool exige)
+    {
+        var (tenant, tenants) = Tenants();
+        var parametros = new ParametroSistema(30, 15);
+        parametros.ActualizarSeguridadAcceso(minutos, exige);
+        var unidad = new UnitOfWorkFalso();
+        var transaccion = new TransaccionDeComandoFalsa();
+        var resultado = await Manejador(tenant.Id, tenant.Id, tenants, new RepositorioFalso(parametros), unidad, transaccion)
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 10), new(false, true)), default);
+
+        resultado.Error.Should().Be(ActualizarSeguridadAccesoCommandHandler.Conflicto);
+        transaccion.Deshechas.Should().Be(1);
+        unidad.VecesGuardado.Should().Be(0);
+        parametros.MinutosInactividadSesion.Should().Be(minutos);
+        parametros.ExigeSegundoFactorTodosLosPerfiles.Should().Be(exige);
     }
 
     /// <summary>
@@ -51,7 +107,7 @@ public class SeguridadAccesoTests
         var transaccion = new TransaccionDeComandoFalsa();
 
         var resultado = await Manejador(tenant.Id, tenant.Id, tenants, repositorio, unidad, transaccion)
-            .Handle(new ActualizarSeguridadAccesoCommand(10, false), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 10), null), default);
 
         resultado.EsExitoso.Should().BeTrue();
         repositorio.Llamadas.Should().Equal("Subir(10)", "Obtener");
@@ -71,7 +127,7 @@ public class SeguridadAccesoTests
         var transaccion = new TransaccionDeComandoFalsa();
 
         var resultado = await Manejador(tenant.Id, tenant.Id, tenants, repositorio, unidad, transaccion)
-            .Handle(new ActualizarSeguridadAccesoCommand(10, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 10), new(false, true)), default);
 
         resultado.Error.Should().Be(ActualizarSeguridadAccesoCommandHandler.SinAjustes);
         repositorio.Llamadas.Should().Equal("Subir(10)");
@@ -88,7 +144,7 @@ public class SeguridadAccesoTests
         var transaccion = new TransaccionDeComandoFalsa();
 
         await Manejador(tenant.Id, OtroTenant, tenants, repositorio, new UnitOfWorkFalso(), transaccion)
-            .Handle(new ActualizarSeguridadAccesoCommand(5, false), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 5), null), default);
 
         repositorio.Llamadas.Should().BeEmpty("la autoridad se comprueba antes de tocar la base");
         transaccion.Ejecutadas.Should().Be(0);
@@ -102,7 +158,7 @@ public class SeguridadAccesoTests
         var parametros = new ParametroSistema(30, 15);
 
         var resultado = await Manejador(tenant.Id, OtroTenant, tenants, parametros, new UnitOfWorkFalso())
-            .Handle(new ActualizarSeguridadAccesoCommand(10, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 10), new(false, true)), default);
 
         resultado.Error.Should().Be(AutoridadSeguridadAcceso.SoloAdministradorDelTenant);
         parametros.MinutosInactividadSesion.Should().Be(30);
@@ -116,7 +172,7 @@ public class SeguridadAccesoTests
         var parametros = new ParametroSistema(30, 15);
 
         var resultado = await Manejador(null, OtroTenant, tenants, parametros, new UnitOfWorkFalso())
-            .Handle(new ActualizarSeguridadAccesoCommand(10, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 10), new(false, true)), default);
 
         resultado.Error.Should().Be(AutoridadSeguridadAcceso.SoloAdministradorDelTenant);
     }
@@ -128,7 +184,7 @@ public class SeguridadAccesoTests
         var parametros = new ParametroSistema(30, 15);
 
         var resultado = await Manejador(tenant.Id, tenant.Id, tenants, parametros, new UnitOfWorkFalso())
-            .Handle(new ActualizarSeguridadAccesoCommand(10, false), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(new(30, 10), null), default);
 
         resultado.Error.Should().Be(AutoridadSeguridadAcceso.SoloAdministradorDelTenant);
         parametros.MinutosInactividadSesion.Should().Be(30);
@@ -143,7 +199,7 @@ public class SeguridadAccesoTests
     public void El_validador_acota_los_minutos(int minutos, bool conError)
     {
         var resultado = new ActualizarSeguridadAccesoCommandValidator()
-            .TestValidate(new ActualizarSeguridadAccesoCommand(minutos, false));
+            .TestValidate(new ActualizarSeguridadAccesoCommand(new(30, minutos), null));
 
         resultado.IsValid.Should().Be(!conError);
         if (conError)
@@ -225,7 +281,7 @@ public class SeguridadAccesoTests
             return Task.FromResult(parametros);
         }
 
-        public Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int minutosInactividadSesion, CancellationToken cancellationToken = default)
+        public Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int? minutosInactividadSesion, CancellationToken cancellationToken = default)
         {
             Llamadas.Add($"Subir({minutosInactividadSesion})");
             return Task.FromResult(conFila);

@@ -282,16 +282,16 @@ public class CrearOperadorCaeExternoCommandHandler(
                         return FalloDelPaso("Cuenta", creada.Error,
                             revisarCorreo ? ErroresCrearTenantPropietario.PrimerAdministradorNoCreado : falloCuenta);
                     }
-                    primerAdministradorId = creada.Valor;
+                    primerAdministradorId = creada.Valor.Id;
 
-                    var rol = await cuentas.AsignarRolAsync(primerAdministradorId, AutoridadSobreCuentas.Administrador, ct);
+                    var rol = await cuentas.AsignarRolAsync(primerAdministradorId, AutoridadSobreCuentas.Administrador, creada.Valor.Version, ct);
                     if (rol.EsFallido)
                         return FalloDelPaso("Rol", rol.Error, falloCuenta);
 
                     var token = await cuentas.GenerarTokenActivacionAsync(primerAdministradorId, ct);
                     if (token.EsFallido)
                         return FalloDelPaso("Token", token.Error, falloCuenta);
-                    tokenActivacion = token.Valor;
+                    tokenActivacion = token.Valor.TokenCodificado;
                     // Tras volver del delegado puede perderse la confirmación. En el alta con Empresa
                     // propia ese desenlace no se puede presentar como un rechazo de la cuenta.
                     if (empresaPropia is not null)

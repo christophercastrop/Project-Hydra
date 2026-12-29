@@ -19,6 +19,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
     private const string Motivo = "Petición del Tenant, ticket SOP-1234";
 
     private readonly Guid _tenantObjetivo = Guid.NewGuid();
+    private readonly Guid _version = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly ConcesionFalsa _puerta = new();
 
@@ -28,11 +29,22 @@ public class ConcederAdministradorPorPlataformaCommandTests
         var sesion = Sesion(CapacidadPrivilegio.ConcesionAdministrador);
 
         var resultado = await Handler(sesion, _tenantObjetivo)
-            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, "  " + Motivo + "  "), CancellationToken.None);
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, "  " + Motivo + "  ", _version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _puerta.Llamadas.Should().ContainSingle()
-            .Which.Should().Be((sesion.SesionId, _usuario, Motivo), "la sesión que ampara el acto viaja a la base con el motivo");
+            .Which.Should().Be((sesion.SesionId, _usuario, Motivo, _version), "la sesión que ampara el acto viaja a la base con el motivo");
+    }
+
+    [Fact]
+    public async Task Incluso_con_Sesion_Privilegiada_se_exige_la_version_de_la_cuenta()
+    {
+        var sesion = Sesion(CapacidadPrivilegio.ConcesionAdministrador);
+        var resultado = await Handler(sesion, _tenantObjetivo)
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, Guid.Empty), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Usuarios.CuentaModificada");
+        _puerta.Llamadas.Should().BeEmpty();
     }
 
     [Fact]
@@ -41,7 +53,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
         // Es el caso de un Administrador del Tenant o de cualquier usuario de negocio:
         // AutorizacionEscrituraBehavior deja pasar su rol de escritura, y este handler no.
         var resultado = await Handler(null, _tenantObjetivo)
-            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo), CancellationToken.None);
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, _version), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("Usuarios.SoloPlataformaConSesionPrivilegiada");
         _puerta.Llamadas.Should().BeEmpty();
@@ -56,7 +68,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
     public async Task Una_sesion_de_otra_capacidad_falla(CapacidadPrivilegio capacidad)
     {
         var resultado = await Handler(Sesion(capacidad), _tenantObjetivo)
-            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo), CancellationToken.None);
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, _version), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("Usuarios.SesionSinCapacidad");
         _puerta.Llamadas.Should().BeEmpty();
@@ -68,7 +80,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
         var sesion = Sesion(CapacidadPrivilegio.ConcesionAdministrador) with { UsuarioSimuladoId = Guid.NewGuid() };
 
         var resultado = await Handler(sesion, _tenantObjetivo)
-            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo), CancellationToken.None);
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, _version), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("Usuarios.ActorNoTitular");
         _puerta.Llamadas.Should().BeEmpty();
@@ -78,7 +90,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
     public async Task Una_sesion_sobre_otro_Tenant_falla()
     {
         var resultado = await Handler(Sesion(CapacidadPrivilegio.ConcesionAdministrador), Guid.NewGuid())
-            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo), CancellationToken.None);
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, _version), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("Usuarios.FueraDelTenantObjetivo");
         _puerta.Llamadas.Should().BeEmpty();
@@ -90,7 +102,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
         _puerta.Respuesta = Result.Fallo(Error.Crear("Usuarios.NoEncontrado", "No encontramos esa cuenta en esta organización."));
 
         var resultado = await Handler(Sesion(CapacidadPrivilegio.ConcesionAdministrador), _tenantObjetivo)
-            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo), CancellationToken.None);
+            .Handle(new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, _version), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("Usuarios.NoEncontrado");
     }
@@ -102,7 +114,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
     public void Sin_motivo_no_valida(string? motivo)
     {
         new ConcederAdministradorPorPlataformaCommandValidator()
-            .Validate(new ConcederAdministradorPorPlataformaCommand(_usuario, motivo!))
+            .Validate(new ConcederAdministradorPorPlataformaCommand(_usuario, motivo!, _version))
             .IsValid.Should().BeFalse();
     }
 
@@ -110,7 +122,7 @@ public class ConcederAdministradorPorPlataformaCommandTests
     public void Un_motivo_de_mas_de_500_caracteres_no_valida()
     {
         new ConcederAdministradorPorPlataformaCommandValidator()
-            .Validate(new ConcederAdministradorPorPlataformaCommand(_usuario, new string('x', 501)))
+            .Validate(new ConcederAdministradorPorPlataformaCommand(_usuario, new string('x', 501), _version))
             .IsValid.Should().BeFalse();
     }
 
@@ -118,14 +130,14 @@ public class ConcederAdministradorPorPlataformaCommandTests
     public void Sin_cuenta_no_valida()
     {
         new ConcederAdministradorPorPlataformaCommandValidator()
-            .Validate(new ConcederAdministradorPorPlataformaCommand(Guid.Empty, Motivo))
+            .Validate(new ConcederAdministradorPorPlataformaCommand(Guid.Empty, Motivo, _version))
             .IsValid.Should().BeFalse();
     }
 
     [Fact]
     public void Es_el_comando_marcado_de_la_capacidad_y_un_comando()
     {
-        var comando = new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo);
+        var comando = new ConcederAdministradorPorPlataformaCommand(_usuario, Motivo, _version);
 
         comando.Should().BeAssignableTo<IComandoDeConcesionAdministrador>();
         comando.Should().BeAssignableTo<ICommand>();
@@ -142,14 +154,14 @@ public class ConcederAdministradorPorPlataformaCommandTests
 
     private sealed class ConcesionFalsa : IConcesionAdministradorPorPlataforma
     {
-        public List<(Guid Sesion, Guid Usuario, string Motivo)> Llamadas { get; } = [];
+        public List<(Guid Sesion, Guid Usuario, string Motivo, Guid Version)> Llamadas { get; } = [];
 
         public Result Respuesta { get; set; } = Result.Exito();
 
         public Task<Result> ConcederAsync(
-            Guid sesionPrivilegiadaId, Guid usuarioId, string motivo, CancellationToken cancellationToken)
+            Guid sesionPrivilegiadaId, Guid usuarioId, string motivo, Guid version, CancellationToken cancellationToken)
         {
-            Llamadas.Add((sesionPrivilegiadaId, usuarioId, motivo));
+            Llamadas.Add((sesionPrivilegiadaId, usuarioId, motivo, version));
             return Task.FromResult(Respuesta);
         }
     }

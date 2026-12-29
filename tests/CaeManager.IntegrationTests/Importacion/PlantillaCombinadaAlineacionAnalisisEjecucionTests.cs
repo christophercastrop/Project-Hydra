@@ -450,6 +450,155 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         trabajador.Email.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("Centros")]
+    [InlineData("Trabajadores")]
+    [InlineData("Sin cambios")]
+    public async Task Reemplazar_exige_las_mismas_fichas_aunque_se_reutilice_la_clave(string cambio)
+    {
+        var propia = new Empresa(EmpresaProveedora);
+        var clienteEmpresarial = ClienteEmpresarialSinCif();
+        await SembrarAsync(propia, clienteEmpresarial);
+        var centroOriginal = new Centro(clienteEmpresarial.Id, propia.Id, NombreCentro, direccion: "Anterior");
+        var trabajadoraOriginal = Trabajador.DeEmpresa(propia.Id, "Ana", "Prueba", "12345678Z", email: "ana@example.org");
+        await using (var seed = CrearContexto())
+        {
+            seed.Centros.Add(centroOriginal);
+            seed.Trabajadores.Add(trabajadoraOriginal);
+            await seed.SaveChangesAsync();
+        }
+
+        using var libro = NuevoLibroBase();
+        EscribirCentro(libro, ClienteSinCif, EmpresaProveedora);
+        libro.Worksheets.Worksheet("Centros").Cell(2, 5).Value = "Nueva";
+        var hoja = libro.Worksheets.Worksheet("Trabajadores");
+        hoja.Cell(2, 1).Value = "Ana";
+        hoja.Cell(2, 2).Value = "Prueba";
+        hoja.Cell(2, 3).Value = "12345678Z";
+        hoja.Cell(2, 4).Value = EmpresaProveedora;
+        hoja.Cell(2, 6).Value = "nuevo@example.org";
+        var plan = await AnalizarAsync(libro);
+        plan.Centros.Single().YaExiste.Should().BeTrue();
+        plan.Trabajadores.Single().YaExiste.Should().BeTrue();
+
+        await using (var otra = CrearContexto())
+        {
+            if (cambio == "Centros")
+            {
+                (await otra.Centros.SingleAsync()).Actualizar("Centro renombrado", null, "Anterior", null, null);
+                await otra.SaveChangesAsync();
+                otra.Centros.Add(new Centro(clienteEmpresarial.Id, propia.Id, NombreCentro, direccion: "Distinta"));
+                await otra.SaveChangesAsync();
+            }
+            if (cambio == "Trabajadores")
+            {
+                (await otra.Trabajadores.SingleAsync()).CorregirDocumentoIdentidad("00000000T");
+                await otra.SaveChangesAsync();
+                otra.Trabajadores.Add(Trabajador.DeEmpresa(propia.Id, "Eva", "Prueba", "12345678Z", email: "eva@example.org"));
+                await otra.SaveChangesAsync();
+            }
+        }
+
+        var resultado = await ConfirmarAsync(plan, reemplazar: true, conCandado: true);
+        var estable = cambio == "Sin cambios";
+        resultado.EsExitoso.Should().Be(estable);
+        if (estable)
+            (resultado.Valor.CentrosActualizados, resultado.Valor.TrabajadoresActualizados).Should().Be((1, 1));
+        else
+            resultado.Error.Should().Be(ErroresCargaMasiva.DatosCambiadosDesdeElAnalisis);
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.OperacionesImportacion.CountAsync()).Should().Be(estable ? 1 : 0);
+        var centro = await verificacion.Centros.SingleAsync(c => c.Id == centroOriginal.Id);
+        var trabajadora = await verificacion.Trabajadores.SingleAsync(t => t.Id == trabajadoraOriginal.Id);
+        centro.Direccion.Should().Be(estable ? "Nueva" : "Anterior");
+        trabajadora.Email.Should().Be(estable ? "nuevo@example.org" : "ana@example.org");
+        if (cambio == "Centros")
+        {
+            centro.Nombre.Should().Be("Centro renombrado");
+            (await verificacion.Centros.SingleAsync(c => c.Nombre == NombreCentro)).Direccion.Should().Be("Distinta");
+        }
+        if (cambio == "Trabajadores")
+        {
+            trabajadora.Dni.Should().Be("00000000T");
+            (await verificacion.Trabajadores.SingleAsync(t => t.Dni == "12345678Z")).Email.Should().Be("eva@example.org");
+        }
+    }
+
+    /// <summary>La misma regla en las hojas «Clientes» (clave, el CIF) y «Empresas» (clave, la razón social).</summary>
+    [Theory]
+    [InlineData("Clientes")]
+    [InlineData("Empresas")]
+    [InlineData("Sin cambios")]
+    public async Task Reemplazar_exige_los_mismos_Clientes_y_Empresas_aunque_se_reutilice_la_clave(string cambio)
+    {
+        var proveedora = new Empresa(EmpresaProveedora);
+        var cliente = Empresa.CrearComoCliente("Cliente Norte S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var sur = Empresa.CrearComoCliente("Cliente Sur S.A.", "P1234567D", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        await SembrarAsync(proveedora, cliente, sur);
+        async Task RelacionarAsync(Guid proveedoraId)
+        {
+            await using var seed = CrearContexto();
+            seed.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(proveedoraId, sur.Id, DateTime.UtcNow.AddDays(-1)));
+            await seed.SaveChangesAsync();
+        }
+
+        await RelacionarAsync(proveedora.Id);
+        using var libro = NuevoLibroBase();
+        var hoja = libro.Worksheets.Worksheet("Clientes");
+        (hoja.Cell(2, 1).Value, hoja.Cell(2, 2).Value, hoja.Cell(2, 3).Value) = ("Cliente Norte Renovado S.A.", "B12345674", "C");
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaProveedora;
+        var plan = await AnalizarAsync(libro);
+        plan.Clientes.Single().YaExiste.Should().BeTrue();
+        plan.Empresas.Single().YaExiste.Should().BeTrue();
+
+        Empresa? otra = null;
+        await using (var sesion = CrearContexto())
+        {
+            if (cambio == "Clientes")
+            {
+                (await sesion.Empresas.SingleAsync(e => e.Id == cliente.Id)).ActualizarComoCliente(cliente.RazonSocial, "A58818501", false, null);
+                await sesion.SaveChangesAsync();
+                otra = Empresa.CrearComoCliente("Cliente Distinto S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+            }
+            if (cambio == "Empresas")
+            {
+                (await sesion.Empresas.SingleAsync(e => e.Id == proveedora.Id)).Actualizar("Proveedora renombrada S.L.", null, null);
+                await sesion.SaveChangesAsync();
+                otra = new Empresa(EmpresaProveedora);
+            }
+            if (otra is not null)
+            {
+                sesion.Empresas.Add(otra);
+                await sesion.SaveChangesAsync();
+            }
+        }
+        if (cambio == "Empresas") await RelacionarAsync(otra!.Id);
+
+        var resultado = await ConfirmarAsync(plan, reemplazar: true, conCandado: true);
+
+        await using var verificacion = CrearContexto();
+        using var todas = new FluentAssertions.Execution.AssertionScope();
+        var estable = cambio == "Sin cambios";
+        var clienteFinal = await verificacion.Empresas.SingleAsync(e => e.Id == (cambio == "Clientes" ? otra!.Id : cliente.Id));
+        (clienteFinal.RazonSocial, clienteFinal.EsCritico).Should().Be(cambio switch
+        {
+            "Clientes" => ("Cliente Distinto S.A.", (bool?)false),
+            "Empresas" => ("Cliente Norte S.A.", false),
+            _ => ("Cliente Norte Renovado S.A.", true),
+        });
+        (await verificacion.RelacionesEmpresariales.Where(r => r.VigenciaHasta == null).Select(r => r.ProveedoraId).ToListAsync())
+            .Should().BeEquivalentTo(cambio switch
+            {
+                "Empresas" => new[] { proveedora.Id, otra!.Id },
+                "Clientes" => [proveedora.Id],
+                _ => Array.Empty<Guid>(),
+            });
+        (await verificacion.OperacionesImportacion.CountAsync()).Should().Be(estable ? 1 : 0);
+        resultado.EsExitoso.Should().Be(estable);
+        if (!estable) resultado.Error.Should().Be(ErroresCargaMasiva.DatosCambiadosDesdeElAnalisis);
+    }
+
     /// <summary>
     /// Un campo que la base no admite omite su fila y el resto del archivo se guarda: la dirección de un Centro (el dominio
     /// no la limita) y el correo al actualizar un Trabajador, cuya ficha queda como estaba.
@@ -475,6 +624,11 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         hojaCentros.Cell(3, 2).Value = "Cliente Norte S.A.";
         hojaCentros.Cell(3, 3).Value = EmpresaProveedora;
 
+        var hoja = libro.Worksheets.Worksheet("Trabajadores");
+        hoja.Cell(2, 1).Value = "Marta";
+        hoja.Cell(2, 2).Value = "Ruiz";
+        hoja.Cell(2, 3).Value = "12345678Z";
+        hoja.Cell(2, 4).Value = EmpresaProveedora;
         var plan = await AnalizarAsync(libro);
         // El correo se pone en el plan a mano: el análisis ya omite esa fila, y aquí se mira la escritura.
         plan = plan with

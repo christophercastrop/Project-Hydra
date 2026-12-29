@@ -32,7 +32,7 @@ namespace CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
-public record EliminarUsuarioPendienteCommand(Guid UsuarioId) : ICommand;
+public record EliminarUsuarioPendienteCommand(Guid UsuarioId, Guid Version) : ICommand;
 
 public class EliminarUsuarioPendienteCommandHandler(
     IGestionCuentasUsuario cuentas,
@@ -72,6 +72,8 @@ public class EliminarUsuarioPendienteCommandHandler(
         if (destinoIntocable.EsFallido)
             return destinoIntocable;
 
+        if (!VersionCuenta.Coincide(request.Version, cuenta.Version))
+            return Result.Fallo(VersionCuenta.Modificada);
         if (!cuenta.PendienteActivacion)
             return Result.Fallo(NoPendiente);
 
@@ -89,7 +91,13 @@ public class EliminarUsuarioPendienteCommandHandler(
             if (await cuentas.TieneVinculoOperativoAsync(request.UsuarioId, ct))
                 return Result.Fallo(CarteraVigente);
 
-            return await cuentas.EliminarAsync(request.UsuarioId, ct);
+            // Al eliminar la cuenta también desaparece su rol por cascada.
+            var actual = await cuentas.ObtenerAsync(request.UsuarioId, ct);
+            if (actual is null || !actual.EsPropiaDelTenantActual)
+                return Result.Fallo(AutoridadSobreCuentas.NoEncontrado);
+            if (!VersionCuenta.Coincide(request.Version, actual.Version))
+                return Result.Fallo(VersionCuenta.Modificada);
+            return await cuentas.EliminarAsync(request.UsuarioId, request.Version, ct);
         }, cancellationToken);
         if (resultado.EsExitoso
             || resultado.Error.Codigo == AutoridadSobreCuentas.NoEncontrado.Codigo

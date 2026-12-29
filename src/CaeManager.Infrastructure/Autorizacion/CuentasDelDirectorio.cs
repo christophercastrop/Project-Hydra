@@ -7,4 +7,4 @@ namespace CaeManager.Infrastructure.Autorizacion;
 public sealed record CuentaVisibleEnRol(Guid Id, string NombreCompleto, string? Email, string? Avatar);
 
 /// <summary>Lo que la lista de pendientes de <c>/roles</c> pinta de una cuenta propia sin rol.</summary>
-public sealed record CuentaPropiaSinRol(Guid Id, string? Email, string NombreCompleto, DateTime FechaCreacion);
+public sealed record CuentaPropiaSinRol(Guid Id, string? Email, string NombreCompleto, DateTime FechaCreacion, Guid Version);

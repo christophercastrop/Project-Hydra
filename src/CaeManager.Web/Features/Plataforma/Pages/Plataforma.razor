@@ -308,7 +308,7 @@
                         <Icono Nombre="exito-circulo" Tamano="TamanoIcono.Pequeno" />@Textos["AjusteSegundoFactorExito"]
                     </p>
                 }
-                <Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirConfirmacionAjuste(!ajuste.ExigeSegundoFactorTodosLosPerfiles)">
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirConfirmacionAjuste(ajuste.ExigeSegundoFactorTodosLosPerfiles)">
                     @(ajuste.ExigeSegundoFactorTodosLosPerfiles ? Textos["AjusteSegundoFactorDesactivar"] : Textos["AjusteSegundoFactorActivar"])
                 </Boton>
             </div>
@@ -424,7 +424,7 @@
                  Titulo="@Textos["AjusteSegundoFactorTitulo"]"
                  HayCambios="() => !string.IsNullOrWhiteSpace(_motivoAjuste)"
                  Guardando="_ajustando" MensajeError="@_errorAjuste"
-                 MotivoGuardarDeshabilitado="@(string.IsNullOrWhiteSpace(_motivoAjuste) ? Textos["AjusteSegundoFactorMotivoObligatorio"].Value : null)"
+                 MotivoGuardarDeshabilitado="@(_conflictoAjuste ? _errorAjuste : string.IsNullOrWhiteSpace(_motivoAjuste) ? Textos["AjusteSegundoFactorMotivoObligatorio"].Value : null)"
                  TextoCancelar="@Textos["AjusteSegundoFactorCancelar"]" TextoGuardar="@Textos["AjusteSegundoFactorConfirmar"]"
                  OnGuardar="CambiarSegundoFactorAsync">
     <ChildContent>
@@ -443,6 +443,7 @@
     private string? _errorRestablecer;
     private AjusteSegundoFactorPorPlataformaDto? _ajusteSegundoFactor;
     private bool? _ajusteSegundoFactorPedido;
+    private bool _conflictoAjuste;
     private string _motivoAjuste = "";
     private bool _ajustando;
     private bool _segundoFactorAjustado;
@@ -665,12 +666,15 @@
         }
     }
 
-    private void AbrirConfirmacionAjuste(bool exigir)
+    private void AbrirConfirmacionAjuste(bool exigenciaVista)
     {
         _errorAjuste = null;
+        _conflictoAjuste = false;
         _motivoAjuste = "";
         _segundoFactorAjustado = false;
-        _ajusteSegundoFactorPedido = exigir;
+        // El único cambio posible es invertir lo visto al abrir. Bajo bloqueo, la función
+        // solo escribe si el valor sigue siendo el visto. En otro caso devuelve sin_cambios.
+        _ajusteSegundoFactorPedido = !exigenciaVista;
     }
 
     private void CerrarConfirmacionAjuste(bool visible)
@@ -687,7 +691,7 @@
 
     private async Task CambiarSegundoFactorAsync()
     {
-        if (_ajustando || _ajusteSegundoFactorPedido is not { } exigir || string.IsNullOrWhiteSpace(_motivoAjuste))
+        if (_ajustando || _conflictoAjuste || _ajusteSegundoFactorPedido is not { } exigir || string.IsNullOrWhiteSpace(_motivoAjuste))
         {
             return;
         }
@@ -713,6 +717,8 @@
                 // Tenant): la sección deja de ofrecer el cambio que ya no procede.
                 if (resultado.Error.Codigo == "SeguridadAcceso.SinCambios")
                 {
+                    // El motivo sigue a la vista. Una nueva decisión exige abrir otro diálogo.
+                    _conflictoAjuste = true;
                     _ajusteSegundoFactor = new AjusteSegundoFactorPorPlataformaDto(exigir);
                 }
                 return;

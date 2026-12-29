@@ -176,6 +176,84 @@ public class UltimoAdministradorBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Identity_no_sustituye_la_version_recibida_al_recargar_una_cuenta_pendiente()
+    {
+        await using var arnes = await CrearArnesAsync(Guid.NewGuid());
+        var id = Guid.NewGuid();
+        await CrearCuentaAsync(arnes, id, "pendiente@caemanager.local", null, Roles.GestorCae);
+        using var ambito = arnes.Servicios.CreateScope();
+        var cuentas = Puerto(ambito.ServiceProvider);
+        var anterior = (await cuentas.ObtenerAsync(id))!;
+        (await EditarAsync(arnes, id, "Vigente", Roles.GestorCae)).EsExitoso.Should().BeTrue();
+        var actual = await LeerCuentaAsync(arnes, id);
+        actual.Version.Should().NotBe(anterior.Version);
+
+        var datos = new DatosCuentaUsuario("Anterior", null, null, false);
+        (await cuentas.ActualizarDatosAsync(id, datos, anterior.Version)).Error.Codigo.Should().Be("Usuarios.CuentaModificada");
+        (await cuentas.CambiarRolAsync(id, Roles.Consulta, anterior.Version)).Desenlace.Should().Be(DesenlaceCambioRol.CuentaModificada);
+        (await cuentas.AsignarRolAsync(id, Roles.Consulta, anterior.Version)).Error.Codigo.Should().Be("Usuarios.CuentaModificada");
+        (await cuentas.EliminarAsync(id, anterior.Version)).Error.Codigo.Should().Be("Usuarios.CuentaModificada");
+        var intacta = await LeerCuentaAsync(arnes, id);
+        intacta.Version.Should().Be(actual.Version);
+        intacta.NombreCompleto.Should().Be("Vigente");
+        intacta.Roles.Should().Equal(Roles.GestorCae);
+    }
+
+    [Theory]
+    [InlineData(Roles.GestorCae, Roles.Administrador, false, false)]
+    [InlineData(Roles.Administrador, Roles.GestorCae, true, false)]
+    [InlineData(Roles.Administrador, Roles.Administrador, true, false)]
+    [InlineData(Roles.GestorCae, Roles.GestorCae, false, true)]
+    public async Task Una_ficha_anterior_no_revierte_el_rol_el_permiso_ni_el_equipo(
+        string inicial, string vigente, bool permisoInicial, bool conEquipo)
+    {
+        await using var arnes = await CrearArnesAsync(Guid.NewGuid());
+        var id = Guid.NewGuid();
+        await CrearCuentaAsync(arnes, Guid.NewGuid(), "otro@caemanager.local", Contrasena, Roles.Administrador);
+        await CrearCuentaAsync(arnes, id, "cuenta@caemanager.local", Contrasena, inicial,
+            permisoConsultarAccesoDocumentosSensibles: permisoInicial);
+        if (conEquipo)
+        {
+            var coordinador = Guid.NewGuid();
+            await CrearCuentaAsync(arnes, coordinador, "equipo@caemanager.local", Contrasena, Roles.CoordinadorCae);
+            (await GuardarFichaAsync(arnes, new EditarUsuarioCommand(id, "Cuenta", inicial, coordinador, null,
+                false, (await LeerCuentaAsync(arnes, id)).Version))).EsExitoso.Should().BeTrue();
+        }
+
+        var vista = await LeerCuentaAsync(arnes, id);
+        vista.Roles.Should().Equal(inicial);
+        vista.PermisoConsultarAccesoDocumentosSensibles.Should().Be(permisoInicial);
+        vista.CoordinadorUsuarioId.HasValue.Should().Be(conEquipo);
+        var anterior = new EditarUsuarioCommand(id, "Nombre de la ficha antigua", inicial,
+            vista.CoordinadorUsuarioId, null, permisoInicial, vista.Version);
+
+        (await EditarAsync(arnes, id, "Confirmado", vigente)).EsExitoso.Should().BeTrue();
+        var confirmada = await LeerCuentaAsync(arnes, id);
+        confirmada.Version.Should().NotBe(vista.Version);
+        confirmada.Roles.Should().Equal(vigente);
+        confirmada.PermisoConsultarAccesoDocumentosSensibles.Should().BeFalse();
+        confirmada.CoordinadorUsuarioId.Should().BeNull();
+
+        var rechazo = await GuardarFichaAsync(arnes, anterior);
+        rechazo.EsFallido.Should().BeTrue();
+        rechazo.Error.Codigo.Should().Be("Usuarios.CuentaModificada");
+        var final = await LeerCuentaAsync(arnes, id);
+        final.Version.Should().Be(confirmada.Version);
+        final.NombreCompleto.Should().Be("Confirmado");
+        final.Roles.Should().Equal(vigente);
+        final.PermisoConsultarAccesoDocumentosSensibles.Should().BeFalse();
+        final.CoordinadorUsuarioId.Should().BeNull();
+
+        // Con la versión vigente sí se admite la misma petición, incluso la degradación.
+        (await GuardarFichaAsync(arnes, anterior with { Version = final.Version })).EsExitoso.Should().BeTrue();
+        var actualizada = await LeerCuentaAsync(arnes, id);
+        actualizada.NombreCompleto.Should().Be(anterior.NombreCompleto);
+        actualizada.Roles.Should().Equal(inicial);
+        actualizada.PermisoConsultarAccesoDocumentosSensibles.Should().Be(permisoInicial);
+        actualizada.CoordinadorUsuarioId.Should().Be(vista.CoordinadorUsuarioId);
+    }
+
+    [Fact]
     public async Task Dar_el_rol_de_Administrador_no_se_repite_sobre_una_degradacion_posterior_si_se_pierde_la_respuesta()
     {
         var cuentaId = Guid.NewGuid();
@@ -398,7 +476,8 @@ public class UltimoAdministradorBajoRuntimeTests
             return await new TransaccionDeComando(contexto).EjecutarAsync(async ct =>
             {
                 await new BloqueoCarteraUsuario(contexto).BloquearExclusivoAsync(pendienteId, ct);
-                var eliminada = await Puerto(sp).EliminarAsync(pendienteId, ct);
+                var version = (await Puerto(sp).ObtenerAsync(pendienteId, ct))!.Version;
+                var eliminada = await Puerto(sp).EliminarAsync(pendienteId, version, ct);
                 dentro.TrySetResult();
                 await soltar.Task;
                 return eliminada;
@@ -496,10 +575,20 @@ public class UltimoAdministradorBajoRuntimeTests
         return await new EliminarUsuarioPendienteCommandHandler(
                 Puerto(sp), sp.GetRequiredService<ICurrentUserService>(), sp.GetRequiredService<ITenantActual>(),
                 new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()), Administradores(sp), new BloqueoCarteraUsuario(sp.GetRequiredService<CaeManagerDbContext>()))
-            .Handle(new EliminarUsuarioPendienteCommand(usuarioId), default);
+            .Handle(new EliminarUsuarioPendienteCommand(usuarioId, (await Puerto(sp).ObtenerAsync(usuarioId))!.Version), default);
     }
 
-    private static async Task<Result> EditarAsync(ArnesDeArranqueRuntime arnes, Guid usuarioId, string nombre, string rol)
+    private static async Task<CuentaUsuario> LeerCuentaAsync(ArnesDeArranqueRuntime arnes, Guid usuarioId)
+    {
+        using var ambito = arnes.Servicios.CreateScope();
+        return (await Puerto(ambito.ServiceProvider).ObtenerAsync(usuarioId))!;
+    }
+
+    private static async Task<Result> EditarAsync(ArnesDeArranqueRuntime arnes, Guid usuarioId, string nombre, string rol) =>
+        await GuardarFichaAsync(arnes, new EditarUsuarioCommand(usuarioId, nombre, rol, null, null, false,
+            (await LeerCuentaAsync(arnes, usuarioId)).Version));
+
+    private static async Task<Result> GuardarFichaAsync(ArnesDeArranqueRuntime arnes, EditarUsuarioCommand comando)
     {
         using var ambito = arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;
@@ -507,7 +596,7 @@ public class UltimoAdministradorBajoRuntimeTests
                 Puerto(sp), sp.GetRequiredService<ICurrentUserService>(), sp.GetRequiredService<ITenantActual>(),
                 new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()), new SinAsignacionAutomatica(), Administradores(sp),
                 new BloqueoCarteraUsuario(sp.GetRequiredService<CaeManagerDbContext>()))
-            .Handle(new EditarUsuarioCommand(usuarioId, nombre, rol, null, null, false), default);
+            .Handle(comando, default);
     }
 
     private static async Task<Result> CambiarRolEnTransaccionAsync(
@@ -517,7 +606,8 @@ public class UltimoAdministradorBajoRuntimeTests
         var sp = ambito.ServiceProvider;
         return await new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()).EjecutarAsync(async ct =>
         {
-            var cambio = await Puerto(sp).CambiarRolAsync(usuarioId, rolNuevo, ct);
+            var version = (await Puerto(sp).ObtenerAsync(usuarioId, ct))!.Version;
+            var cambio = await Puerto(sp).CambiarRolAsync(usuarioId, rolNuevo, version, ct);
             cambio.Desenlace.Should().Be(DesenlaceCambioRol.Cambiado, cambio.MotivoIdentity);
             return desenlace;
         });

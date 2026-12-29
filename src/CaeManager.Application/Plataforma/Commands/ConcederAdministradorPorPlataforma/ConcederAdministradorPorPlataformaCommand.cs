@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using FluentValidation;
@@ -41,7 +42,7 @@ namespace CaeManager.Application.Plataforma.Commands.ConcederAdministradorPorPla
 /// <param name="Motivo">La referencia de la petición (ticket o descripción), obligatoria. Se
 /// guarda en la auditoría.</param>
 [AreaDelEncargo("Plataforma")]
-public record ConcederAdministradorPorPlataformaCommand(Guid UsuarioId, string Motivo)
+public record ConcederAdministradorPorPlataformaCommand(Guid UsuarioId, string Motivo, Guid Version)
     : ICommand, IComandoDeConcesionAdministrador;
 
 public class ConcederAdministradorPorPlataformaCommandValidator
@@ -93,7 +94,10 @@ public class ConcederAdministradorPorPlataformaCommandHandler(
                 "Usuarios.FueraDelTenantObjetivo",
                 "Esta sesión solo puede actuar en la organización sobre la que se abrió."));
 
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(VersionCuenta.Modificada);
+
         return await concesion.ConcederAsync(
-            sesion.SesionId, request.UsuarioId, request.Motivo.Trim(), cancellationToken);
+            sesion.SesionId, request.UsuarioId, request.Motivo.Trim(), request.Version, cancellationToken);
     }
 }

@@ -300,6 +300,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 }
 
                 Contrastar(fila.YaExiste, existe: true);
+                if (reemplazar && fila.YaExiste && plan.ClientesAlAnalizar?.GetValueOrDefault(fila.Fila) != existente.Id)
+                {
+                    planDesfasado = true;
+                    continue;
+                }
+
                 if (reemplazar && (existente.RazonSocial != fila.RazonSocial || existente.EsCritico != fila.EsCritico))
                 {
                     if (RazonSocialOcupada(fila.RazonSocial, existente.Id) is { } razonSocialOcupada)
@@ -593,7 +599,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
             // lo lleva nadie: en ninguno de los dos casos han cambiado los datos desde el análisis.
             if (esNueva ? !nombresAntesDeRenombrar.Contains(fila.RazonSocial)
                     : !idsDeClientesCreados.Contains(existente!.Id) && !idsDeClientesRenombrados.Contains(existente.Id))
+            {
                 Contrastar(fila.YaExiste, existe: !esNueva);
+                if (reemplazar && !esNueva && fila.YaExiste && plan.EmpresasAlAnalizar?.GetValueOrDefault(fila.Fila) != existente!.Id)
+                {
+                    planDesfasado = true;
+                    continue;
+                }
+            }
 
             if (esNueva)
             {
@@ -801,6 +814,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     continue;
                 }
 
+                if (reemplazar && fila.YaExiste && plan.CentrosAlAnalizar?.GetValueOrDefault(fila.Fila) != existente.Id)
+                {
+                    planDesfasado = true;
+                    continue;
+                }
+
                 var codigoCentro = ResolverTexto(existente.CodigoCentro, fila.CodigoCentro, reemplazar);
                 var direccion = ResolverTexto(existente.Direccion, fila.Direccion, reemplazar);
                 var contacto = ResolverTexto(existente.Contacto, fila.Contacto, reemplazar);
@@ -931,6 +950,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     omitidosEnEscritura.Add(new ItemImportacionDto(
                         "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", MotivosDeOmision.TrabajadorDeOtraEmpresa));
+                    continue;
+                }
+
+                if (reemplazar && fila.YaExiste && plan.TrabajadoresAlAnalizar?.GetValueOrDefault(fila.Fila) != existente.Id)
+                {
+                    planDesfasado = true;
                     continue;
                 }
 

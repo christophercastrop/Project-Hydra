@@ -179,7 +179,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     }
 
     private static CuentaUsuario CuentaConElRol(string rol) =>
-        new(UsuarioId, "marta.ruiz@example.test", Persona, true, [rol], false, true, false);
+        new(UsuarioId, "marta.ruiz@example.test", Persona, true, [rol], false, true, false, Guid.NewGuid());
 
     private static string[] RolesDe(Type pagina) =>
         pagina.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>()
