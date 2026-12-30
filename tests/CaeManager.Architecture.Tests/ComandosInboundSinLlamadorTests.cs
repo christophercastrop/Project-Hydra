@@ -15,12 +15,18 @@ public class ComandosInboundSinLlamadorTests
     private static readonly Dictionary<Type, string> SinLlamador = new()
     {
         [typeof(DecidirRevalidacionInboundCommand)] = Carpeta + "DecidirRevalidacionInboundCommand.cs",
-        [typeof(RechazarEvidenciaInboundCommand)] = Carpeta + "CambiosEstadoEvidenciaInbound.cs",
-        [typeof(ValidarEvidenciaInboundCommand)] = Carpeta + "CambiosEstadoEvidenciaInbound.cs",
     };
 
     // Identificadores completos, sin comentarios: también cuentan un alias, un nombre cualificado o un parámetro.
     private static bool Nombra(AnalisisDeFichero analisis, Type comando) => analisis.Palabras.ContainsKey(comando.Name);
+
+    [Fact]
+    public void La_revision_de_identidad_usa_los_dos_comandos_de_veredicto()
+    {
+        var revision = FuentesDeSrc.Analisis["src/CaeManager.Web/Features/Inbound/ContratosAcceso/Components/RevisionIdentidadContrato.razor"];
+        Nombra(revision, typeof(RechazarEvidenciaInboundCommand)).Should().BeTrue();
+        Nombra(revision, typeof(ValidarEvidenciaInboundCommand)).Should().BeTrue();
+    }
 
     [Fact]
     public void Solo_los_nombra_el_fichero_que_los_define()

@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.PerfilesTrabajador;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -42,11 +43,12 @@ public sealed record TrabajadoresConAccesoDto(IReadOnlyList<TrabajadorConAccesoD
 }
 
 /// <summary>
-/// Sin documento de identidad, requisito, causa ni fecha. <see cref="Estado"/> es el que «Aptos hoy» enseña a ese mismo actor:
-/// sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual que en su proyección restringida.
+/// Sin documento de identidad, requisito, causa ni fecha. Con plantillas individuales activas, solo se puede
+/// confirmar «No apto». Un estado nulo remite a la ficha del Centro para valorar el Perfil del Trabajador.
+/// Sin esas plantillas, «en tolerancia» se muestra como apto a quien no tiene <see cref="CapacidadInbound.ValidarInbound"/>.
 /// </summary>
 public sealed record TrabajadorConAccesoDto(
-    Guid TrabajadorId, Guid CentroId, string Nombre, string? EmpresaContratista, string Centro, EstadoAptitudInbound Estado);
+    Guid TrabajadorId, Guid CentroId, string Nombre, string? EmpresaContratista, string Centro, EstadoAptitudInbound? Estado);
 
 /// <summary>
 /// Busca entre los Trabajadores que salen hoy en «Aptos hoy» de los Centros que ve el actor. No decide quién sale ni quién puede
@@ -66,7 +68,8 @@ public sealed record TrabajadorConAccesoDto(
 /// Exige lo mismo que «Aptos hoy» (<see cref="CapacidadInbound.LeerInbound"/>, el lado de gestión, el Centro visible y el Cliente
 /// empresarial del contrato dentro de la Asignación de Cartera) y además que el Centro no esté dado de baja, porque la fila lleva
 /// a su ficha. Lo que falte da vacío, sin decir qué. Lee la copia de las evidencias del Tenant del Cliente empresarial y la
-/// lectura de asignaciones confirmadas, las mismas fuentes que «Aptos hoy»: ninguna escribe traza.
+/// lectura de asignaciones confirmadas. La búsqueda no abre perfiles ni deja traza. La ficha y portería
+/// sí aplican además los requisitos individuales del Perfil del Trabajador.
 /// </para>
 /// </summary>
 public sealed class BuscarTrabajadoresConAccesoQueryHandler(
@@ -146,7 +149,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
 
         var incompleta = quedan && evaluados.Count <= Limite
             && await candidatos.Skip(MaximoDeTramos * CandidatosPorTramo).AnyAsync(cancellationToken);
-        var filas = await ConNombresAsync(evaluados.Take(Limite).ToList(), puedeValidar, dia, cancellationToken);
+        var filas = await ConNombresAsync(evaluados.Take(Limite).ToList(), tenantId, puedeValidar, dia, cancellationToken);
         return new TrabajadoresConAccesoDto(filas, filas.Count > 0 && evaluados.Count > Limite) { Incompleta = incompleta };
     }
 
@@ -241,7 +244,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
     // Los nombres salen de la misma lectura que usa la ficha, con su ámbito: una Empresa contratista que el actor no puede ver
     // queda sin nombre y un Centro sin nombre no da fila.
     private async Task<IReadOnlyList<TrabajadorConAccesoDto>> ConNombresAsync(
-        IReadOnlyList<Evaluado> evaluados, bool puedeValidar, DateOnly dia, CancellationToken cancellationToken)
+        IReadOnlyList<Evaluado> evaluados, Guid tenantId, bool puedeValidar, DateOnly dia, CancellationToken cancellationToken)
     {
         if (evaluados.Count == 0)
             return [];
@@ -251,6 +254,10 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
             IncluirNombresDeParticipaciones = true
         }, cancellationToken)).ToDictionary(d => d.ContratoAccesoId);
 
+        // Los requisitos individuales solo añaden exigencias. Basta una consulta para toda la búsqueda.
+        var consultarFicha = evaluados.Any(e => e.Estado != EstadoAptitudInbound.NoApto)
+            && await PerfilesDelLote.HayPlantillasIndividualesAsync(
+                plantillasContext.PlantillasRequisitos.Where(p => p.TenantId == tenantId), cancellationToken);
         var filas = new List<TrabajadorConAccesoDto>();
         foreach (var evaluado in evaluados)
         {
@@ -261,7 +268,13 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
             filas.Add(new TrabajadorConAccesoDto(
                 evaluado.Identidad.TrabajadorOrigenId!.Value, evaluado.CentroId, evaluado.Identidad.SujetoNombre,
                 participacion is null ? null : fila.NombresPorParticipacion?.GetValueOrDefault(participacion.Id),
-                centro, evaluado.Estado == EstadoAptitudInbound.EnTolerancia && !puedeValidar ? EstadoAptitudInbound.Apto : evaluado.Estado));
+                centro, evaluado.Estado switch
+                {
+                    EstadoAptitudInbound.NoApto => EstadoAptitudInbound.NoApto,
+                    _ when consultarFicha => null,
+                    EstadoAptitudInbound.EnTolerancia when !puedeValidar => EstadoAptitudInbound.Apto,
+                    _ => evaluado.Estado,
+                }));
         }
 
         return filas;

@@ -7,6 +7,8 @@ namespace CaeManager.Domain.Inbound.Configuracion;
 /// </summary>
 public interface IConfiguracionInboundTenantRepository
 {
+    Task<bool> CorrespondeAlContratoAsync(Guid propietario, Guid contratoId, Guid clienteEmpresarialId, CancellationToken ct);
+
     Task<ConfiguracionInboundTenant?> ObtenerAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Da de alta la configuración tras su primer cambio (la de por omisión no se guarda).</summary>

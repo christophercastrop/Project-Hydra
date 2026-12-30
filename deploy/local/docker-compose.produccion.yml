@@ -106,6 +106,8 @@ services:
     env_file: .env
     environment:
       ConnectionStrings__CaeManagerDb: "Host=db;Port=5432;Database=caemanager;Username=postgres;Password=${POSTGRES_PASSWORD}"
+      # La declaración de un solo uso se consume en docker-entrypoint.sh.
+      PGOPTIONS: "${PGOPTIONS:-} -c talveg.inbound_04=cerrada"
       AlmacenamientoArchivos__Ruta: /data/documentos
       DataProtection__RutaClaves: /data/dataprotection-keys
       # P1-F3 — sin DataProtection__PermitirClavesSinCifrar, a propósito. El

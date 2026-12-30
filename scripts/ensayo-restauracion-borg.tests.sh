@@ -101,6 +101,9 @@ comprobar "sin docker exec -e ...CLAVE...=valor" '! grep -nE -- "-e +[A-Za-z_]*C
 comprobar "sin --data-urlencode Entrada.Password=valor" '! grep -nE -- "--data-urlencode +\"Entrada\.Password=" "$SCRIPT"'
 comprobar "la contraseña entra por stdin (Entrada.Password@-)" 'grep -q "Entrada\.Password@-" "$SCRIPT"'
 
+comprobar "solo el migrador de la copia desechable declara la ausencia de lectores anteriores al corte 3" \
+    '[ "$(grep -cF "talveg.inbound_04" "$SCRIPT")" -eq 1 ] && grep -F "PGOPTIONS=-c talveg.inbound_04=sin_anteriores_al_corte_3:caemanager" "$SCRIPT" | grep -q -- "--preparar-arranque"'
+
 echo "== trinquete estático: con --certificado-dp, sin bandera de claves en claro"
 comprobar "la bandera se emite una sola vez" '[ "$(grep -c "^[^#]*PermitirClavesSinCifrar" "$SCRIPT")" -eq 1 ]'
 comprobar "y justo tras el else de la rama con certificado" 'grep -qx " *else" <<<"$(grep -B1 "^[^#]*PermitirClavesSinCifrar" "$SCRIPT" | head -1)"'

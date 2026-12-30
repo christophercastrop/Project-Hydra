@@ -90,12 +90,14 @@ public sealed class CrearContratosAccesoCommandHandler(
 
         // El orden de los guardados determina el de los bloqueos, incluso si dos personas marcan los Centros al revés.
         var centros = request.CentroIds.Select((id, indice) => (id, indice)).OrderBy(c => c.id).ToArray();
+        var huella = IdentidadAltaContrato.HuellaDelGrupo(request);
         // La auditoría del alta permite comprobar un COMMIT sin respuesta antes de repetir los contratos.
         var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
-            foreach (var (id, indice) in centros)
+            for (var posicion = 0; posicion < centros.Length; posicion++)
             {
-                var creado = await alta.CrearAsync(request.ParaElCentro(id), indice, ct);
+                var (id, indice) = centros[posicion];
+                var creado = await alta.CrearAsync(request.ParaElCentro(id), indice, new IdentidadAltaContrato(posicion, huella), ct);
                 if (creado.EsFallido)
                     return Result.Fallo(creado.Error);
             }

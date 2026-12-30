@@ -77,12 +77,15 @@ public partial class PanelAsignacionesContrato
     private static string Fecha(DateTime fecha) => ContratoAccesoUi.Fecha(DiaDeNegocio.De(fecha));
     private string Confirmar(int cantidad) => Textos[cantidad == 1 ? "AsigConfirmarUna" : "AsigConfirmarVarias", cantidad].Value;
 
-    private string Documento(AsignacionContratoAccesoDto fila) => fila.Estado switch
-    {
-        EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar => Textos["AsigAlConfirmar"],
-        EstadoAsignacionTrabajadorContrato.Confirmada when fila.Dni is { Length: > 4 } dni => Textos["AsigDni", dni[^4..]],
-        _ => Textos["AsigOculto"],
-    };
+    private string Documento(AsignacionContratoAccesoDto fila) =>
+        fila.Estado != EstadoAsignacionTrabajadorContrato.Rechazada && !string.IsNullOrWhiteSpace(fila.Dni)
+            ? fila.Dni
+            : Textos["AsigOculto"].Value;
+
+    private static string? Empleadora(AsignacionContratoAccesoDto fila) =>
+        fila.Estado == EstadoAsignacionTrabajadorContrato.Rechazada ? null
+            : string.IsNullOrWhiteSpace(fila.ReferenciaEmpleadora) ? fila.EmpresaEmpleadora
+            : $"{fila.EmpresaEmpleadora} ({fila.ReferenciaEmpleadora})";
 
     private void Filtrar(EstadoAsignacionTrabajadorContrato? estado)
     {

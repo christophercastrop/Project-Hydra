@@ -109,6 +109,30 @@ public class ResolucionRequisitosPorCapasTests
         mismoTenant.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void La_retirada_devuelve_el_puesto_declarado_sin_resucitar_la_primera_correccion()
+    {
+        var tce = Guid.NewGuid();
+        var tec = Guid.NewGuid();
+        var persona = Guid.NewGuid();
+        var declarado = PuestoCatalogo.Nuevo("oficina", "Oficina");
+        var corregido = PuestoCatalogo.Nuevo("obra", "Obra");
+        var lectura = new PerfilLeidoParaSimulacion(tce, Contrato, tec, persona, declarado.Id, [], []);
+        var oficina = Sellar(PlantillaRequisitos.ParaPuesto(declarado), tce);
+        var obra = Sellar(PlantillaRequisitos.ParaPuesto(corregido), tce);
+        var deOficina = Sellar(oficina.AnadirRequisito(Tipo(), null, Basicos), tce);
+        var deObra = Sellar(obra.AnadirRequisito(Tipo(), null, Basicos), tce);
+        var primera = Sellar(CorreccionPerfilTrabajador.Corregir(Contrato, tec, persona, corregido, [], [], Hoy), tce);
+        var retirada = Sellar(primera.Retirar(Hoy), tce);
+
+        IReadOnlyList<RequisitoEfectivo> Simular(DateOnly dia) =>
+            ResolucionRequisitosPorCapas.SimularParaTrabajador([], tce, Contrato, 0,
+                tec, persona, null, dia, lectura, [retirada, primera], [oficina, obra], [], [], []);
+
+        Simular(Hoy).Single().Niveles.Single().Requisito.Should().Be(deObra);
+        Simular(Hoy.AddDays(1)).Single().Niveles.Single().Requisito.Should().Be(deOficina);
+    }
+
     private static T Sellar<T>(T entidad, Guid tenant) where T : EntidadConTenant
     {
         typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenant);

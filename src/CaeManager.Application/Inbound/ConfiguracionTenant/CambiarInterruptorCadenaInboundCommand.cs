@@ -19,7 +19,7 @@ namespace CaeManager.Application.Inbound.ConfiguracionTenant;
 // Asignación de Operación) y la línea Inbound vigente del Tenant activo (el Administrador de un Tenant TEC en su propio
 // Tenant también tiene el papel de origen). Es configuración del Tenant entero: la Asignación de Cartera no aplica.
 
-/// <summary>Pone el interruptor de una cadena; crea la configuración si el Tenant TCE todavía no tenía ninguna.</summary>
+/// <summary>Pone el interruptor de una cadena o el de revalidación por cambio de identidad del Cliente empresarial; crea la configuración si el Tenant TCE todavía no tenía ninguna.</summary>
 /// <param name="VersionEsperada">
 /// El <see cref="ConfiguracionInboundTenant.NumeroVersion"/> que se vio en pantalla (<see cref="ConfiguracionInboundDto.NumeroVersion"/>),
 /// 0 si se vio la de por omisión. Si no es la guardada, otra persona cambió la configuración a la vez: conflicto, sin
@@ -27,13 +27,28 @@ namespace CaeManager.Application.Inbound.ConfiguracionTenant;
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record CambiarInterruptorCadenaInboundCommand(CadenaInbound Cadena, ModoCadena Modo, int VersionEsperada)
-    : ICommand, IComandoInbound;
+    : ICommand, IComandoInbound
+{
+    // Alternativa exclusiva a una cadena de reacción. No admite el modo de mera propuesta.
+    public sealed record CambioDeIdentidad(Guid ContratoId, Guid ClienteEmpresarialId);
+    public CambioDeIdentidad? Identidad { get; private init; }
+
+    public static CambiarInterruptorCadenaInboundCommand ParaIdentidad(
+        Guid contratoId, Guid clienteEmpresarialId, bool activar, int version) =>
+        new(default, activar ? ModoCadena.Activa : ModoCadena.Apagada, version)
+        { Identidad = new(contratoId, clienteEmpresarialId) };
+
+    internal bool IdentidadValida => Identidad is { } destino && destino.ContratoId != Guid.Empty
+        && destino.ClienteEmpresarialId != Guid.Empty && Cadena == default && Modo is ModoCadena.Activa or ModoCadena.Apagada;
+}
 
 public class CambiarInterruptorCadenaInboundCommandValidator : AbstractValidator<CambiarInterruptorCadenaInboundCommand>
 {
     public CambiarInterruptorCadenaInboundCommandValidator()
     {
-        RuleFor(c => c.Cadena).IsInEnum();
+        RuleFor(c => c.Cadena).IsInEnum().When(c => c.Identidad is null);
+        RuleFor(c => c.Identidad).Must((c, _) => c.IdentidadValida).When(c => c.Identidad is not null)
+            .WithMessage("Comprueba el contrato, el Cliente y el modo de revalidación.");
         RuleFor(c => c.Modo).IsInEnum();
         RuleFor(c => c.VersionEsperada).GreaterThanOrEqualTo(0);
     }
@@ -73,9 +88,17 @@ public class CambiarInterruptorCadenaInboundCommandHandler(
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        if (request.Identidad is { } destino && (!request.IdentidadValida
+            || !await repositorio.CorrespondeAlContratoAsync(propietario, destino.ContratoId,
+                destino.ClienteEmpresarialId, cancellationToken)))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
         return await GuardarAjusteInbound.EjecutarAsync(repositorio, unitOfWork, descarteCambios, request.VersionEsperada,
             tenant, propietario, currentUser, usuarioId, autorizacionInbound, mediador, cuentas,
-            c => c.CambiarModo(request.Cadena, request.Modo, usuarioId, reloj.GetUtcNow().UtcDateTime), cancellationToken);
+            c => request.Identidad is { } cambio
+                ? c.CambiarRevalidacionIdentidad(cambio.ClienteEmpresarialId, request.Modo == ModoCadena.Activa,
+                    usuarioId, reloj.GetUtcNow().UtcDateTime)
+                : c.CambiarModo(request.Cadena, request.Modo, usuarioId, reloj.GetUtcNow().UtcDateTime), cancellationToken);
     }
 }
 

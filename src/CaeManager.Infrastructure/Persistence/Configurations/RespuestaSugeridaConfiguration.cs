@@ -11,6 +11,7 @@ public class RespuestaSugeridaConfiguration : IEntityTypeConfiguration<Respuesta
         builder.ToTable("RespuestasSugeridas");
         builder.HasKey(r => r.Id);
 
+        builder.Property(r => r.HuellaFuentesMacro).HasMaxLength(64);
         builder.Property(r => r.Texto).IsRequired().HasMaxLength(RespuestaSugerida.LongitudMaximaTexto);
         builder.Property(r => r.TextoHash).IsRequired().HasMaxLength(RespuestaSugerida.LongitudTextoHash);
 

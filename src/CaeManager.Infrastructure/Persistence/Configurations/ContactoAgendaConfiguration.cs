@@ -15,6 +15,7 @@ public class ContactoAgendaConfiguration : IEntityTypeConfiguration<ContactoAgen
         builder.HasKey(c => c.Id);
 
         builder.Property(c => c.Nombre).IsRequired().HasMaxLength(ContactoAgenda.LongitudMaximaNombre);
+        builder.Property(c => c.Idioma).HasDefaultValue(CaeManager.Domain.Common.IdiomaPreferido.Espanol);
         builder.Property(c => c.Email).IsRequired().HasMaxLength(ContactoAgenda.LongitudMaximaEmail);
         builder.Property(c => c.Telefono).HasMaxLength(ContactoAgenda.LongitudMaximaTelefono);
         builder.Property(c => c.Cargo).HasMaxLength(ContactoAgenda.LongitudMaximaCargo);

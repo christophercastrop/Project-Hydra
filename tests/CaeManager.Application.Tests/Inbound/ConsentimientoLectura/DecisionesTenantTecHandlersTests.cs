@@ -1807,4 +1807,18 @@ public class DecisionesTenantTecHandlersTests
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
+
+    [Fact]
+    public async Task La_duda_no_se_audita_como_aceptacion_ni_como_rechazo_y_el_par_solo_cuenta_los_resueltos()
+    {
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.PropiaActividadPendiente;
+        _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, DecisionContratoTec.Aceptar), default))
+            .Error.Should().Be(DecisionesTenantTecErrores.PropiaActividadPendiente);
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+
+        var resultado = await Par().Handle(new DecidirTenantTceCommand(_tenantTce, true), default);
+        resultado.Valor.ContratosAceptados.Should().Be(1);
+    }
 }

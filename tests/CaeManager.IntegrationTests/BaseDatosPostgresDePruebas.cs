@@ -196,7 +196,16 @@ internal static class BaseDatosPostgresDePruebas
     /// identidad con la que se migra).
     /// </summary>
     internal static string CadenaConexionDeBaseVacia() =>
-        $"{Servidor};Database=caemanager_tests_{Guid.NewGuid():N};{LimitesDePool}";
+        ParaBaseNueva($"{Servidor};Database=caemanager_tests_{Guid.NewGuid():N};{LimitesDePool}");
+
+    // Solo bases desechables recién creadas por la suite, sin instancias anteriores.
+    // Una conexión que cambie de base no podrá reutilizar la declaración.
+    internal static string ParaBaseNueva(string cadena)
+    {
+        var conexion = new NpgsqlConnectionStringBuilder(cadena);
+        conexion.Options = $"{conexion.Options} -c talveg.inbound_04=sin_anteriores_al_corte_3:{conexion.Database}".TrimStart();
+        return conexion.ConnectionString;
+    }
 
     /// <summary>
     /// Verdadero si el fichero que pide la cadena está en <c>Arranque/</c> o en

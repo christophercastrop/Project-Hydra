@@ -39,11 +39,18 @@ public sealed record ReclamacionPreparada(
     DestinatariosExtraDeReclamacion? Extra = null,
     DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
 {
+    /// <summary>Los contactos que determinan el idioma, incluso cuando varios comparten una dirección.</summary>
+    public IReadOnlyList<DestinatarioAgendaDto> ContactosDeAgenda { get; init; } = Destinatarios;
+    public IdiomaPreferido Idioma { get; init; }
+
     private static readonly ResourceManager Textos = new(
         "CaeManager.Application.Reclamaciones.Recursos.ErroresReclamacion", typeof(ReclamacionPreparada).Assembly);
 
     /// <summary>La fecha y el Centro con los que viaja cada renovación. Lo que se pide sin vencimiento no lleva plazo.</summary>
     public IReadOnlyList<PlazoReclamado> Plazos { get; init; } = [];
+
+    internal static Error ErrorIdiomaDesactualizado() => Error.Crear(
+        "Reclamacion.IdiomaDesactualizado", Textos.GetString("IdiomaDesactualizado")!);
 
     internal static Error ErrorPlazosDesactualizados() => Error.Crear(
         "Reclamacion.PlazosDesactualizados", Textos.GetString("PlazosDesactualizados")!);

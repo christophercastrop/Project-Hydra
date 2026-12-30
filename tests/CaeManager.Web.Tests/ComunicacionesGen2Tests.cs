@@ -1031,11 +1031,28 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count().Should().BeGreaterThan(lecturas,
             "el mensaje entrante recarga el hilo abierto"));
 
+        // Al interceptar Insertar no se ejecuta ResolverSugerencia. La relectura debe ver lo que guardó el comando.
+        escenario.Sugerencia = escenario.Sugerencia! with { Estado = EstadoRespuestaSugerida.SinRevisar };
         await cut.InvokeAsync(() => insercion.SetResult(Result.Exito()));
         await clic;
 
         cut.WaitForAssertion(() => TextoDelRedactor(cut).Should().Be(TextoSugerido,
             "una recarga de la conversación abierta no es otra apertura: la inserción pedida en ella se aplica"));
+    }
+
+    [Fact]
+    public async Task La_insercion_no_copia_el_texto_anterior_si_la_relectura_lo_oculta()
+    {
+        var (escenario, _) = EscenarioConSugerencia();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        cut.WaitForAssertion(() => cut.FindAll(".rs-bloque").Should().ContainSingle());
+
+        escenario.Sugerencia = escenario.Sugerencia! with { Texto = string.Empty };
+        await Boton(cut, ".rs-bloque button", "Insertar para revisar").ClickAsync(new MouseEventArgs());
+
+        TextoDelRedactor(cut).Should().BeEmpty();
+        cut.FindAll(".rs-bloque").Should().BeEmpty();
     }
 
     /// <summary>

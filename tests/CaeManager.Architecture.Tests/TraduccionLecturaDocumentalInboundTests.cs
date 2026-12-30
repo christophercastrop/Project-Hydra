@@ -42,6 +42,25 @@ public class TraduccionLecturaDocumentalInboundTests
             .And.OnlyContain(id => Regex.Matches(sql, id.ToString()).Count == 1, "cada contrato viaja en un solo parámetro");
     }
 
+    [Fact]
+    public void El_cotejo_solo_proyecta_el_numero_del_original_en_el_contrato_visible()
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql("Host=localhost;Database=solo-para-construir-el-modelo;Username=x;Password=x")
+            .Options;
+        using var contexto = new CaeManagerDbContext(
+            opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = Guid.NewGuid() });
+        var metodo = typeof(FuncionesLecturaDocumentalInbound)
+            .GetMethod("NumeroDelOriginal", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var consulta = (IQueryable<string?>)metodo.Invoke(new LectorDocumentosInboundEnBase(contexto),
+            [contexto.ContratosAcceso, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()])!;
+
+        var sql = consulta.ToQueryString();
+        sql.Should().Contain("app_inbound_documentos_autorizados_v2(").And.Contain("TrabajadorDni")
+            .And.Contain("DocumentoId").And.Contain("TrabajadorId").And.Contain("ContratosAcceso")
+            .And.NotContain("TrabajadorNombre").And.NotContain("TrabajadorApellidos");
+    }
+
     private static string Traducir(CaeManagerDbContext contexto, string forma, Guid[] ids)
     {
         var metodo = typeof(FuncionesLecturaDocumentalInbound)

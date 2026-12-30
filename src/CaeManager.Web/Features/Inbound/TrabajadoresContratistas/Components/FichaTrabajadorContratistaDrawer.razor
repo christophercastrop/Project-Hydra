@@ -95,6 +95,29 @@
     {
         <p class="alerta-info">@Textos["AsignarTrasConfirmar"]</p>
     }
+    @if (Trabajador is { } persona)
+    {
+        @foreach (var opcion in _contratos.Where(c => c.Asignado))
+        {
+            <button type="button" disabled="@(_guardando || _consultando)"
+                    @onclick="() => ConsultarRequisitosAsync(persona.TrabajadorId, opcion.ContratoId)">
+                @Textos["VerRequisitosPerfil", opcion.Centro, opcion.Detalle]
+            </button>
+            @if (_consulta == (persona.TrabajadorId, opcion.ContratoId))
+            {
+                <p role="status">@Textos[_requisitos is null ? "ErrorRequisitosPerfil" : "RequisitosPerfil"]</p>
+                @if (_requisitos is not null)
+                {
+                    <ul>
+                        @foreach (var requisito in _requisitos)
+                        {
+                            <li>@requisito.Nombre</li>
+                        }
+                    </ul>
+                }
+            }
+        }
+    }
 </DrawerFormulario>
 
 @code {

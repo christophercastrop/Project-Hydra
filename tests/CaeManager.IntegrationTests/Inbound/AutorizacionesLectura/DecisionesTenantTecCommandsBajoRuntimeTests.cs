@@ -1479,6 +1479,40 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (total, vigentes).Should().Be((3, 1), "cada decisión sustituye a la anterior y deja historia");
     }
 
+    [Theory]
+    [InlineData(PropiaActividadContrato.Si)]
+    [InlineData(PropiaActividadContrato.No)]
+    public async Task La_duda_bloquea_la_funcion_el_comando_y_la_confirmacion_del_par(PropiaActividadContrato respuesta)
+    {
+        async Task FijarAsync(PropiaActividadContrato valor)
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
+            contrato.FijarCondiciones(new CondicionesContratoAcceso(null, valor, null, null, null, null));
+            await contexto.SaveChangesAsync();
+        }
+
+        await FijarAsync(PropiaActividadContrato.NoLoSe);
+        var aceptar = new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => new DecisorContratoAccesoTecEnBase(p.C).DecidirAsync(_pendiente, aceptar: true)))
+            .Should().Be(ResultadoDecisionContratoTec.PropiaActividadPendiente);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(aceptar, default)))
+            .Error.Should().Be(DecisionesTenantTecErrores.PropiaActividadPendiente);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .Valor.ContratosAceptados.Should().Be(1);
+        (await EstadoAsync(_otroPendiente)).Should().Be("Activo");
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+
+        await FijarAsync(respuesta);
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(aceptar, default), Roles.GestorCae))
+            .EsExitoso.Should().BeFalse();
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(aceptar, default)))
+            .Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+    }
+
     /// <summary>
     /// Regla n.º 2 (R1-05, Chris, 2026-12-10) en las dos capas: con el par rechazado, el Command no acepta un contrato suelto
     /// y, si se salta la aplicación, la función bajo el runtime tampoco (devuelve NULL y no escribe). Rechazar el contrato

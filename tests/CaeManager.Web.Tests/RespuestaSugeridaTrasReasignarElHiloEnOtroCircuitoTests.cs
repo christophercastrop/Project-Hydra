@@ -170,7 +170,7 @@ public class RespuestaSugeridaTrasReasignarElHiloEnOtroCircuitoTests : HiloReasi
     private Task<Result> ResolverAsync(CaeManagerDbContext circuito, AccionRespuestaSugerida accion) =>
         new ResolverRespuestaSugeridaCommandHandler(
                 new ConversacionRepository(circuito), new RespuestaSugeridaRepository(circuito), Cartera,
-                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito)
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito, circuito)
             .Handle(new(_sugerencia.Id, accion), CancellationToken.None);
 
     private Task<RespuestaSugeridaDto?> ObtenerAsync(CaeManagerDbContext circuito) =>

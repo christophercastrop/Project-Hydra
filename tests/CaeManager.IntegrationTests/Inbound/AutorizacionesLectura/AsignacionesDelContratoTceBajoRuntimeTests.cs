@@ -219,7 +219,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Se_distinguen_por_confirmar_Confirmada_y_Rechazada_con_el_DNI_solo_de_la_Confirmada()
+    public async Task Solo_las_pendientes_y_confirmadas_permiten_cotejar_la_identidad()
     {
         (await DecidirAsync(_ana, confirmar: true)).Should().Be("Confirmada");
         (await DecidirAsync(_luis, confirmar: false)).Should().Be("Rechazada");
@@ -230,12 +230,28 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         [
             (_ana, _trabajadorAna, "Ana", "Pérez", (string?)"12345678Z", "Confirmada"),
             (_luis, _trabajadorLuis, "Luis", "García", (string?)null, "Rechazada"),
-            (_eva, _trabajadorEva, "Eva", "Ruiz", (string?)null, "PendienteDeConfirmar"),
-        ], "D2: la Rechazada sigue en la lista; D7: nombre y apellidos siempre, el DNI solo tras confirmar");
+            (_eva, _trabajadorEva, "Eva", "Ruiz", (string?)"00000001R", "PendienteDeConfirmar"),
+        ], "el historial de rechazo conserva el nombre sin devolver el documento");
+        leidas.Single(a => a.AsignacionId == _eva).EmpresaEmpleadora.Should().Be("Empresa contratista");
+        leidas.Single(a => a.AsignacionId == _luis).EmpresaEmpleadora.Should().BeNull();
         var centro = await CentroDelContratoAsync(_contrato);
         leidas.Should().OnlyContain(a => a.CentroId == centro);
         leidas.Single(a => a.AsignacionId == _eva).DecididaEnUtc.Should().BeNull();
         leidas.Single(a => a.AsignacionId == _ana).DecididaEnUtc.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Retirar_corta_el_cotejo_de_ese_contrato_y_conserva_el_del_otro()
+    {
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Single(a => a.AsignacionId == _ana).Dni.Should().Be("12345678Z");
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _ana)).Retirar(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().NotContain(a => a.TrabajadorId == _trabajadorAna);
+        (await LeerAsync(_otroTce.Id, _adminOtroTce, _deOtroTce)).Single().Dni.Should().Be("12345678Z");
     }
 
     [Fact]
@@ -257,8 +273,8 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
 
         (await LeerAsync(_otroTce.Id, _adminOtroTce, _contrato)).Should().BeEmpty("el contrato no es del Tenant del contexto");
         (await LeerAsync(_otroTce.Id, _adminOtroTce, _deOtroTce)).Select(a => (a.AsignacionId, a.Estado, a.Dni)).Should().Equal(
-            [(_anaEnOtroTce, "PendienteDeConfirmar", (string?)null)],
-            "control positivo: OTRO_TCE ve la asignación de su propio contrato, sin el DNI mientras no la confirma");
+            [(_anaEnOtroTce, "PendienteDeConfirmar", (string?)"12345678Z")],
+            "control positivo: OTRO_TCE ve la asignación de su propio contrato con el DNI para cotejar");
     }
 
     [Fact]

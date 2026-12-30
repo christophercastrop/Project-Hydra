@@ -43,19 +43,50 @@ public class RespuestaSugeridaTests
 
     public RespuestaSugeridaTests() => _respuestas = new RespuestasFalsas(_comunicaciones);
 
+    private readonly CentrosQueryContextFalso _centros = new();
+
+    [Fact]
+    public async Task Perder_el_Centro_sin_perder_el_hilo_impide_leer_insertar_confirmar_y_enviar_la_macro()
+    {
+        var hilo = Hilo();
+        var centro = new CaeManager.Domain.Centros.Centro(hilo.ClienteId!.Value, Guid.NewGuid(), "Centro reservado");
+        _centros.ListaCentros.Add(centro);
+        _comunicaciones.ListaParticipantesConversacion.Add(
+            new(hilo.Id, "persona@example.test", RolParticipante.Para, TipoParticipanteOrigen.Centro, centro.Id));
+        var macro = Macro("<p>Presenta la documentación en {{Centro}}</p>");
+        var id = (await Generar().Handle(new(hilo.Id, macro.Id), default)).Valor;
+        var texto = (await Obtener().Handle(new(hilo.Id), default))!.Texto;
+        texto.Should().Contain(centro.Nombre);
+        var parcial = new AlcanceDatosServiceFalso(false, [hilo.ClienteId.Value], centroIdsVisibles: []);
+        (await Obtener(alcance: parcial).Handle(new(hilo.Id), default))!.Texto.Should().BeEmpty();
+        (await Resolver(parcial).Handle(new(id, AccionRespuestaSugerida.Insertar), default)).EsFallido.Should().BeTrue();
+        (await Resolver().Handle(new(id, AccionRespuestaSugerida.Insertar), default)).EsExitoso.Should().BeTrue();
+        (await Resolver(parcial).Handle(new(id, AccionRespuestaSugerida.Confirmar), default)).EsFallido.Should().BeTrue();
+        (await Resolver().Handle(new(id, AccionRespuestaSugerida.Confirmar), default)).EsExitoso.Should().BeTrue();
+        var total = new AlcanceDatosServiceFalso();
+        (await _comunicaciones.OrigenDelEnvioAsync(total, null, hilo.Id, null, texto, default, Relleno(total))).EsExitoso.Should().BeTrue();
+        (await _comunicaciones.OrigenDelEnvioAsync(parcial, null, hilo.Id, null, texto, default, Relleno(parcial)))
+            .Error.Should().Be(OrigenContenidoEnvio.SugerenciaNoUtilizable);
+    }
+
+    [Fact]
+    public async Task Una_macro_antigua_sin_procedencia_se_oculta_y_puede_regenerarse()
+    {
+        var hilo = Hilo();
+        var macro = Macro("<p>Borrador</p>");
+        var antigua = RespuestaSugerida.DesdeMacro(hilo.Id, hilo.Mensajes.First().Id, macro.Id, macro.CuerpoHtml, _usuarioId, DateTime.UtcNow);
+        _respuestas.Agregar(antigua);
+        (await Obtener().Handle(new(hilo.Id), default))!.Texto.Should().BeEmpty();
+        (await Resolver().Handle(new(antigua.Id, AccionRespuestaSugerida.Insertar), default)).EsFallido.Should().BeTrue();
+        (await Generar().Handle(new(hilo.Id, macro.Id), default)).Valor.Should().NotBe(antigua.Id);
+        (await Obtener().Handle(new(hilo.Id), default))!.Texto.Should().Be(macro.CuerpoHtml);
+    }
+
     private GenerarRespuestaSugeridaCommandHandler Generar(
         AlcanceDatosServiceFalso? alcance = null, Guid? usuarioId = null, bool sinUsuario = false, Guid? tenantId = null, bool sinTenant = false)
     {
         alcance ??= new AlcanceDatosServiceFalso();
-        var empresas = new EmpresasQueryContextFalso();
-        var centros = new CentrosQueryContextFalso();
-        var trabajadores = new TrabajadoresQueryContextFalso();
-        var relleno = new RellenoMacroRespuesta(
-            _comunicaciones, empresas, centros, trabajadores, new VisitasVacias(),
-            PendientesDeReclamacionPruebas.Crear(
-                new DocumentosQueryContextFalso(), new TiposDocumentoQueryContextFalso(), trabajadores,
-                new AsignacionesQueryContextFalso(), centros, empresas, alcance),
-            alcance);
+        var relleno = Relleno(alcance);
         return new GenerarRespuestaSugeridaCommandHandler(
             _comunicaciones, _conversaciones, _respuestas, relleno, _redaccion, _instruccion,
             new TenantActualFijo(sinTenant ? null : tenantId ?? _tenantId), alcance,
@@ -63,9 +94,25 @@ public class RespuestaSugeridaTests
             _transaccion, _unidad, _descarte);
     }
 
+    private RellenoMacroRespuesta Relleno(IAlcanceDatosService alcance) =>
+        CrearRelleno(_comunicaciones, alcance, _centros);
+
+    internal static RellenoMacroRespuesta CrearRelleno(
+        ComunicacionesQueryContextFalso comunicaciones, IAlcanceDatosService alcance, CentrosQueryContextFalso centros)
+    {
+        var empresas = new EmpresasQueryContextFalso();
+        var trabajadores = new TrabajadoresQueryContextFalso();
+        return new RellenoMacroRespuesta(
+            comunicaciones, empresas, centros, trabajadores, new VisitasVacias(),
+            PendientesDeReclamacionPruebas.Crear(
+                new DocumentosQueryContextFalso(), new TiposDocumentoQueryContextFalso(), trabajadores,
+                new AsignacionesQueryContextFalso(), centros, empresas, alcance),
+            alcance);
+    }
+
     private ResolverRespuestaSugeridaCommandHandler Resolver(AlcanceDatosServiceFalso? alcance = null, bool sinUsuario = false) => new(
         _conversaciones, _respuestas, alcance ?? new AlcanceDatosServiceFalso(),
-        new CurrentUserServiceFalso(sinUsuario ? null : _usuarioId), _unidad);
+        new CurrentUserServiceFalso(sinUsuario ? null : _usuarioId), _unidad, _comunicaciones, Relleno(alcance ?? new AlcanceDatosServiceFalso()));
 
     private ObtenerRespuestaSugeridaQueryHandler Obtener(
         bool puedeLeer = true, IAlcanceDatosService? alcance = null, bool sesionPrivilegiada = false, bool sesionYaNoResuelve = false)
@@ -75,6 +122,7 @@ public class RespuestaSugeridaTests
         var servicios = new ServiceCollection();
         servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
         servicios.AddSingleton(alcance);
+        servicios.AddSingleton(Relleno(alcance));
         servicios.AddSingleton(alcance as IInvalidadorAlcance ?? new SinMemoria());
         servicios.AddSingleton<IPoliticaNotaInterna>(new PoliticaNotaInternaFalsa(puedeLeer));
         servicios.AddSingleton<ISesionPrivilegiadaActual>(sesion);
@@ -354,7 +402,8 @@ public class RespuestaSugeridaTests
     public async Task Vega_no_redacta_si_hay_una_propuesta_de_macro_del_mismo_mensaje()
     {
         var conversacion = Hilo();
-        var existente = Sugerencia(conversacion, macroId: Macro().Id);
+        await Generar().Handle(new(conversacion.Id, Macro().Id), default);
+        var existente = _comunicaciones.ListaRespuestasSugeridas.Single();
 
         var resultado = await Generar().Handle(new(conversacion.Id), CancellationToken.None);
 
@@ -367,7 +416,8 @@ public class RespuestaSugeridaTests
     {
         var conversacion = Hilo();
         var primera = Macro();
-        var existente = Sugerencia(conversacion, macroId: primera.Id);
+        await Generar().Handle(new(conversacion.Id, primera.Id), default);
+        var existente = _comunicaciones.ListaRespuestasSugeridas.Single();
 
         (await Generar().Handle(new(conversacion.Id, primera.Id), CancellationToken.None)).Valor.Should().Be(existente.Id);
 
@@ -794,6 +844,7 @@ public class RespuestaSugeridaTests
         servicios.AddSingleton<IConversacionRepository>(_conversaciones);
         servicios.AddSingleton<IRespuestaSugeridaRepository>(_respuestas);
         servicios.AddSingleton<IAlcanceDatosService>(alcance);
+        servicios.AddSingleton(Relleno(alcance));
         servicios.AddSingleton<IInvalidadorAlcance>(alcance);
         servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(_usuarioId, "GestorCae", _tenantId));
         servicios.AddSingleton<ITenantActual>(new TenantActualFijo(_tenantId));

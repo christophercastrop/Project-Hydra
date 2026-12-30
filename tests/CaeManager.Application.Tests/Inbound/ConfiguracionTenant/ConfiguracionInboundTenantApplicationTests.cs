@@ -1,4 +1,7 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
@@ -35,6 +38,33 @@ public class ConfiguracionInboundTenantApplicationTests
     {
         _tenant = new(_usuario.Origen);
         _cuentas.Con(_usuario.Id, _usuario.Origen);
+    }
+
+    [Fact]
+    public async Task Revalidacion_solo_para_el_cliente_empresarial_del_contrato_y_con_la_version_vista()
+    {
+        var contratos = new ContratosAccesoQueryContextFalso();
+        ContratoAcceso Crear()
+        {
+            var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+                new DateOnly(2026, 3, 1), null, null);
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(contrato, _usuario.Origen);
+            contratos.ListaContratos.Add(contrato);
+            return contrato;
+        }
+        var a = Crear();
+        var b = Crear();
+        _repositorio.Contratos = contratos;
+        var handler = Handler();
+        (await handler.Handle(CambiarInterruptorCadenaInboundCommand.ParaIdentidad(a.Id, b.ClienteEmpresarialId, true, 0), default)).EsFallido.Should().BeTrue();
+        (await handler.Handle(CambiarInterruptorCadenaInboundCommand.ParaIdentidad(a.Id, a.ClienteEmpresarialId, true, 0), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(CambiarInterruptorCadenaInboundCommand.ParaIdentidad(b.Id, b.ClienteEmpresarialId, true, 0), default)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        var guardada = _repositorio.Guardada!;
+        guardada.RevalidaAlCambiarIdentidad(a.ClienteEmpresarialId).Should().BeTrue();
+        guardada.RevalidaAlCambiarIdentidad(b.ClienteEmpresarialId).Should().BeFalse();
+        _repositorio.AlLeer = () => _cuentas.Retirar(_usuario.Id, _usuario.Origen);
+        (await handler.Handle(CambiarInterruptorCadenaInboundCommand.ParaIdentidad(a.Id, a.ClienteEmpresarialId, false, 1), default)).EsFallido.Should().BeTrue();
+        guardada.NumeroVersion.Should().Be(1);
     }
 
     private CambiarInterruptorCadenaInboundCommandHandler Handler(
@@ -448,6 +478,11 @@ public class ConfiguracionInboundTenantApplicationTests
 
     private sealed class RepositorioFalso : IConfiguracionInboundTenantRepository
     {
+        public ContratosAccesoQueryContextFalso Contratos { get; set; } = new();
+        public Task<bool> CorrespondeAlContratoAsync(Guid propietario, Guid contratoId, Guid clienteEmpresarialId, CancellationToken ct) =>
+            Task.FromResult(Contratos.ListaContratos.Any(c => c.TenantId == propietario && c.Id == contratoId
+                && c.ClienteEmpresarialId == clienteEmpresarialId));
+
         public ConfiguracionInboundTenant? Guardada { get; private set; }
         public int Altas { get; private set; }
         public int Lecturas { get; private set; }

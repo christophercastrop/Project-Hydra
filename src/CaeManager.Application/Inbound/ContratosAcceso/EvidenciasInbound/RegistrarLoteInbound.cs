@@ -45,16 +45,22 @@ public partial class RegistrarVeredictoInboundCommandHandler
         }
 
         var comun = preparados[apertura.ContratoId];
-        if (preparados.Values.Any(p => p.Archivo != comun.Archivo || p.Documento != comun.Documento))
-            return denegado;
-
         var sello = await currentUser.ObtenerHuellaSelloDeLaSesionAsync();
         return await serializacionFechas.EjecutarAsync<Result<Guid>>(apertura.ContratoId, apertura.DocumentoId,
             comun.Archivo.ArchivoUrl, ComprobarCarteraAsync, async (listado, bloqueado, dentro) =>
             {
                 if (listado is null || bloqueado is null)
                     return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
-                if (listado != comun.Documento)
+                // Todos los destinos comparten el mismo original y Trabajador. Un solo bloqueo
+                // protege el lote completo, también si la ficha cambió durante la preparación.
+                if (!await serializacionFechas.CotejarNumeroVistoAsync(request.IdentidadVista, comun.TenantOrigen,
+                    apertura.ContratoId, lote.Grupo.TrabajadorId, listado, dentro, preparados.Values.Select(p => p.Documento)))
+                    return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+                // El número ya se cotejó normalizado. Todos los demás datos deben seguir siendo idénticos.
+                bool MismoOriginal(DocumentoInboundDto documento) =>
+                    (documento with { TrabajadorDni = comun.Documento.TrabajadorDni }) == comun.Documento;
+                if (!MismoOriginal(listado) || preparados.Values.Any(p => p.Archivo != comun.Archivo || !MismoOriginal(p.Documento)))
                     return denegado;
 
                 // La misma correspondencia única que en la cola. El requisito y su plantilla los acredita B-26.

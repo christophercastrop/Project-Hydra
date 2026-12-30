@@ -35,7 +35,8 @@ public class RegistroEnvioReclamacionServiceFalso : IRegistroEnvioReclamacionSer
         CancellationToken cancellationToken,
         IReadOnlyList<DocumentoQueFaltaPedido>? documentosQueFaltan = null,
         IReadOnlyList<string>? enCopia = null,
-        IReadOnlyList<PlazoReclamado>? plazos = null)
+        IReadOnlyList<PlazoReclamado>? plazos = null,
+        IdiomaPreferido idioma = IdiomaPreferido.Espanol)
     {
         VecesLlamado++;
         UltimosPlazos = plazos;

@@ -9,14 +9,14 @@ namespace CaeManager.Web.Features.Comunicaciones;
 /// <summary>Vista previa y envío de reclamaciones al Cliente empresarial desde las fichas 360.</summary>
 internal static class ReclamacionAlClienteEmpresarial
 {
-    public static async Task<Result<IReadOnlyList<string>>> RevisarCorreosAsync(
+    public static async Task<Result<(IReadOnlyList<string> Correos, IdiomaPreferido Idioma)>> RevisarCorreosAsync(
         ISender mediador, Guid clienteEmpresarialId, IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken)
     {
         var previa = await mediador.Send(new PrepararVistaPreviaReclamacionCommand(
             AmbitoAplicacion.Cliente, clienteEmpresarialId, documentoIds), cancellationToken);
         return previa.EsExitoso
-            ? Result.Exito(previa.Valor.Correos)
-            : Result.Fallo<IReadOnlyList<string>>(previa.Error);
+            ? Result.Exito((previa.Valor.Correos, previa.Valor.Idioma))
+            : Result.Fallo<(IReadOnlyList<string> Correos, IdiomaPreferido Idioma)>(previa.Error);
     }
 
     /// <summary>

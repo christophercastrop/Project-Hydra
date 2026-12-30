@@ -43,7 +43,8 @@ public partial class CaeManagerDbContext : IDisponibilidadDevolucionCertificado
         disparador.Property(d => d.Estado).HasColumnName("tgenabled");
     }
 
-    // 04-abrir retira el disparador y 04-cerrar lo repone. O y A se ejecutan en la sesión ordinaria.
+    // AbreEscrituraCertificadosInbound retira el disparador y su Down lo repone.
+    // O y A se ejecutan en la sesión ordinaria.
     // Una tabla ausente no equivale a escritura abierta. No se conserva el resultado entre lecturas.
     Task<bool> IDisponibilidadDevolucionCertificado.EstaAbiertaAsync(CancellationToken cancellationToken) =>
         (from tabla in Set<TablaPostgres>()

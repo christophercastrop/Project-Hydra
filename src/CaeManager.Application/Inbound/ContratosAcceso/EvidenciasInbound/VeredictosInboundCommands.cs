@@ -136,6 +136,9 @@ public record RegistrarVeredictoInboundCommand(
     [System.Text.Json.Serialization.JsonIgnore]
     public VisualizacionInbound? Visualizacion { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NumeroIdentidadVisto? IdentidadVista { get; init; }
+
     public LoteValidacionInbound? Lote { get; init; }
 }
 
@@ -306,7 +309,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         var preparado = await PrepararAsync(request, cancellationToken);
         if (preparado.EsFallido)
             return Result.Fallo<Guid>(preparado.Error);
-        var (usuarioId, tenantOrigen, _, archivo, huella, oficialDeEmpresa, resueltos) = preparado.Valor;
+        var (usuarioId, tenantOrigen, original, archivo, huella, oficialDeEmpresa, resueltos) = preparado.Valor;
 
         var sello = await currentUser.ObtenerHuellaSelloDeLaSesionAsync();
         return await serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, archivo.ArchivoUrl,
@@ -323,13 +326,17 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     || !request.FechasVistas.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
                     || !bloqueado.ArchivoCoincide)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+                if (request.Rechazo is null && !await serializacionFechas.CotejarNumeroVistoAsync(
+                    request.IdentidadVista, tenantOrigen, request.ContratoAccesoId, original.TrabajadorId, listado, ct, [original]))
+                    return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
                 // Con la fila bloqueada y la misma referencia de archivo, la huella leída es la del original vigente.
                 if (request.HuellaVista != huella || (request.Rechazo is null
                     && request.Visualizacion?.Corresponde(usuarioId, request.DocumentoOrigenId, huella) != true))
                     return Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
 
                 var objeto = new VeredictoInbound.Objeto(request.ContratoAccesoId, tenantOrigen, request.DocumentoOrigenId, huella,
-                    request.TipoDocumentoId, bloqueado.FechaEmision, bloqueado.FechaVencimiento);
+                    request.TipoDocumentoId, bloqueado.FechaEmision, bloqueado.FechaVencimiento)
+                { Revision = request.Revision };
                 // Solo la revisión manual de Empresa admite captura oficial. Se vuelve a resolver
                 // el requisito bajo el bloqueo del original, sin consultar la propuesta ciega.
                 var contrato = oficialDeEmpresa ? await contratosContext.ContratosAcceso.AsNoTracking()

@@ -58,6 +58,7 @@ public class RespuestaSugerida : EntidadBase
 
     public OrigenRespuestaSugerida Origen { get; private set; }
     public Guid? MacroId { get; private set; }
+    public string? HuellaFuentesMacro { get; private set; }
 
     /// <summary>Contenido con el mismo formato que el cuerpo que se enviaría; la auditoría lo enmascara.</summary>
     public string Texto { get; private set; } = string.Empty;
@@ -111,13 +112,15 @@ public class RespuestaSugerida : EntidadBase
     }
 
     public static RespuestaSugerida DesdeMacro(
-        Guid conversacionId, Guid mensajeOrigenId, Guid macroId, string texto, Guid generadaPorUsuarioId, DateTime generadaEnUtc)
+        Guid conversacionId, Guid mensajeOrigenId, Guid macroId, string texto, Guid generadaPorUsuarioId, DateTime generadaEnUtc,
+        string? huellaFuentesMacro = null)
     {
         if (macroId == Guid.Empty)
             throw new ArgumentException("La sugerencia de una macro debe nombrarla.", nameof(macroId));
 
         return new RespuestaSugerida(
-            conversacionId, mensajeOrigenId, OrigenRespuestaSugerida.Macro, macroId, texto, generadaPorUsuarioId, generadaEnUtc);
+            conversacionId, mensajeOrigenId, OrigenRespuestaSugerida.Macro, macroId, texto, generadaPorUsuarioId, generadaEnUtc)
+        { HuellaFuentesMacro = huellaFuentesMacro };
     }
 
     public static RespuestaSugerida DeVega(

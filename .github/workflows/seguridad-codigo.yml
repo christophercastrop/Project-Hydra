@@ -345,7 +345,8 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Escaneo
           ASPNETCORE_URLS: http://127.0.0.1:5080
-          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres
+          # La base se crea vacía en este job: ninguna versión anterior la ha leído, y así se declara al migrar.
+          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres;Options=-c talveg.inbound_04=sin_anteriores_al_corte_3:cae_zap
           ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
           # Obligatoria fuera de Development (ValidadorUrlBasePublica): sin ella la aplicación
           # no arranca. Dominio .invalid reservado: los enlaces no apuntan a ningún sitio real
@@ -523,7 +524,8 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Escaneo
           ASPNETCORE_URLS: http://127.0.0.1:5080
-          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres
+          # La base se crea vacía en este job: ninguna versión anterior la ha leído, y así se declara al migrar.
+          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres;Options=-c talveg.inbound_04=sin_anteriores_al_corte_3:cae_zap
           ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
           Smtp__UrlBasePublica: https://escaneo-zap.invalid
           DatosPrueba__Activo: "true"

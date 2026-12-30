@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.TrabajadoresContratistas.Commands;
 using CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.ObtenerTrabajadoresContratistas;
 using CaeManager.Domain.Common;
@@ -98,8 +99,37 @@ public partial class FichaTrabajadorContratistaDrawer
         _abierto = Visible;
     }
 
+    private (Guid Persona, Guid Contrato)? _consulta;
+    private IReadOnlyList<RequisitoQueSePideDto>? _requisitos;
+    private bool _consultando;
+    private int _apertura;
+
+    private async Task ConsultarRequisitosAsync(Guid persona, Guid contrato)
+    {
+        if (_consultando)
+            return;
+        _consultando = true;
+        var apertura = _apertura;
+        _consulta = null;
+        try
+        {
+            var resultado = await Mediator.Send(new ObtenerQueSeLePediraInboundQuery(contrato) { TrabajadorAsignadoId = persona });
+            if (apertura != _apertura || !Visible || Trabajador?.TrabajadorId != persona)
+                return;
+            _consulta = (persona, contrato);
+            _requisitos = resultado.EsFallido ? null : resultado.Valor.Trabajadores;
+        }
+        finally
+        {
+            _consultando = false;
+        }
+    }
+
     private void Preparar()
     {
+        _apertura++;
+        _consulta = null;
+        _requisitos = null;
         _errores = [];
         _mensajeError = null;
         _pideRecargar = false;
@@ -135,7 +165,7 @@ public partial class FichaTrabajadorContratistaDrawer
         if (!Guid.TryParse(_empresaId, out var empresaId))
             return [];
 
-        var asignaciones = (Trabajador?.Asignaciones ?? []).ToLookup(a => a.ContratoAccesoId, a => a.Estado);
+        var asignaciones = (Trabajador?.Asignaciones ?? []).ToLookup(a => a.ContratoAccesoId);
         return Contratos
             .Where(f => f.Contrato.EmpresaContratistaId == empresaId)
             .Where(f => asignaciones.Contains(f.Contrato.Id) || (PuedeAsignar && AdmiteEscritura(f)))
@@ -143,8 +173,9 @@ public partial class FichaTrabajadorContratistaDrawer
             .OrderBy(o => o.Centro, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.ContratoId).ToList();
     }
 
-    private OpcionContrato Opcion(ContratoAccesoFila fila, List<EstadoAsignacionTrabajadorContrato> estados)
+    private OpcionContrato Opcion(ContratoAccesoFila fila, List<AsignacionDeTrabajadorContratistaDto> asignaciones)
     {
+        var estados = asignaciones.Where(a => !a.Retirada).Select(a => a.Estado).ToList();
         var contrato = fila.Contrato;
         var ocupadas = Trabajadores.Count(t => t.Asignaciones.Any(
             a => a.ContratoAccesoId == contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada));
@@ -154,10 +185,11 @@ public partial class FichaTrabajadorContratistaDrawer
             p => p.ParticipacionPadreId is not null && p.Estado == EstadoParticipacionContrato.Activa);
         var lleno = !fila.CentroDeBaja && estados.Count == 0 && !haySubcontratistas && contrato.CupoTrabajadores is { } cupo && ocupadas >= cupo;
         var asignado = estados.Contains(EstadoAsignacionTrabajadorContrato.Confirmada);
-        // Lo que rechazó el propio Cliente lo puede volver a asignar. Lo que retiró la Empresa contratista no llega en la lista
-        // (R3): si se marca, la base lo niega.
+        // Un rechazo histórico puede seguir visible después de la retirada. Solo la Empresa contratista puede reponerlo.
+        var retirada = asignaciones.Any(a => a.Retirada);
         var motivo = asignado ? Textos["YaAsignado"].Value
             : estados.Contains(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ? Textos["SiguePorConfirmar"].Value
+            : retirada ? Textos["RetiradaPorEmpresaContratista"].Value
             : fila.CentroDeBaja ? Textos["CentroDeBaja"].Value
             : lleno ? Textos["LimiteLleno"].Value
             : null;

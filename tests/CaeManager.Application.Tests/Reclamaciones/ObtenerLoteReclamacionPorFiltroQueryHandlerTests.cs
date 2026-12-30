@@ -1,7 +1,9 @@
+using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmpresa;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Xunit;
@@ -18,6 +20,28 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandlerTests
 {
     // Sin PorEmpresaEmpleadora el dispatcher no toca el servicio de la Empresa empleadora (lo cubre ReclamacionEmpresaEmpleadoraTests).
     private static readonly ReclamacionEmpresaEmpleadoraService SinEmpresaEmpleadora = null!;
+
+    [Fact]
+    public void El_idioma_del_lote_solo_tiene_en_cuenta_los_contactos_marcados()
+    {
+        var catalan = new DestinatarioAgendaDto(Guid.NewGuid(), "Ada", "ada@example.com", []) { Idioma = IdiomaPreferido.Catalan };
+        var espanol = new DestinatarioAgendaDto(Guid.NewGuid(), "Eva", "eva@example.com", []) { Idioma = IdiomaPreferido.Espanol };
+        var lote = new LoteReclamacionAgrupadoDto(Guid.NewGuid(), "Empresa", AmbitoAplicacion.Empresa, null, [], null, [catalan, espanol]);
+
+        lote.IdiomaDe([catalan.ContactoId]).Should().Be(IdiomaPreferido.Catalan);
+        lote.IdiomaDe([catalan.ContactoId, espanol.ContactoId]).Should().Be(IdiomaPreferido.Espanol);
+        lote.IdiomaDe([]).Should().Be(IdiomaPreferido.Espanol);
+
+        var centro = new LoteReclamacionClienteDto(Guid.NewGuid(), "Empresa", null, [], Destinatarios: [catalan, espanol]);
+        centro.IdiomaDe([catalan.ContactoId]).Should().Be(IdiomaPreferido.Catalan);
+        centro.IdiomaDe([catalan.ContactoId, espanol.ContactoId]).Should().Be(IdiomaPreferido.Espanol);
+        centro.IdiomaDe([]).Should().Be(IdiomaPreferido.Espanol);
+
+        var revisado = lote with { Destinatarios = [catalan] };
+        revisado.IdiomaDeDestinatarios().Should().Be(IdiomaPreferido.Catalan);
+        lote.IdiomaDeDestinatarios().Should().Be(IdiomaPreferido.Espanol);
+        (lote with { Destinatarios = null }).IdiomaDeDestinatarios().Should().Be(IdiomaPreferido.Espanol);
+    }
 
     [Fact]
     public async Task Ambito_Trabajador_traduce_EntidadId_a_TrabajadorId_y_delega_en_ObtenerLoteReclamacionQuery()

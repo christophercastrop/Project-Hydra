@@ -4,6 +4,7 @@ using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamaci
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmpresa;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using MediatR;
 
@@ -114,6 +115,13 @@ public record LoteReclamacionAgrupadoDto(
     /// <inheritdoc cref="LoteReclamacionClienteDto.PlazosDe"/>
     public IReadOnlyList<PlazoReclamado> PlazosDe(IReadOnlyCollection<Guid> documentoIds) =>
         DocumentoReclamableDto.PlazosDe(Documentos, documentoIds);
+
+    /// <summary>El idioma del envío depende solo de los contactos seleccionados en el lote.</summary>
+    public IdiomaPreferido IdiomaDe(IReadOnlyCollection<Guid> contactoIds) =>
+        IdiomaReclamacion.DelGrupo((Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)));
+
+    /// <summary>En el lote recortado para la revisión solo quedan los destinatarios elegidos.</summary>
+    public IdiomaPreferido IdiomaDeDestinatarios() => IdiomaReclamacion.DelGrupo(Destinatarios ?? []);
 
     /// <summary>
     /// Identifica el lote en pantalla. El titular no basta: la Empresa empleadora puede tener un lote por Delegación y otro

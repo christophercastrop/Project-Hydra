@@ -19,6 +19,7 @@ public sealed class CorreccionPerfilTrabajador : EntidadConTenant, IPropiedadesS
     public Guid ContratoAccesoId { get; private set; }
     public Guid TenantOrigenId { get; private set; }
     public Guid TrabajadorOrigenId { get; private set; }
+    public bool Retirada { get; private set; }
     public int Revision { get; private set; }
     public DateOnly VigenteDesde { get; private set; }
     public Guid PuestoId { get; private set; }
@@ -66,6 +67,23 @@ public sealed class CorreccionPerfilTrabajador : EntidadConTenant, IPropiedadesS
         var siguiente = Corregir(ContratoAccesoId, TenantOrigenId, TrabajadorOrigenId, puesto, actividadIds, riesgoIds, manana);
         siguiente.Revision = checked(Revision + 1);
         return siguiente;
+    }
+
+    /// <summary>Una revisión de retirada conserva el historial sin hacer efectiva una revisión anterior.</summary>
+    public CorreccionPerfilTrabajador Retirar(DateOnly hoy)
+    {
+        if (Retirada || hoy.AddDays(1) < VigenteDesde)
+            throw new InvalidOperationException("La corrección no admite esa retirada.");
+        return new CorreccionPerfilTrabajador
+        {
+            ContratoAccesoId = ContratoAccesoId,
+            TenantOrigenId = TenantOrigenId,
+            TrabajadorOrigenId = TrabajadorOrigenId,
+            Revision = checked(Revision + 1),
+            VigenteDesde = hoy.AddDays(1),
+            PuestoId = PuestoId,
+            Retirada = true
+        };
     }
 
     private static Guid[] Referencias(IReadOnlyCollection<Guid> ids, string parametro)

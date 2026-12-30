@@ -2371,15 +2371,44 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
-    public async Task Un_Trabajador_asignado_cuya_contratacion_no_entra_en_la_mascara_del_requisito_se_rechaza_sin_escribir()
+    public async Task La_subida_como_en_pantalla_admite_al_asignado_aunque_su_modalidad_no_entre_en_la_mascara()
     {
-        // La subida hereda la máscara de contratación de la Query (#2342): un requisito solo de Extranjero no se pide a un
-        // Trabajador por cuenta ajena, aunque esté asignado al contrato de acceso.
+        // B15b-8: hasta el piloto se pide también al Trabajador por cuenta ajena.
+        var requisito = Requisito("Formación en altura", tiposContratacion: (int)TiposContratacion.Extranjero);
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
+            .Which.TipoDocumentoId.Should().Be(_formacion.Id);
+    }
+
+    [Fact]
+    public async Task Fuera_de_la_mascara_tambien_se_exige_el_cotejo_del_original_antes_de_escribir()
+    {
         var requisito = Requisito("Formación en altura", tiposContratacion: (int)TiposContratacion.Extranjero);
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Codigo);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_No_aplica_individual_impide_la_subida_del_asignado_incluso_si_esperaba_un_alta()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos[0] = requisito with { NoAplicaSujetoIds = [_asignado.Id] };
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { EsperabaAlta = true }, CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);

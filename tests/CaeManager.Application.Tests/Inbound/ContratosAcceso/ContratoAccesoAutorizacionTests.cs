@@ -129,7 +129,7 @@ public class ContratoAccesoAutorizacionTests
             new CurrentUserServiceFalso(_usuario), TimeProvider.System);
 
     private static readonly CondicionesContratoAccesoDatos ConCupo =
-        new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
+        new(TipoContratoAcceso.Temporal, PropiaActividadContrato.No, 1, 8, 2, "Aforo del muelle");
 
     private readonly Requisitos.CatalogoBaseQueryContextFalso _catalogoAlta = new();
     private readonly RetirarConFechaCommandsTests.ActividadesFalsas _actividadesAlta = new();
@@ -1621,6 +1621,24 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task El_alta_admite_la_duda_pero_un_contrato_activo_no_puede_adoptarla()
+    {
+        var duda = ConCupo with { PropiaActividad = PropiaActividadContrato.NoLoSe };
+        var alta = new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+            duda, ContactoNombre, ContactoCorreo);
+        (await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(alta, default)).EsExitoso.Should().BeTrue();
+        var pendiente = _repositorio.Contratos.Should().ContainSingle().Which;
+        pendiente.PropiaActividad.Should().Be(PropiaActividadContrato.NoLoSe);
+        pendiente.Estado.Should().Be(EstadoContratoAcceso.PendienteDeConfirmar);
+        var activo = ContratoExistente();
+        var resultado = await FijarCondiciones(CarteraDeRenovacion()).Handle(
+            new FijarCondicionesContratoAccesoCommand(activo.Id, duda, activo.Version), default);
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+        activo.PropiaActividad.Should().NotBe(PropiaActividadContrato.NoLoSe);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
     public async Task FijarCondiciones_dentro_del_alcance_las_guarda()
     {
         var contrato = ContratoExistente();
@@ -1630,7 +1648,7 @@ public class ContratoAccesoAutorizacionTests
 
         resultado.EsExitoso.Should().BeTrue();
         contrato.Tipo.Should().Be(TipoContratoAcceso.Temporal);
-        contrato.PropiaActividad.Should().Be(PropiaActividadContrato.NoLoSe);
+        contrato.PropiaActividad.Should().Be(PropiaActividadContrato.No);
         contrato.NivelMaxSubcontrata.Should().Be(1);
         contrato.CupoTrabajadores.Should().Be(8);
         contrato.CupoSubcontratas.Should().Be(2);

@@ -70,13 +70,10 @@ public class EnvioAlertasVencimientoHostedService(
         public static readonly Intento NingunoHoy = new(0, DateTimeOffset.MaxValue);
     }
 
-    // shortcut: esta memoria es del proceso y del día _dia; al reiniciar, al cambiar de líder o con dos instancias vivas (la
-    // anterior de un despliegue, mientras termina), el Tenant que no quedó correcto se envía otra vez a todos sus destinatarios.
-    // Lo mejora guardar la entrega por destinatario y día (necesita migración).
+    // La memoria solo programa las esperas. Cada reserva se confirma antes de llamar al proveedor.
     private DateOnly _dia;
     private Intento _cicloCompleto;
     private readonly Dictionary<Guid, Intento> _porTenant = [];
-    private readonly Dictionary<Guid, HashSet<string>> _entregados = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -110,7 +107,6 @@ public class EnvioAlertasVencimientoHostedService(
             _dia = hoy;
             _cicloCompleto = new(0, HoraDeEnvio(hoy));
             _porTenant.Clear();
-            _entregados.Clear();
         }
 
         var completo = _cicloCompleto.NoAntesDe <= ahora;
@@ -221,9 +217,15 @@ public class EnvioAlertasVencimientoHostedService(
 
         var estado = await ambito.ServiceProvider.GetRequiredService<IEstadoAutomatizacionRepository>()
             .ObtenerPorTrabajoAsync(CatalogoAutomatizaciones.AlertasVencimientoDiarias, stoppingToken);
+        var ahora = reloj.GetUtcNow();
+        var hoy = DiaDeNegocio.De(ahora);
+        var horaDeEnvio = HoraDeEnvio(hoy);
+        // Antes de la hora programada, un reinicio respeta lo ya hecho desde la medianoche de Madrid.
+        // Al abrir el ciclo de hoy, un cierre tardío del ciclo anterior no debe saltarse el nuevo resumen.
+        var inicio = ahora < horaDeEnvio ? DiaDeNegocio.InicioEnUtc(hoy) : horaDeEnvio.UtcDateTime;
         if (estado?.UltimoResultadoExitoso == true
             && estado.UltimaEjecucionUtc is { } ultimaEjecucion
-            && DiaDeNegocio.De(new DateTimeOffset(DateTime.SpecifyKind(ultimaEjecucion, DateTimeKind.Utc))) == DiaDeNegocio.Hoy(reloj))
+            && ultimaEjecucion >= inicio && ultimaEjecucion <= ahora.UtcDateTime)
             return false;
 
         (string? MensajeError, int AlertasEvaluadas) resultado;
@@ -272,43 +274,60 @@ public class EnvioAlertasVencimientoHostedService(
         var emailService = ambito.ServiceProvider.GetRequiredService<IEmailService>();
         var (asunto, cuerpo) = ConstruirCorreo(alertas, opciones.Value.UrlBase);
 
-        var mensajeError = await EnviarResumenAsync(emailService, directorio, asunto, cuerpo, tenantId, stoppingToken);
+        var mensajeError = await EnviarResumenAsync(emailService, directorio, asunto, cuerpo, tenantId, stoppingToken, new RegistroResumen(dbContext));
         return (mensajeError, alertas.Count);
     }
 
     internal Task<string?> EnviarResumenAsync(
         IEmailService emailService, DirectorioUsuariosTenant directorio,
-        string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken) =>
+        string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken, IRegistroResumen registro) =>
         EnviarCorreosAsync(emailService, directorio.ObtenerCorreosParaResumenVencimientosAsync(stoppingToken),
-            asunto, cuerpo, tenantId, stoppingToken);
+            asunto, cuerpo, tenantId, stoppingToken, registro);
 
     /// <returns>El detalle seguro para Automatizaciones si falló algún envío o no hubo destinatarios.</returns>
     internal async Task<string?> EnviarCorreosAsync(
         IEmailService emailService, IAsyncEnumerable<string> destinatarios,
-        string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken)
+        string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken, IRegistroResumen registro)
     {
         var correlacion = Guid.NewGuid();
         var fallos = 0;
         var huboDestinatarios = false;
-        if (!_entregados.TryGetValue(tenantId, out var entregados))
-            _entregados[tenantId] = entregados = new(StringComparer.OrdinalIgnoreCase);
+        var dia = _dia == default ? DiaDeNegocio.Hoy(reloj) : _dia;
         await foreach (var correo in destinatarios.WithCancellation(stoppingToken))
         {
             huboDestinatarios = true;
-            if (entregados.Contains(correo)) continue;
+            if (DiaDeNegocio.Hoy(reloj) != dia)
+                return DetalleFalloResumenVencimientos.DeCiclo(correlacion);
+            var huella = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes($"{tenantId:N}:{correo.Trim().ToUpperInvariant()}")));
+            var reserva = await registro.ReservarAsync(tenantId, dia, huella, stoppingToken);
+            if (reserva == EstadoReserva.Confirmada) continue;
+            if (reserva == EstadoReserva.Incierta)
+            {
+                fallos++;
+                continue;
+            }
+            // La reserva puede haber esperado hasta el día siguiente. Todavía no ha salido el correo.
+            if (DiaDeNegocio.Hoy(reloj) != dia)
+            {
+                await registro.FinalizarAsync(tenantId, dia, huella, false, stoppingToken);
+                return DetalleFalloResumenVencimientos.DeCiclo(correlacion);
+            }
             var resultado = await emailService.EnviarAsync(
                 correo, asunto, cuerpo, TipoAvisoCorreo.Informativo,
                 cancellationToken: stoppingToken);
             if (resultado.EsFallido)
             {
                 fallos++;
+                if (FalloCorreoSinEnvio.Acreditado(resultado.Error.Codigo))
+                    await registro.FinalizarAsync(tenantId, dia, huella, false, stoppingToken);
                 // El código de IEmailService clasifica el fallo. El mensaje puede contener datos personales.
                 logger.LogWarning(
                     "Falló un envío del resumen de alertas de vencimiento (tenant {TenantId}, código {Codigo}, correlación {Correlacion:N}).",
                     tenantId, resultado.Error.Codigo, correlacion);
             }
             else
-                entregados.Add(correo);
+                await registro.FinalizarAsync(tenantId, dia, huella, true, stoppingToken);
         }
 
         if (!huboDestinatarios)

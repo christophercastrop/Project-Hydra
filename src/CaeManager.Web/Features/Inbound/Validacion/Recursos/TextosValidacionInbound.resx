@@ -1027,4 +1027,13 @@
   <data name="ConfirmarIdentidad" xml:space="preserve">
     <value>Validar pese a la diferencia de identidad</value>
   </data>
+  <data name="RevisionOriginal" xml:space="preserve">
+    <value>Revisión inicial del documento emitido el {0}</value>
+  </data>
+  <data name="RevisionSinFallos" xml:space="preserve">
+    <value>Sin incumplimientos marcados</value>
+  </data>
+  <data name="IdentidadConfirmada" xml:space="preserve">
+    <value>Se confirmó la diferencia de identidad.</value>
+  </data>
 </root>

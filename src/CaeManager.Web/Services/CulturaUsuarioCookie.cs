@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using System.Globalization;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Builder;

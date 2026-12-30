@@ -94,6 +94,7 @@ public partial class AltaContratoAccesoDrawer
     private string? _errorOpciones;
     private bool _cargandoRequisitos;
     private bool _guardando;
+    private Func<Task>? _repetirAlta;
     private Guid _operacionAltaId;
     private bool _confirmacionIncierta;
     private bool _eraVisible;
@@ -105,6 +106,9 @@ public partial class AltaContratoAccesoDrawer
         Guid.TryParse(_empresaId, out var id) ? _empresas.FirstOrDefault(e => e.Id == id) : null;
 
     private string? AvisoIncertidumbre => _confirmacionIncierta ? Textos["AltaConfirmacionIncierta"].Value : null;
+    private string? MensajeFormulario => AvisoIncertidumbre is { } aviso
+        ? _mensajeError is null ? aviso : $"{aviso} {_mensajeError}"
+        : _errorOpciones ?? _mensajeError;
     private bool SuperaMaximo => _elegidos.Count > CrearContratosAccesoCommand.MaximoCentros;
     private string AvisoMaximo => Textos["AltaMaximoCentros", CrearContratosAccesoCommand.MaximoCentros].Value;
     private int ErroresDeLimites => CamposDeLimites.Count(_errores.ContainsKey);
@@ -247,6 +251,7 @@ public partial class AltaContratoAccesoDrawer
         _elegidos.Clear();
         _propios.Clear();
         _requisitos.Clear();
+        _repetirAlta = null;
         _operacionAltaId = IdentificadorEntidad.Nuevo();
         _confirmacionIncierta = _comoGeneral = _limitesAbiertos = _altaEmpresaAbierta = false;
         _mensajeError = null;
@@ -615,7 +620,7 @@ public partial class AltaContratoAccesoDrawer
         }
         catch (ConfirmacionDeComandoInciertaException)
         {
-            // La recarga puede adelantarse al COMMIT. El formulario queda bloqueado hasta una apertura nueva.
+            // La recarga puede adelantarse al COMMIT. Solo se puede repetir la orden original.
             _confirmacionIncierta = true;
             await OnConfirmacionIncierta.InvokeAsync();
         }
@@ -638,8 +643,34 @@ public partial class AltaContratoAccesoDrawer
     private RequisitosDelAlta RequisitosDe(Guid centroId) =>
         _requisitos.TryGetValue(centroId, out var requisitos) ? requisitos.AComando() : new RequisitosDelAlta();
 
+    private async Task ReintentarAltaAsync()
+    {
+        if (!_confirmacionIncierta || _guardando || _repetirAlta is null)
+            return;
+
+        _guardando = true;
+        _mensajeError = null;
+        try
+        {
+            await _repetirAlta();
+        }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            await OnConfirmacionIncierta.InvokeAsync();
+        }
+        catch (Exception)
+        {
+            _mensajeError = Textos["ErrorGuardar"];
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
     private async Task GuardarUnoAsync(CrearContratoAccesoCommand alta)
     {
+        _repetirAlta = () => GuardarUnoAsync(alta);
         var resultado = await Mediator.Send(alta);
         if (resultado.EsExitoso)
             await OnCreado.InvokeAsync(resultado.Valor);
@@ -649,6 +680,7 @@ public partial class AltaContratoAccesoDrawer
 
     private async Task GuardarVariosAsync(CrearContratosAccesoCommand alta)
     {
+        _repetirAlta = () => GuardarVariosAsync(alta);
         var resultado = await Mediator.Send(alta);
         if (resultado.EsExitoso)
             await OnCreados.InvokeAsync(resultado.Valor);

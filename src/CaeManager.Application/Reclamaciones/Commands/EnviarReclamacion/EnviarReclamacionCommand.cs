@@ -80,6 +80,7 @@ public record EnviarReclamacionCommand(
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
     /// <summary>Direcciones de la agenda mostradas al confirmar. Los correos manuales viajan aparte.</summary>
     public IReadOnlyList<string>? CorreosConfirmados { get; init; }
+    public IdiomaPreferido? IdiomaConfirmado { get; init; }
     public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
 }
 
@@ -105,7 +106,7 @@ public class EnviarReclamacionCommandHandler(
         var p = preparada.Valor;
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Cliente),
-            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
+            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos, p.Idioma);
 
         if (envio is EntregaParcialReclamacion parcial)
             return parcial;
@@ -284,56 +285,65 @@ public class EnviarReclamacionCommandHandler(
         if (extra.EsFallido)
             return Result.Fallo<ReclamacionPreparada>(extra.Error);
 
-        var asunto = ConstruirAsunto(cliente.RazonSocial);
+        var idioma = IdiomaReclamacion.DelGrupo(resueltos);
+        if (request.IdiomaConfirmado is { } confirmado && confirmado != idioma)
+            return Result.Fallo<ReclamacionPreparada>(ReclamacionPreparada.ErrorIdiomaDesactualizado());
+        var asunto = ConstruirAsunto(cliente.RazonSocial, idioma);
         var cuerpoHtml = ConstruirCuerpoHtml(
-            cliente.RazonSocial, filas.Select(f => (f.TrabajadorNombre, f.TipoDocumentoNombre, f.FechaVencimiento!.Value)), pendientes.Valor);
+            cliente.RazonSocial, filas.Select(f => (f.TrabajadorNombre, f.TipoDocumentoNombre, f.FechaVencimiento!.Value)), pendientes.Valor, idioma);
 
         return new ReclamacionPreparada(
             request.ClienteId, cliente.RazonSocial, documentoIds, destinatarios,
             [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor)
         {
+            ContactosDeAgenda = [.. resueltos],
+            Idioma = idioma,
             Plazos = [.. filas.Select(f => new PlazoReclamado(f.DocumentoId, f.FechaVencimiento!.Value, f.CentroId))]
         }.ValidarPlazos(request.PlazosConfirmados);
     }
 
     /// <summary>Asunto del correo. Público para que la vista previa de la pestaña Reclamaciones muestre exactamente el que se enviará, sin copiarlo.</summary>
-    public static string ConstruirAsunto(string razonSocialCliente) =>
-        $"{Marca.Nombre} — documentación pendiente de {razonSocialCliente}";
+    public static string ConstruirAsunto(string razonSocialCliente, IdiomaPreferido idioma = IdiomaPreferido.Espanol) =>
+        $"{Marca.Nombre} — {IdiomaReclamacion.Texto(idioma, "Asunto")} {razonSocialCliente}";
 
     /// <summary>Cuerpo HTML del correo (todo dato interpolado va codificado). Público por la misma razón que <see cref="ConstruirAsunto"/>.</summary>
     public static string ConstruirCuerpoHtml(
         string razonSocialCliente,
         IEnumerable<(string TrabajadorNombre, string TipoDocumentoNombre, DateOnly FechaVencimiento)> documentos,
-        IReadOnlyList<DocumentoPendienteDto>? pendientes = null)
+        IReadOnlyList<DocumentoPendienteDto>? pendientes = null,
+        IdiomaPreferido idioma = IdiomaPreferido.Espanol)
     {
+        string Texto(string clave) => IdiomaReclamacion.Texto(idioma, clave);
         var builder = new StringBuilder();
-        builder.Append("<p>Estimado/a ").Append(System.Net.WebUtility.HtmlEncode(razonSocialCliente)).Append(",</p>");
+        builder.Append("<p>").Append(Texto("Saludo")).Append(" ").Append(System.Net.WebUtility.HtmlEncode(razonSocialCliente)).Append(",</p>");
 
         var lista = documentos.ToList();
         // Con pendientes y sin nada que venza, la sección de vencimientos sobra; sin pendientes sale como siempre (aunque esté vacía).
         if (lista.Count > 0 || pendientes is not { Count: > 0 })
         {
-            builder.Append("<p>Los siguientes documentos de coordinación de actividades empresariales están por vencer o ya han vencido. Por favor, gestiona su renovación lo antes posible:</p>");
-            builder.Append("<table style=\"border-collapse:collapse;width:100%\"><thead><tr>")
-                .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">Trabajador</th>")
-                .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">Documento</th>")
-                .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">Vencimiento</th>")
+            builder.Append("<p>").Append(Texto("Vencen")).Append("</p>");
+            builder.Append("<table style=\"border-collapse:collapse;width:100%\"><caption>").Append(IdiomaReclamacion.Cantidad(idioma, lista.Count)).Append("</caption><thead><tr>")
+                .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">").Append(Texto("Trabajador")).Append("</th>")
+                .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">").Append(Texto("Documento")).Append("</th>")
+                .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">").Append(Texto("Vencimiento")).Append("</th>")
                 .Append("</tr></thead><tbody>");
 
-            foreach (var (trabajadorNombre, tipoDocumentoNombre, fechaVencimiento) in lista.OrderBy(d => d.FechaVencimiento))
+            foreach (var (trabajadorNombre, tipoDocumentoNombre, fechaVencimiento) in lista.OrderBy(d => d.FechaVencimiento)
+                     .ThenBy(d => d.TrabajadorNombre, StringComparer.Ordinal)
+                     .ThenBy(d => d.TipoDocumentoNombre, StringComparer.Ordinal))
             {
                 builder.Append("<tr>")
                     .Append("<td style=\"padding:4px\">").Append(System.Net.WebUtility.HtmlEncode(trabajadorNombre)).Append("</td>")
                     .Append("<td style=\"padding:4px\">").Append(System.Net.WebUtility.HtmlEncode(tipoDocumentoNombre)).Append("</td>")
-                    .Append("<td style=\"padding:4px\">").Append(fechaVencimiento.ToString("dd/MM/yyyy")).Append("</td>")
+                    .Append("<td style=\"padding:4px\">").Append(fechaVencimiento.ToString("dd/MM/yyyy", IdiomaReclamacion.Cultura(idioma))).Append("</td>")
                     .Append("</tr>");
             }
 
             builder.Append("</tbody></table>");
         }
 
-        CorreoReclamacionPendientes.Anexar(builder, pendientes ?? [], conTrabajador: true);
-        builder.Append("<p>Gracias por tu colaboración.</p>");
+        CorreoReclamacionPendientes.Anexar(builder, pendientes ?? [], conTrabajador: true, idioma);
+        builder.Append("<p>").Append(Texto("Gracias")).Append("</p>");
         return builder.ToString();
     }
 }

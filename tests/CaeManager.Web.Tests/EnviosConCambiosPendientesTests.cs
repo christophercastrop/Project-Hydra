@@ -587,11 +587,11 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
             {
                 var hilo = await siembra.Conversaciones.SingleAsync(c => c.Id == _conversacionId);
                 hilo.AsociarConexion(buzon.Id, "hilo-1");
-                hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", ahora.AddMinutes(-1), "msg-1");
+                var entrante = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", ahora.AddMinutes(-1), "msg-1");
                 _hiloId = hilo.Id;
                 if (via == CorreoDeVega)
                 {
-                    var deVega = RespuestaSugerida.DeVega(hilo.Id, Guid.NewGuid(), Texto, Guid.NewGuid(), ahora);
+                    var deVega = RespuestaSugerida.DeVega(hilo.Id, entrante.Id, Texto, Guid.NewGuid(), ahora);
                     deVega.Insertar().EsExitoso.Should().BeTrue();
                     deVega.Confirmar(Guid.NewGuid(), ahora).EsExitoso.Should().BeTrue();
                     _respuestaDeVegaId = deVega.Id;

@@ -191,9 +191,9 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES")]
-    [InlineData("ca-ES")]
-    public async Task El_estado_lleva_los_rotulos_de_Aptos_hoy_de_la_ficha_del_Centro(string idioma)
+    [InlineData("es-ES", "Consultar en la ficha")]
+    [InlineData("ca-ES", "Consulteu la fitxa")]
+    public async Task El_estado_lleva_los_rotulos_de_Aptos_hoy_o_remite_a_la_ficha_del_Centro(string idioma, string consultar)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -201,8 +201,8 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
             Services.AddLocalization();
             var ficha = Services.GetRequiredService<IStringLocalizer<TextosCentroInbound>>();
-            TrabajadorConAccesoDto Dto(EstadoAptitudInbound estado) => new(Trabajador, Centro, "Pilar Sanjuán", null, "Planta Norte", estado);
-            _mediador.ConAcceso = new([Dto(EstadoAptitudInbound.Apto), Dto(EstadoAptitudInbound.EnTolerancia), Dto(EstadoAptitudInbound.NoApto)], true)
+            TrabajadorConAccesoDto Dto(EstadoAptitudInbound? estado) => new(Trabajador, Centro, "Pilar Sanjuán", null, "Planta Norte", estado);
+            _mediador.ConAcceso = new([Dto(EstadoAptitudInbound.Apto), Dto(EstadoAptitudInbound.EnTolerancia), Dto(EstadoAptitudInbound.NoApto), Dto(null)], true)
             {
                 Incompleta = true,
                 SoloPorNombre = true
@@ -212,7 +212,7 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
                 _mediador, Services.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>(), ficha).BuscarAsync("pilar", default);
 
             encontrados.Trabajadores.Select(t => t.Estado).Should()
-                .Equal(ficha["Apto"].Value, ficha["VencidoEnTolerancia"].Value, ficha["NoApto"].Value).And.OnlyHaveUniqueItems();
+                .Equal(ficha["Apto"].Value, ficha["VencidoEnTolerancia"].Value, ficha["NoApto"].Value, consultar).And.OnlyHaveUniqueItems();
             (encontrados.HayMas, encontrados.Incompleta, encontrados.SoloPorNombre).Should().Be((true, true, true));
         }
         finally { CultureInfo.CurrentUICulture = anterior; }

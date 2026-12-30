@@ -26,8 +26,30 @@ public class ConfiguracionInboundTenantTests
         Enum.GetValues<CadenaInbound>().Select(c => (int)c).Should().Equal(Enumerable.Range(1, 10));
         CambioConfiguracionInbound.CodigosDeAjuste.Should().Equal(
             "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif", "AltaSubcontratacion",
-            "PlazoRegistrosAccesoDias");
+            "PlazoRegistrosAccesoDias", "RevalidacionIdentidad");
         Enum.GetNames<ModoCadena>().Should().Equal("Apagada", "SoloProponer", "Activa");
+    }
+
+    [Fact]
+    public void El_cambio_real_invalida_el_carne_y_solo_revalida_para_el_Cliente_empresarial_que_lo_activo()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var uno = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        configuracion.EfectosCambioIdentidad(uno, "12345678Z", "X1234567L").Should().Be((true, false));
+        configuracion.CambiarRevalidacionIdentidad(uno, true, Usuario, Ahora).Should().BeTrue();
+        configuracion.CambiarRevalidacionIdentidad(uno, true, Usuario, Ahora).Should().BeFalse();
+        configuracion.NumeroVersion.Should().Be(1);
+        var cambio = configuracion.Historial.Single();
+        cambio.ClienteEmpresarialDelAjusteId.Should().Be(uno);
+        (cambio.ValorAnterior, cambio.ValorNuevo).Should().Be(("Apagada", "Activa"));
+        configuracion.EfectosCambioIdentidad(uno, "12345678Z", "X1234567L").Should().Be((true, true));
+        configuracion.EfectosCambioIdentidad(otro, "12345678Z", "X1234567L").Should().Be((true, false));
+        configuracion.EfectosCambioIdentidad(uno, "12.345.678-z", "12345678Z").Should().Be((false, false));
+        configuracion.EfectosCambioIdentidad(uno, "0000000t", "00000000T").Should().Be((false, false));
+        configuracion.CambiarRevalidacionIdentidad(uno, false, Usuario, Ahora).Should().BeTrue();
+        configuracion.NumeroVersion.Should().Be(2);
+        configuracion.RevalidaAlCambiarIdentidad(uno).Should().BeFalse();
     }
 
     [Fact]

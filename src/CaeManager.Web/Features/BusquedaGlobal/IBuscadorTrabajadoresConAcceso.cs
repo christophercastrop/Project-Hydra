@@ -23,6 +23,6 @@ public sealed record TrabajadoresConAccesoEncontrados(IReadOnlyList<TrabajadorCo
 }
 
 /// <summary>Una fila por Trabajador y Centro. No lleva documento de identidad, requisito, causa ni fecha.</summary>
-/// <param name="Estado">Si es apto para el acceso, con el mismo rótulo que enseña la ficha del Centro.</param>
+/// <param name="Estado">Rótulo de aptitud o indicación de consultar la ficha del Centro.</param>
 public sealed record TrabajadorConAccesoEncontrado(
     Guid TrabajadorId, Guid CentroId, string Nombre, string EmpresaContratista, string Centro, string Estado);

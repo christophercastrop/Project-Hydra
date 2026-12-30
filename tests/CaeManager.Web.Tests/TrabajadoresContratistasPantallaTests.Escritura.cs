@@ -147,6 +147,23 @@ public partial class TrabajadoresContratistasPantallaTests
     }
 
     [Fact]
+    public async Task Tras_el_rechazo_y_la_retirada_solo_se_bloquea_el_contrato_retirado()
+    {
+        var ana = Corregible(Trabajador("Ana", "Abad", "12345678Z",
+            (Norte, EstadoAsignacionTrabajadorContrato.Confirmada), (Sur, EstadoAsignacionTrabajadorContrato.Rechazada)), Norte);
+        _mediador.Trabajadores = [ana with
+        {
+            Asignaciones = ana.Asignaciones.Select(a => a with { Retirada = a.ContratoAccesoId == Sur.Id }).ToList(),
+        }];
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+
+        Casilla(cut, Norte).HasAttribute("checked").Should().BeTrue();
+        Casilla(cut, Sur).HasAttribute("disabled").Should().BeTrue();
+        cut.Find($"label[data-contrato='{Sur.Id}']").TextContent.Should().Contain("Solo la Empresa contratista");
+    }
+
+    [Fact]
     public async Task Lo_que_rechazo_el_Cliente_se_puede_volver_a_asignar()
     {
         _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "12345678Z",

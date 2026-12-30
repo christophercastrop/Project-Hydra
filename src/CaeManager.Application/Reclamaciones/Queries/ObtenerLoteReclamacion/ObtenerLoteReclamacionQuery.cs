@@ -102,6 +102,10 @@ public record LoteReclamacionClienteDto(
     /// <summary>Los plazos que enseñan los documentos marcados, para confirmarlos en el envío.</summary>
     public IReadOnlyList<PlazoReclamado> PlazosDe(IReadOnlyCollection<Guid> documentoIds) =>
         DocumentoReclamableDto.PlazosDe(Documentos, documentoIds);
+
+    /// <summary>Solo los contactos marcados en el Centro de Trabajo determinan el idioma del envío.</summary>
+    public IdiomaPreferido IdiomaDe(IReadOnlyCollection<Guid> contactoIds) =>
+        IdiomaReclamacion.DelGrupo((Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)));
 }
 
 /// <param name="TrabajadorId">

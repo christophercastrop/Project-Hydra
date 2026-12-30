@@ -80,7 +80,8 @@ public interface IRegistroEnvioReclamacionService
         CancellationToken cancellationToken,
         IReadOnlyList<DocumentoQueFaltaPedido>? documentosQueFaltan = null,
         IReadOnlyList<string>? enCopia = null,
-        IReadOnlyList<PlazoReclamado>? plazos = null);
+        IReadOnlyList<PlazoReclamado>? plazos = null,
+        IdiomaPreferido idioma = IdiomaPreferido.Espanol);
 }
 
 public class RegistroEnvioReclamacionService(
@@ -139,7 +140,8 @@ public class RegistroEnvioReclamacionService(
         CancellationToken cancellationToken,
         IReadOnlyList<DocumentoQueFaltaPedido>? documentosQueFaltan = null,
         IReadOnlyList<string>? enCopia = null,
-        IReadOnlyList<PlazoReclamado>? plazos = null)
+        IReadOnlyList<PlazoReclamado>? plazos = null,
+        IdiomaPreferido idioma = IdiomaPreferido.Espanol)
     {
         enCopia ??= [];
         documentosQueFaltan ??= [];
@@ -180,6 +182,7 @@ public class RegistroEnvioReclamacionService(
         if (envioPrevio is null)
         {
             envioPrevio = EnvioReclamacion.Iniciar(usuarioId.Value, huella, DateTime.UtcNow);
+            envioPrevio.FijarContenidoInicial(new ContenidoReclamacion(asunto, cuerpoHtml, idioma));
             envios.Agregar(envioPrevio);
             try
             {
@@ -195,6 +198,9 @@ public class RegistroEnvioReclamacionService(
         }
 
         var envio = envioPrevio;
+        // La huella identifica el intento aunque la agenda cambie de idioma.
+        if (envio.ContenidoInicial is { } inicial)
+            (asunto, cuerpoHtml, idioma) = (inicial.Asunto, inicial.CuerpoHtml, inicial.Idioma);
 
         // Desde aquí puede salir un correo. Ni el envío ni su registro se cortan porque la pantalla se retire: un
         // correo entregado y sin registrar es justo el hueco que esto cierra, y el reintento no puede depender de
@@ -340,7 +346,7 @@ public class RegistroEnvioReclamacionService(
                 try
                 {
                     resultadoCorreo = await emailService.EnviarAsync(
-                        destinatario, asunto, esCopia ? CuerpoDeCopia(cuerpoHtml, enviados) : cuerpoHtml,
+                        destinatario, asunto, esCopia ? CuerpoDeCopia(cuerpoHtml, enviados, idioma) : cuerpoHtml,
                         TipoAvisoCorreo.Requerimiento, responderA, sinCorte);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -618,7 +624,8 @@ public class RegistroEnvioReclamacionService(
     /// El cuerpo que recibe una dirección en copia por SMTP: el mismo correo, con una nota arriba que dice que es una copia y a quién se
     /// envió. Sin ella, quien está en copia leería una petición de documentos dirigida a otra persona sin saber por qué le llega.
     /// </summary>
-    internal static string CuerpoDeCopia(string cuerpoHtml, IEnumerable<string> destinatarios) =>
-        "<p><em>Copia informativa de una reclamación enviada a " +
+    internal static string CuerpoDeCopia(string cuerpoHtml, IEnumerable<string> destinatarios,
+        IdiomaPreferido idioma = IdiomaPreferido.Espanol) =>
+        "<p><em>" + IdiomaReclamacion.Texto(idioma, "Copia") + " " +
         System.Net.WebUtility.HtmlEncode(string.Join(", ", destinatarios)) + ".</em></p>" + cuerpoHtml;
 }

@@ -57,11 +57,13 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{zona} button").Single(b => b.TextContent.Trim() == texto).ClickAsync(new MouseEventArgs());
 
     [Fact]
-    public async Task Asignaciones_muestra_fechas_contador_filtros_y_DNI_parcial_solo_de_confirmadas()
+    public async Task Asignaciones_muestra_fechas_contador_filtros_y_documento_para_cotejar_sin_exponer_rechazos()
     {
-        var pendiente = Asignacion("Ana");
-        var confirmada = Asignacion("Sara", EstadoAsignacionTrabajadorContrato.Confirmada);
-        var rechazada = Asignacion("Eva", EstadoAsignacionTrabajadorContrato.Rechazada);
+        var pendiente = Asignacion("Ana") with { EmpresaEmpleadora = "Talleres", ReferenciaEmpleadora = "12a38194" };
+        var confirmada = Asignacion("Sara", EstadoAsignacionTrabajadorContrato.Confirmada)
+            with
+        { EmpresaEmpleadora = "Talleres", ReferenciaEmpleadora = "b6508202" };
+        var rechazada = Asignacion("Eva", EstadoAsignacionTrabajadorContrato.Rechazada) with { Dni = "00000001R" };
         var cut = await TrabajadoresAsync(new() { Asignaciones = [rechazada, confirmada, pendiente] });
 
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("1 Por decidir");
@@ -70,11 +72,11 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Panel} tbody input").Should().ContainSingle();
         cut.FindAll(CabeceraAsignaciones).Should().ContainSingle();
         cut.Find(FilaAsignacion(pendiente)).TextContent.Should().Contain("Ana Sanz").And.Contain("Pendiente de confirmar")
-            .And.Contain("Asignada el 09/12/2026").And.Contain("Se muestra al confirmar").And.NotContain("678Z");
-        cut.Find(FilaAsignacion(confirmada)).TextContent.Should().Contain("DNI ****678Z").And.Contain("Confirmada el 10/12/2026");
+            .And.Contain("Asignada el 09/12/2026").And.Contain("Talleres (12a38194)").And.Contain("12345678Z");
+        cut.Find(FilaAsignacion(confirmada)).TextContent.Should().Contain("12345678Z").And.Contain("Talleres (b6508202)").And.Contain("Confirmada el 10/12/2026");
         cut.Find(FilaAsignacion(rechazada)).TextContent.Should().Contain("Rechazada el 10/12/2026").And.NotContain("678Z");
         cut.FindAll($"{FilaAsignacion(rechazada)} button").Should().BeEmpty();
-        cut.Markup.Should().NotContain("12345678Z");
+        cut.Markup.Should().NotContain("00000001R");
 
         await CambiarSeleccionAsync(cut, $"{FilaAsignacion(pendiente)} input");
         await PulsarAsignacionAsync(cut, "Quitar selección");
@@ -377,7 +379,7 @@ public partial class ContratosAccesoPantallasTests
 
         mediador.Enviadas.OfType<DecidirAsignacionTrabajadorCommand>().Should().ContainSingle();
         cut.Find(Panel).TextContent.Should().Contain("ya estaba confirmada").And.NotContain("Has confirmado");
-        cut.Find(FilaAsignacion(ana)).TextContent.Should().Contain("DNI ****678Z");
+        cut.Find(FilaAsignacion(ana)).TextContent.Should().Contain("12345678Z");
     }
 
     [Fact]
@@ -501,7 +503,7 @@ public partial class ContratosAccesoPantallasTests
         var cut = await TrabajadoresAsync(mediador);
         await PulsarAsignacionAsync(cut, "Confirmar asignación");
         mediador.Enviadas.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().HaveCount(2);
-        cut.Find(Panel).TextContent.Should().Contain("No hemos podido comprobar").And.Contain("DNI ****678Z")
+        cut.Find(Panel).TextContent.Should().Contain("No hemos podido comprobar").And.Contain("12345678Z")
             .And.NotContain("detalle interno").And.NotContain("No se ha cambiado nada");
     }
 

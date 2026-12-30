@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using System.Security.Claims;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Seguridad;

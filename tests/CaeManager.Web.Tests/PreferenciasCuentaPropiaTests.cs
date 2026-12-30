@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;

@@ -69,6 +69,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
         IReadOnlyList<Guid> ContactoIds,
         IReadOnlyList<string> NombresContactos,
         IReadOnlyList<string> Correos,
+        CaeManager.Domain.Common.IdiomaPreferido Idioma,
         string ClaveLote,
         IReadOnlyList<PlazoReclamado> Plazos,
         DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null);
@@ -476,7 +477,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
 
         _envioPendiente = new EnvioPendiente(
             lote.TitularId, lote.TitularNombre, lote.Ambito, documentoIds, contactoIds, nombres,
-            [.. (lote.Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)).Select(d => d.Email)], lote.Clave,
+            [.. (lote.Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)).Select(d => d.Email)], lote.IdiomaDe(contactoIds), lote.Clave,
             lote.PlazosDe(documentoIds), lote.EmpresaEmpleadora);
     }
 
@@ -507,14 +508,14 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
             var resultado = envio.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds)
-                { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
+                { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos, IdiomaConfirmado = envio.Idioma })
                 : envio.Ambito == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
                         envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds)
-                    { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
+                    { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos, IdiomaConfirmado = envio.Idioma })
                     : await Mediator.Send(new EnviarReclamacionCommand(
                         envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds)
-                    { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos });
+                    { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos, IdiomaConfirmado = envio.Idioma });
             if (resultado is EntregaParcialReclamacion parcial)
             {
                 _envioPendiente = null;
@@ -534,7 +535,8 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
             }
 
             if (resultado.EsFallido && resultado.Error.Codigo is RegistroEnvioReclamacionService.CodigoRegistroFallido
-                or RegistroEnvioReclamacionService.CodigoEnvioParcial or "Reclamacion.ContactosDesactualizados")
+                or RegistroEnvioReclamacionService.CodigoEnvioParcial or "Reclamacion.ContactosDesactualizados"
+                or "Reclamacion.IdiomaDesactualizado" or "Reclamacion.PlazosDesactualizados")
             {
                 // Si falla el registro, el servicio distingue si es seguro reanudar el mismo envío.
                 _envioPendiente = null;

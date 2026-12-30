@@ -54,6 +54,7 @@ area Domain.Subcontratas             = Outbound    provisional  # § 3: flujo de
 area Domain.Visitas                  = Outbound    provisional  # § 3: idem
 area Domain.Gestiones                = Outbound    provisional  # § 3: idem
 area Domain.Reclamaciones            = Outbound    provisional  # § 3: idem
+area Domain.Alertas                  = Outbound    provisional  # § 3: reserva del resumen de vencimientos, como Application.Alertas e Infrastructure.Alertas
 area Domain.Incidencias              = Outbound    provisional  # § 3: idem
 area Domain.Blindaje42               = Outbound    provisional  # § 3: idem
 area Domain.Reportes                 = Outbound    provisional  # § 3: idem

@@ -29,7 +29,11 @@ public class LectorAsignacionesContratoTceEnBase(CaeManagerDbContext dbContext) 
         var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);
         return filas
             .Select(f => new AsignacionContratoTceLeida(
-                f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos, f.Dni, f.Estado, f.CentroId, f.AsignadaEnUtc, f.DecididaEnUtc))
+                f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos, f.Dni, f.Estado, f.CentroId, f.AsignadaEnUtc, f.DecididaEnUtc)
+            {
+                EmpresaEmpleadora = f.EmpresaEmpleadora,
+                ReferenciaEmpleadora = f.ReferenciaEmpleadora,
+            })
             .ToList();
     }
 
@@ -53,6 +57,8 @@ public class LectorAsignacionesContratoTceEnBase(CaeManagerDbContext dbContext) 
         public string Nombre { get; init; } = string.Empty;
         public string Apellidos { get; init; } = string.Empty;
         public string? Dni { get; init; }
+        public string? EmpresaEmpleadora { get; init; }
+        public string? ReferenciaEmpleadora { get; init; }
         public string Estado { get; init; } = string.Empty;
         public Guid CentroId { get; init; }
         public DateTime AsignadaEnUtc { get; init; }

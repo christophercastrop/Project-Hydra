@@ -97,6 +97,10 @@
                                                aria-label="@Textos["AsigSeleccionar", Nombre(fila)]" @onchange="e => Seleccionar(fila.AsignacionId, e)" />
                                     }
                                     @Nombre(fila)
+                                    @if (Empleadora(fila) is { Length: > 0 } empresa)
+                                    {
+                                        <div class="inbound-secundario" data-empleadora>@empresa</div>
+                                    }
                                 </td>
                                 <td>@Documento(fila)</td>
                                 <td>
@@ -183,7 +187,7 @@
                 <ul>
                     @foreach (var propuesta in _propuesta)
                     {
-                        <li>@Nombre(propuesta) · @Textos["AsigFecha", Fecha(propuesta.AsignadaEnUtc)]</li>
+                        <li>@Nombre(propuesta) · @Empleadora(propuesta) · @Documento(propuesta) · @Textos["AsigFecha", Fecha(propuesta.AsignadaEnUtc)]</li>
                     }
                 </ul>
                 <p>@Textos["AsigDespues"]</p>

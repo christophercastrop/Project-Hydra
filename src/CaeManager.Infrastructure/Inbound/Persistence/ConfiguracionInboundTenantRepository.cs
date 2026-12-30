@@ -15,5 +15,9 @@ public class ConfiguracionInboundTenantRepository(CaeManagerDbContext dbContext)
     public Task<ConfiguracionInboundTenant?> ObtenerAsync(CancellationToken cancellationToken = default) =>
         dbContext.ObtenerActualAsync(dbContext.ConfiguracionesInboundTenant, cancellationToken);
 
+    public Task<bool> CorrespondeAlContratoAsync(Guid propietario, Guid contratoId, Guid clienteEmpresarialId, CancellationToken ct) =>
+        dbContext.ContratosAcceso.AsNoTracking().AnyAsync(c => c.Id == contratoId && c.TenantId == propietario
+            && c.ClienteEmpresarialId == clienteEmpresarialId, ct);
+
     public void Agregar(ConfiguracionInboundTenant configuracion) => dbContext.ConfiguracionesInboundTenant.Add(configuracion);
 }

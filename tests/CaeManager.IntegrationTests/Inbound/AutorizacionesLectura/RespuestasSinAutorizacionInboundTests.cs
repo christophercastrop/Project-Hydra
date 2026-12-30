@@ -347,10 +347,11 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
 
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_reservar_lectura('Asignaciones', @id, NULL)", DBNull.Value);
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_autorizacion_del_contrato(@id)");
-        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)", estadoSql: PostgresErrorCodes.InsufficientPrivilege);
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_certificado_aptitud(@id, @documento, @archivo)");
+        await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_bloquear_trabajador_del_documento(@tec, @id, @documento, @trabajador)", false);
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
         await ComprobarAsync(_contrato.CentroId, "SELECT 1 FROM public.app_inbound_tce_coteja_identidad(@tec, @id, @trabajador, NULL)");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_trabajador_asignado(@id, @trabajador)", false);
@@ -369,7 +370,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_participacion_vigente() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tec_idiomas_formulario(@id)");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_requerimientos() WHERE "ContratoAccesoId" = @id""");
-        await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_veredictos() WHERE "ContratoAccesoId" = @id""");
+        await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_veredictos() WHERE "ContratoAccesoId" = @id""", estadoSql: PostgresErrorCodes.InsufficientPrivilege);
         await ComprobarAsync(_credencial.Id, """SELECT 1 FROM public.app_inbound_tec_credenciales() WHERE "CredencialId" = @id""");
         await ComprobarAsync(_contrato.CentroId, """SELECT 1 FROM public.app_inbound_tec_ingresos(@desde, @hasta) WHERE "CentroId" = @id""");
         await ComprobarAsync(_informacion.VersionVigente.Id, """SELECT 1 FROM public.app_inbound_tec_informacion_centro() WHERE "VersionId" = @id""");
@@ -389,6 +390,15 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             """SELECT 1 FROM public.app_inbound_tec_requerimientos() WHERE "ContratoAccesoId" = @id AND "TipoDocumentoId" = @tipo""",
             _contrato.Id)).Should().Be(1);
         (await LeerComoTecAsync(moncayo, acuse, _informacion.VersionVigente.Id)).Should().BeOfType<Guid>();
+        (await LeerComoTecAsync(ribera, decision, _contratoPendiente)).Should().Be("PropiaActividadPendiente");
+        await using var tce = RuntimeComoAdministradorTce();
+        var pendiente = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoPendiente);
+        pendiente.Estado.Should().Be(EstadoContratoAcceso.PendienteDeConfirmar);
+        var condiciones = pendiente.Condiciones;
+        condiciones.PropiaActividad.Should().Be(PropiaActividadContrato.NoLoSe);
+        pendiente.FijarCondiciones(new(condiciones.Tipo, PropiaActividadContrato.Si, condiciones.NivelMaxSubcontrata,
+            condiciones.CupoTrabajadores, condiciones.CupoSubcontratas, condiciones.MotivoCupo, condiciones.CupoTrabajadoresSubcontratista));
+        await tce.SaveChangesAsync();
         (await LeerComoTecAsync(ribera, decision, _contratoPendiente)).Should().Be("Activo");
     }
 
@@ -647,7 +657,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new RegistrarVeredictoInboundCommand(id, _documento.Id, tipo, fechas, HuellaVista: null));
         yield return new(c.Id, VeredictoInboundErrores.NoEncontrado,
             id => new DecidirRevalidacionInboundCommand(id, _documento.Id,
-                new(tipo, tipo, tipo, tipo, DateTime.UnixEpoch, null, [], 0, true, false), AccionRevalidacionInbound.Validar));
+                new(tipo, tipo, tipo, tipo, DateTime.UnixEpoch, null, [], 0, true, false), AccionRevalidacionInbound.Validar)
+            { IdentidadVista = new("12345678Z") });
         yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
             id => new DeshacerVeredictoInboundCommand(id));
         yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
@@ -656,7 +667,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new RechazarEvidenciaInboundCommand(id,
                 CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _evidencia.Version));
         yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
-            id => new ValidarEvidenciaInboundCommand(id, fechas, _evidencia.Version));
+            id => new ValidarEvidenciaInboundCommand(id, fechas, _evidencia.Version) { IdentidadVista = new("12345678Z") });
 
         yield return new(c.CentroId, PlantillaRequisitosErrores.ReferenciaNoEncontrada,
             id => new CrearPlantillaRequisitosCommand(TipoPlantillaRequisitos.DeCentro, id));

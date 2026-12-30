@@ -21,6 +21,7 @@ public sealed class ConfiguracionCadenasInboundConBackend(
         var puedeCambiar = await puerta.EjecutarAsync(
             () => autorizacion.TieneAsync(CapacidadInbound.GobernarInbound, cancellationToken), cancellationToken);
         var nombres = datos.Cadenas.ToDictionary(c => c.Codigo, c => Rotulo(c.Cadena.ToString()));
+        nombres[CambioConfiguracionInbound.CodigoRevalidacionIdentidad] = textos["RevisionIdentidad"];
         nombres[CambioConfiguracionInbound.CodigoAltaPorCif] = textos["AltaPorCif"];
         var cadenas = datos.Cadenas.Select(c => new CadenaConfigurada(
             c.Cadena, nombres[c.Codigo], c.Modo, Rotulo(c.Modo.ToString()),

@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Contactos.Commands.FijarNotaContactoAgenda;
 using CaeManager.Application.Contactos.Queries.ObtenerAgendaContactos;
@@ -78,6 +79,8 @@ public class NotaContactoAgendaBajoRlsTests : IAsyncLifetime
             "sin filtro global de EF, solo RLS puede ocultar el contacto del Tenant ajeno");
         (await runtime.ContactosAgenda.IgnoreQueryFilters().CountAsync(c => c.Id == _propio.Contacto)).Should().Be(1,
             "control positivo: el contacto del Tenant de la sesión sí se ve");
+        (await runtime.ContactosAgenda.Where(c => c.Id == _propio.Contacto || c.Id == _ajeno.Contacto)
+            .Select(c => c.Idioma).ToListAsync()).Should().Equal(IdiomaPreferido.Catalan);
         (await LeerNotaComoPropietarioAsync(_ajeno.Contacto)).Should().Be(NotaAjena);
     }
 
@@ -146,6 +149,7 @@ public class NotaContactoAgendaBajoRlsTests : IAsyncLifetime
         await _propietario.SaveChangesAsync();
 
         var contacto = ContactoAgenda.DeCliente(cliente.Id, "Interlocutor", email, notas: nota);
+        if (email != CorreoAjeno) contacto.FijarIdioma(IdiomaPreferido.Catalan);
         _propietario.ContactosAgenda.Add(contacto);
         await _propietario.SaveChangesAsync();
         return (cliente.Id, contacto.Id);

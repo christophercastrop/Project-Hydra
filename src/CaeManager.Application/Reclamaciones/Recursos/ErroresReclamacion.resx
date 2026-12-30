@@ -5,4 +5,5 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="PlazosDesactualizados" xml:space="preserve"><value>Ha cambiado la fecha o el centro de una renovación. Actualiza la vista y vuelve a revisar la reclamación antes de enviarla.</value></data>
+  <data name="IdiomaDesactualizado" xml:space="preserve"><value>Ha cambiado el idioma de la reclamación. Vuelve a revisar el correo.</value></data>
 </root>

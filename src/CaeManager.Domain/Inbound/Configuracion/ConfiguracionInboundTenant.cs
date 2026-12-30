@@ -97,6 +97,42 @@ public class ConfiguracionInboundTenant : EntidadBase
     public const ModoAltaSubcontratacion AltaSubcontratacionPorOmision = ModoAltaSubcontratacion.RequiereConfirmacion;
 
     private readonly List<CambioConfiguracionInbound> _historial = [];
+    // Conjunto explícito por Cliente empresarial del Tenant propietario. Sin fila o sin miembro, queda apagada.
+    private Guid[] _revalidacionIdentidad = [];
+
+    /// <summary>La exportación del Tenant propietario recibe una copia de los identificadores de los Clientes empresariales activos para este ajuste.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid[] RevalidacionIdentidad => [.. _revalidacionIdentidad];
+
+    public bool RevalidaAlCambiarIdentidad(Guid clienteEmpresarialId) =>
+        _revalidacionIdentidad.Contains(clienteEmpresarialId);
+
+    public bool CambiarRevalidacionIdentidad(Guid clienteEmpresarialId, bool activar, Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (clienteEmpresarialId == Guid.Empty)
+            throw new ArgumentException("Falta la Empresa del contrato.", nameof(clienteEmpresarialId));
+        ExigirUsuario(usuarioId);
+        ExigirUtc(ahoraUtc);
+        if (RevalidaAlCambiarIdentidad(clienteEmpresarialId) == activar)
+            return false;
+
+        var cambio = new CambioConfiguracionInbound(Id, NumeroVersion, checked(NumeroVersion + 1),
+            CambioConfiguracionInbound.CodigoRevalidacionIdentidad, activar ? "Apagada" : "Activa",
+            activar ? "Activa" : "Apagada", usuarioId, ahoraUtc, clienteEmpresarialId);
+        _revalidacionIdentidad = activar
+            ? [.. _revalidacionIdentidad, clienteEmpresarialId]
+            : [.. _revalidacionIdentidad.Where(id => id != clienteEmpresarialId)];
+        Registrar(cambio);
+        return true;
+    }
+
+    /// <summary>Se calcula al guardar el cambio, con la política vigente de cada contrato afectado.</summary>
+    public (bool InvalidarCarne, bool RevalidarTodo) EfectosCambioIdentidad(
+        Guid clienteEmpresarialId, string anterior, string nuevo)
+    {
+        var cambio = ValidadorIdentificacion.Normalizar(anterior) != ValidadorIdentificacion.Normalizar(nuevo);
+        return (cambio, cambio && RevalidaAlCambiarIdentidad(clienteEmpresarialId));
+    }
 
     /// <summary>0 sin cambios (la de <see cref="PorOmision"/>); sube en uno con cada cambio efectivo.</summary>
     public int NumeroVersion { get; private set; }

@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
@@ -117,6 +118,35 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(sentencia)).Should().ThrowAsync<PostgresException>())
                 .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, sentencia);
         }
+    }
+
+    [Fact]
+    public async Task La_revalidacion_se_guarda_por_Cliente_empresarial_y_el_otro_Tenant_no_lee_la_eleccion()
+    {
+        var uno = Empresa.CrearComoCliente("Primera", "B10380186", false, null, null);
+        var otro = Empresa.CrearComoCliente("Segunda", "B10380194", false, null, null);
+        await using (var siembra = Contexto(_tceX.Id))
+        {
+            siembra.Empresas.AddRange(uno, otro);
+            await siembra.SaveChangesAsync();
+        }
+
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarRevalidacionIdentidad(uno.Id, true, _usuarioX, DateTime.UtcNow));
+        await using (var propio = Contexto(_tceX.Id, _usuarioX))
+        {
+            var configuracion = await propio.ConfiguracionesInboundTenant.SingleAsync();
+            configuracion.RevalidaAlCambiarIdentidad(uno.Id).Should().BeTrue();
+            configuracion.RevalidaAlCambiarIdentidad(otro.Id).Should().BeFalse();
+            (await propio.CambiosConfiguracionInbound.SingleAsync()).ClienteEmpresarialDelAjusteId.Should().Be(uno.Id);
+        }
+
+        await using var ajeno = Contexto(_tceY.Id, _usuarioY);
+        (await ajeno.ConfiguracionesInboundTenant.AnyAsync()).Should().BeFalse();
+        (await ajeno.CambiosConfiguracionInbound.AnyAsync()).Should().BeFalse();
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarRevalidacionIdentidad(uno.Id, false, _usuarioX, DateTime.UtcNow));
+        await using var releido = Contexto(_tceX.Id, _usuarioX);
+        (await releido.ConfiguracionesInboundTenant.SingleAsync()).RevalidaAlCambiarIdentidad(uno.Id).Should().BeFalse();
+        (await releido.CambiosConfiguracionInbound.CountAsync()).Should().Be(2);
     }
 
     [Fact]

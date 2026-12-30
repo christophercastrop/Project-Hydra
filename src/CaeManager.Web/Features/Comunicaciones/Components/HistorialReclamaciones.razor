@@ -312,14 +312,15 @@ else
 
         // Se envía a QUIEN enseñó la revisión, no a lo que la agenda resuelva en este instante: un contacto añadido entre la
         // vista previa y el clic no recibe el correo sin haberse mostrado.
-        IReadOnlyList<Guid> contactoIds = [.. _vistaPreviaReenvio.Destinatarios.Select(d => d.ContactoId)];
+        IReadOnlyList<Guid> contactoIds = [.. _vistaPreviaReenvio.ContactosDeAgenda.Select(d => d.ContactoId)];
         var nombresDestinatarios = string.Join(", ", _vistaPreviaReenvio.Destinatarios.Select(d => d.Nombre).Where(n => !string.IsNullOrWhiteSpace(n)));
         if (string.IsNullOrWhiteSpace(nombresDestinatarios))
             nombresDestinatarios = reclamacion.TitularRazonSocial;
 
         try
         {
-            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos, _vistaPreviaReenvio.Correos);
+            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios,
+                _vistaPreviaReenvio.Plazos, _vistaPreviaReenvio.Correos, _vistaPreviaReenvio.Idioma);
         }
         finally
         {
@@ -330,7 +331,7 @@ else
 
     private async Task ReclamarDeNuevoAsync(
         ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios,
-        IReadOnlyList<PlazoReclamado> plazos, IReadOnlyList<string> correos)
+        IReadOnlyList<PlazoReclamado> plazos, IReadOnlyList<string> correos, CaeManager.Domain.Common.IdiomaPreferido idioma)
     {
         // La guarda se comprueba AL ENTRAR, no al salir: el botón deshabilitado no basta porque el segundo clic ya viajaba.
         if (_reenviandoId is not null || _desechado)
@@ -346,14 +347,14 @@ else
             var resultado = reclamacion.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                    { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
+                    { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token)
                 : reclamacion.AmbitoTitular == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token)
                     : await Mediator.Send(new EnviarReclamacionCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token);
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token);
 
             // El historial pudo desecharse mientras el comando estaba en vuelo: ni el toast ni la recarga son suyos ya.
             if (_desechado)

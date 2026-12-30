@@ -201,6 +201,9 @@
   <data name="Apto" xml:space="preserve">
     <value>Apte per a l’accés</value>
   </data>
+  <data name="ConsultarEnLaFicha" xml:space="preserve">
+    <value>Consulteu la fitxa</value>
+  </data>
   <data name="VencidoEnTolerancia" xml:space="preserve">
     <value>Vençut · en tolerància</value>
   </data>

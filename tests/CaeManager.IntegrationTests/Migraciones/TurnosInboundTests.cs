@@ -179,6 +179,8 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
             .UseNpgsql(cadena, n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         if (local is not null)
         {
+            // Estos contextos siembran los turnos anteriores a la clave duradera de alta.
+            opciones.ReplaceService<IModelCustomizer, ModeloDeSiembraAnterior>();
             opciones.AddInterceptors(new TenantSelladoInterceptor(actual), new ConcurrenciaOptimistaInterceptor());
             if (runtime)
                 opciones.AddInterceptors(new TenantRlsConnectionInterceptor(actual, new SinSeleccion(),
@@ -186,6 +188,18 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
                     BaseDatosPostgresDePruebas.FirmanteContextoRls));
         }
         return new(opciones.Options, new EphemeralDataProtectionProvider(), actual);
+    }
+
+    private sealed class ModeloDeSiembraAnterior(ModelCustomizerDependencies dependencias) : ModelCustomizer(dependencias)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            var contrato = modelBuilder.Entity<ContratoAcceso>();
+            var operacion = contrato.Metadata.FindProperty(nameof(ContratoAcceso.OperacionAltaId))!;
+            contrato.Metadata.RemoveIndex(operacion.GetContainingIndexes().Single());
+            contrato.Ignore(c => c.OperacionAltaId).Ignore(c => c.PosicionAlta).Ignore(c => c.HuellaAlta);
+        }
     }
 
     private sealed class SinSeleccion : IClienteActivoSeleccionado

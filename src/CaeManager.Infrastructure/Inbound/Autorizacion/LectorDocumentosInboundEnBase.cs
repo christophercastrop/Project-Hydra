@@ -11,11 +11,11 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <remarks>
 /// Por las funciones <c>SECURITY DEFINER</c> de la migración <c>AnadeLecturaInboundEntreTenants</c>: los
 /// Documentos son de otro Tenant y RLS los oculta, como debe, a la conexión del Tenant lector. Solo pasa el identificador
-/// del contrato (y del Documento), parametrizado por EF; el Tenant lector y el usuario los toma la función del contexto
-/// firmado. Mismo patrón que <see cref="TenantConAdministradorPropioEnBase"/>.
+/// del contrato y, según la operación, el del Documento. El bloqueo para el cotejo también comprueba el Tenant
+/// propietario y el Trabajador esperados. El Tenant lector y el usuario se toman siempre del contexto firmado.
 /// </remarks>
 public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
-    : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound
+    : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound, ICotejoIdentidadDocumentoInbound
 {
     internal int TamanoLote { get; init; } = 4096;
     private bool ConCadenaCompleta { get; init; }
@@ -125,6 +125,28 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
             && cotejo.ToString() == a.Cotejo)
             lectura = new(a.TenantPropietarioId, a.DocumentoId, huella, perfil, fecha, confianza, cotejo, a.Emision, a.Periodo);
         return (archivo, lectura);
+    }
+
+    async Task<bool> ICotejoIdentidadDocumentoInbound.CoincideIdentidadBajoBloqueoAsync(
+        CaeManagerDbContext contextoVeredicto, Guid tenantOrigen, Guid contratoId, Guid documentoId,
+        Guid trabajadorId, NumeroIdentidadVisto vista, CancellationToken dentro)
+    {
+        if (dbContext != contextoVeredicto || dbContext.Database.CurrentTransaction is null
+            || System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException("El cotejo de identidad exige la transacción propia del veredicto.");
+
+        // El FOR SHARE exige la misma lectura que la cola. La vigencia laboral solo rige el acceso al Centro.
+        var bloqueado = await BloqueoDelOriginal(dbContext.ContratosAcceso, tenantOrigen, contratoId, documentoId, trabajadorId)
+            .SingleOrDefaultAsync(dentro);
+        if (!bloqueado)
+            return false;
+
+        // El listado autorizado previo ya confirmó su traza en autocommit. Esta comprobación
+        // interna solo devuelve un sí o un no, sin entregar otro listado ni enviar el número
+        // visto a SQL. Otra sentencia tras la espera ve el cambio confirmado con READ COMMITTED.
+        var numeros = await NumeroDelOriginal(dbContext.ContratosAcceso, contratoId, documentoId, trabajadorId)
+            .ToListAsync(dentro);
+        return numeros.Count == 1 && vista.CoincideCon(numeros[0]);
     }
 
     // La traza de AccesosLecturaInbound la inserta la propia función en la sentencia que da la lectura. Dentro de una

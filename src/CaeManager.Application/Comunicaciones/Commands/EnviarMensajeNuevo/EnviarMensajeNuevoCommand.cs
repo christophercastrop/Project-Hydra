@@ -109,7 +109,8 @@ public class EnviarMensajeNuevoCommandHandler(
     ITenantActual tenantActual,
     IDescarteCambiosPendientes descarteCambios,
     ITransaccionDeComando transaccion,
-    ILogger<EnviarMensajeNuevoCommandHandler>? logger = null)
+    ILogger<EnviarMensajeNuevoCommandHandler>? logger = null,
+    RellenoMacroRespuesta? relleno = null)
     : IRequestHandler<EnviarMensajeNuevoCommand, Result<Guid>>
 {
     /// <summary>
@@ -183,7 +184,7 @@ public class EnviarMensajeNuevoCommandHandler(
         // Antes de enviar: un texto copiado de una propuesta de Vega revisada de cualquier hilo visible del buzón lleva su
         // marca (issue #2007). Un mensaje nuevo no sale del redactor de una conversación: no hay id que validar.
         var origen = await comunicaciones.OrigenDelEnvioAsync(
-            alcanceDatos, respuestaSugeridaId: null, conversacionId: null, conexion.Id, request.CuerpoHtml, cancellationToken);
+            alcanceDatos, respuestaSugeridaId: null, conversacionId: null, conexion.Id, request.CuerpoHtml, cancellationToken, relleno);
         if (origen.EsFallido)
             return Result.Fallo<Guid>(origen.Error);
         var sugerencia = origen.Valor;

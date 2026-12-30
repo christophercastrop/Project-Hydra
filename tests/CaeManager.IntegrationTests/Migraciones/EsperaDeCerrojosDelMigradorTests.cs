@@ -91,11 +91,9 @@ public sealed class EsperaDeCerrojosDelMigradorTests
         await using var ambito = arnes.Servicios.CreateAsyncScope();
         var servicios = ambito.ServiceProvider;
         var configuracion = servicios.GetRequiredService<IConfiguration>();
-        var cadena = new NpgsqlConnectionStringBuilder(arnes.CadenaPropietario)
-        {
-            Options = "-c lock_timeout=9s",
-            Pooling = false
-        }.ConnectionString;
+        var conexion = new NpgsqlConnectionStringBuilder(arnes.CadenaPropietario) { Pooling = false };
+        conexion.Options += " -c lock_timeout=9s";
+        var cadena = conexion.ConnectionString;
         configuracion["ConnectionStrings:CaeManagerDb"] = cadena;
 
         await using (var migraciones = ContextoMigraciones(cadena))

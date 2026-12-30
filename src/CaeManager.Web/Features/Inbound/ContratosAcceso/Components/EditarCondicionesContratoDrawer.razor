@@ -40,6 +40,10 @@
         <div class="lista-seleccion-multiple">
             @foreach (var valor in ContratoAccesoUi.PropiasActividad)
             {
+                if (Contrato.Estado == EstadoContratoAcceso.Activo && valor == PropiaActividadContrato.NoLoSe)
+                {
+                    continue;
+                }
                 var nombre = valor.ToString();
                 <label class="campo-checkbox">
                     <input type="radio" name="cond-propia" checked="@(_propiaActividad == nombre)" @onchange="() => _propiaActividad = nombre" />

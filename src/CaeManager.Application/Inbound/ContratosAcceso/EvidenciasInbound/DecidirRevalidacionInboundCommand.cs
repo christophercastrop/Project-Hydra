@@ -21,7 +21,11 @@ public enum AccionRevalidacionInbound { Validar = 1, Rechazar, Deshacer, Confirm
 public sealed record DecidirRevalidacionInboundCommand(Guid ContratoAccesoId, Guid DocumentoOrigenId,
     RevalidacionPendienteInboundDto? NivelVisto, AccionRevalidacionInbound Accion,
     Guid? DecisionId = null, RechazoInicialEvidenciaInbound? Rechazo = null,
-    Guid? RevalidacionObsoletaId = null) : ICommand<Guid>, IComandoInbound;
+    Guid? RevalidacionObsoletaId = null) : ICommand<Guid>, IComandoInbound
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NumeroIdentidadVisto? IdentidadVista { get; init; }
+}
 
 public sealed class DecidirRevalidacionInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound, IContratosAccesoQueryContext contratos,
@@ -210,6 +214,11 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                     return Oculto();
                 if (original.SubidoPorQuienLee && aprueba)
                     return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidaLoQueSubio);
+
+                if (request.Accion is AccionRevalidacionInbound.Validar or AccionRevalidacionInbound.Confirmar
+                    && !await serializacion.CotejarNumeroVistoAsync(request.IdentidadVista, s.TenantOrigenId,
+                        contrato, visible.TrabajadorId, original, token, [visible]))
+                    return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
                 var hoy = DiaDeNegocio.Hoy(reloj);
                 if (!await repositorio.BloquearAjustesAsync(contrato, token)

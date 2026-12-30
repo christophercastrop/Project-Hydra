@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -23,6 +24,9 @@ public abstract class FuncionesLecturaDocumentalInbound
     private static IQueryable<FilaDocumentoContrato> DocumentosConCadena(Guid contratoAccesoId) =>
         throw new InvalidOperationException("La cadena solo se evalúa en PostgreSQL.");
 
+    private static bool BloquearTrabajador(Guid tenantOrigen, Guid contratoId, Guid documentoId, Guid trabajadorId) =>
+        throw new InvalidOperationException("El bloqueo solo se ejecuta en PostgreSQL.");
+
     internal static void MapearLecturaDocumentalInbound(ModelBuilder builder)
     {
         builder.Entity<FilaAutorizacionContrato>().HasNoKey().ToTable((string?)null);
@@ -30,6 +34,8 @@ public abstract class FuncionesLecturaDocumentalInbound
         builder.HasDbFunction(() => Autorizacion(default)).HasSchema("public").HasName("app_inbound_autorizacion_del_contrato");
         builder.HasDbFunction(() => Documentos(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v2");
         builder.HasDbFunction(() => DocumentosConCadena(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v3");
+        builder.HasDbFunction(() => BloquearTrabajador(default, default, default, default))
+            .HasSchema("public").HasName("app_inbound_bloquear_trabajador_del_documento");
     }
 
     // Partir de los ids parametrizados evita que la RLS de ContratosAcceso oculte un contexto sin firma.
@@ -40,6 +46,21 @@ public abstract class FuncionesLecturaDocumentalInbound
               from autorizacion in Autorizacion(id)
               where autorizacion.VigenteHoy
               select id;
+
+    protected IQueryable<bool> BloqueoDelOriginal(IQueryable<ContratoAcceso> contratos,
+        Guid tenantOrigen, Guid contratoId, Guid documentoId, Guid trabajadorId) =>
+        from c in contratos
+        where c.Id == contratoId
+        select BloquearTrabajador(tenantOrigen, c.Id, documentoId, trabajadorId);
+
+    // La consulta parte del contrato visible por RLS. Solo proyecta el número del original autorizado.
+    protected IQueryable<string?> NumeroDelOriginal(IQueryable<ContratoAcceso> contratos,
+        Guid contratoId, Guid documentoId, Guid trabajadorId) =>
+        from c in contratos
+        where c.Id == contratoId
+        from d in Documentos(c.Id)
+        where d.DocumentoId == documentoId && d.TrabajadorId == trabajadorId
+        select d.TrabajadorDni;
 
     protected Expression<Func<IQueryable<DocumentoPorContrato>>> Originales(Guid[] ids) =>
         () => from id in EF.MultipleParameters(ids).AsQueryable()

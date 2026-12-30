@@ -22,6 +22,8 @@ using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -261,16 +263,23 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
     [Fact]
     public async Task La_vuelta_atras_se_puede_repetir_sin_altas_y_se_niega_en_cuanto_hay_una()
     {
+        // Crea restaura la función original. Reaplicar también NormalizaIdentidadYProyectaRetirada
+        // antes de usar el lector actual, que exige la columna Retirada.
+        await using var propietario = Contexto(_tce.Id);
+        var migrador = propietario.GetService<IMigrator>();
+        await migrador.MigrateAsync("20261229020500_LeeEquivalenciasPorNivel");
         var atras = "BEGIN;\n" + EscrituraTrabajadoresPorTce.Quita + EscrituraTrabajadoresPorTce.Desprotege + "COMMIT;";
         await EjecutarAsync(atras);
         (await ContarAsync("pg_proc WHERE proname = 'app_inbound_tce_alta_trabajador'")).Should().Be(0, "control: la vuelta atrás las quitó");
         await EjecutarAsync("BEGIN;\n" + EscrituraTrabajadoresPorTce.Protege + EscrituraTrabajadoresPorTce.Crea + "COMMIT;");
+        await migrador.MigrateAsync();
 
         var id = Guid.CreateVersion7();
         (await AltaAsync(_a, id, Datos(DniLibre), [Destino(_a)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado);
 
         (await Assert.ThrowsAsync<PostgresException>(() => EjecutarAsync(atras))).MessageText.Should().Contain("revertir perdería quién lo hizo");
-        (await LeerAsync(_a)).Should().Contain(t => t.TrabajadorId == id, "la vuelta atrás negada no quita nada");
+        (await LeerAsync(_a)).Should().ContainSingle(t => t.TrabajadorId == id, "la vuelta atrás negada no quita nada")
+            .Which.Retirada.Should().BeFalse();
     }
 
     // ---- Los comandos, con sus dependencias reales ----
@@ -290,6 +299,38 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
         var (usuario, alcance, sesion) = DelCliente(tce);
         return new(new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_gestorTce)), tce,
             new EscritorTrabajadoresContratistasEnBase(tce), new TransaccionDeComando(tce, alcance), alcance, Encendida());
+    }
+
+    [Fact]
+    public async Task El_formato_antiguo_del_DNI_no_es_cambio_de_identidad_ni_borra_la_marca()
+    {
+        await EjecutarAsync("""
+            UPDATE public."Trabajadores" SET "Dni" = '12.345.678-z', "MarcaExtranjeroCobrable" = true WHERE "Id" = @ana
+            """, ("ana", _ana));
+        var version = await VersionAsync(_ana);
+        (await CorregirAsync(_a, _ana, version, Ana(), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.SinCambios);
+        (await VersionAsync(_ana)).Should().Be(version);
+        (await CorregirAsync(_a, _ana, version, Ana("Gruista"), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
+        (await ContarAsync("""public."Trabajadores" WHERE "Id" = @ana AND "Dni" = '12.345.678-z' AND "MarcaExtranjeroCobrable" """, ("ana", _ana)))
+            .Should().Be(1);
+        var registro = (await RegistrosAsync(_tce.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Single();
+        (registro.Antes + registro.Despues).Should().NotContain("Dni").And.NotContain("MarcaExtranjeroCobrable");
+    }
+
+    [Fact]
+    public async Task El_rechazo_seguido_de_retirada_conserva_el_veto_y_el_otro_contrato()
+    {
+        (await CorregirAsync(_a, _ana, await VersionAsync(_ana), Ana(), [Destino(_b)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
+        (await DecidirAsync(_anaEnA, confirmar: false)).Should().Be("RechazadaTrasConfirmar");
+        await RetirarAsync(_anaEnA);
+
+        var retirada = (await LeerAsync(_a)).Single(t => t.TrabajadorId == _ana);
+        retirada.Retirada.Should().BeTrue();
+        retirada.Dni.Should().BeNull();
+        retirada.Corregible.Should().BeFalse();
+        (await CorregirAsync(_b, _ana, await VersionAsync(_ana), Ana(), [Destino(_a)]))
+            .Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
+        (await LeerAsync(_b)).Single(t => t.TrabajadorId == _ana).Corregible.Should().BeTrue();
     }
 
     [Fact]

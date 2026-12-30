@@ -12,6 +12,8 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
     {
         builder.ToTable("EvidenciasInbound", t =>
         {
+            t.HasCheckConstraint("CK_EvidenciasInbound_Revision",
+                """("CriteriosIncumplidos" IS NULL AND "IdentidadConfirmada" IS NULL) OR ("CriteriosIncumplidos" IS NOT NULL AND "IdentidadConfirmada" IS NOT NULL AND "CriteriosIncumplidos" BETWEEN 0 AND 255 AND (NOT "IdentidadConfirmada" OR ("CriteriosIncumplidos" & 1) <> 0))""");
             // Una evidencia de aptitud lleva siempre la conclusión, y archivo y huella juntos o ninguno de los dos: las
             // anteriores al 2026-12-19, y las que escriba la versión anterior durante un relevo, no tienen copia. La copia de
             // las nuevas la exige EvidenciaInbound.Registrar. Solo un certificado devuelto (rechazado) va sin conclusión, y
@@ -41,6 +43,8 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
                 "\"CorrigeEvidenciaId\" IS NULL OR (\"SoloConclusionAptitud\" AND \"ConclusionAptitud\" IS NOT NULL " +
                 "AND \"CorrigeEvidenciaId\" <> \"Id\")");
         });
+        builder.Property(e => e.CriteriosIncumplidos).HasConversion<int>();
+        builder.Property(e => e.IdentidadConfirmada);
         builder.HasKey(e => e.Id);
 
         builder.Property(e => e.SujetoNombre).IsRequired().HasMaxLength(EvidenciaInbound.LongitudMaximaSujetoNombre);

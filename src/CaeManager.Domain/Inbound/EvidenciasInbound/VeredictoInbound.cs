@@ -94,7 +94,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     // El motivo literal de un rechazo puede describir datos de salud (un certificado de aptitud), como el de la evidencia
     // que materializa: no llega en claro al historial de auditoría.
     IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(MotivoRechazo), nameof(SelloAutorSha256)];
+        [nameof(MotivoRechazo), nameof(SelloAutorSha256), nameof(CriteriosIncumplidos), nameof(IdentidadConfirmada)];
 
     /// <summary>Plazo para deshacer un veredicto (R-2). La base lo repite en <c>CK_VeredictosInbound_Ventana</c>.</summary>
     public static readonly TimeSpan VentanaDeshacer = TimeSpan.FromSeconds(10);
@@ -105,6 +105,10 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
 
     /// <summary>El Tenant TEC del Documento original, tal como lo dio la lectura. Sin FK: es otro Tenant.</summary>
     public Guid TenantOrigenId { get; private set; }
+
+    /// <summary>Nulo en decisiones anteriores a la captura de criterios. Cero indica una revisión sin fallos.</summary>
+    public FallosValidacionInbound? CriteriosIncumplidos { get; private set; }
+    public bool? IdentidadConfirmada { get; private set; }
 
     /// <summary>El Documento original en el Tenant TEC. Sin FK: es otro Tenant.</summary>
     public Guid DocumentoOrigenId { get; private set; }
@@ -129,6 +133,9 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
 
     public DateOnly FechaEmisionVista { get; private set; }
     public DateOnly? FechaVencimientoVista { get; private set; }
+
+    /// <summary>La base fija el corte de identidad del Cliente empresarial vigente al guardar el veredicto, también en lote.</summary>
+    public long GeneracionIdentidadVista { get; private set; }
 
     /// <summary>Perfil, periodo y huella del requisito efectivo al decidir. Nulo si no se acreditaron.</summary>
     public string? CriterioOficial { get; private set; }
@@ -177,7 +184,10 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     /// <summary>Lo que el Gestor CAE vio y eligió: contrato, Tenant TEC, Documento original y su huella, tipo y fechas.</summary>
     public sealed record Objeto(
         Guid ContratoAccesoId, Guid TenantOrigenId, Guid DocumentoOrigenId, string? HuellaOriginalSha256, Guid TipoDocumentoId,
-        DateOnly FechaEmision, DateOnly? FechaVencimiento);
+        DateOnly FechaEmision, DateOnly? FechaVencimiento)
+    {
+        public RevisionValidacionInbound Revision { get; init; }
+    }
 
     public static VeredictoInbound Validar(Objeto objeto, ViaVeredictoInbound via, Guid usuarioId, DateTime ahoraUtc,
         string? criterioOficial = null, string? selloAutorSha256 = null) =>
@@ -219,6 +229,10 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             throw new ArgumentException("El sello de quien decide va como SHA-256 en hexadecimal minúsculo.", nameof(selloAutorSha256));
         ExigirUtc(ahoraUtc);
 
+        if (!objeto.Revision.Admite(tipo == TipoVeredictoInbound.Validado)
+            || (via == ViaVeredictoInbound.Lote && objeto.Revision != default))
+            throw new ArgumentException("Revisión incompatible con la decisión.", nameof(objeto));
+
         return new VeredictoInbound
         {
             ContratoAccesoId = objeto.ContratoAccesoId,
@@ -226,6 +240,8 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             DocumentoOrigenId = objeto.DocumentoOrigenId,
             HuellaOriginalSha256 = objeto.HuellaOriginalSha256,
             TipoDocumentoId = objeto.TipoDocumentoId,
+            CriteriosIncumplidos = objeto.Revision.Fallos,
+            IdentidadConfirmada = objeto.Revision.IdentidadConfirmada,
             Tipo = tipo,
             Via = via,
             CausaRechazo = causa,

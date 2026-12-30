@@ -38,20 +38,38 @@ internal sealed class EvidenciaValorable : IEvidenciaValorable
     public EstadoEvidenciaInbound Estado => EnCorreccion ? EstadoEvidenciaInbound.Aceptada : EstadoGuardado;
 
     public bool EnCorreccion { get; private set; }
+    internal bool EnRevisionDeIdentidad { get; private set; }
 
     /// <summary>
     /// La única forma de cargar evidencias para valorarlas. <paramref name="evidencias"/> no puede filtrar por estado: las cadenas
     /// de corrección tienen que llegar enteras, y un eslabón que falta bloquea.
     /// </summary>
-    public static async Task<List<EvidenciaValorable>> LeerAsync(IQueryable<EvidenciaInbound> evidencias, CancellationToken cancellationToken)
+    public static async Task<List<EvidenciaValorable>> LeerAsync(IQueryable<EvidenciaInbound> evidencias,
+        IQueryable<Guid>? pendientesDeIdentidad, CancellationToken cancellationToken)
     {
-        var leidas = await evidencias.Select(DeEvidencia).ToListAsync(cancellationToken);
+        var consulta = evidencias.Select(DeEvidencia);
+        List<EvidenciaValorable> leidas;
+        if (pendientesDeIdentidad is null)
+            leidas = await consulta.ToListAsync(cancellationToken);
+        else
+        {
+            // Una sola instantánea. La cola no filtra ni duplica los eslabones de una corrección.
+            var filas = await consulta.Select(e => new { Copia = e, Pendiente = pendientesDeIdentidad.Contains(e.Id) })
+                .ToListAsync(cancellationToken);
+            leidas = new(filas.Count);
+            foreach (var fila in filas)
+            {
+                fila.Copia.EnRevisionDeIdentidad = fila.Pendiente;
+                leidas.Add(fila.Copia);
+            }
+        }
         MarcarEnCorreccion(leidas);
         return leidas;
     }
 
     /// <summary>
-    /// Un «No apto» Rechazado está en corrección mientras la última evidencia de su cadena no esté Aceptada. No se miran las horas.
+    /// Un «No apto» Rechazado sigue en corrección hasta que la última evidencia esté Aceptada.
+    /// Una conclusión favorable pendiente de revisión de identidad aún no cierra la cadena.
     /// </summary>
     private static void MarcarEnCorreccion(IReadOnlyList<EvidenciaValorable> evidencias)
     {
@@ -66,7 +84,9 @@ internal sealed class EvidenciaValorable : IEvidenciaValorable
             var vistas = new HashSet<Guid>();
             while (vistas.Add(ultima.Id) && correcciones[ultima.Id].Take(2).ToList() is [var siguiente])
                 ultima = siguiente;
-            noApto.EnCorreccion = ultima.EstadoGuardado != EstadoEvidenciaInbound.Aceptada || correcciones[ultima.Id].Any();
+            noApto.EnCorreccion = ultima.EstadoGuardado != EstadoEvidenciaInbound.Aceptada
+                || correcciones[ultima.Id].Any()
+                || (ultima.EnRevisionDeIdentidad && !ValoradorRequisitoInbound.EsNoApto(ultima));
         }
     }
 

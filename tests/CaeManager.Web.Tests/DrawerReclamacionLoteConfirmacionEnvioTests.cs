@@ -287,7 +287,7 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
                 [new(DocumentoUnoId, TrabajadorId, "Ana Ruiz", Guid.NewGuid(), "Curso de altura", fecha, EstadoDocumento.Urgente,
                     new(centroId, "Planta Norte", fecha, ClienteTitularId))],
                 null,
-                [new DestinatarioAgendaDto(ContactoMartaId, "Marta Gil", "sevilla@norte.example", ["Delegación"])],
+                [new DestinatarioAgendaDto(ContactoMartaId, "Marta Gil", "sevilla@norte.example", ["Delegación"]) { Idioma = IdiomaPreferido.Catalan }],
                 [],
                 new DestinoEmpresaEmpleadoraDto(delegacionEmpresaId, "Sevilla")) { CentrosParaPlazos = [centroId] },
         ];
@@ -307,6 +307,7 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         envio.DocumentoIds.Should().Equal(DocumentoUnoId);
         envio.ContactoIdsSeleccionados.Should().Equal(ContactoMartaId);
         envio.CorreosConfirmados.Should().Equal("sevilla@norte.example");
+        envio.IdiomaConfirmado.Should().Be(IdiomaPreferido.Catalan);
         EnviosRecibidos.Should().Be(0, "no se reclama al Cliente");
         _mediator.Recibidas.OfType<EnviarReclamacionEmpresaCommand>().Should().BeEmpty();
     }

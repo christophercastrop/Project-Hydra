@@ -155,6 +155,21 @@ public class LecturaInboundPorParticipacionTests
         auxiliar.Should().Contain(filtrosDelContrato).And.EndWith(gate);
     }
 
+    // Retirar EXECUTE no cambia la definición. Se descarta solo esa coincidencia, nunca la sentencia
+    // siguiente de la misma operación ni el resto de las operaciones de la migración.
+    private static bool TocaLecturaInversa(string sql) => Regex.IsMatch(sql,
+        @"(?<!\bREVOKE\s+EXECUTE\s+ON\s+)\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos(?:_v2)?|credenciales|ingresos|contratos_vinculados)""?\s*\(",
+        RegexOptions.IgnoreCase);
+
+    [Fact]
+    public void Retirar_Execute_no_oculta_una_redefinicion_en_la_misma_operacion()
+    {
+        const string retirada = "REVOKE EXECUTE ON FUNCTION public.app_inbound_tec_veredictos() FROM cae_app_runtime;";
+        TocaLecturaInversa(retirada).Should().BeFalse();
+        TocaLecturaInversa(retirada + "\nCREATE OR REPLACE FUNCTION public.app_inbound_tec_veredictos()").Should().BeTrue();
+        TocaLecturaInversa("DROP FUNCTION \"public\".\"app_inbound_tec_veredictos_v2\"();").Should().BeTrue();
+    }
+
     [Fact]
     public void Ninguna_otra_migracion_redefine_las_lecturas_inversas_que_esta_reescribe_desde_su_texto_de_creacion()
     {
@@ -165,9 +180,7 @@ public class LecturaInboundPorParticipacionTests
         var definidoras = typeof(LecturaInboundPorParticipacion).Assembly.GetTypes()
             .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
             .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
-                .Any(o => Regex.IsMatch(
-                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos(?:_v2)?|credenciales|ingresos|contratos_vinculados)""?\s*\(",
-                    RegexOptions.IgnoreCase)))
+                .Any(o => TocaLecturaInversa(o.Sql)))
             .Select(t => t.Name);
 
         // AlineaLecturaRequerimientosTecConCapas (B-15b), LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de

@@ -22,7 +22,8 @@ internal static class TiposPedidosInbound
         DateOnly hoy, CancellationToken cancellationToken)
     {
         var exigencias = (await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratosContext, plantillasContext, tiposContext,
-            null, [contrato], hoy, false, cancellationToken, soloDefinicion: true))(hoy);
+            null, [contrato], hoy, false, cancellationToken, soloDefinicion: true,
+            sujetos: trabajadorId is { } id ? [(contrato.Id, id)] : []))(hoy);
         var entidad = trabajadorId is null ? EntidadRequisito.Empresa : EntidadRequisito.Trabajador;
         return exigencias.Pedidos(contrato.Id, contrato.PaisEmpresaContratista, entidad, trabajadorId)
             .SelectMany(r => r.Niveles).Where(n => n.TiposQueLoCubren.Contains(tipoDocumentoId)).ToList();

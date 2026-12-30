@@ -159,7 +159,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// desde cuándo cuenta lo aceptado (<c>NivelExigido.AceptadaDesdeUtc</c>). (3) En el Trabajador ni la
 /// máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: el Tenant TCE no conoce su modelo de contratación
 /// y exige todas las modalidades hasta el piloto o un caso real de ETT o Trabajador extranjero (B15b-8).
-/// La pantalla Requerimientos del Tenant TEC (<c>ObtenerRequerimientosTecQuery</c>) sí aplica la máscara al Trabajador.
+/// La pantalla Requerimientos del Tenant TEC (<c>ObtenerRequerimientosTecQuery</c>) aplica esa misma regla.
 /// (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en varias
 /// capas del contrato, sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
 /// (DECISION_LOG 2026-11-14; Q13). Un «No aplica» vigente quita su nivel también ante un «No apto» ajeno (Q12: un requisito

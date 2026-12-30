@@ -191,6 +191,9 @@ public partial class CaeManagerDbContext(
 
     void IDescarteCambiosPendientes.DescartarCambiosPendientes() => ChangeTracker.Clear();
 
+    private readonly IDataProtector _protectorReclamacion =
+        dataProtectionProvider.CreateProtector("CaeManager.EnvioReclamacion.ContenidoInicial.v1");
+
     private readonly IDataProtector _protectorCredenciales =
         dataProtectionProvider.CreateProtector("CaeManager.PlataformaAcceso.Credenciales.v1"); // nombre de protector sin cambiar: renombrar rompería el descifrado de filas ya cifradas.
     private readonly IDataProtector _protectorCredencialesEmpresa =
@@ -469,6 +472,24 @@ public partial class CaeManagerDbContext(
     // Inbound M1, PR 4: copia de evidencia validada, en el Tenant del Cliente empresarial.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
+    // La migración administra la tabla. El rol de ejecución solo puede leer estas dos columnas.
+    private sealed record RevisionDeIdentidad(Guid TenantId, Guid EvidenciaId);
+
+    IQueryable<Guid>? CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.PendientesDeIdentidad =>
+        Set<RevisionDeIdentidad>().Where(r => r.TenantId == tenantActual.TenantId).Select(r => r.EvidenciaId);
+
+    private static Guid? TestigoRevisionDiferida(Guid evidenciaId) =>
+        throw new InvalidOperationException("El testigo de la revisión solo se consulta en PostgreSQL.");
+
+    IQueryable<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.RevisionIdentidadVisible>?
+        CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.RevisionesVisibles =>
+        Set<RevisionDeIdentidad>().Where(r => r.TenantId == tenantActual.TenantId)
+            .Select(r => new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.RevisionIdentidadVisible
+            {
+                EvidenciaId = r.EvidenciaId,
+                TestigoDiferido = TestigoRevisionDiferida(r.EvidenciaId)
+            });
+
     CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ConfirmarLoteCaducidades
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia)
     {
@@ -1297,6 +1318,9 @@ public partial class CaeManagerDbContext(
         FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
         MapearCatalogoDeDisparadores(builder);
         LectorVeredictosTecEnBase.Mapear(builder);
+        MapearPerfilesAsignados(builder);
+        builder.Entity<RevisionDeIdentidad>().HasNoKey().ToView("ColaRevisionIdentidad", "public");
+        builder.HasDbFunction(() => TestigoRevisionDiferida(default)).HasSchema("public").HasName("testigo_revision_diferida");
         builder.HasDbFunction(() => ContadorAsignacionesPendientesTceEnBase.Pendientes(default!))
             .HasSchema("public").HasName("app_inbound_tce_asignaciones_pendientes");
         builder.HasDbFunction(() => EvidenciasConfirmadasParaCaducidades(default!, default))
@@ -1305,6 +1329,13 @@ public partial class CaeManagerDbContext(
             .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
         builder.HasDbFunction(() => CierreReservaSombra(default))
             .HasSchema("public").HasName("app_inbound_cierre_reserva_sombra");
+
+        builder.Entity<EnvioReclamacion>().Property(e => e.ContenidoInicial)
+            .HasConversion(
+                contenido => contenido == null ? null : _protectorReclamacion.Protect(
+                    System.Text.Json.JsonSerializer.Serialize(contenido, (System.Text.Json.JsonSerializerOptions?)null)),
+                valor => valor == null ? null : System.Text.Json.JsonSerializer.Deserialize<ContenidoReclamacion>(
+                    _protectorReclamacion.Unprotect(valor), (System.Text.Json.JsonSerializerOptions?)null));
 
         // Cifrado en reposo de credenciales de plataformas externas (ver Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Datos sensibles").
         var conversorCredenciales = new ValueConverter<string?, string?>(

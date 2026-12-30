@@ -24,6 +24,7 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
     private static readonly IReadOnlyDictionary<string, string> ClavePorCodigo = new Dictionary<string, string>
     {
         [DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo] = "McErrorNoEncontrado",
+        [DecisionesTenantTecErrores.PropiaActividadPendiente.Codigo] = "McActividadPendiente",
         [DecisionesTenantTecErrores.ContratoNoPendiente.Codigo] = "McErrorNoPendiente",
         [DecisionesTenantTecErrores.YaDecidido.Codigo] = "McErrorYaConfirmado",
         [DecisionesTenantTecErrores.DecididoALaVez.Codigo] = "McErrorALaVez",

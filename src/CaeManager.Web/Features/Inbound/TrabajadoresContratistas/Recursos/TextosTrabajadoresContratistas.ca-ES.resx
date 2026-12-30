@@ -214,7 +214,7 @@
     <value>No coincideix amb un DNI ni un NIE: es desarà com a passaport.</value>
   </data>
   <data name="AvisoCambioDocumento" xml:space="preserve">
-    <value>Si canvies el document d'identitat, les credencials d'accés que tingui aquest Treballador deixen de valer fins que es validi un document seu amb el número nou i es tornin a emetre. El que ja estava validat continua valent fins que venci.</value>
+    <value>Si canvies el document d'identitat, les credencials d'accés que tingui aquest Treballador deixen de valer fins que es validi un document seu amb el número nou i es tornin a emetre. Cada Client decideix si cal tornar a validar la resta de la documentació.</value>
   </data>
   <data name="DniNoVisible" xml:space="preserve">
     <value>No disponible</value>
@@ -279,7 +279,13 @@
   <data name="ErrorContratoDelAlta" xml:space="preserve">
     <value>Marca els contractes en què entra o tria amb quin es dona d'alta.</value>
   </data>
+  <data name="RetiradaPorEmpresaContratista" xml:space="preserve">
+    <value>Només l’Empresa contractista pot tornar a assignar aquest Treballador.</value>
+  </data>
   <data name="RechazadoAntes" xml:space="preserve">
     <value>Rebutjat abans</value>
   </data>
+  <data name="VerRequisitosPerfil" xml:space="preserve"><value>Mostra els requisits de {0} · {1}</value></data>
+  <data name="RequisitosPerfil" xml:space="preserve"><value>Requisits del treballador per a aquest contracte</value></data>
+  <data name="ErrorRequisitosPerfil" xml:space="preserve"><value>No s’han pogut consultar els requisits. Actualitza la fitxa.</value></data>
 </root>

@@ -23,7 +23,18 @@
 @inject IStringLocalizer<TextosRespuestaSugerida> Textos
 @inject ILogger<RespuestaSugeridaPanel> Logger
 
-@if (_sugerencia is { Estado: EstadoRespuestaSugerida.SinRevisar } sinRevisar)
+@if (_sugerencia is { Texto.Length: 0 })
+{
+    <div role="alert">
+        @Textos["Regenerar"]
+        @if (_puedeEscribir)
+        {
+            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_resolviendo"
+                   OnClick="() => ResolverAsync(AccionRespuestaSugerida.Descartar)">@Textos["Descartar"]</Boton>
+        }
+    </div>
+}
+else if (_sugerencia is { Estado: EstadoRespuestaSugerida.SinRevisar } sinRevisar)
 {
     // Revisión Codex r3 de la #2163, ALTO: «Lo he revisado» solo se ofrece si esta sugerencia está en el redactor de esta
     // apertura (la página lo sabe y lo pasa en SugerenciaEnRedactorId). Si la insertó otra persona, u otra apertura, aquí no
@@ -352,11 +363,29 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         return PonerEnRedactorAsync(sugerencia);
     }
 
-    private Task PonerEnRedactorAsync(RespuestaSugeridaDto sugerencia)
+    private async Task PonerEnRedactorAsync(RespuestaSugeridaDto sugerencia)
     {
+        if (_resolviendo) return;
         _confirmaSustituir = false;
-        return OnInsertar.InvokeAsync(new SugerenciaDeLaSeleccion(sugerencia, Seleccion, TextoRedactor));
+        var seleccion = Seleccion;
+        var textoAlPedir = TextoRedactor;
+        _resolviendo = true;
+        try
+        {
+            await CargarAsync(sugerencia.ConversacionId);
+            await InsertarSiSigueVisibleAsync(sugerencia.Id, seleccion, textoAlPedir);
+        }
+        finally
+        {
+            _resolviendo = false;
+        }
     }
+
+    private Task InsertarSiSigueVisibleAsync(Guid id, int seleccion, string? textoAlPedir) =>
+        seleccion == Seleccion && _sugerencia is { Texto.Length: > 0, Estado: EstadoRespuestaSugerida.SinRevisar } actual
+            && actual.Id == id && actual.ConversacionId == ConversacionId
+            ? OnInsertar.InvokeAsync(new SugerenciaDeLaSeleccion(actual, seleccion, textoAlPedir))
+            : Task.CompletedTask;
 
     private async Task InsertarAsync(RespuestaSugeridaDto sugerencia)
     {
@@ -381,7 +410,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             _confirmaSustituir = false;
             // Primero el estado (sin revisar) y después el texto: así la página ya bloquea Enviar cuando pinta el redactor.
             await CargarAsync(ConversacionId);
-            await OnInsertar.InvokeAsync(new SugerenciaDeLaSeleccion(sugerencia, seleccion, textoAlPedir));
+            await InsertarSiSigueVisibleAsync(sugerencia.Id, seleccion, textoAlPedir);
         }
         catch (Exception ex)
         {

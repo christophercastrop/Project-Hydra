@@ -107,7 +107,8 @@ public class ResponderConversacionCommandHandler(
     MemoriasDeAutorizacion memorias,
     IActorAuditoria actorAuditoria,
     ITenantActual tenantActual,
-    ITransaccionDeComando transaccion)
+    ITransaccionDeComando transaccion,
+    RellenoMacroRespuesta? relleno = null)
     : IRequestHandler<ResponderConversacionCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionCommand request, CancellationToken cancellationToken)
@@ -139,7 +140,7 @@ public class ResponderConversacionCommandHandler(
         // Antes de enviar: la marca de contenido de IA tiene que ir ya en el correo (issue #2007).
         var origen = await comunicaciones.OrigenDelEnvioAsync(
             alcanceDatos, request.RespuestaSugeridaId, conversacion.Id, conversacion.ConexionIntegracionId, request.CuerpoHtml,
-            cancellationToken);
+            cancellationToken, relleno);
         if (origen.EsFallido)
             return Result.Fallo(origen.Error);
         var sugerencia = origen.Valor;

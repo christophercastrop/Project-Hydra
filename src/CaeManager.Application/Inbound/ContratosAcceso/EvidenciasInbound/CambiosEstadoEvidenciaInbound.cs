@@ -34,7 +34,13 @@ public class RechazarEvidenciaInboundCommandValidator : AbstractValidator<Rechaz
 }
 
 [AreaDelEncargo("ContratosAcceso")]
-public record ValidarEvidenciaInboundCommand(Guid EvidenciaId, FechasDocumentoVistas FechasVistas, Guid VersionVista) : ICommand, IComandoInbound;
+public record ValidarEvidenciaInboundCommand(Guid EvidenciaId, FechasDocumentoVistas FechasVistas, Guid VersionVista) : ICommand, IComandoInbound
+{
+    public bool PorCambioDeIdentidad { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NumeroIdentidadVisto? IdentidadVista { get; init; }
+}
 
 public class ValidarEvidenciaInboundCommandValidator : AbstractValidator<ValidarEvidenciaInboundCommand>
 {
@@ -66,7 +72,7 @@ public class RechazarEvidenciaInboundCommandHandler(
             return Result.Fallo(EvidenciaInboundErrores.CertificadoNoSeRechaza);
         if (evidencia.Estado != EstadoEvidenciaInbound.Aceptada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
-        if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
+        if (!await EvidenciaVisible.CoincideVersionAsync(evidencia, request.VersionVista, repositorio, cancellationToken))
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
 
         evidencia.Rechazar(request.Causa, request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
@@ -77,7 +83,7 @@ public class RechazarEvidenciaInboundCommandHandler(
 }
 
 /// <summary>
-/// Vuelve a validar una evidencia rechazada. D-12 se aplica igual que en <see cref="RegistrarEvidenciaInboundCommand"/>
+/// Vuelve a validar una evidencia rechazada o pendiente por cambio de identidad. D-12 se aplica igual que en <see cref="RegistrarEvidenciaInboundCommand"/>
 /// (decisión del módulo Inbound, 2026-11-18, opción a): la marca de quién subió la versión se lee del Tenant de la Empresa
 /// contratista por <see cref="ILectorDocumentosInbound"/>, con el <c>DocumentoOrigenId</c> de la evidencia. Si el original
 /// ya no es visible (sustituido, revocado, fuera de la autorización), no se puede comprobar quién lo subió y se falla
@@ -103,9 +109,15 @@ public class ValidarEvidenciaInboundCommandHandler(
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
         // Un certificado de aptitud no se vuelve a validar, tenga conclusión o no: Rechazado, puede estar retirado a la espera de otro.
-        if (evidencia.Estado != EstadoEvidenciaInbound.Rechazada || evidencia.SoloConclusionAptitud)
+        async Task<bool> AdmiteAsync(EvidenciaInbound actual, CancellationToken ct) =>
+            request.PorCambioDeIdentidad
+                ? actual.AdmiteRevisionDeIdentidad()
+                    && repositorio is IRevisionIdentidadInbound cola && await cola.PendienteAsync(actual.Id, ct)
+                : !actual.SoloConclusionAptitud && actual.Estado == EstadoEvidenciaInbound.Rechazada;
+
+        if (!await AdmiteAsync(evidencia, cancellationToken))
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
-        if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
+        if (!await EvidenciaVisible.CoincideVersionAsync(evidencia, request.VersionVista, repositorio, cancellationToken))
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
 
         // D-12.2: bajo impersonación no se valida (provisional, ver GuardaD12), antes de leer el otro Tenant.
@@ -126,9 +138,9 @@ public class ValidarEvidenciaInboundCommandHandler(
                         vigente.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                     || !await RecepcionDelCentro.AbiertaAsync(vigente.ContratoAccesoId, contratosContext, ct))
                     return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-                if (vigente.Estado != EstadoEvidenciaInbound.Rechazada)
+                if (!await AdmiteAsync(vigente, ct))
                     return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
-                if (!EvidenciaVisible.CoincideVersion(vigente, request.VersionVista))
+                if (!await EvidenciaVisible.CoincideVersionAsync(vigente, request.VersionVista, repositorio, ct))
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
                 if (original is null || bloqueado is null)
                     return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
@@ -139,7 +151,22 @@ public class ValidarEvidenciaInboundCommandHandler(
                     || !request.FechasVistas.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
-                vigente.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
+                if (request.PorCambioDeIdentidad && (original.TrabajadorId != vigente.TrabajadorOrigenId
+                    || string.IsNullOrWhiteSpace(original.TrabajadorDni) || original.SoloConclusionAptitud))
+                    return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
+                if (!await serializacionFechas.CotejarNumeroVistoAsync(request.IdentidadVista, vigente.TenantOrigenId,
+                    vigente.ContratoAccesoId, vigente.TrabajadorOrigenId, original, ct))
+                    return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+                if (request.PorCambioDeIdentidad)
+                {
+                    var ahora = reloj.GetUtcNow().UtcDateTime;
+                    if (ahora <= vigente.ValidadaEnUtc)
+                        return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
+                    vigente.RevalidarIdentidad(usuarioId, ahora);
+                }
+                else
+                    vigente.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
                 await repositorio.RegistrarCambioDeVeredictoAsync(vigente, ct);
                 await unitOfWork.SaveChangesAsync(ct);
                 return Result.Exito();
@@ -150,8 +177,13 @@ public class ValidarEvidenciaInboundCommandHandler(
 internal static class EvidenciaVisible
 {
     // ConcurrenciaOptimista.Verificar admite Guid.Empty como omisión. Aquí la versión es obligatoria.
-    public static bool CoincideVersion(EvidenciaInbound evidencia, Guid versionVista) =>
-        versionVista != Guid.Empty && evidencia.Version == versionVista;
+    public static async Task<bool> CoincideVersionAsync(EvidenciaInbound evidencia, Guid versionVista,
+        IEvidenciaInboundRepository repositorio, CancellationToken ct)
+    {
+        var diferido = repositorio is IRevisionIdentidadInbound cola
+            ? await cola.TestigoDiferidoAsync(evidencia.Id, ct) : null;
+        return versionVista != Guid.Empty && (diferido ?? evidencia.Version) == versionVista;
+    }
 
     public static async Task<EvidenciaInbound?> ObtenerAsync(
         Guid evidenciaId, IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext,

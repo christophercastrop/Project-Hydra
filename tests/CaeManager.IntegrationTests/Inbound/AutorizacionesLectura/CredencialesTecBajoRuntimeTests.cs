@@ -234,6 +234,25 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_aceptacion_en_revision_no_permite_emitir_y_no_afecta_al_otro_contrato()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var propia = await contexto.EvidenciasInbound.SingleAsync(e =>
+            e.ContratoAccesoId == _contratoSinFin && e.TrabajadorOrigenId == _conCarne);
+        await contexto.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO public."ColaRevisionIdentidad"
+                ("TenantId","ClienteEmpresarialId","TenantOrigenId","TrabajadorOrigenId","EvidenciaId","Generacion","VersionEvidencia")
+            SELECT c."TenantId",c."ClienteEmpresarialId",{_tec.Id},{_conCarne},{propia.Id},1,{propia.Version}
+              FROM public."ContratosAcceso" c WHERE c."Id"={_contratoSinFin}
+            """);
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var escritura = await conexion.BeginTransactionAsync();
+        (await LeerAsignaciones(escritura, _tce.Id, evidenciaParaEmitir: propia.Id)).Should().BeEmpty();
+        (await LeerAsignaciones(_tce.Id, _centroConFin, cotejar: true)).Single().FaltaValidarDocumento.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Al_emitir_solo_se_devuelve_la_asignacion_de_la_evidencia_indicada()
     {
         await using var contexto = Contexto(_tce.Id);
@@ -510,6 +529,40 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         await destino.SaveChangesAsync();
         (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => f.Disponible && f.Serie == 2);
         (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().HaveCount(2).And.OnlyContain(a => !a.RequiereReemision);
+    }
+
+    [Fact]
+    public async Task Recuperar_el_numero_anterior_no_reactiva_el_carne_emitido()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == _conCarne);
+        var original = trabajador.Dni!;
+        trabajador.CorregirDocumentoIdentidad("X1234567L");
+        await contexto.SaveChangesAsync();
+        trabajador.CorregirDocumentoIdentidad(original);
+        await contexto.SaveChangesAsync();
+
+        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().HaveCount(2).And.OnlyContain(a => a.RequiereReemision);
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotContain(f => f.CredencialId == _credencialConCarne && f.Disponible);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(null, true)]
+    public async Task El_ultimo_dia_de_la_relacion_laboral_todavia_permite_el_acceso(int? dias, bool vigente)
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == _conCarne);
+        trabajador.ActualizarFicha(null, null, null, null, null, null,
+            dias is { } d ? _hoy.AddDays(d) : null, null, null, null, null);
+        await contexto.SaveChangesAsync();
+
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(vigente ? 2 : 0);
+        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().HaveCount(vigente ? 2 : 0);
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Any(f => f.CredencialId == _credencialConCarne && f.Disponible)
+            .Should().Be(vigente);
     }
 
     [Fact]
@@ -979,12 +1032,29 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         lector.GetBoolean(8).Should().BeFalse();
     }
 
+    // La plantilla trae el control de generación sobre el carné y el cotejo. Su Down comprueba
+    // ambas definiciones y bloquea las tablas antes de que las migraciones anteriores las sustituyan.
+    private static async Task BajarGeneracionAsync(NpgsqlConnection conexion)
+    {
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        var operaciones = new ControlaGeneracionDeIdentidad().DownOperations;
+        Assert.NotEmpty(operaciones);
+        foreach (var operacion in operaciones)
+        {
+            var down = Assert.IsType<SqlOperation>(operacion);
+            await using var comando = new NpgsqlCommand(down.Sql, conexion, transaccion);
+            await comando.ExecuteNonQueryAsync();
+        }
+        await transaccion.CommitAsync();
+    }
+
     [Fact]
     public async Task El_ciclo_de_migracion_restaura_definiciones_y_privilegios_en_PostgreSQL()
     {
         var migracion = new AnadeAsignacionConfirmadaParaTce();
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
+        await BajarGeneracionAsync(conexion);
         await using var transaccion = await conexion.BeginTransactionAsync();
 
         async Task EjecutarAsync(string sql)
@@ -1033,7 +1103,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
-        // El carné vigente incluye el filtro de Participación. Volver primero al que dejó identidad.
+        await BajarGeneracionAsync(conexion);
+        // El carné aún incluye el filtro de Participación. Volver al que dejó identidad.
         await using (var comando = new NpgsqlCommand(
             Assert.IsType<SqlOperation>(new LimitaAccesoALaParticipacionDeLaEmpleadora().DownOperations[^1]).Sql, conexion))
             await comando.ExecuteNonQueryAsync();
@@ -1124,6 +1195,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             (await DiaDeLecturaAsync(lectura)).Should().Be(hoy, "la lectura reabierta sigue en el mismo dia de negocio");
         }
 
+        await BajarGeneracionAsync(conexion);
         await EjecutarAsync(new LimitaAccesoALaParticipacionDeLaEmpleadora().DownOperations.OfType<SqlOperation>());
         await EjecutarAsync(new LimitaAccesoAlPeriodoEnLaEmpresa().DownOperations.OfType<SqlOperation>());
         // La plantilla ya incluye la baja de Centros. Partimos de la definición que dejó la alineación del cierre real.
@@ -1193,6 +1265,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         (await Carne()).Should().Equal(new[] { _centroConFin }, "retirada: el carne no ofrece el Centro");
         (await Puerta()).Should().Equal(new[] { _centroConFin }, "retirada: la puerta tampoco");
 
+        var conGeneracion = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(con, null, Funcion));
+        await BajarGeneracionAsync(con);
         var vigente = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(con, null, Funcion));
         var puerta = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(con, null, FuncionAsignacionesTce));
         foreach (var o in migracion.DownOperations.OfType<SqlOperation>()) await Sql(o.Sql);
@@ -1203,6 +1277,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         foreach (var o in migracion.UpOperations.OfType<SqlOperation>()) await Sql(o.Sql);
         (await FuncionEnCatalogoAsync(con, null, Funcion)).Should().Be(vigente);
         (await FuncionEnCatalogoAsync(con, null, FuncionAsignacionesTce)).Should().Be(puerta);
+        foreach (var o in new ControlaGeneracionDeIdentidad().UpOperations.Cast<SqlOperation>()) await Sql(o.Sql);
+        (await FuncionEnCatalogoAsync(con, null, Funcion)).Should().Be(conGeneracion);
         (await Carne()).Should().Equal(_centroConFin);
 
         await using (var tce = Contexto(_tce.Id))

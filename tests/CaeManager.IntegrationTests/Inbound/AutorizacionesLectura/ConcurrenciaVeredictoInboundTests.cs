@@ -16,13 +16,35 @@ public partial class EvidenciasInboundBajoRuntimeTests
 {
     private CaeManagerDbContext AbrirContexto() => Contexto(_lector.Id, _usuarioLector);
 
+    [Fact]
+    public async Task La_revalidacion_espera_al_Trabajador_y_no_acepta_el_numero_anterior()
+    {
+        var vista = await RegistrarRechazadaAsync();
+        var orden = new ValidarEvidenciaInboundCommand(vista.Id, Vistas(_formacion), vista.Version)
+        { IdentidadVista = new(vista.SujetoDocumentoIdentidad) };
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        await using var cambio = await tec.Database.BeginTransactionAsync();
+        var ana = await tec.Trabajadores.SingleAsync(t => t.Id == _ana);
+        ana.CorregirDocumentoIdentidad("X1234567L");
+        await tec.SaveChangesAsync();
+
+        await using var tce = AbrirContexto();
+        var pendiente = CrearRevalidacion(tce, tce).Handle(orden, default);
+        var espero = await EsperaAlBloqueanteAsync(Pid(tec), pendiente);
+        await cambio.CommitAsync();
+        (await pendiente).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        espero.Should().BeTrue();
+        (await LeerEvidenciaAsync(vista.Id)).Should().BeEquivalentTo(vista);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task La_primera_revision_rechazada_no_valida_la_ultima_con_fechas_identicas(bool duranteLaEspera)
     {
         var vista = await RegistrarRechazadaAsync();
-        var comando = new ValidarEvidenciaInboundCommand(vista.Id, Vistas(_formacion), vista.Version);
+        var comando = new ValidarEvidenciaInboundCommand(vista.Id, Vistas(_formacion), vista.Version)
+        { IdentidadVista = new("12345678Z") };
         var trazas = (await AccesosEnElTenantPropietarioAsync()).Count;
         await using var contexto = AbrirContexto();
         var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("No se debe intentar guardar."));
@@ -139,7 +161,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         var vista = await LeerEvidenciaAsync(id);
         (await rechazar.Handle(rechazo with { VersionVista = vista.Version }, CancellationToken.None)).EsExitoso.Should().BeTrue();
-        var validar = new ValidarEvidenciaInboundCommand(id, Vistas(_formacion), Guid.Empty);
+        var validar = new ValidarEvidenciaInboundCommand(id, Vistas(_formacion), Guid.Empty) { IdentidadVista = new("12345678Z") };
         new ValidarEvidenciaInboundCommandValidator().Validate(validar).Errors.Should()
             .ContainSingle().Which.PropertyName.Should().Be(nameof(validar.VersionVista));
         (await CrearRevalidacion(contexto, contexto).Handle(validar, CancellationToken.None))

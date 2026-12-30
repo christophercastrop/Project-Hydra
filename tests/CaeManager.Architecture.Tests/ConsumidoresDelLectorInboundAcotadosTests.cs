@@ -450,7 +450,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     }
 
     /// <summary>
-    /// La lectura inversa X-2 (<c>app_inbound_tec_requerimientos()</c>) da al Tenant TEC requisitos de otros Tenants. Solo la
+    /// La lectura inversa X-2 (<c>app_inbound_tec_requerimientos_perfil()</c>) da al Tenant TEC requisitos de otros Tenants. Solo la
     /// pide <see cref="CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQueryHandler"/>,
     /// que decide antes la capacidad ParticipanteTec y el alcance de datos y solo enseña sujetos asignados (D8), y la subida
     /// a un requerimiento (demo P2), que pide la misma capacidad antes de leer y revalida el sujeto contra esa Query.

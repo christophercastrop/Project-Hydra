@@ -2408,11 +2408,12 @@ jobs:
           psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
+      # La base se crea vacía en este job: ninguna versión anterior la ha leído, y así se declara al migrar (Options).
       - name: Arrancar la app
         run: |
           ASPNETCORE_ENVIRONMENT=Development \
           ASPNETCORE_URLS=http://127.0.0.1:5000 \
-          ConnectionStrings__CaeManagerDb="Host=localhost;Port=$PGPORT;Database=caemanager_carga;Username=postgres;Password=postgres" \
+          ConnectionStrings__CaeManagerDb="Host=localhost;Port=$PGPORT;Database=caemanager_carga;Username=postgres;Password=postgres;Options=-c talveg.inbound_04=sin_anteriores_al_corte_3:caemanager_carga" \
           DatosPrueba__Activo=true \
           nohup dotnet src/CaeManager.Web/bin/Debug/net10.0/CaeManager.Web.dll > app.log 2>&1 &
           app_pid=$!

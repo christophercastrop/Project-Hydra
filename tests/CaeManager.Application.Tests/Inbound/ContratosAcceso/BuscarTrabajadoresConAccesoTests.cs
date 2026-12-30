@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.PerfilesTrabajador;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Application.Tests.Integraciones;
@@ -23,8 +24,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Búsqueda global de un Trabajador de una Empresa contratista: quién sale, qué dice la fila y qué no, y que su estado es el de
-/// «Aptos hoy». El Centro tiene un requisito que bloquea, el de la aptitud médica. Los datos son ficticios.
+/// Búsqueda global de un Trabajador de una Empresa contratista. Comprueba cuándo se puede mostrar el estado de
+/// «Aptos hoy» sin leer el Perfil del Trabajador. El Centro exige la aptitud médica. Los datos son ficticios.
 /// </summary>
 public class BuscarTrabajadoresConAccesoTests
 {
@@ -53,6 +54,67 @@ public class BuscarTrabajadoresConAccesoTests
         _aptitud.EstablecerSoloConclusionAptitud(true);
         _tipos.ListaTiposDocumento.Add(_aptitud);
         _contrato = Contrato(_centro);
+    }
+
+    [Fact]
+    public async Task La_busqueda_no_abre_perfiles_aunque_haya_plantillas_individuales()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        _plantillas.Plantillas.Add(TenantDeEntidad.Fijar(PlantillaRequisitos.ParaPuesto(PuestoCatalogo.Nuevo("montaje", "Montaje")), _tenant));
+
+        var fila = (await Buscar("pilar")).Trabajadores.Should().ContainSingle().Subject;
+        fila.TrabajadorId.Should().Be(_pilar);
+        fila.Estado.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_documento_individual_que_falta_impide_afirmar_Apto_sin_abrir_el_Perfil_del_Trabajador(bool porActividad)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        var actividad = new ActividadCatalogo("montaje", "Montaje");
+        var riesgo = RiesgoCatalogo.Nuevo("altura", "Altura");
+        var perfil = new PerfilLeidoParaSimulacion(_tenant, _contrato.Id, _tenantContratista, _pilar,
+            Guid.NewGuid(), [actividad.Id], [riesgo.Id]);
+        var ficha = new ObtenerAptosHoyDelCentroQueryHandler(_contratos, new EvidenciasFalsas(_evidencias),
+            new PlantillasDeFicha(_plantillas, perfil), _tipos, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+        async Task<EstadoAptitudInbound> EnFicha() =>
+            (await ficha.Handle(new ObtenerAptosHoyDelCentroQuery(_centro), default)).Single().Estado;
+        async Task<EstadoAptitudInbound?> EnBusqueda() => (await Buscar("pilar")).Trabajadores.Single().Estado;
+
+        (await EnFicha()).Should().Be(EstadoAptitudInbound.Apto);
+        (await EnBusqueda()).Should().Be(EstadoAptitudInbound.Apto);
+
+        var plantilla = porActividad ? PlantillaRequisitos.ParaActividad(actividad) : PlantillaRequisitos.ParaRiesgo(riesgo);
+        var tipo = new TipoDocumento("Formación", null, false, 2, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        TenantDeEntidad.Fijar(plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)), _tenant).AnadidoEl(new DateOnly(2026, 1, 1));
+        _plantillas.Plantillas.Add(TenantDeEntidad.Fijar(plantilla, _tenant));
+
+        (await EnFicha()).Should().Be(EstadoAptitudInbound.NoApto);
+        (await EnBusqueda()).Should().BeNull();
+        plantilla.Retirar();
+        (await EnBusqueda()).Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    [Fact]
+    public async Task Solo_las_plantillas_del_Tenant_del_Cliente_empresarial_obligan_a_consultar_la_ficha_en_tolerancia()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        ExigirEntregaDeEpi(new DateOnly(2025, 11, 10));
+        var riesgo = RiesgoCatalogo.Nuevo("altura", "Altura");
+        _plantillas.Plantillas.Add(TenantDeEntidad.Fijar(PlantillaRequisitos.ParaRiesgo(riesgo), Guid.NewGuid()));
+        (await Buscar("pilar")).Trabajadores.Single().Estado.Should().Be(EstadoAptitudInbound.EnTolerancia);
+        (await Buscar("pilar", autorizacion: new SoloLectura())).Trabajadores.Single().Estado.Should().Be(EstadoAptitudInbound.Apto);
+
+        _plantillas.Plantillas.Add(TenantDeEntidad.Fijar(PlantillaRequisitos.ParaRiesgo(riesgo), _tenant));
+        (await Buscar("pilar")).Trabajadores.Single().Estado.Should().BeNull();
+        (await Buscar("pilar", autorizacion: new SoloLectura())).Trabajadores.Single().Estado.Should().BeNull();
     }
 
     [Fact]
@@ -332,7 +394,7 @@ public class BuscarTrabajadoresConAccesoTests
         enLaFicha.Nombre.Should().Be(enseñado, "control: es el nombre que da la ficha del Centro");
         enLaFicha.Estado.Should().Be(porElCorte ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
         (fila.Nombre, fila.Estado, fila.EmpresaContratista).Should().Be(
-            (enLaFicha.Nombre, enLaFicha.Estado, _mediador.EmpresaPorContrato[enLaFicha.ContratoAccesoId]));
+            (enLaFicha.Nombre, (EstadoAptitudInbound?)enLaFicha.Estado, _mediador.EmpresaPorContrato[enLaFicha.ContratoAccesoId]));
         (await Buscar(otro, autorizacion: autorizacion)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
     }
 
@@ -348,7 +410,7 @@ public class BuscarTrabajadoresConAccesoTests
             AmbitoDocumentoRequisito.GeneralTec)).AnadidoEl(new DateOnly(2026, 1, 1));
         var suspendido = Contrato(_centro);
         _plantillas.Plantillas.Clear();
-        _plantillas.Plantillas.AddRange([PlantillaRequisitos.ParaCentro(_centro), plantilla]);
+        _plantillas.Plantillas.AddRange([PlantillaRequisitos.ParaCentro(_centro), TenantDeEntidad.Fijar(plantilla, _tenant)]);
         ExigirEntregaDeEpi(new DateOnly(2026, 9, 1));
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
         _contratos.ListaActividades.Add(ActividadContrato.Anadir(suspendido.Id, actividad, Guid.NewGuid()));
@@ -356,7 +418,17 @@ public class BuscarTrabajadoresConAccesoTests
         suspendido.Suspender();
 
         foreach (var autorizacion in new IAutorizacionInbound[] { new AutorizacionInboundQuePermite(), new SoloLectura() })
-            (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.Should().ContainSingle().Which.Estado.Should().Be(esperado);
+        {
+            using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
+            var ficha = new ObtenerAptosHoyDelCentroQueryHandler(_contratos, new EvidenciasFalsas(_evidencias),
+                new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new AlcanceDatosServiceFalso(), autorizacion);
+            (await ficha.Handle(new ObtenerAptosHoyDelCentroQuery(_centro), default)).Single().Estado.Should().Be(esperado);
+            var fila = (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.Should().ContainSingle().Subject;
+            if (esperado == EstadoAptitudInbound.NoApto)
+                fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+            else
+                fila.Estado.Should().BeNull();
+        }
     }
 
     [Fact]
@@ -433,10 +505,29 @@ public class BuscarTrabajadoresConAccesoTests
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
         return await new BuscarTrabajadoresConAccesoQueryHandler(_contratos, evidencias ?? new EvidenciasFalsas(_evidencias),
-                new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, alcance ?? new AlcanceDatosServiceFalso(),
+                new PlantillasDeBusqueda(_plantillas), _tipos, alcance ?? new AlcanceDatosServiceFalso(),
                 autorizacion ?? new AutorizacionInboundQuePermite(), tenant ?? new TenantFijo(_tenant),
                 invalidador ?? new InvalidadorAlcanceInerte(), _mediador)
             .Handle(new BuscarTrabajadoresConAccesoQuery(termino), CancellationToken.None);
+    }
+
+    private sealed class PlantillasDeFicha(PlantillaRequisitosRepositorioFalso repositorio, PerfilLeidoParaSimulacion perfil)
+        : PlantillasRequisitosQueryContextFalso(repositorio), ILotePerfilesAsignados
+    {
+        public Task<IReadOnlyList<PerfilLeidoParaSimulacion>> LeerPerfilesAsync(
+            (Guid Contrato, Guid Trabajador)[] pares, CancellationToken ct)
+        {
+            pares.Should().Contain((perfil.ContratoAccesoId, perfil.TrabajadorId));
+            return Task.FromResult<IReadOnlyList<PerfilLeidoParaSimulacion>>([perfil]);
+        }
+    }
+
+    private sealed class PlantillasDeBusqueda(PlantillaRequisitosRepositorioFalso repositorio)
+        : PlantillasRequisitosQueryContextFalso(repositorio), ILotePerfilesAsignados
+    {
+        public Task<IReadOnlyList<PerfilLeidoParaSimulacion>> LeerPerfilesAsync(
+            (Guid Contrato, Guid Trabajador)[] pares, CancellationToken ct) =>
+            throw new InvalidOperationException("La búsqueda dejaría una traza de lectura de perfiles.");
     }
 
     // La Asignación de Cartera se retiró después de la última lectura: solo se ve si se invalida antes de volver a leerla.

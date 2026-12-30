@@ -81,6 +81,41 @@ public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
         _entorno.EnviosA(Ana).Should().Equal(LasSieteDelDiaSiguiente);
     }
 
+    [Fact]
+    public async Task Si_cambia_el_dia_durante_la_reserva_no_envia_el_resumen_anterior_y_registra_el_ciclo_incompleto()
+    {
+        var servicio = Arrancar("2026-12-24T22:59:59Z");
+        _entorno.Registro.AlReservar = () => _entorno.Reloj.Instante = Utc("2026-12-24T23:00:00Z");
+        await servicio.EnviarLoQueTocaAsync(default);
+        _entorno.Envios.Should().BeEmpty();
+        _entorno.Estado(_tenant).UltimoResultadoExitoso.Should().BeFalse();
+
+        _entorno.Registro.AlReservar = null;
+        await CorrerHastaAsync(servicio, LasSieteDelDiaSiguiente);
+        _entorno.Envios.Should().Equal((LasSieteDelDiaSiguiente, Ana), (LasSieteDelDiaSiguiente, Berta));
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_dia_entre_dos_destinatarios_el_ciclo_no_figura_como_exitoso()
+    {
+        var servicio = Arrancar("2026-12-24T22:59:59Z");
+        _entorno.Registro.AlFinalizar = () => _entorno.Reloj.Instante = Utc("2026-12-24T23:00:00Z");
+        await servicio.EnviarLoQueTocaAsync(default);
+        _entorno.Envios.Select(e => e.Correo).Should().Equal(Ana);
+        _entorno.Estado(_tenant).UltimoResultadoExitoso.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_cierre_tras_medianoche_no_sustituye_al_resumen_de_las_siete()
+    {
+        _entorno.Estado(_tenant).RegistrarEjecucion(LasSiete.AddHours(-6).UtcDateTime, true);
+        var servicio = Arrancar("2026-12-24T02:00:00Z");
+
+        await CorrerHastaAsync(servicio, LasSiete);
+
+        _entorno.Envios.Should().Equal((LasSiete, Ana), (LasSiete, Berta));
+    }
+
     [Theory]
     [InlineData("2026-10-23T12:00:00Z", "2026-10-24T05:00:00Z", "2026-10-25T06:00:00Z", "2026-10-26T06:00:00Z")]
     [InlineData("2027-03-26T12:00:00Z", "2027-03-27T06:00:00Z", "2027-03-28T05:00:00Z", "2027-03-29T05:00:00Z")]
@@ -226,6 +261,30 @@ public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
             LasSiete, LasSiete.AddMinutes(15), LasSiete.AddMinutes(45), LasSiete.AddMinutes(105), LasSieteDelDiaSiguiente);
     }
 
+    [Fact]
+    public async Task Otra_instancia_tras_un_parcial_solo_reintenta_el_rechazo_acreditado()
+    {
+        _entorno.Rechazados.Add(Berta);
+        await Arrancar("2026-12-24T06:00:00Z").EnviarLoQueTocaAsync(default);
+        _entorno.Rechazados.Clear();
+        await Arrancar("2026-12-24T06:05:00Z").EnviarLoQueTocaAsync(default);
+        _entorno.Envios.Select(e => e.Correo).Should().Equal(Ana, Berta, Berta);
+        await Arrancar("2026-12-25T06:00:00Z").EnviarLoQueTocaAsync(default);
+        _entorno.Envios.Select(e => e.Correo).Should().Equal(Ana, Berta, Berta, Ana, Berta);
+    }
+
+    [Fact]
+    public async Task No_reenvia_un_resultado_incierto_ni_lo_da_por_confirmado()
+    {
+        _entorno.Rechazados.Add(Ana);
+        _entorno.Codigo = "Email.ErrorRed";
+        await Arrancar("2026-12-24T06:00:00Z").EnviarLoQueTocaAsync(default);
+        _entorno.Rechazados.Clear();
+        await Arrancar("2026-12-24T06:05:00Z").EnviarLoQueTocaAsync(default);
+        _entorno.Envios.Select(e => e.Correo).Should().Equal(Ana, Berta);
+        _entorno.Estado(_tenant).UltimoResultadoExitoso.Should().BeFalse();
+    }
+
     private ServicioDePrueba Arrancar(string instante)
     {
         _entorno.Reloj.Instante = Utc(instante);
@@ -299,13 +358,15 @@ public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
             if (_entorno.FalloAlEvaluar.TryGetValue(tenantId, out var fallo))
                 throw fallo;
             return (await EnviarCorreosAsync(_entorno, _entorno.Destinatarios[tenantId].ToAsyncEnumerable(),
-                "Asunto", "<p>Cuerpo</p>", tenantId, stoppingToken), 1);
+                "Asunto", "<p>Cuerpo</p>", tenantId, stoppingToken, _entorno.Registro), 1);
         }
     }
 
     /// <summary>Lo que rodea al servicio: reloj, líder, directorio, correo (nunca sale ninguno) y estado de Automatizaciones por Tenant.</summary>
     private sealed class Entorno : IEleccionLiderService, IEmailService, IRegistroAutomatizacionesService, IEstadoAutomatizacionRepository
     {
+        public RegistroResumenFalso Registro { get; } = new();
+        public string Codigo { get; set; } = "Email.ErrorApi";
         private readonly Dictionary<Guid, EstadoAutomatizacion> _estados = [];
 
         public RelojMovil Reloj { get; } = new();
@@ -341,7 +402,7 @@ public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
         {
             Envios.Add((Reloj.Instante, destinatarioEmail));
             return Task.FromResult(Rechazados.Contains(destinatarioEmail)
-                ? Result.Fallo(Error.Crear("Correo.Prueba", "rechazado"))
+                ? Result.Fallo(Error.Crear(Codigo, "rechazado"))
                 : Result.Exito());
         }
 

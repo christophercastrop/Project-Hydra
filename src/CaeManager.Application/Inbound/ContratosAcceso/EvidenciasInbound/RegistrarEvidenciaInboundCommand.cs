@@ -117,6 +117,9 @@ public record RegistrarEvidenciaInboundCommand(
     [System.Text.Json.Serialization.JsonIgnore]
     public VisualizacionInbound? Visualizacion { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NumeroIdentidadVisto? IdentidadVista { get; init; }
+
     // La conclusión se transcribe en un registro firme: ni un rechazo ni un veredicto previo la llevan.
     internal bool ConclusionFueraDeLugar => Conclusion is not null && (Rechazo is not null || VeredictoId is not null);
 }
@@ -358,7 +361,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         // Cualquier documento de identidad no vacío (DNI, NIE o pasaporte): su formato es cosa de la ficha del Trabajador
         // en el Tenant de la Empresa contratista, no de esta copia.
-        if (soloConclusion && string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad))
+        // Si el visor sí tenía número, la pérdida del dato se resuelve como conflicto bajo bloqueo.
+        if (soloConclusion && string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad)
+            && (request.Devolucion is not null || request.IdentidadVista?.CoincideCon(null) != false))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.SinDocumentoIdentidad);
 
         // Antes de abrir el original: quien no lo ha recibido no deja una apertura en el Tenant de la Empresa contratista. La
@@ -372,7 +377,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
 
         var procedencia = new EvidenciaInbound.Procedencia(
-            request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
+            request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId)
+        {
+            Revision = request.VeredictoId is null ? request.Revision : null
+        };
 
         var conservarCopia = false;
         // Sin fila, el Documento ya no está en el alcance de una autorización aplicable (ILectorDocumentosInbound): puede ser
@@ -445,6 +453,18 @@ public class RegistrarEvidenciaInboundCommandHandler(
         {
             return await GuardarConOriginalVigenteAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella), archivo.ArchivoUrl);
         }
+        // El disparador compara la generación al materializar bajo el bloqueo del Trabajador.
+        // Tras el rollback también se descarta la evidencia rastreada. Solo un cambio confirmado
+        // cierra el veredicto. Si se perdió la lectura se reintentará. El finally retira la copia.
+        catch (DbUpdateException error) when (!conservarCopia && request.VeredictoId is not null &&
+            error.InnerException is System.Data.Common.DbException { SqlState: "23514" } guarda &&
+            guarda.Data[VeredictoInboundErrores.ClaveRestriccion] is string restriccion &&
+            restriccion is "TR_VeredictosInbound_IdentidadCambiada" or "TR_VeredictosInbound_LecturaInterrumpida")
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo<Guid>(restriccion == "TR_VeredictosInbound_IdentidadCambiada"
+                ? VeredictoInboundErrores.NoAplicable : EvidenciaInboundErrores.NoEncontrada);
+        }
         catch (Exception error) when (conservarCopia)
         {
             logger.LogWarning(error, "Se conserva la copia {Copia} de la evidencia Inbound porque la confirmación pudo aplicarse.", copia);
@@ -487,6 +507,13 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     if (!bloqueado.CoincidenCon(listado)
                         || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
                         || !bloqueado.ArchivoCoincide)
+                        return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+                    // Al materializar decide la generación del veredicto previo. En el registro firme
+                    // deben coincidir el número visto, el de la copia preparada y el actual bajo bloqueo.
+                    if (request is { VeredictoId: null, Rechazo: null, Devolucion: null }
+                        && !await serializacionFechas.CotejarNumeroVistoAsync(request.IdentidadVista, tenantContratista,
+                            request.ContratoAccesoId, original.TrabajadorId, listado, ct, [original]))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
                     if (request.Devolucion is not null && await YaSeLeyoNoAptoAsync(tenantContratista, request.DocumentoOrigenId, ct))

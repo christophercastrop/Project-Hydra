@@ -151,7 +151,10 @@ public class WebAppFixture : IAsyncLifetime
 
         infoInicio.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         infoInicio.Environment["ASPNETCORE_URLS"] = BaseUrl;
-        infoInicio.Environment["ConnectionStrings__CaeManagerDb"] = _cadenaConexion;
+        // Esta base es exclusiva del proceso que la crea y migra. Nunca tuvo lectores anteriores.
+        var migrador = new Npgsql.NpgsqlConnectionStringBuilder(_cadenaConexion);
+        migrador.Options = $"{migrador.Options} -c talveg.inbound_04=sin_anteriores_al_corte_3:{migrador.Database}".TrimStart();
+        infoInicio.Environment["ConnectionStrings__CaeManagerDb"] = migrador.ConnectionString;
         infoInicio.Environment["DatosPrueba__Activo"] = "true";
 
         // Mi trabajo está oculto por defecto (MiTrabajo:Oculto, decisión de la demo del 2026-11-10; ver

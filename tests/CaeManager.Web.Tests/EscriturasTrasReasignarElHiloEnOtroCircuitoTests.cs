@@ -1,4 +1,5 @@
 using CaeManager.Application.Auditoria;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
@@ -13,8 +14,12 @@ using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConver
 using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Reclamaciones;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Usuarios;
+using CaeManager.Application.Visitas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
@@ -880,6 +885,11 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private static void AgregarEnvio(IServiceCollection servicios, CaeManagerDbContext circuito)
     {
         servicios.AddSingleton<IComunicacionesQueryContext>(circuito);
+        servicios.AddSingleton<IEmpresasQueryContext>(circuito);
+        servicios.AddSingleton<ICentrosQueryContext>(circuito);
+        servicios.AddSingleton<ITrabajadoresQueryContext>(circuito);
+        servicios.AddSingleton<IVisitasQueryContext>(circuito);
+        servicios.AddSingleton(Doble.De<IPendientesDeReclamacionService>());
         servicios.AddSingleton<IIntegracionesQueryContext>(circuito);
         servicios.AddSingleton<IConexionIntegracionRepository>(new ConexionIntegracionRepository(circuito));
         servicios.AddSingleton<ICredencialIntegracionRepository>(new CredencialIntegracionRepository(circuito));

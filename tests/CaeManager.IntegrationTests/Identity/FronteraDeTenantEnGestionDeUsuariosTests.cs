@@ -248,6 +248,36 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
         correo.Destinatarios.Should().ContainSingle().Which.Should().Be(adminPrimero ? "admin-propio@x.test" : "direccion-propia@x.test");
     }
 
+    private CaeManagerDbContext CrearRegistroDeEntregas() => new(
+        new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new CaeManager.Infrastructure.MultiTenancy.TenantSelladoInterceptor(_tenantActual))
+            .Options, new EphemeralDataProtectionProvider(), _tenantActual);
+
+    [Fact]
+    public async Task Dos_instancias_y_un_reinicio_comparten_la_reserva_del_resumen_antes_del_correo()
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenantPropio);
+        await using var a = CrearRegistroDeEntregas();
+        await using var b = CrearRegistroDeEntregas();
+        var dia = new DateOnly(2026, 12, 24);
+        var huella = new string('A', 64);
+        var primero = new RegistroResumen(a);
+        var segundo = new RegistroResumen(b);
+        var reservas = await Task.WhenAll(primero.ReservarAsync(_tenantPropio, dia, huella, default),
+            segundo.ReservarAsync(_tenantPropio, dia, huella, default));
+        reservas.Should().BeEquivalentTo(new[] { EstadoReserva.Nueva, EstadoReserva.Incierta });
+        var ganador = reservas[0] == EstadoReserva.Nueva ? primero : segundo;
+        await ganador.FinalizarAsync(_tenantPropio, dia, huella, true, default);
+
+        await using var c = CrearRegistroDeEntregas();
+        var reinicio = new RegistroResumen(c);
+        (await reinicio.ReservarAsync(_tenantPropio, dia, huella, default)).Should().Be(EstadoReserva.Confirmada);
+        (await reinicio.ReservarAsync(_tenantPropio, dia.AddDays(1), huella, default)).Should().Be(EstadoReserva.Nueva);
+        await reinicio.FinalizarAsync(_tenantPropio, dia.AddDays(1), huella, false, default);
+        (await primero.ReservarAsync(_tenantPropio, dia.AddDays(1), huella, default)).Should().Be(EstadoReserva.Nueva);
+    }
+
     private async Task EnviarResumenAsync(EmailServiceEspia correo)
     {
         using var tenant = AmbitoTenantExplicito.Establecer(_tenantPropio);
@@ -257,7 +287,9 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
             TimeProvider.System, NullLogger<EnvioAlertasVencimientoHostedService>.Instance);
         var directorio = ambito.ServiceProvider.GetRequiredService<DirectorioUsuariosTenant>();
 
-        var error = await servicio.EnviarResumenAsync(correo, directorio, "Asunto", "Cuerpo", _tenantPropio, CancellationToken.None);
+        await using var registro = CrearRegistroDeEntregas();
+        var error = await servicio.EnviarResumenAsync(correo, directorio, "Asunto", "Cuerpo", _tenantPropio,
+            CancellationToken.None, new RegistroResumen(registro));
         error.Should().BeNull();
     }
 

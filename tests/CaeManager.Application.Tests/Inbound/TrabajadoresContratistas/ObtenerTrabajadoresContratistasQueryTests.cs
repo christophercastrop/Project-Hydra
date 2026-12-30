@@ -116,6 +116,22 @@ public class ObtenerTrabajadoresContratistasQueryTests
     }
 
     [Fact]
+    public async Task La_retirada_posterior_al_rechazo_no_concede_correccion_ni_identidad()
+    {
+        var contrato = Contrato();
+        _lector.Respuestas[contrato.Id] = [new TrabajadorDelContratoLeido(
+            Guid.NewGuid(), Guid.NewGuid(), "Ana", "Abad", "12345678Z", "Rechazada", contrato.CentroId,
+            "Soldadora", Guid.NewGuid(), true) { Retirada = true }];
+
+        var ficha = (await Consultar(despliegueConEscritura: "staging"))!.Single();
+
+        ficha.Asignaciones.Single().Retirada.Should().BeTrue();
+        ficha.Correccion.Should().BeNull();
+        ficha.Dni.Should().BeNull();
+        ficha.Puesto.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Con_la_escritura_abierta_lee_pendientes_y_altas_propias_y_dice_por_que_contrato_se_corrigen()
     {
         var (uno, otro) = (Contrato(), Contrato());

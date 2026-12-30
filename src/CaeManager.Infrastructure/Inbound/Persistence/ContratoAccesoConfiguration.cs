@@ -65,6 +65,8 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             t.HasCheckConstraint("CK_ContratosAcceso_Tipo", EnValoresDe<TipoContratoAcceso>(nameof(ContratoAcceso.Tipo)));
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_PropiaActividad", EnValoresDe<PropiaActividadContrato>(nameof(ContratoAcceso.PropiaActividad)));
+            t.HasCheckConstraint("CK_ContratosAcceso_ActivoSinDuda",
+                "\"Estado\" <> 'Activo' OR \"PropiaActividad\" IS DISTINCT FROM 'NoLoSe'");
             // ISO 3166-1 alfa-2 en mayúsculas, como lo normaliza ContratoAcceso.FijarPaisEmpresaContratista; nulo, desconocido.
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_PaisEmpresaContratista",
@@ -118,6 +120,12 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             .HasPrincipalKey(c => new { c.TenantId, c.Id, c.ClienteEmpresarialId })
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(c => c.Participaciones).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Se conserva incluso tras la baja lógica. Cada grupo empieza en la posición cero.
+        builder.Property(c => c.HuellaAlta).HasMaxLength(64);
+        builder.HasIndex(c => new { c.TenantId, c.OperacionAltaId, c.PosicionAlta }).IsUnique()
+            .HasDatabaseName("UX_ContratosAcceso_OperacionAlta")
+            .HasFilter("\"OperacionAltaId\" IS NOT NULL");
 
         // Contrato general del Centro: una Empresa contratista está una sola vez en él mientras su fila siga abierta. Que no
         // haya dos generales solapados en un Centro lo impone EX_ContratosAcceso_GeneralUnicoPorCentro, que crea la migración

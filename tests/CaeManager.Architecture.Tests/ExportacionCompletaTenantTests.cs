@@ -2,6 +2,7 @@ using CaeManager.Domain.ApiKeys;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Infrastructure.Exportacion;
@@ -98,16 +99,41 @@ public class ExportacionCompletaTenantTests
     }
 
     [Fact]
+    public void La_revalidacion_de_identidad_exporta_solo_los_Clientes_empresariales_con_el_ajuste_activo()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var activo = Guid.NewGuid();
+        var inactivo = Guid.NewGuid();
+        var usuario = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        configuracion.CambiarRevalidacionIdentidad(activo, true, usuario, ahora);
+        configuracion.CambiarRevalidacionIdentidad(inactivo, true, usuario, ahora);
+        configuracion.CambiarRevalidacionIdentidad(inactivo, false, usuario, ahora);
+
+        var tipo = ExportacionCompletaTenant.TiposExportables(Modelo).Single(t => t.ClrType == configuracion.GetType());
+        var columna = ExportacionCompletaTenant.ColumnasExportables(tipo)
+            .Single(p => ExportacionCompletaTenant.NombreExportado(p) == "RevalidacionIdentidad");
+        columna.PropertyInfo.Should().NotBeNull();
+        var exportados = ExportacionCompletaTenant.ValorExportado(columna, configuracion).Should().BeOfType<Guid[]>().Which;
+        exportados.Should().Equal(activo);
+        exportados[0] = inactivo;
+        configuracion.RevalidaAlCambiarIdentidad(activo).Should().BeTrue();
+        configuracion.RevalidaAlCambiarIdentidad(inactivo).Should().BeFalse();
+    }
+
+    [Fact]
     public void Las_direcciones_entregadas_de_una_reclamacion_se_exportan_con_su_valor()
     {
         var envio = CaeManager.Domain.Reclamaciones.EnvioReclamacion.Iniciar(
             Guid.NewGuid(), new string('a', CaeManager.Domain.Reclamaciones.EnvioReclamacion.LongitudHuella), DateTime.UtcNow);
+        envio.FijarContenidoInicial(new("Asunto", "Cuerpo", CaeManager.Domain.Common.IdiomaPreferido.Espanol));
         envio.RegistrarEntrega("directo@example.com", enCopia: false);
         envio.RegistrarEntrega("copia@example.com", enCopia: true);
 
         var valores = ExportacionCompletaTenant.ColumnasExportables(Modelo.FindEntityType(envio.GetType())!)
             .ToDictionary(ExportacionCompletaTenant.NombreExportado, p => ExportacionCompletaTenant.ValorExportado(p, envio));
 
+        valores.Should().NotContainKey("ContenidoInicialProtegido").And.NotContainKey("ContenidoInicial");
         valores["Entregados"].Should().BeEquivalentTo(new[] { "directo@example.com" });
         valores["EntregadosEnCopia"].Should().BeEquivalentTo(new[] { "copia@example.com" });
     }

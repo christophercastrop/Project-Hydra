@@ -88,6 +88,7 @@ public sealed class ModalContactoAgendaTests : BunitContext
         cut.Find("h2").TextContent.Trim().Should().Be("Nuevo contacto");
         PasosDelIndicador(cut).Should().Equal("Datos", "Qué recibe", "Documentación");
         PasoActivo(cut).Should().Be("Datos");
+        cut.FindComponent<CampoSelect>().Instance.Valor.Should().Be("Espanol");
         cut.FindComponents<CampoTexto>().Select(c => c.Instance.Etiqueta)
             .Should().Equal("Nombre", "Email", "Teléfono (WhatsApp)", "Cargo");
         cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Email").Instance.Type.Should().Be("email");
@@ -387,6 +388,7 @@ public sealed class ModalContactoAgendaTests : BunitContext
 
         await Escribir(cut, "Nombre", "Nuria Salas");
         await Escribir(cut, "Email", "nuria@example.test");
+        await cut.FindComponent<CampoSelect>().Find("select").ChangeAsync(new ChangeEventArgs { Value = "Catalan" });
         await Escribir(cut, "Teléfono (WhatsApp)", "+34 600 00 00 00");
         await Escribir(cut, "Cargo", "PRL");
         await Siguiente(cut);
@@ -408,6 +410,7 @@ public sealed class ModalContactoAgendaTests : BunitContext
         comando.ContactoId.Should().BeNull("es un alta");
         comando.Nombre.Should().Be("Nuria Salas");
         comando.Email.Should().Be("nuria@example.test");
+        comando.Idioma.Should().Be(CaeManager.Domain.Common.IdiomaPreferido.Catalan);
         comando.Telefono.Should().Be("+34 600 00 00 00");
         comando.Cargo.Should().Be("PRL");
         comando.Notas.Should().Be("Prefiere WhatsApp");

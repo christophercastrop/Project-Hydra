@@ -199,7 +199,7 @@ internal sealed class EvaluadorAptitudInbound(
         var evidenciasDelCentro = await EvidenciaValorable.LeerAsync(evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .Where(e => trabajadorId == null || e.TrabajadorOrigenId == null || e.TrabajadorOrigenId == trabajadorId),
-            cancellationToken);
+            evidenciasContext.PendientesDeIdentidad, cancellationToken);
 
         // Decisión del 2026-11-17 (P3, revisión del revisor-puente, punto 2): un «No apto» se lee también de los contratos del
         // Centro que no cuentan, con el mismo contexto, el mismo Tenant y la misma RLS, y solo de los que el actor ve (la regla
@@ -212,6 +212,10 @@ internal sealed class EvaluadorAptitudInbound(
                 : Task.FromResult(true),
             cancellationToken);
 
+        var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
+        var confirmados = await ValoradorRequisitoInbound.ConfirmadosDeAptitudAsync(
+            contratosContext, contratos, evidenciasDelCentro, trabajadorId, hoy, cancellationToken, reemisiones);
+
         // B-15b: lo que se exige a cada sujeto se resuelve por contrato en el valorador (la misma resolución que cuenta el informe
         // de cumplimiento): las capas que alcanzan al contrato (plantilla del Centro, exigencias de su Cliente empresarial y
         // plantillas de sus Actividades y de sus riesgos Validados), el país del contrato para SePideA, los ajustes «Modificar» e
@@ -219,11 +223,8 @@ internal sealed class EvaluadorAptitudInbound(
         var exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, prevision ? null : hoy, ignorarInicioDelContrato: false,
             cancellationToken, noAptos: conclusionesDelCentro.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList(),
-            evidenciasDelLote: trabajadorId.HasValue ? evidenciasDelCentro : null);
-
-        var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
-        var confirmados = await ValoradorRequisitoInbound.ConfirmadosDeAptitudAsync(
-            contratosContext, contratos, evidenciasDelCentro, trabajadorId, hoy, cancellationToken, reemisiones);
+            evidenciasDelLote: trabajadorId.HasValue ? evidenciasDelCentro : null,
+            sujetos: confirmados.Asignados.SelectMany(g => g.Select(id => (g.Key.Contrato, id))));
 
         var porContrato = confirmados.Evidencias.ToLookup(e => e.ContratoAccesoId);
         IReadOnlySet<(Guid Trabajador, Guid Contrato)>? faltasDeSalud = null;

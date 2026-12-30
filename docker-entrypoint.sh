@@ -1,6 +1,15 @@
 #!/bin/sh
 set -e
 
+# Inicio de la declaración Inbound 04. Solo el migrador del relevo recibe este
+# montaje privado. Consumir antes de arrancar: si falla, repetir el inventario.
+if [ "${1:-}" = --preparar-arranque ] && [ -d /run/talveg-relevo ]; then
+  declaracion=sin_anteriores_al_corte_3:caemanager
+  rmdir "/run/talveg-relevo/$declaracion" || exit 1
+  export PGOPTIONS="${PGOPTIONS:-} -c talveg.inbound_04=$declaracion"
+fi
+# Fin de la declaración Inbound 04.
+
 # El volumen persistente (/data) puede venir de antes de que la
 # imagen empezara a correr como usuario no-root (P2 #25 de
 # Project-Hydra-Negocio/MATURITY_REVIEW.md, ver también Project-Hydra-Negocio/tecnico/DEPLOY.md § 2). Sin este

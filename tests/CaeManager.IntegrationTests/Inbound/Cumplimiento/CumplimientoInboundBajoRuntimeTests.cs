@@ -299,11 +299,15 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var tec = new Tenant("Tenant TEC de portería");
         var usuario = Guid.NewGuid();
         var usuarioTec = Guid.NewGuid();
-        using var actor = AmbitoActorAuditoria.EstablecerSistema();
         await using var arnes = await CrearArnesAsync(reloj, servicios =>
-            servicios.AddScoped<ICurrentUserService>(_ => AmbitoTenantExplicito.TenantIdActual == tec.Id
-                ? new CurrentUserServiceFalso(usuarioTec, tenantOrigenId: tec.Id)
-                : new CurrentUserServiceFalso(usuario, tenantOrigenId: tce.Id)), tce, tec);
+            servicios.AddScoped<ICurrentUserService>(_ =>
+            {
+                if (AmbitoActorAuditoria.TipoActorActual == TipoActor.Sistema)
+                    return new CurrentUserServiceFalso();
+                return AmbitoTenantExplicito.TenantIdActual == tec.Id
+                    ? new CurrentUserServiceFalso(usuarioTec, tenantOrigenId: tec.Id)
+                    : new CurrentUserServiceFalso(usuario, tenantOrigenId: tce.Id);
+            }), tce, tec);
         using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
         using var ambito = arnes.Servicios.CreateScope();
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -360,7 +364,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         db.CredencialesAcceso.Add(carne);
         await db.SaveChangesAsync();
         var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
-        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        using (AmbitoActorAuditoria.EstablecerSistema())
+            await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
         var filas = await db.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
         var propias = filas.Where(f => f.ContratoAccesoId == a.Id).ToList();
         propias.Should().HaveCount(tipos.Length);
@@ -485,7 +490,6 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await conCarteraParcial.Handle(consulta, CancellationToken.None)).Should().BeNull(
             "la Asignación de Cartera parcial hace visible el contrato, pero no permite leer el No apto materializado a partir de otro contrato");
 
-        await GuionesVueltaInbound.EjecutarAsync(arnes.CadenaPropietario, "04-abrir.sql");
         noAptoA.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         await repositorio.RegistrarCambioDeVeredictoAsync(noAptoA, CancellationToken.None);
         await contexto.SaveChangesAsync();
@@ -1137,8 +1141,6 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         using var otro = arnes.Servicios.CreateScope();
         var escritor = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var lector = otro.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-        if (salud)
-            await GuionesVueltaInbound.EjecutarAsync(arnes.CadenaPropietario, "04-abrir.sql");
         var inicial = salud ? fecha : fecha.AddDays(-1);
         reloj.FijarDia(inicial);
         var (contrato, tipos) = await SembrarAsync(escritor, tec.Id, inicial, reloj, fechaFin: salud ? null : inicial);

@@ -330,7 +330,7 @@ internal sealed class PlantillaMigradaDePruebas
             // bloqueado esperando, y con los demás hilos del test esperando a su vez
             // el cerrojo del proceso no quedaría ninguno para ejecutar las
             // continuaciones.
-            Task.Run(() => _migrar(cadenaProvisional)).GetAwaiter().GetResult();
+            Task.Run(() => _migrar(BaseDatosPostgresDePruebas.ParaBaseNueva(cadenaProvisional))).GetAwaiter().GetResult();
             PlantillasConstruidas++;
 
             // Cerrada a conexiones, lo único que entra después en la plantilla es

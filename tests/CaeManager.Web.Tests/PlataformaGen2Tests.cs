@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
+using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
 using CaeManager.Application.Plataforma.Commands.CambiarSegundoFactorDelTenantPorPlataforma;
 using CaeManager.Application.Common;
@@ -106,6 +107,8 @@ public class PlataformaGen2Tests : BunitContext
         Services.AddLocalization();
         AddAuthorization().SetAuthorized("raiz@ejemplo.test");
         Services.AddScoped<AntiforgeryStateProvider, AntiforgeryFalso>();
+        Services.AddScoped<CaeManager.Web.Features.Plataforma.IRotacionFirmaCarnes,
+            CaeManager.Web.Features.Inbound.RotacionFirmaCarnes>();
     }
 
     private (IRenderedComponent<Plataforma> Cut, MediatorRegistrador Mediator) Renderizar(
@@ -200,7 +203,55 @@ public class PlataformaGen2Tests : BunitContext
             _ => throw new NotSupportedException()
         }, global: global);
         Services.AddScoped<IMediator>(_ => mediator);
-        Render<Plataforma>().FindAll("a[href='/plataforma/alta-organizacion']").Should().HaveCount(enlaces);
+        var cut = Render<Plataforma>();
+        cut.FindAll("a[href='/plataforma/alta-organizacion']").Should().HaveCount(enlaces);
+        cut.FindAll("#rotacion-carnes").Should().HaveCount(enlaces);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_rotacion_exige_motivo_y_confirmacion_y_envia_la_modalidad_elegida(bool emergencia)
+    {
+        var mediator = new MediatorRegistrador(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => IdentidadNormal,
+            RotarClaveFirmaCredencialesCommand => Result.Exito(),
+            _ => throw new NotSupportedException()
+        }, global: true);
+        Services.AddScoped<IMediator>(_ => mediator);
+        var cut = Render<Plataforma>();
+        const string zona = "section[aria-labelledby='rotacion-carnes'] ";
+        cut.FindAll(zona + "button")[emergencia ? 1 : 0].Click();
+        cut.FindAll(zona + "button").Last().HasAttribute("disabled").Should().BeTrue();
+        await cut.Find(zona + "input").InputAsync(new ChangeEventArgs { Value = "  Simulacro  " });
+        mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().BeEmpty();
+        await cut.FindAll(zona + "button").Last().ClickAsync(new MouseEventArgs());
+        mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().Equal(
+            new RotarClaveFirmaCredencialesCommand(emergencia, "Simulacro"));
+        cut.Find(zona + "[role=status]").TextContent.Should().Contain(emergencia ? "descargar" : "conservan");
+    }
+
+    [Fact]
+    public async Task Una_respuesta_perdida_no_permite_repetir_la_emergencia_a_ciegas()
+    {
+        var mediator = new MediatorRegistrador(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => IdentidadNormal,
+            RotarClaveFirmaCredencialesCommand => throw new TimeoutException(),
+            _ => throw new NotSupportedException()
+        }, global: true);
+        Services.AddScoped<IMediator>(_ => mediator);
+        var cut = Render<Plataforma>();
+        const string zona = "section[aria-labelledby='rotacion-carnes'] ";
+        cut.FindAll(zona + "button").Last().Click();
+        await cut.Find(zona + "input").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        await cut.FindAll(zona + "button").Last().ClickAsync(new MouseEventArgs());
+        mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().ContainSingle();
+        cut.Find(zona + "[role=alert]").TextContent.Should().Contain("auditoría");
+        cut.FindAll(zona + "button").Should().BeEmpty();
     }
 
     [Fact]

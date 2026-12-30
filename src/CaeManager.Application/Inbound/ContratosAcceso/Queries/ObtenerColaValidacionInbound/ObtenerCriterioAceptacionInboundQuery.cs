@@ -14,10 +14,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 
 /// <summary>
 /// El criterio de aceptación que el Tenant TCE escribió en los requisitos que cubre un tipo de documento, para un sujeto de un
-/// contrato de acceso. Se lee al abrir el documento, no con la cola. Solo lee configuración del Tenant TCE: no toca el original
-/// ni deja traza en el Tenant de la Empresa contratista.
+/// contrato de acceso. Se lee al abrir el documento, no con la cola. La lectura del Perfil asignado deja traza en el Tenant de la Empresa contratista.
+/// No se abre el Documento original.
 /// Muestra lo mismo que exige la aptitud del Tenant TCE, que no conoce la modalidad de contratación del Trabajador y por eso
-/// no aplica su máscara (ver <c>ILectorRequerimientosTec</c>, «Dónde no hay paridad»).
+/// no aplica su máscara (B15b-8).
 /// </summary>
 /// <param name="TrabajadorId">Null en un Documento de la Empresa contratista.</param>
 [AreaDelEncargo("ContratosAcceso")]

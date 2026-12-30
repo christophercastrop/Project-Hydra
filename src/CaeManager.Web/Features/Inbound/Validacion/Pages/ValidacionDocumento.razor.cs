@@ -899,7 +899,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion, _huellaVista) { Revision = Revision(confirmado) }),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion, _huellaVista) { Revision = Revision(confirmado), IdentidadVista = _doc.IdentidadVista }),
             // La conclusión médica queda firme; el veredicto ordinario aún se puede deshacer y se aplica después.
             confirmado ? registrado => TextosValidacion[!registrado.Deshacible ? "ConclusionRegistrada"
                 : registrado.SeAplicaSolo ? "ValidadoConfirmadoSeAplicaSolo" : "ValidadoConfirmado"].Value : null);

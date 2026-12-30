@@ -37,7 +37,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// <para>
 /// <b>Qué se revalida.</b> El tipo lo pide hoy algún nivel de la lectura inversa X-2 de ese contrato (que ya aplica D10:
 /// contrato Activo y vinculado y línea Inbound vigente del Tenant TCE); el sujeto es uno de los que la propia Query asigna a
-/// ese tipo en ese contrato (D8), así que las reglas de asignación, la máscara y el «No aplica» no se copian aquí; y ninguno
+/// ese tipo en ese contrato (D8), así que las reglas de asignación, el Perfil y el «No aplica» no se copian aquí; y ninguno
 /// de los niveles que el requerimiento cubre para ese sujeto pide un documento específico. El tipo propio es el
 /// tipo no archivado del catálogo con el ámbito del sujeto que <see cref="CriterioSubidaRequerimientoTec.ResolverTipoPropio"/>
 /// elige por el nombre; si no hay exactamente uno, falla, sin buscar por parecido. Aquí se escribe, así que el criterio es más estrecho que el de la Query, que para leer el estado
@@ -354,8 +354,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!await SiguePedidoAsync())
             return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
-        // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
-        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Al sustituir un original observado
+        // D8: la clave tiene que ser una de las filas que calcula la Query tras aplicar la asignación, el Perfil
+        // y el «No aplica» de cada nivel, sin discriminar por contratación (B15b-8). Al sustituir un original observado
         // se coteja también el estado que motivó la corrección o la renovación.
         var (filas, excluida) = await LeerRequerimientosAsync(cancellationToken);
         var fila = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId

@@ -449,9 +449,14 @@ public class AlertasGen2Tests : BunitContext
     [Fact]
     public async Task Confirmar_envia_una_vez_lo_marcado_y_recarga_el_lote()
     {
+        var inicial = LoteCliente();
         var (cut, mediator) = RenderizarConLote(lotes:
         [
-            [LoteCliente()],
+            [inicial with
+            {
+                Destinatarios = [.. inicial.Destinatarios!.Select(d => d.ContactoId == ContactoCarmen
+                    ? d with { Idioma = IdiomaPreferido.Catalan } : d)]
+            }],
             [LoteCliente(nombre: "Refrielectric S.A. (recargado)", documentos: [DocumentoB])]
         ]);
         await AbrirSeccionYElegirFiltro(cut);
@@ -467,6 +472,7 @@ public class AlertasGen2Tests : BunitContext
         enviado.ContactoIdsSeleccionados.Should().Equal([ContactoCarmen], "Ignacio Vera se desmarcó");
         enviado.CentroId.Should().BeNull();
         enviado.CorreosConfirmados.Should().Equal("carmen.ruiz@refrielectric.es");
+        enviado.IdiomaConfirmado.Should().Be(IdiomaPreferido.Catalan, "el contacto desmarcado no decide el idioma");
 
         mediator.Enviados.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Select(q => q.Filtro.TipoDocumentoIds.Count)
             .Should().Equal(0, 1, 0);

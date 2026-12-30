@@ -201,4 +201,5 @@
   <data name="RegistroVacio" xml:space="preserve">
     <value>Todavía no se ha cambiado ningún ajuste.</value>
   </data>
+  <data name="RevisionIdentidad" xml:space="preserve"><value>Revalidación por cambio del documento de identidad</value></data>
 </root>

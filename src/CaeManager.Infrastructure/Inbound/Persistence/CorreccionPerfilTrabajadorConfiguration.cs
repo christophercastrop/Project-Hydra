@@ -16,6 +16,7 @@ public sealed class CorreccionPerfilTrabajadorConfiguration : IEntityTypeConfigu
             t.HasCheckConstraint("CK_CorreccionesPerfilTrabajador_Revision", "\"Revision\" > 0");
         });
         builder.HasKey(c => c.Id);
+        builder.Property(c => c.Retirada).HasDefaultValue(false);
         builder.Property(c => c.ActividadIds).HasField("_actividadIds").HasColumnType("uuid[]").IsRequired();
         builder.Property(c => c.RiesgoIds).HasField("_riesgoIds").HasColumnType("uuid[]").IsRequired();
         builder.HasIndex(c => new { c.TenantId, c.ContratoAccesoId, c.TenantOrigenId, c.TrabajadorOrigenId, c.Revision })

@@ -15,9 +15,13 @@
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
                   TextoSiguiente="@(_paso == PasoEmpresa ? Textos["AltaBotonAlContrato"] : Textos["AltaBotonRevisarRequisitos"])"
                   TextoAtras="@Textos["AltaBotonVolver"]" TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@TextoGuardar"
-                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(AvisoIncertidumbre ?? _errorOpciones ?? _mensajeError)"
+                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@MensajeFormulario"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
-    @if (_cargandoOpciones)
+    @if (_confirmacionIncierta)
+    {
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardando" OnClick="ReintentarAltaAsync">@Textos["ReintentarMismaAlta"]</Boton>
+    }
+    else if (_cargandoOpciones)
     {
         <EstadoCargando Filas="3" />
     }

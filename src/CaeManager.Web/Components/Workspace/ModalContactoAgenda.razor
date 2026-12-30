@@ -1,3 +1,4 @@
+@using CaeManager.Domain.Common
 @*
     Formulario de alta/edición de un contacto de agenda, en el panel lateral por pasos.
 
@@ -34,6 +35,11 @@
     {
         <CampoTexto Etiqueta="Nombre" Valor="@_nombre" ValorChanged="AlCambiarNombre" MensajeError="@_errorNombre" />
         <CampoTexto Etiqueta="Email" Type="email" Valor="@_email" ValorChanged="AlCambiarEmail" MensajeError="@_errorEmail" />
+        <CampoSelect Etiqueta="@Comunes["AgendaIdiomaCorreos"]" Valor="@_idioma.ToString()"
+                     ValorChanged="AlCambiarIdioma">
+            <option value="Espanol">@Comunes["AgendaIdiomaEspanol"]</option>
+            <option value="Catalan">@Comunes["AgendaIdiomaCatalan"]</option>
+        </CampoSelect>
         <CampoTexto Etiqueta="Teléfono (WhatsApp)" Type="tel" Valor="@_telefono" ValorChanged="v => { _telefono = v; _errorGuardar = null; }"
                     Placeholder="+34 600 00 00 00" />
         <CampoTexto Etiqueta="Cargo" Valor="@_cargo" ValorChanged="v => { _cargo = v; _errorGuardar = null; }"
@@ -184,6 +190,15 @@
         if (!string.IsNullOrWhiteSpace(valor)) _errorNombre = null;
     }
 
+    private void AlCambiarIdioma(string valor)
+    {
+        if (Enum.TryParse<IdiomaPreferido>(valor, out var idioma) && Enum.IsDefined(idioma))
+        {
+            _idioma = idioma;
+            _errorGuardar = null;
+        }
+    }
+
     private void AlCambiarEmail(string valor)
     {
         _email = valor;
@@ -193,6 +208,7 @@
     private bool _visibleAnterior;
 
     private string _nombre = string.Empty;
+    private IdiomaPreferido _idioma;
     private string _email = string.Empty;
     private string _telefono = string.Empty;
     private string _cargo = string.Empty;
@@ -232,13 +248,14 @@
 
     private object?[] ValoresFormulario() =>
     [
-        _nombre, _email, _telefono, _cargo, _notas, _esPredeterminado,
+        _nombre, _email, _idioma, _telefono, _cargo, _notas, _esPredeterminado,
         _recibeProgramacionVisitas, _recibeFacturacion, _tiposSeleccionados, _roles,
     ];
 
     private void RellenarDesdeContacto()
     {
         _nombre = Contacto?.Nombre ?? string.Empty;
+        _idioma = Contacto?.Idioma ?? IdiomaPreferido.Espanol;
         _email = Contacto?.Email ?? string.Empty;
         _telefono = Contacto?.Telefono ?? string.Empty;
         _cargo = Contacto?.Cargo ?? string.Empty;
@@ -338,7 +355,7 @@
                 string.IsNullOrWhiteSpace(_cargo) ? null : _cargo,
                 string.IsNullOrWhiteSpace(_notas) ? null : _notas,
                 _esPredeterminado, _recibeProgramacionVisitas, _recibeFacturacion,
-                [.. _tiposSeleccionados], [.. _roles], _notasAlCargar));
+                [.. _tiposSeleccionados], [.. _roles], _notasAlCargar) { Idioma = _idioma });
 
             if (resultado.EsFallido)
             {

@@ -252,6 +252,17 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task El_lote_admite_el_mismo_numero_con_otro_formato_entre_listados()
+    {
+        var comando = await ProponerAsync(OtroCentro().Id);
+        _serializacionFechas.AntesDeListar = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { TrabajadorDni = "12.345.678-z" };
+
+        (await RegistroLote().Handle(comando, default)).EsExitoso.Should().BeTrue();
+        _veredictos.Lista.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Rechaza_el_lote_si_solo_cambia_SubidoPorQuienLee_entre_la_preparacion_y_el_segundo_listado()
     {
         var comando = await ProponerAsync(OtroCentro().Id);

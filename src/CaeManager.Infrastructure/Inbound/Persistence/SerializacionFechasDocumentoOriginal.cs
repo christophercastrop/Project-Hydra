@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -15,6 +16,15 @@ public sealed class SerializacionFechasDocumentoOriginal(
     ILectorDocumentosInbound lector)
     : ISerializacionFechasDocumentoOriginal
 {
+    public Task<bool> CoincideIdentidadBajoBloqueoAsync(Guid tenantOrigen, Guid contratoId, Guid documentoId,
+        Guid trabajadorId, NumeroIdentidadVisto vista, CancellationToken dentro)
+    {
+        if (lector is not ICotejoIdentidadDocumentoInbound cotejo)
+            throw new InvalidOperationException("El lector Inbound no admite el cotejo bajo bloqueo.");
+
+        return cotejo.CoincideIdentidadBajoBloqueoAsync(dbContext, tenantOrigen, contratoId, documentoId, trabajadorId, vista, dentro);
+    }
+
     public async Task<TResult> EjecutarAsync<TResult>(
         Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
         Func<CancellationToken, Task<TResult?>> comprobarCartera,

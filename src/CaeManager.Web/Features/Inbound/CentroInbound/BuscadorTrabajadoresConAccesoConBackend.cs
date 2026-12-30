@@ -9,7 +9,8 @@ namespace CaeManager.Web.Features.Inbound.CentroInbound;
 
 /// <summary>
 /// Trabajadores de Empresas contratistas para la paleta, con <see cref="BuscarTrabajadoresConAccesoQuery"/>, que decide el alcance.
-/// Un fallo se propaga: la paleta no puede enseñarlo como «sin resultados». El estado lleva los rótulos de «Aptos hoy» en la ficha.
+/// Un fallo se propaga para que la paleta no lo muestre como «sin resultados». Si falta valorar el Perfil del Trabajador,
+/// la fila remite a la ficha del Centro.
 /// </summary>
 public sealed class BuscadorTrabajadoresConAccesoConBackend(
     IMediator mediator, IStringLocalizer<TextosContratosAcceso> textos, IStringLocalizer<TextosCentroInbound> textosDelCentro)
@@ -23,6 +24,7 @@ public sealed class BuscadorTrabajadoresConAccesoConBackend(
                 t.TrabajadorId, t.CentroId, t.Nombre, t.EmpresaContratista ?? textos["EmpresaNoDisponible"].Value, t.Centro,
                 textosDelCentro[t.Estado switch
                 {
+                    null => "ConsultarEnLaFicha",
                     EstadoAptitudInbound.Apto => nameof(EstadoAptitudInbound.Apto),
                     EstadoAptitudInbound.EnTolerancia => "VencidoEnTolerancia",
                     _ => "NoApto",

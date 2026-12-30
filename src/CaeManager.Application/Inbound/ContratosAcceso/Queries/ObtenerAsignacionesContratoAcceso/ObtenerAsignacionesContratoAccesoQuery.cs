@@ -11,16 +11,20 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignaci
 /// Una asignación de un Trabajador del Tenant TEC al contrato, tal como la ve el Gestor CAE del Tenant TCE.
 /// </summary>
 /// <param name="AsignacionId">La que pide <c>DecidirAsignacionTrabajadorCommand</c> para confirmarla o rechazarla.</param>
-/// <param name="Dni">Solo si está <see cref="EstadoAsignacionTrabajadorContrato.Confirmada"/> (D7); null en otro estado.</param>
+/// <param name="Dni">Para cotejar antes de decidir y tras confirmar. Nulo en los rechazos.</param>
 /// <param name="CentroId">El Centro del contrato al que se asignó, que es el que el contrato tiene hoy.</param>
 /// <param name="DecididaEnUtc">Cuándo la decidió el Tenant TCE; null mientras está por confirmar.</param>
 public record AsignacionContratoAccesoDto(
     Guid AsignacionId, Guid TrabajadorId, string Nombre, string Apellidos, string? Dni, EstadoAsignacionTrabajadorContrato Estado,
-    Guid CentroId, DateTime AsignadaEnUtc, DateTime? DecididaEnUtc);
+    Guid CentroId, DateTime AsignadaEnUtc, DateTime? DecididaEnUtc)
+{
+    public string? EmpresaEmpleadora { get; init; }
+    public string? ReferenciaEmpleadora { get; init; }
+}
 
 /// <summary>
 /// Las asignaciones de Trabajadores del Tenant TEC a un contrato de acceso del Tenant TCE, por confirmar, Confirmadas y
-/// Rechazadas (asignaciones confirmables, D2 y D7 del 2026-12-05): la lectura de <c>DecidirAsignacionTrabajadorCommand</c>.
+/// Rechazadas (asignaciones confirmables, DL 4792–4796): la lectura de <c>DecidirAsignacionTrabajadorCommand</c>.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IRequest<IReadOnlyList<AsignacionContratoAccesoDto>?>;
@@ -35,9 +39,9 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// <para>
 /// <b>Qué devuelve.</b> Lo que da <see cref="ILectorAsignacionesContratoTce"/>: con el gate C1 a C3 del contrato, las
 /// asignaciones al Centro actual del contrato, de Trabajadores no eliminados ni anonimizados, en los tres estados, con
-/// nombre y apellidos: las sin retirar y las Rechazadas aunque el Tenant TEC las haya retirado después (D2); sin el gate, una lista vacía, sin decir el motivo. El DNI
-/// solo de una Confirmada (D7): lo filtra la función y aquí se vuelve a filtrar, así que un DNI de una asignación por confirmar
-/// o rechazada no sale aunque la base lo devolviera.
+/// nombre y apellidos: las sin retirar y las Rechazadas aunque el Tenant TEC las haya retirado después (D2). Sin el gate, una lista vacía.
+/// La identidad de cotejo y la Empresa empleadora solo se muestran en las pendientes y confirmadas.
+/// La función excluye las retiradas salvo el historial de rechazo, que aquí también se protege.
 /// </para>
 /// <para>
 /// <b>Huecos declarados.</b> (1) Vehículos y máquinas no tienen modelo de asignación: no salen. (2) Una asignación por
@@ -86,10 +90,15 @@ public class ObtenerAsignacionesContratoAccesoQueryHandler(
                     ? leido
                     : throw new InvalidOperationException(
                         $"app_inbound_tce_asignaciones_del_contrato_v2 devolvió un estado inesperado: {f.Estado}.");
+                var cotejo = estado is EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
+                    or EstadoAsignacionTrabajadorContrato.Confirmada;
                 return new AsignacionContratoAccesoDto(
-                    f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos,
-                    estado == EstadoAsignacionTrabajadorContrato.Confirmada ? f.Dni : null,
-                    estado, f.CentroId, f.AsignadaEnUtc, f.DecididaEnUtc);
+                    f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos, cotejo ? f.Dni : null,
+                    estado, f.CentroId, f.AsignadaEnUtc, f.DecididaEnUtc)
+                {
+                    EmpresaEmpleadora = cotejo ? f.EmpresaEmpleadora : null,
+                    ReferenciaEmpleadora = cotejo ? f.ReferenciaEmpleadora : null,
+                };
             })
             .ToList();
     }

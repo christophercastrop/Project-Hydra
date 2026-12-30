@@ -16,10 +16,13 @@ public sealed class CorreccionPerfilTrabajadorRepository(CaeManagerDbContext dbC
         Revisiones(contratoAccesoId, tenantOrigenId, trabajadorOrigenId)
             .OrderByDescending(c => c.Revision).FirstOrDefaultAsync(cancellationToken);
 
-    public Task<CorreccionPerfilTrabajador?> ObtenerVigenteAsync(
-        Guid contratoAccesoId, Guid tenantOrigenId, Guid trabajadorOrigenId, DateOnly dia, CancellationToken cancellationToken) =>
-        Revisiones(contratoAccesoId, tenantOrigenId, trabajadorOrigenId)
+    public async Task<CorreccionPerfilTrabajador?> ObtenerVigenteAsync(
+        Guid contratoAccesoId, Guid tenantOrigenId, Guid trabajadorOrigenId, DateOnly dia, CancellationToken cancellationToken)
+    {
+        var ultima = await Revisiones(contratoAccesoId, tenantOrigenId, trabajadorOrigenId)
             .Where(c => c.VigenteDesde <= dia).OrderByDescending(c => c.Revision).FirstOrDefaultAsync(cancellationToken);
+        return ultima is { Retirada: true } ? null : ultima;
+    }
 
     public void Agregar(CorreccionPerfilTrabajador correccion) => dbContext.CorreccionesPerfilTrabajador.Add(correccion);
 }

@@ -35,7 +35,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
 
         var mensajeError = await servicio.EnviarCorreosAsync(
             correo, DestinatariosAsync(),
-            "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None);
+            "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None, new RegistroResumenFalso());
 
         var campos = mensajeError!.Split(" | ");
         campos.Should().HaveCount(3);
@@ -60,7 +60,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
 
         var mensajeError = await servicio.EnviarCorreosAsync(
             correo, DestinatariosAsync(hayDestinatarios: false),
-            "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None);
+            "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None, new RegistroResumenFalso());
 
         mensajeError.Should().Be(DetalleFalloResumenVencimientos.CodigoSinDestinatarios);
     }

@@ -121,8 +121,10 @@ public class EvidenciaInboundTests
         var auditoria = Assert.IsAssignableFrom<IPropiedadesSensiblesAuditoria>(evidencia);
         auditoria.PropiedadesSensiblesAuditoria
             .Should().BeEquivalentTo(medica
-                ? ["SujetoNombre", "SujetoDocumentoIdentidad", "ConclusionAptitud", "MotivoRechazo", "FechaEmision", "FechaVencimiento"]
-                : (string[])["SujetoNombre", "SujetoDocumentoIdentidad", "ConclusionAptitud", "MotivoRechazo"]);
+                ? ["SujetoNombre", "SujetoDocumentoIdentidad", "ConclusionAptitud", "MotivoRechazo",
+                    "CriteriosIncumplidos", "IdentidadConfirmada", "FechaEmision", "FechaVencimiento"]
+                : (string[])["SujetoNombre", "SujetoDocumentoIdentidad", "ConclusionAptitud", "MotivoRechazo",
+                    "CriteriosIncumplidos", "IdentidadConfirmada"]);
         typeof(EvidenciaInbound).GetProperty(nameof(IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria))
             .Should().BeNull();
     }

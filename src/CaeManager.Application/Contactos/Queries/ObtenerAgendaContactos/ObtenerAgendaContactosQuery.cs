@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Contactos;
@@ -44,7 +45,10 @@ public record ContactoAgendaDto(
     IReadOnlyList<Guid> TipoDocumentoIds,
     IReadOnlyList<string> TipoDocumentoNombres,
     IReadOnlyList<RolContacto> Roles,
-    bool NotaVisible = false);
+    bool NotaVisible = false)
+{
+    public IdiomaPreferido Idioma { get; init; }
+}
 
 public class ObtenerAgendaContactosQueryHandler(
     IContactosAgendaQueryContext contactosContext,
@@ -95,6 +99,7 @@ public class ObtenerAgendaContactosQueryHandler(
                 c.Id,
                 c.Nombre,
                 c.Email,
+                c.Idioma,
                 c.Telefono,
                 c.Cargo,
                 Notas = notaVisible ? c.Notas : null,
@@ -132,7 +137,8 @@ public class ObtenerAgendaContactosQueryHandler(
                 suyos.Select(v => v.TipoDocumentoId).ToList(),
                 suyos.OrderBy(v => v.Nombre).Select(v => v.Nombre).ToList(),
                 rolesPorContacto.GetValueOrDefault(c.Id, []),
-                notaVisible);
+                notaVisible)
+            { Idioma = c.Idioma };
         }).ToList();
     }
 

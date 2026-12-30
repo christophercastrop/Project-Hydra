@@ -416,12 +416,13 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     // La entrada se abrió con un carné ya revocado y la persona llega con el nuevo. La portería no lee la ficha del Tenant TEC: si el
     // nuevo puede cerrar esa entrada lo decide app_inbound_tce_coteja_salida, desde la comprobación (sin cerrojo) y desde el registro.
     [Theory]
-    [InlineData("12345678Z", true, false)]
-    [InlineData("87654321X", false, false)]
-    [InlineData("12345678Z", true, true)]
-    [InlineData("87654321X", false, true)]
+    [InlineData("12345678Z", true, false, false)]
+    [InlineData("87654321X", false, false, false)]
+    [InlineData("12345678Z", true, true, false)]
+    [InlineData("87654321X", false, true, false)]
+    [InlineData("12345678Z", true, false, true)]
     public async Task Con_la_entrada_abierta_con_otro_carne_la_hora_y_la_salida_dependen_de_la_vigencia_y_del_cotejo_de_identidad(
-        string documentoDeLaFicha, bool coincide, bool caducado)
+        string documentoDeLaFicha, bool coincide, bool caducado, bool cambioYRetorno)
     {
         Guid trabajadorId;
         await using (var tec = Contexto(_tecT.Id))
@@ -455,6 +456,16 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             await porteria.SaveChangesAsync();
         }
 
+        if (cambioYRetorno)
+        {
+            await using var tec = Contexto(_tecT.Id);
+            var trabajador = await tec.Trabajadores.SingleAsync(t => t.Id == trabajadorId);
+            trabajador.CorregirDocumentoIdentidad("87654321X");
+            await tec.SaveChangesAsync();
+            trabajador.CorregirDocumentoIdentidad(documentoDeLaFicha);
+            await tec.SaveChangesAsync();
+        }
+
         await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(nueva, _asignado.CentroId, dias: caducado ? -1 : 30));
         await using var ambito = servicios.CreateAsyncScope();
         var comprobar = ambito.ServiceProvider
@@ -467,7 +478,7 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
 
         comprobacion.EsExitoso.Should().BeTrue(comprobacion.Error.Codigo);
         var dto = comprobacion.Valor;
-        var puedeSalir = coincide && !caducado;
+        var puedeSalir = coincide && !caducado && !cambioYRetorno;
         if (caducado)
             dto.Should().BeSameAs(ComprobacionCredencialDto.Caducado);
         (dto.Resultado, dto.SoloSalida, dto.RequiereReemision).Should().Be(

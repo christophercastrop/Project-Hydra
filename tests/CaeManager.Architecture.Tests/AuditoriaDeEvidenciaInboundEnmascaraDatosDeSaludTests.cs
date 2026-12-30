@@ -27,7 +27,7 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
 
     private static readonly string[] Sensibles =
         [nameof(EvidenciaInbound.SujetoNombre), nameof(EvidenciaInbound.SujetoDocumentoIdentidad), nameof(EvidenciaInbound.ConclusionAptitud),
-         nameof(EvidenciaInbound.MotivoRechazo)];
+         nameof(EvidenciaInbound.MotivoRechazo), nameof(EvidenciaInbound.CriteriosIncumplidos), nameof(EvidenciaInbound.IdentidadConfirmada)];
 
     [Fact]
     public void Registrar_una_evidencia_medica_deja_el_registro_sin_la_aptitud_ni_la_identidad_en_claro()

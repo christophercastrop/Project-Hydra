@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using System.Globalization;
 using System.Security.Claims;
 using CaeManager.Infrastructure.Identity;

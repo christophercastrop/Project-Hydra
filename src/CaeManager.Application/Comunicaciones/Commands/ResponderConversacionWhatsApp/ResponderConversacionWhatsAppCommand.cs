@@ -67,7 +67,8 @@ public class ResponderConversacionWhatsAppCommandHandler(
     MemoriasDeAutorizacion memorias,
     IActorAuditoria actorAuditoria,
     ITenantActual tenantActual,
-    ITransaccionDeComando transaccion)
+    ITransaccionDeComando transaccion,
+    RellenoMacroRespuesta? relleno = null)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
@@ -104,7 +105,7 @@ public class ResponderConversacionWhatsAppCommandHandler(
             return bloqueo;
         // WhatsApp no tiene cabeceras: el origen queda solo en el Mensaje (issue #2007).
         var origen = await comunicaciones.OrigenDelEnvioAsync(
-            alcanceDatos, request.RespuestaSugeridaId, conversacion.Id, conexion.Id, request.Texto, cancellationToken);
+            alcanceDatos, request.RespuestaSugeridaId, conversacion.Id, conexion.Id, request.Texto, cancellationToken, relleno);
         if (origen.EsFallido)
             return Result.Fallo(origen.Error);
         var sugerencia = origen.Valor;
