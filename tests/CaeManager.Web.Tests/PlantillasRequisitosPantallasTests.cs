@@ -238,9 +238,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Plantillas = [mediador.Plantillas.Single(), mediador.Plantillas.Single() with { Id = otra, RequisitosActivos = 0 }];
         mediador.LecturaDetalle = q => q.Id == PlantillaId ? primera.Task : segunda.Task;
         var cut = Cargada(Render<PlantillasRequisitos>());
-        Task Abrir(Guid id) => cut.Find($"tr[data-plantilla='{id}'] .nombre-abre-vista-rapida").ClickAsync();
+        // En el despachador: buscar y pulsar sin que se repinte en medio.
+        Task Abrir(Guid id) => cut.InvokeAsync(() => cut.Find($"tr[data-plantilla='{id}'] .nombre-abre-vista-rapida").ClickAsync());
         var abrirPrimera = Abrir(PlantillaId);
         var abrirSegunda = Abrir(otra);
+        // Los dos clics tienen que estar atendidos antes de que llegue la primera respuesta: con carga, podía adelantarse.
+        await cut.InvokeAsync(() => { });
 
         primera.SetResult(mediador.Detalle);
         await abrirPrimera;

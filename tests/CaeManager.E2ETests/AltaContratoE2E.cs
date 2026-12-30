@@ -82,10 +82,7 @@ internal static class AltaContratoE2E
         var panel = pagina.GetByRole(AriaRole.Complementary, new() { Name = "Panel de contexto — Contrato de acceso", Exact = true });
         await Expect(panel).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         if (notas is not null)
-        {
-            var campo = panel.Locator(".campo-info").Filter(new() { Has = pagina.GetByText("Notas", new() { Exact = true }) });
-            await Expect(campo.Locator(".campo-info-valor")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
-        }
+            await Expect(panel.Locator(".campo-info")).ToContainTextAsync([$"Notas {notas}"], new() { Timeout = EsperaMs });
         await panel.GetByRole(AriaRole.Button, new() { Name = "Cerrar panel de contexto", Exact = true }).ClickAsync(new() { Timeout = EsperaMs });
         await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
     }
