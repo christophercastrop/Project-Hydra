@@ -136,6 +136,34 @@ public class AltasDeCentroTests
     }
 
     [Fact]
+    public void La_actividad_y_la_duda_global_respetan_la_baja_efectiva_y_la_restauracion()
+    {
+        var baja = Alta.AddDays(1);
+        var vuelta = Alta.AddDays(3);
+        MotivoAltaCentro Motivo(ActoCentro acto) => Resultado(Historia(
+            new ActoCentro("Baja", Centro, baja.AddHours(2), Baja: baja),
+            new ActoCentro("Restauracion", Centro, vuelta),
+            acto)).Motivo;
+
+        var visita = new ActoCentro("Directo", Guid.NewGuid(), baja, Centro);
+        Motivo(visita).Should().Be(MotivoAltaCentro.ConActividad);
+        Motivo(visita with { FechaUtc = baja.AddMinutes(1) }).Should().Be(MotivoAltaCentro.SinActividad);
+        Motivo(visita with { FechaUtc = vuelta }).Should().Be(MotivoAltaCentro.ConActividad);
+        var duda = new ActoCentro("Incompleto", Guid.NewGuid(), vuelta.AddMinutes(-1));
+        Motivo(duda).Should().Be(MotivoAltaCentro.SinActividad);
+        Motivo(duda with { FechaUtc = vuelta }).Should().Be(MotivoAltaCentro.ActividadDesconocida);
+    }
+
+    [Fact]
+    public void Si_falta_una_baja_o_una_restauracion_intermedia_se_cobra_por_duda()
+    {
+        var baja = new ActoCentro("Baja", Centro, Alta.AddDays(1), Baja: Alta.AddDays(1));
+        var vuelta = new ActoCentro("Restauracion", Centro, Alta.AddDays(2));
+        Resultado(Historia(baja)).Motivo.Should().Be(MotivoAltaCentro.ActividadDesconocida);
+        Resultado(Historia(vuelta)).Motivo.Should().Be(MotivoAltaCentro.ActividadDesconocida);
+    }
+
+    [Fact]
     public void Restaurar_en_el_mes_de_creacion_conserva_la_fecha_original_y_no_devenga_otra_alta()
     {
         var historia = Historia(
@@ -240,6 +268,28 @@ public class AltasDeCentroTests
             Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion" } }),
             Registro("SolicitudPrioridadDocumento", new { CentroId = Guid.NewGuid() }, fecha: Alta.AddDays(2)));
         Resultado(historia).Motivo.Should().Be(MotivoAltaCentro.SinActividad);
+    }
+
+    [Theory]
+    [InlineData(true, 1, MotivoAltaCentro.ActividadDesconocida)]
+    [InlineData(false, 0, MotivoAltaCentro.SinActividad)]
+    public void La_baja_entre_salida_y_anotacion_solo_deja_duda_en_el_Centro_de_la_prioridad(
+        bool mismoCentro, int unidades, MotivoAltaCentro motivo)
+    {
+        var usuario = Guid.NewGuid();
+        var baja = Alta.AddHours(10).AddMinutes(1);
+        var salida = Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion" } }, fecha: baja.AddMinutes(-1));
+        var solicitud = Registro("SolicitudPrioridadDocumento", new { CentroId = mismoCentro ? Centro : Guid.NewGuid() },
+            fecha: baja.AddMinutes(1));
+        var actividad = new ActividadDeCentros([
+            Registro("Centro", new { CreadoEnUtc = Alta }, Centro, fecha: Alta),
+            salida with { UsuarioId = usuario },
+            Registro("Centro", new { EliminadoEnUtc = baja }, Centro, false, baja),
+            solicitud with { UsuarioId = usuario },
+        ]);
+        var altas = AltasDeCentro.Resolver(new MesAMedir(Enero, Enero.FinUtc), [Sede(Alta, baja)], actividad)!;
+        altas.Count(a => a.Cobrable).Should().Be(unidades);
+        altas.Single().Motivo.Should().Be(motivo);
     }
 
     [Fact]

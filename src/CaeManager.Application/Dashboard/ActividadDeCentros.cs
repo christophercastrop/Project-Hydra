@@ -22,12 +22,13 @@ internal sealed class ActividadDeCentros
     internal static readonly string[] Tipos =
     [
         .. Directos, "Centro", "Proyecto", "ProyectoTecnico", "Documento", "CanalGestionDocumental",
-        "AcreditacionDocumentoPlataforma", "ReclamacionDocumental", "Mensaje",
+        "AcreditacionDocumentoPlataforma", "ReclamacionDocumental", "EnvioReclamacion", "Mensaje",
     ];
 
     private readonly ILookup<Guid, ActoCentro> historial;
     private readonly ILookup<Guid, DateTime> actividad;
     private readonly ILookup<Guid, DateTime> dudas;
+    private readonly ILookup<Guid, (DateTime Salida, DateTime Anotacion)> prioridades;
     private readonly CierresDeAltas cierres;
 
     internal ActividadDeCentros(IEnumerable<ActoCentro> actos, IReadOnlySet<Guid>? reclamacionesPorSmtp = null,
@@ -35,12 +36,14 @@ internal sealed class ActividadDeCentros
     {
         this.cierres = cierres ?? new CierresDeAltas();
         var filas = actos.ToLookup(a => a.Tipo);
-        historial = filas["Alta"].Concat(filas["Baja"]).Concat(filas["Restauracion"]).ToLookup(a => a.Id);
+        historial = filas["Alta"].Concat(filas["Baja"]).Concat(filas["Restauracion"])
+            .Concat(filas["RestauracionEnFoto"]).ToLookup(a => a.Id);
         var proyectos = Indice(filas["Proyecto"]);
         var canales = Indice(filas["CanalGestionDocumental"]);
         var acreditaciones = Indice(filas["CanalDeAcreditacion"].Concat(filas["GestionDeCanal"].Where(a => a.Referencia.HasValue)));
         var confirmados = new List<(Guid Centro, DateTime Fecha)>();
         var inciertos = new List<(Guid ClienteEmpresarialId, DateTime Fecha)>();
+        var pendientesDeAnotacion = new List<(Guid Centro, DateTime Salida, DateTime Anotacion)>();
 
         void Anotar(Guid? centro, ActoCentro acto)
         {
@@ -62,6 +65,11 @@ internal sealed class ActividadDeCentros
         foreach (var acto in filas["Reclamacion"].Concat(filas["Incompleto"]))
             inciertos.Add((acto.Referencia ?? Guid.Empty, acto.FechaUtc));
 
+        // El enlace se guarda después de las entregas. Sin él no conocemos ni el Cliente empresarial.
+        var enlazados = filas["EnvioEnlazado"].Select(a => a.Id).ToHashSet();
+        foreach (var entrega in filas["EntregaSmtp"].Where(a => !enlazados.Contains(a.Id)))
+            inciertos.Add((Guid.Empty, entrega.FechaUtc));
+
         // Si el envío se registró pero falló su anotación, falta el Centro. Un paquete siempre tiene una Visita.
         SinCabecera("PrioridadValidacion", filas["Prioridad"]);
         // SMTP también deja una reclamación y mantiene la duda sobre su Cliente empresarial,
@@ -69,6 +77,7 @@ internal sealed class ActividadDeCentros
         SinCabecera("ReclamacionEnviada", filas["Reclamacion"].Where(a => reclamacionesPorSmtp?.Contains(a.Id) != true));
         actividad = confirmados.ToLookup(p => p.Centro, p => p.Fecha);
         dudas = inciertos.ToLookup(p => p.ClienteEmpresarialId, p => p.Fecha);
+        prioridades = pendientesDeAnotacion.ToLookup(p => p.Centro, p => (p.Salida, p.Anotacion));
 
         void SinCabecera(string origen, IEnumerable<ActoCentro> cabeceras)
         {
@@ -87,8 +96,20 @@ internal sealed class ActividadDeCentros
                     // justificar las primeras n salidas. Un fallo posterior no las invalida.
                     // Con empate o solapamiento, mantener la duda hasta que cuadre el grupo.
                     for (var n = 1; n <= confirmaciones.Length; n++)
-                        if (n == envios.Length || confirmaciones[n - 1].FechaUtc < envios[n].FechaUtc)
-                            justificadas = n;
+                    {
+                        if (n < envios.Length && confirmaciones[n - 1].FechaUtc >= envios[n].FechaUtc)
+                            continue;
+
+                        // En un grupo solapado la primera salida aún sin justificar es la más
+                        // temprana posible. Solo hay duda para los Centros de Trabajo identificados.
+                        if (origen == "PrioridadValidacion")
+                        {
+                            for (var i = justificadas; i < n; i++)
+                                if (confirmaciones[i].Referencia is { } centro)
+                                    pendientesDeAnotacion.Add((centro, envios[justificadas].FechaUtc, confirmaciones[i].FechaUtc));
+                        }
+                        justificadas = n;
+                    }
                 }
 
                 foreach (var envio in envios.Skip(justificadas))
@@ -112,9 +133,9 @@ internal sealed class ActividadDeCentros
         if (!historial.Contains(centro.Id))
             return null;
 
-        // En cada mes solo abre una oportunidad de cobro la primera restauración. Si vuelve
-        // a causar baja, se evalúa toda la actividad del mes desde esa primera restauración.
-        var restauraciones = historial[centro.Id].Where(a => a.Tipo == "Restauracion"
+        // La primera restauración del mes fija el tramo de cobro. Para decidir la exención
+        // solo cuenta la actividad en los intervalos en que el Centro de Trabajo estuvo de alta.
+        var restauraciones = historial[centro.Id].Where(a => (a.Tipo is "Restauracion" or "RestauracionEnFoto")
             && a.FechaUtc > creacion && a.FechaUtc <= corte && a.FechaUtc < fin).Select(a => a.FechaUtc);
         var delMes = restauraciones.Where(f => f >= inicio).Min(f => (DateTime?)f);
         if (delMes is null)
@@ -143,11 +164,14 @@ internal sealed class ActividadDeCentros
             return MotivoAltaCentro.SinActividad;
 
         var alta = inicioAlta ?? centro.Vida.CreadoEnUtc;
-        var historia = historial[centro.Id];
+        if (historial[centro.Id].Any(a => a.Tipo == "RestauracionEnFoto" && a.FechaUtc == alta))
+            return MotivoAltaCentro.ActividadDesconocida;
         // La baja rige al marcar la ficha, aunque el lote termine de guardarse después del corte.
         // El orden del historial sigue siendo el de los guardados, incluidas las restauraciones.
-        var ultimo = historia.Where(a => (a.Baja ?? a.FechaUtc) <= corte && (a.Baja ?? a.FechaUtc) < fin)
-            .MaxBy(a => a.FechaUtc);
+        var cambios = historial[centro.Id].Where(a => a.FechaUtc >= alta
+            && (a.Baja ?? a.FechaUtc) <= corte && (a.Baja ?? a.FechaUtc) < fin)
+            .OrderBy(a => a.FechaUtc).ToArray();
+        var ultimo = cambios.LastOrDefault();
         // Restaurar borra la baja en la ficha. Para un corte anterior a la restauración manda el historial.
         var bajaActual = centro.Vida.EliminadoEnUtc;
         var baja = bajaActual <= corte && bajaActual < fin ? bajaActual : ultimo?.Baja ?? bajaActual;
@@ -156,19 +180,32 @@ internal sealed class ActividadDeCentros
         if (baja >= fin || baja > corte)
             return MotivoAltaCentro.Ordinaria;
 
-        bool EnVida(DateTime fecha) => fecha >= alta && fecha <= baja;
-        if (actividad[centro.Id].Any(EnVida))
-            return MotivoAltaCentro.ConActividad;
-
-        // Para eximir hacen falta ambos extremos del historial. Una purga o un hueco no demuestra inactividad.
+        // Para eximir hay que poder emparejar cada alta o restauración con su baja.
         // PostgreSQL conserva microsegundos. El JSON de auditoría también puede tener la séptima cifra.
-        if (baja < alta || ultimo?.Baja is not { } registrada || registrada.Ticks / 10 != baja.Value.Ticks / 10
-            || !historia.Any(a => a.FechaUtc <= ultimo.FechaUtc && (alta == centro.Vida.CreadoEnUtc
-                ? a.Tipo == "Alta" : a.Tipo == "Restauracion" && a.FechaUtc == alta))
-            || dudas[Guid.Empty].Any(EnVida) || dudas[centro.ClienteEmpresarialId].Any(EnVida))
+        if (ultimo?.Baja is not { } registrada || registrada.Ticks / 10 != baja.Value.Ticks / 10
+            || cambios.Length % 2 != 0 || (alta != centro.Vida.CreadoEnUtc && cambios[0].FechaUtc != alta))
             return MotivoAltaCentro.ActividadDesconocida;
 
-        return MotivoAltaCentro.SinActividad;
+        var intervalos = new List<(DateTime Desde, DateTime Hasta)>(cambios.Length / 2);
+        for (var i = 0; i < cambios.Length; i += 2)
+        {
+            var inicio = cambios[i];
+            var creacion = i == 0 && alta == centro.Vida.CreadoEnUtc;
+            var desde = i == 0 ? alta : inicio.FechaUtc;
+            var finIntervalo = i + 1 == cambios.Length - 1 ? baja : cambios[i + 1].Baja;
+            if (inicio.Tipo != (creacion ? "Alta" : "Restauracion") || finIntervalo is not { } hasta
+                || hasta < desde || (i > 0 && desde < intervalos[^1].Hasta))
+                return MotivoAltaCentro.ActividadDesconocida;
+            intervalos.Add((desde, hasta));
+        }
+
+        bool EnVida(DateTime fecha) => intervalos.Any(t => fecha >= t.Desde && fecha <= t.Hasta);
+        if (actividad[centro.Id].Any(EnVida))
+            return MotivoAltaCentro.ConActividad;
+        if (prioridades[centro.Id].Any(p => intervalos.Any(t => p.Salida <= t.Hasta && t.Hasta < p.Anotacion)))
+            return MotivoAltaCentro.ActividadDesconocida;
+        return dudas[Guid.Empty].Any(EnVida) || dudas[centro.ClienteEmpresarialId].Any(EnVida)
+            ? MotivoAltaCentro.ActividadDesconocida : MotivoAltaCentro.SinActividad;
     }
 
     internal static ActoCentro Extraer(ActoAuditado fila)
@@ -232,6 +269,14 @@ internal sealed class ActividadDeCentros
                     if (fila.Alta)
                         return Acto("CanalDeAcreditacion", canal);
                     break;
+                case "EnvioReclamacion":
+                    if (Id("ReclamacionDocumentalId") is not null)
+                        return Acto("EnvioEnlazado");
+                    // El interceptor usa los nombres de los campos mapeados por EF.
+                    bool HayEntregas(string campo) => datos.TryGetProperty(campo, out var lista)
+                        && lista.ValueKind == JsonValueKind.Array && lista.GetArrayLength() > 0;
+                    return HayEntregas("_entregados") || HayEntregas("_entregadosEnCopia")
+                        ? Acto("EntregaSmtp") : Acto("Ignorar");
                 case "ReclamacionDocumental":
                     if (Id("CentroId") is { } acreditado)
                         return Acto("Directo", acreditado);

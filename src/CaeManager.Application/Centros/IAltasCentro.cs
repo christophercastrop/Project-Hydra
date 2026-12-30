@@ -25,6 +25,10 @@ public interface IHistorialAltasCentro
 {
     Task<IReadOnlyDictionary<(int Anyo, int Mes), IReadOnlyList<AltaCentroDelMes>?>> LeerAsync(
         (int Anyo, int Mes) desde, IReadOnlySet<Guid> clientesVisibles, CancellationToken ct);
+
+    /// <summary>Recupera los cobros identificados de las fotos reabiertas sin dar el mes por cerrado.</summary>
+    Task<IReadOnlyList<AltaCentroDelMes>> LeerCobrosReabiertosAsync(
+        (int Anyo, int Mes) desde, (int Anyo, int Mes) hasta, IReadOnlySet<Guid> clientesVisibles, CancellationToken ct);
 }
 
 /// <summary>Altas de los Clientes empresariales ya autorizados, respetando el cierre mensual si existe.</summary>

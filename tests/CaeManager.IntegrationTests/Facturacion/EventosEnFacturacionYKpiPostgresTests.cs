@@ -15,6 +15,7 @@ using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -81,6 +82,48 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         _contexto.TarifasCliente.Add(TarifaCliente.Crear(cliente.Id, ConceptoFacturable.TecnicoAsignadoProyecto, 100m, "EUR"));
         _contexto.TarifasCliente.Add(TarifaCliente.Crear(cliente.Id, ConceptoFacturable.DiaProyectoAbierto, 1m, "EUR"));
         await _contexto.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task La_auditoria_real_de_smtp_solo_deja_duda_desde_la_entrega_hasta_el_enlace()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var actual = new TenantActualPorAmbito();
+        var usuario = Guid.NewGuid();
+        var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(usuario));
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion)
+            .AddInterceptors(new AuditoriaInterceptor(actor), new TenantSelladoInterceptor(actual))
+            .Options;
+        await using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), actual);
+        var mes = new MesCuadroDireccion(2027, 1);
+        var alta = mes.InicioUtc;
+        var baja = alta.AddDays(1);
+        var centro = new CentroMedido(Guid.NewGuid(), _cliente, "Norte",
+            new VidaDeRegistro { CreadoEnUtc = alta, EstaEliminado = true, EliminadoEnUtc = baja });
+        var envio = EnvioReclamacion.Iniciar(usuario, new string('a', EnvioReclamacion.LongitudHuella), alta);
+        contexto.EnviosReclamacion.Add(envio);
+        (await MotivoAsync()).Should().Be(MotivoAltaCentro.SinActividad);
+        envio.RegistrarEntrega("prueba@example.invalid", false);
+        (await MotivoAsync()).Should().Be(MotivoAltaCentro.ActividadDesconocida);
+        envio.MarcarRegistrado(Guid.NewGuid());
+        (await MotivoAsync()).Should().Be(MotivoAltaCentro.SinActividad);
+
+        async Task<MotivoAltaCentro> MotivoAsync()
+        {
+            await contexto.SaveChangesAsync();
+            // Situar el rastro real dentro del alta sin depender del reloj de la prueba.
+            var filas = await contexto.RegistrosAuditoria
+                .Where(r => r.TenantId == _tenant && r.EntidadTipo == "EnvioReclamacion" && r.EntidadId == envio.Id)
+                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, alta.AddHours(1), r.DatosAntes == null,
+                    r.DatosDespues, r.UsuarioId)).ToListAsync();
+            var actividad = new ActividadDeCentros([
+                new ActoCentro("Alta", centro.Id, alta),
+                .. filas.Select(ActividadDeCentros.Extraer),
+                new ActoCentro("Baja", centro.Id, baja, Baja: baja),
+            ]);
+            return actividad.Motivo(centro, mes.FinUtc, mes.FinUtc);
+        }
     }
 
     [Fact]

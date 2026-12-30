@@ -22,6 +22,32 @@ internal sealed class HistorialAltasCentro(ITenantActual tenantActual, ICierresC
                 .Where(a => clientesVisibles.Contains(a.ClienteEmpresarialId)).ToList());
         return resultado;
     }
+
+    public async Task<IReadOnlyList<AltaCentroDelMes>> LeerCobrosReabiertosAsync(
+        (int Anyo, int Mes) desde, (int Anyo, int Mes) hasta, IReadOnlySet<Guid> clientesVisibles, CancellationToken ct)
+    {
+        var tenantId = tenantActual.TenantId ?? throw new InvalidOperationException("Falta el Tenant propietario.");
+        var primero = desde.Anyo * 100 + desde.Mes;
+        var ultimo = hasta.Anyo * 100 + hasta.Mes;
+        var fotos = await cierres.CierresMensuales
+            .Where(c => c.TenantId == tenantId && c.ReabiertoEnUtc != null
+                && c.Anyo * 100 + c.Mes >= primero && c.Anyo * 100 + c.Mes <= ultimo)
+            .Select(c => new { c.Anyo, c.Mes, c.FotoJson }).ToListAsync(ct);
+        var resultado = new List<AltaCentroDelMes>();
+        foreach (var foto in fotos)
+        {
+            if (FotoCierreMensual.Leer(foto.FotoJson).AltasParaCobro is not { } altas) continue;
+            foreach (var alta in altas)
+            {
+                if (!alta.Cobrable || !alta.CentroId.HasValue || !clientesVisibles.Contains(alta.ClienteEmpresarialId))
+                    continue;
+                var dia = CaeManager.Domain.Common.DiaDeNegocio.De(alta.AltaUtc);
+                if (dia.Year == foto.Anyo && dia.Month == foto.Mes)
+                    resultado.Add(alta);
+            }
+        }
+        return resultado;
+    }
 }
 
 internal sealed class AltasCentroConCierre(
