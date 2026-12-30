@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
@@ -112,9 +113,10 @@ public class AsignacionesCentroAvisoCambiosSinGuardarTests : BunitContext
         return cut;
     }
 
+    // Relativa a hoy: una fecha fija deja de ser «otra fecha» el día en que coincide con la de negocio.
     private static Task CambiarFechaDeBajaAsync(IRenderedComponent<AcordeonAsignacionesCentro> cut) =>
         cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de baja").Find("input")
-            .InputAsync(new ChangeEventArgs { Value = "2026-12-31" });
+            .InputAsync(new ChangeEventArgs { Value = DiaDeNegocio.Hoy().AddDays(30).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
 
     private async Task<(IRenderedComponent<DrawerAsignacionMasiva> Cut, DrawerAsignacionMasiva Drawer)> AbrirAltaMasivaAsync()
     {
