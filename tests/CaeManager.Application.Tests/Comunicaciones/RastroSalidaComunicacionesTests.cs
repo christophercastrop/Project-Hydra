@@ -4,11 +4,14 @@ using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Comunicaciones.Eventos;
+using CaeManager.Application.Dashboard;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Reclamaciones.Eventos;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
+using CaeManager.Application.Tests.Dashboard;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
@@ -38,13 +41,17 @@ public class RastroSalidaComunicacionesTests
         return (conexiones, new AccesoGraphService(credenciales, _graph));
     }
 
-    private EnviarMensajeNuevoCommandHandler HandlerNuevo(RegistroExportacionFalso registro)
+    private EnviarMensajeNuevoCommandHandler HandlerNuevo(
+        RegistroExportacionFalso registro, IActorAuditoria? actor = null, ITenantActual? tenant = null)
     {
         var (conexiones, acceso) = Dependencias();
+        actor ??= new ActorAuditoriaFijoFalso();
+        tenant ??= new TenantActualFijoFalso();
         return new EnviarMensajeNuevoCommandHandler(
             conexiones, _conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph, acceso,
             new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), registro,
-            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa());
+            new(registro, actor, tenant),
+            actor, tenant, new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa());
     }
 
     private ResponderConversacionCommandHandler HandlerRespuesta(
@@ -88,6 +95,137 @@ public class RastroSalidaComunicacionesTests
         fila.Criterios["destinatarios"].Should().Be("c***@cliente.com, o***@tercero.es");
         fila.Criterios["copia"].Should().Be("c***@cliente.com");
         fila.Criterios["adjuntosBytes"].Should().Be("10");
+        fila.Criterios.Should().NotContainKey("centroId");
+    }
+
+    [Fact]
+    public async Task La_prioridad_identifica_el_Centro_antes_de_enviar()
+    {
+        var centro = Guid.NewGuid();
+        var registro = new RegistroExportacionFalso { AlRegistrar = () => _graph.VecesEnviado.Should().Be(0) };
+        var mensaje = Comando(OrigenSalidaComunicacion.PrioridadValidacion) with { CentroPrioridadId = centro };
+
+        await HandlerNuevo(registro).Handle(mensaje, CancellationToken.None);
+
+        var criterios = registro.Filas.Should().ContainSingle().Which.Criterios;
+        criterios.Should().Contain("centroId", centro.ToString());
+        criterios.Should().NotContainKey("envioReclamacionId");
+        criterios.Should().Contain("intento", "true");
+        var salida = registro.Aceptaciones.Should().ContainSingle().Which;
+        salida.Accion.Should().Be(RegistroAuditoria.AccionSalidaAceptada);
+        var acto = ActividadDeCentros.Extraer(new ActoAuditado(salida.EntidadTipo, salida.EntidadId,
+            salida.FechaUtc, true, salida.DatosDespues));
+        acto.Tipo.Should().Be("SalidaPrioridad");
+        acto.Id.Should().Be(centro);
+        _graph.VecesEnviado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(OrigenSalidaComunicacion.PrioridadValidacion)]
+    [InlineData(OrigenSalidaComunicacion.Reclamacion)]
+    public async Task Graph_rechaza_el_envio_y_el_intento_no_cuenta_como_salida(OrigenSalidaComunicacion origen)
+    {
+        _graph.FallaEnvio = true;
+        var registro = new RegistroExportacionFalso();
+        var mensaje = Comando(origen) with
+        {
+            CentroPrioridadId = origen == OrigenSalidaComunicacion.PrioridadValidacion ? Guid.NewGuid() : null,
+            EnvioReclamacionId = origen == OrigenSalidaComunicacion.Reclamacion ? Guid.NewGuid() : null,
+        };
+
+        var resultado = await HandlerNuevo(registro).Handle(mensaje, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        registro.Aceptaciones.Should().BeEmpty();
+        var fila = registro.Filas.Should().ContainSingle().Which;
+        var datos = System.Text.Json.JsonSerializer.Serialize(new { criterios = fila.Criterios });
+        ActividadDeCentros.Extraer(new ActoAuditado(fila.EntidadTipo, Guid.Empty, DateTime.UtcNow, true, datos))
+            .Tipo.Should().Be("Ignorar");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ZS_incierto(bool prioridad)
+    {
+        _graph.Incierto = true;
+        var registro = new RegistroExportacionFalso();
+        var m = Comando(prioridad ? OrigenSalidaComunicacion.PrioridadValidacion : OrigenSalidaComunicacion.Reclamacion) with
+        {
+            CentroPrioridadId = prioridad ? Guid.NewGuid() : null,
+            EnvioReclamacionId = prioridad ? null : Guid.NewGuid(),
+        };
+        var r = await HandlerNuevo(registro).Handle(m, CancellationToken.None);
+        r.Error.Codigo.Should().Be("Envio.ResultadoIncierto");
+        var tipos = registro.Filas.Select(f => ActividadDeCentros.Extraer(new ActoAuditado("Mensaje", Guid.Empty, DateTime.UtcNow, true,
+            System.Text.Json.JsonSerializer.Serialize(new { criterios = f.Criterios }))).Tipo)
+            .Concat(registro.Aceptaciones.Select(a => ActividadDeCentros.Extraer(
+                new ActoAuditado("Mensaje", Guid.Empty, a.FechaUtc, true, a.DatosDespues)).Tipo)).ToList();
+        tipos.Should().Contain(t => t != "Ignorar", "pudo salir: tiene que quedar duda");
+    }
+
+    [Theory]
+    [InlineData(OrigenSalidaComunicacion.PrioridadValidacion, true)]
+    [InlineData(OrigenSalidaComunicacion.PrioridadValidacion, false)]
+    [InlineData(OrigenSalidaComunicacion.Reclamacion, true)]
+    [InlineData(OrigenSalidaComunicacion.Reclamacion, false)]
+    public async Task Baja_tras_fallo_de_Graph_solo_deja_duda_si_pudo_salir(OrigenSalidaComunicacion origen, bool incierto)
+    {
+        var registro = new RegistroExportacionFalso();
+        var mensaje = Comando(origen) with
+        {
+            CentroPrioridadId = origen == OrigenSalidaComunicacion.PrioridadValidacion ? ActividadEntreSalidaYRegistroTests.Centro : null,
+            EnvioReclamacionId = origen == OrigenSalidaComunicacion.Reclamacion ? Guid.NewGuid() : null,
+        };
+        _graph.Incierto = incierto;
+        _graph.FallaEnvio = !incierto;
+        var inicio = DateTime.UtcNow;
+
+        var resultado = await HandlerNuevo(registro).Handle(mensaje, default);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(incierto ? EnvioIncierto.Codigo : "Integraciones.Microsoft365.ErrorEnvio");
+        registro.Filas.Should().ContainSingle().Which.Criterios.Should().Contain("intento", "true");
+        await ActividadEntreSalidaYRegistroTests.ComprobarSalidaAsync(registro.Aceptaciones,
+            mensaje.CentroPrioridadId, mensaje.EnvioReclamacionId, incierto, inicio, _graph.EntregaNuevoUtc);
+        if (incierto)
+            registro.Aceptaciones.Should().ContainSingle().Which.Accion.Should().Be("SalidaSinConfirmar");
+        else
+            registro.Aceptaciones.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_cambia_el_actor_o_el_Tenant_propietario_no_se_guarda_la_salida_incierta(bool cambiaActor)
+    {
+        _graph.Incierto = true;
+        var registro = new RegistroExportacionFalso();
+        var sesion = new SesionQueCambiaAlEnviar(_graph, cambiaActor);
+        var mensaje = Comando(OrigenSalidaComunicacion.PrioridadValidacion) with { CentroPrioridadId = Guid.NewGuid() };
+
+        var resultado = await HandlerNuevo(registro, sesion, sesion).Handle(mensaje, default);
+
+        resultado.Error.Codigo.Should().Be(EnvioIncierto.Codigo);
+        sesion.ComprobadoTrasLaEntrega.Should().BeTrue();
+        registro.Aceptaciones.Should().BeEmpty();
+    }
+
+    private sealed class SesionQueCambiaAlEnviar(Microsoft365GraphClientFalso graph, bool cambiaActor) : IActorAuditoria, ITenantActual
+    {
+        private readonly ActorAuditoria antes = ActorAuditoria.Normal(Guid.NewGuid());
+        private readonly ActorAuditoria despues = ActorAuditoria.Normal(Guid.NewGuid());
+        private readonly Guid otroTenant = Guid.NewGuid();
+        public Guid? TenantId => !cambiaActor && graph.VecesEnviado > 0 ? otroTenant : Guid.Empty;
+        public bool ComprobadoTrasLaEntrega { get; private set; }
+
+        public Task<ActorAuditoria> ObtenerAsync()
+        {
+            ComprobadoTrasLaEntrega = graph.VecesEnviado > 0;
+            return Task.FromResult(cambiaActor && ComprobadoTrasLaEntrega ? despues : antes);
+        }
+
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => null;
     }
 
     [Fact]

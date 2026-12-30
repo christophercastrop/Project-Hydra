@@ -102,7 +102,7 @@ public class RecuentoDelMismoTenantEnInicioAlertasYMiTrabajoTests
         fila.DocumentosUrgentes.Should().Be(cola.Count(i => i.Tipo == TipoItemBandeja.Urgente), "Inicio frente a Mi trabajo");
 
         // La tasa sigue midiendo solo Documentos de Trabajador (el de Empresa no entra) y sin el del Trabajador inexistente.
-        kpis.Fraccion.Requeridos.Should().Be(4);
+        kpis.DocumentosDeTrabajador.Should().Be(4);
     }
 
     private static void Agregar(MundoAcreditaciones mundo, Documento documento) => mundo.DocumentosContexto.ListaDocumentos.Add(documento);

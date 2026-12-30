@@ -123,6 +123,14 @@
         color: var(--color-text-muted);
     }
 
+    .celda-cumplimiento-empresa {
+        flex-wrap: wrap;
+    }
+
+    .celda-cumplimiento-empresa > .rotulo-celda-empresa {
+        max-width: 100%;
+    }
+
     /* Sin detecciones, el guion de la columna sobra: ya no hay columna que mantener cuadrada. */
     .celda-detecciones-vacia {
         display: none;

@@ -187,8 +187,8 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
         var b = porTenant[_tenantB];
         b.CentrosBloqueados.Should().Be(0,
             "su Rechazada no es aplicable (tipo no requerido y sin fila del Centro), y el bloqueo de A no se cuela en B");
-        b.SinDatos.Should().BeFalse();
-        b.AdmiteVeredictoVerde.Should().BeTrue("control positivo: con datos y sin bloqueo, sí admite verde");
+        b.SinDatos.Should().BeTrue("el único documento de B no es exigible");
+        b.AdmiteVeredictoVerde.Should().BeFalse("un documento opcional no acredita cumplimiento");
 
         var origen = porTenant[_tenantOrigen];
         origen.SinDatos.Should().BeTrue("el Tenant del Operador CAE no tiene Centros ni documentos");
@@ -210,6 +210,27 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_documento_exigido_vigente_permite_el_verde_aunque_haya_un_rechazo_de_un_tipo_opcional()
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenantB))
+        {
+            var trabajador = await _propietario.Trabajadores.SingleAsync();
+            var exigido = new TipoDocumento("Formación adicional", null, false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+            _propietario.TiposDocumento.Add(exigido);
+            await _propietario.SaveChangesAsync();
+            var hoy = DiaDeNegocio.Hoy();
+            _propietario.Documentos.Add(Documento.DeTrabajador(trabajador.Id, exigido.Id, hoy, VigenciaDocumento.VenceEl(hoy.AddYears(1))));
+            await _propietario.SaveChangesAsync();
+        }
+
+        var kpis = await _servicios.GetRequiredService<IMediator>().Send(new ObtenerKpisGlobalesQuery());
+        var b = kpis.ClientesConMasRiesgo.Single(fila => fila.TenantId == _tenantB);
+        b.SinDatos.Should().BeFalse();
+        b.TasaCumplimientoDocumental.Should().Be(100);
+        b.AdmiteVeredictoVerde.Should().BeTrue("control positivo de la misma organización con datos y sin bloqueo");
+    }
+
+    [Fact]
     public async Task Inicio_cuenta_los_Trabajadores_bloqueados_del_Tenant_activo_y_no_los_de_otros()
     {
         var mediador = _servicios.GetRequiredService<IMediator>();
@@ -223,6 +244,27 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
         enC.TrabajadoresBloqueados.Should().Be(1);
         enC.CentrosBloqueados.Should().Be(0);
         enA.TrabajadoresBloqueados.Should().Be(0, "el Trabajador bloqueado de C no se ve ni se cuenta en A");
+    }
+
+    [Fact]
+    public async Task El_anillo_cuenta_lo_que_falta_solo_en_el_Tenant_beneficiario_activo()
+    {
+        var mediador = _servicios.GetRequiredService<IMediator>();
+        var consulta = new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true };
+        using (AmbitoTenantExplicito.Establecer(_tenantC))
+        {
+            var c = await mediador.Send(consulta);
+            c.Recibidos.Should().Be(new FraccionCumplimiento(2, 2));
+            c.Fraccion.Should().Be(new FraccionCumplimiento(2, 4));
+            c.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(2, 4));
+        }
+        using (AmbitoTenantExplicito.Establecer(_tenantB))
+        {
+            var b = await mediador.Send(consulta);
+            b.Recibidos.Requeridos.Should().Be(1);
+            b.Fraccion.Should().Be(FraccionCumplimiento.SinRequisitos);
+            b.ExigiblesDeInicio.Should().Be(FraccionCumplimiento.SinRequisitos);
+        }
     }
 
     [Fact]
@@ -261,8 +303,8 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
         }
 
         var antesA = await InicioDeAsync(_tenantA);
-        (antesA.TasaCumplimientoDocumental, antesA.SinDatos, antesA.ParesExigidosSinDocumento).Should().Be(
-            (100, false, 0), "control: con su documento vigente, A sigue dando la cifra de siempre");
+        (antesA.TasaCumplimientoDocumental, antesA.SinDatos, antesA.Fraccion.Requeridos).Should().Be(
+            (100, false, 1), "control: con su documento vigente, A sigue dando la cifra de siempre");
         var antesC = await InicioDeAsync(_tenantC);
 
         await BorrarDocumentosDeTrabajadorAsync(_tenantA);
@@ -273,19 +315,19 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
 
         var enA = await InicioDeAsync(_tenantA);
         enA.Centros.Should().Be(1, "control: el Centro sigue en el alcance");
-        enA.Fraccion.Requeridos.Should().Be(0, "control: ya no queda ningún Documento de Trabajador");
-        (enA.TasaCumplimientoDocumental, enA.SinDatos, enA.ParesExigidosSinDocumento).Should().Be(
+        enA.DocumentosDeTrabajador.Should().Be(0, "control: ya no queda ningún Documento de Trabajador");
+        (enA.TasaCumplimientoDocumental, enA.SinDatos, enA.Fraccion.Requeridos).Should().Be(
             (0, false, 1), "un par exigido y ningún documento: 0 %, no 100 %");
 
         var enB = await InicioDeAsync(_tenantB);
         enB.Centros.Should().Be(1, "control: el Centro sigue en el alcance");
-        (enB.SinDatos, enB.ParesExigidosSinDocumento).Should().Be(
+        (enB.SinDatos, enB.Fraccion.Requeridos).Should().Be(
             (true, 0), "nada exigido y ningún documento: sin datos, igual que el porcentaje null de Centros y Empresas");
 
         var enC = await InicioDeAsync(_tenantC);
-        (enC.TasaCumplimientoDocumental, enC.SinDatos, enC.ParesExigidosSinDocumento).Should().Be(
-            (antesC.TasaCumplimientoDocumental, antesC.SinDatos, 0), "control: un Tenant con documentos no cambia");
-        antesC.Fraccion.Requeridos.Should().BeGreaterThan(0, "control: C tiene documentos de Trabajador");
+        (enC.TasaCumplimientoDocumental, enC.SinDatos, enC.Fraccion).Should().Be(
+            (antesC.TasaCumplimientoDocumental, antesC.SinDatos, antesC.Fraccion), "control: borrar en otros Tenants no lo cambia");
+        antesC.Fraccion.Should().Be(new FraccionCumplimiento(2, 4), "dos inclusiones explícitas por cada uno de los dos Trabajadores");
 
         var porTenant = (await mediador.Send(new ObtenerKpisGlobalesQuery())).ClientesConMasRiesgo.ToDictionary(c => c.TenantId);
         (porTenant[_tenantA].TasaCumplimientoDocumental, porTenant[_tenantA].SinDatos).Should().Be((0, false));

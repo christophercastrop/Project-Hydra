@@ -59,6 +59,7 @@ public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoP
             foreach (var tenant in leido.Tenants)
             {
                 var antes = tenant.Cifras.Cumplimiento.Exigido!;
+                tenant.Cifras.Cumplimiento.Medido.Should().Be(antes, "la tasa de Inicio y la columna del Cuadro salen de la misma lectura");
                 var despues = envenenado.Tenants.Single(t => t.TenantId == tenant.TenantId).Cifras.Cumplimiento.Exigido!;
                 salida.WriteLine($"{tenant.TenantNombre}: leído {antes.AlDia}/{antes.Requeridos}, envenenado {despues.AlDia}/{despues.Requeridos}");
                 despues.Requeridos.Should().Be(antes.Requeridos, "el veneno solo cambia el estado de los pares, no cuántos se exigen");
@@ -171,24 +172,23 @@ public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoP
         foreach (var tenantId in fixture.Tenants)
         {
             var nombre = await fixture.Arnes.ComoBootstrapAsync(b => b.Tenants.Where(t => t.Id == tenantId).Select(t => t.Nombre).SingleAsync());
-            var centrosPorEmpresa = await fixture.Arnes.EnTenantAsync(tenantId, async (db, _) => (await (
+            var centrosConTrabajadores = await fixture.Arnes.EnTenantAsync(tenantId, async (db, _) => (await (
                 from a in db.Asignaciones.Where(a => a.FechaBaja == null)
                 join t in db.Trabajadores on a.TrabajadorId equals t.Id
-                join e in db.Empresas.Where(e => e.EsPropia) on t.EmpresaId equals (Guid?)e.Id
-                select new { EmpresaId = e.Id, a.CentroId }).Distinct().ToListAsync())
-                .Select(x => (x.EmpresaId, x.CentroId)).ToHashSet());
-            if (centrosPorEmpresa.Count == 0)
+                select a.CentroId).Distinct().ToListAsync())
+                .ToHashSet());
+            if (centrosConTrabajadores.Count == 0)
                 continue;
 
             var gestora = await fixture.Arnes.ComoGestoraPrimeraEnAsync(nombre, async sp =>
                 (await sp.GetRequiredService<IAlcanceDatosService>().AlcanzaElTenantEnteroAsync(),
-                 await sp.GetRequiredService<ILectorCumplimientoDeDireccion>().CumplimientoExigidoAsync(centrosPorEmpresa, CancellationToken.None)));
+                 await sp.GetRequiredService<ILectorCumplimientoDeDireccion>().CumplimientoExigidoAsync(centrosConTrabajadores, CancellationToken.None)));
             if (gestora.Item1)
                 continue;
 
             gestora.Item2.Should().BeNull($"{nombre}: la Gestora CAE no alcanza el Tenant entero y no puede leer su agregado");
             var administrador = await ComoAdministradorEnAsync(nombre, sp =>
-                sp.GetRequiredService<ILectorCumplimientoDeDireccion>().CumplimientoExigidoAsync(centrosPorEmpresa, CancellationToken.None));
+                sp.GetRequiredService<ILectorCumplimientoDeDireccion>().CumplimientoExigidoAsync(centrosConTrabajadores, CancellationToken.None));
             // Control: el Administrador del Operador CAE sí lo lee del mismo Tenant (si tiene pares que leer).
             if (administrador is null)
                 continue;
@@ -215,12 +215,21 @@ public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoP
 
             await ParaCadaTenantAsync(db => db.Set<EstadoEntidad>().Where(e => e.Ambito == AmbitoEstadoEntidad.Centro)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.AlDia, 0).SetProperty(e => e.ProximoCambioEl, (DateOnly?)null)));
+            var soloCentros = await DashboardAsync();
+            soloCentros.TasaCumplimiento.Should().Be(leido.TasaCumplimiento, "el estado del Centro no sustituye los pares de Trabajador y Empresa");
+            soloCentros.PorcentajeCumplimientoDocumental.Should().Be(leido.TasaCumplimiento,
+                "los dos campos ejecutivos deben reflejar los mismos requisitos incluso si cambia el agregado de Centro 360");
+            soloCentros.CentrosConMenorCumplimiento.Should().NotBeEmpty().And.OnlyContain(c => c.Porcentaje == 0);
+            leido.TasaCumplimiento.Should().BePositive();
+
+            await ParaCadaTenantAsync(EnvenenarParesAsync);
             var envenenado = await DashboardAsync();
 
             await ParaCadaTenantAsync(db => db.Set<VersionEstadoTenant>().ExecuteDeleteAsync());
             var calculado = await DashboardAsync();
 
             Normalizar(calculado).Should().Be(Normalizar(leido), "sin fila de versión se calcula, y es lo mismo que sale de las tablas");
+            envenenado.TasaCumplimiento.Should().Be(0, "la tasa de Outbound refleja también los pares en Faltante");
             envenenado.PorcentajeCumplimientoDocumental.Should().Be(0, "con la versión puesta, el porcentaje es el de las tablas envenenadas");
             envenenado.CentrosConMenorCumplimiento.Should().OnlyContain(c => c.Porcentaje == 0);
             envenenado.FacturacionEstimadaMesActual.Should().Be(leido.FacturacionEstimadaMesActual, "la facturación estimada no depende del estado");
@@ -307,9 +316,9 @@ public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoP
             await fixture.Arnes.EnTenantAsync(tenant, (db, _) => accion(db));
     }
 
-    /// <summary>Todos los pares de Trabajador en Faltante y sin frontera: el cumplimiento en contexto Empresa pasa a cero.</summary>
+    /// <summary>Todos los pares de Trabajador y Empresa en Faltante y sin frontera: la tasa de Outbound pasa a cero.</summary>
     private static Task<int> EnvenenarParesAsync(CaeManagerDbContext db) =>
-        db.Set<EstadoRequisito>().Where(p => p.AmbitoTitular == AmbitoAplicacion.Trabajador)
+        db.Set<EstadoRequisito>().Where(p => p.AmbitoTitular == AmbitoAplicacion.Trabajador || p.AmbitoTitular == AmbitoAplicacion.Empresa)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(p => p.EstadoTalveg, EstadoTalvegRequisito.Faltante)
                 .SetProperty(p => p.ProximoCambioEl, (DateOnly?)null));

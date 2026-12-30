@@ -99,16 +99,8 @@ public class ObtenerDashboardEjecutivoQueryHandler(IMediator mediator, ICurrentU
     {
         var vigentesTrabajador = porTenant.Sum(p => p.Valores.Documental.DocumentosVigentes);
         var vigentes = vigentesTrabajador + porTenant.Sum(p => p.Valores.Documental.DocumentosEmpresaVigentes);
-        // La tasa es la de CumplimientoDocumental sobre los recuentos de Documentos de Trabajador de todos los Tenants
-        // sumados (misma definición que la de Inicio, incluidos «Sin confirmar» en el denominador y «Sin caducidad» en los
-        // dos lados). Por eso usa los recuentos de Trabajador y no los «ComoEnAlertas» de abajo.
-        var tasaCumplimiento = KpisDashboardDto.FraccionDe(
-            vigentesTrabajador,
-            porTenant.Sum(p => p.Valores.Documental.DocumentosProximos),
-            porTenant.Sum(p => p.Valores.Documental.DocumentosUrgentes),
-            porTenant.Sum(p => p.Valores.Documental.DocumentosVencidos),
-            porTenant.Sum(p => p.Valores.Documental.DocumentosSinConfirmar),
-            porTenant.Sum(p => p.Valores.Documental.DocumentosSinCaducidad)).Porcentaje ?? 100;
+        // Los mismos pares exigidos que en Inicio. Solo se redondea el total.
+        var cumplimiento = CumplimientoExigidoDelAmbito.DeCartera(porTenant.Select(p => p.Valores.Documental));
 
         // Próximos, urgentes y vencidos como los cuentan Alertas, Mi trabajo, Inicio y Visión de cartera (de Trabajador y de
         // Empresa, con la selección de DocumentosConAlertaDeVigencia): sumados por Tenant beneficiario, el mismo Tenant da la
@@ -118,6 +110,7 @@ public class ObtenerDashboardEjecutivoQueryHandler(IMediator mediator, ICurrentU
         var vencidos = porTenant.Sum(p => p.Valores.Documental.VencidosComoEnAlertas);
 
         var centrosConMenorCumplimiento = porTenant
+            .Where(p => !p.Valores.Documental.SinCarteraAsignada)
             .SelectMany(p => p.Valores.CentrosConMenorCumplimiento.Select(c =>
                 new CentroCumplimientoMultiTenantDto(p.Cliente.Nombre, c.CentroId, c.CentroNombre, c.Porcentaje)))
             .OrderBy(c => c.Porcentaje)
@@ -143,9 +136,8 @@ public class ObtenerDashboardEjecutivoQueryHandler(IMediator mediator, ICurrentU
             DocumentosProximos: proximos,
             DocumentosUrgentes: urgentes,
             DocumentosVencidos: vencidos,
-            TasaCumplimiento: tasaCumplimiento,
-            PorcentajeCumplimientoDocumental: PromedioPonderado(
-                porTenant.Select(p => (p.Valores.PorcentajeCumplimientoDocumental, (double)p.Valores.TotalRequeridosCumplimiento))),
+            TasaCumplimiento: cumplimiento.Porcentaje ?? 100,
+            PorcentajeCumplimientoDocumental: cumplimiento.Porcentaje,
             CentrosConMenorCumplimiento: centrosConMenorCumplimiento,
             IncidenciasAbiertas: porTenant.Sum(p => p.Valores.IncidenciasAbiertas),
             IncidenciasPorGravedad: incidenciasPorGravedad,

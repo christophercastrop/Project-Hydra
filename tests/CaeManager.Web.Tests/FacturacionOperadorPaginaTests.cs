@@ -76,7 +76,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
 
     private static CifrasCuadroDireccionDto Cifras(int centros, int obras, int gestiones) => new(
         C(0), C(0), C(0), C(0), C(centros), C(0), C(0), new SolicitudesDelMesDto(C(0), []),
-        new CumplimientoActualDto(0, 0, 0, 0, 0, 0, 0, 0, true, Ahora), Gestiones: C(gestiones), ObrasNuevas: C(obras));
+        new CumplimientoActualDto(0, 0, 0, 0, 0, 0, new(0, 0), 0, true, Ahora), Gestiones: C(gestiones), ObrasNuevas: C(obras));
 
     private static LineaFacturacionCuadroDto Linea(ConceptoTarifaOperadorCae c, int unidades, decimal importe) =>
         new(c, ValoracionOperadorCae.NombreDe(c), "EUR", unidades, importe);
@@ -519,7 +519,8 @@ public class FacturacionOperadorPaginaTests : BunitContext
 
         await AbrirTarifasDeEbroAsync(cut);
         cut.Markup.Should().Contain("Los meses con cifras guardadas conservan su tarifa, sus Centros, sus Obras y los extranjeros de la cuota")
-            .And.Contain("si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo")
+            .And.Contain("Si la gestión de una Empresa empezó o terminó dentro del mes, se conserva la tarifa y se recuentan en vivo las Obras y los extranjeros.")
+            .And.Contain("Desde enero de 2027, los cierres con desglose conservan también las altas de Centros de ese tramo. Sin desglose, se recuentan en vivo.")
             .And.Contain("los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor");
     }
 

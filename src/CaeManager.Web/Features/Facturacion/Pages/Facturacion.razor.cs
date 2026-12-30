@@ -105,7 +105,7 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
             _tarifas = tarifas;
             _cobros = cobros;
             _cobroEditado = null;
-            _modelo = FacturacionOperadorModelo.Construir(_anyo, _mes, serie, extranjeros, tarifas, operadas, AhoraUtc);
+            _modelo = FacturacionOperadorModelo.Construir(_anyo, _mes, serie, extranjeros, tarifas, operadas, AhoraUtc, gestionadas.Tramos);
             if (_modelo.Empresas.All(e => e.TenantId != _empresaId))
                 _empresaId = _modelo.Empresas.FirstOrDefault()?.TenantId ?? Guid.Empty;
         }
@@ -164,9 +164,11 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
 
     // ------------------------------------------------------------------ estado del mes
 
+    private bool ConDesgloseDeAltas => _modelo?.Empresas.Any(e => e.AltasParaCobro is not null) == true;
+
     private (string Clave, string Texto, string Detalle) EstadoDelMes => _modelo?.Estado switch
     {
-        EstadoCifraMensual.Existe => ("cerrado", Textos["EstadoCerrado"].Value, Textos["EstadoCerradoDetalle"].Value),
+        EstadoCifraMensual.Existe => ("cerrado", Textos["EstadoCerrado"].Value, ConDesgloseDeAltas ? Textos["EstadoCerradoDetalleConAltas"].Value : Textos["EstadoCerradoDetalle"].Value),
         EstadoCifraMensual.Estimado => ("sin-cerrar", Textos["EstadoSinCerrar"].Value, Textos["EstadoSinCerrarDetalle"].Value),
         _ => ("en-curso", Textos["EstadoEnCurso"].Value,
             Textos["EstadoEnCursoDetalle", DiaDeNegocio.Hoy(Reloj).ToString("d", CultureInfo.CurrentCulture)].Value),

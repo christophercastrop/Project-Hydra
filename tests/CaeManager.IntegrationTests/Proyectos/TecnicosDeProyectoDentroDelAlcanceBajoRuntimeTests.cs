@@ -365,7 +365,8 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
             .Handle(new CerrarProyectoCommand(_proyectoDelOtroTenant, cierre), CancellationToken.None))
             .Error.Codigo.Should().Be("Proyecto.NoEncontrado");
 
-        (await new ReabrirProyectoCommandHandler(proyectos, tecnicos, alcance, contexto)
+        (await new ReabrirProyectoCommandHandler(proyectos, tecnicos, alcance, contexto,
+                new TransaccionDeComando(contexto, alcance), new CandadoTrabajador(contexto, alcance))
             .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         var reabierto = await BajasAsync(_propietario.Id, _proyectoA);
@@ -394,9 +395,12 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         }
 
         await using (var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id))
+        {
+            var alcance = Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id);
             (await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
-                    Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id), contexto)
+                    alcance, contexto, new TransaccionDeComando(contexto, alcance), new CandadoTrabajador(contexto, alcance))
                 .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
 
         await using var lectura = ContextoDeSiembra(_propietario.Id);
         (await lectura.ProyectosTecnicos.AsNoTracking().Where(pt => pt.ProyectoId == _proyectoA && pt.FechaBaja == null)
@@ -430,7 +434,8 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
             var resultado = cerrar
                 ? await new CerrarProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto), alcance, contexto)
                     .Handle(new CerrarProyectoCommand(_proyectoA, Inicio.AddDays(30)), CancellationToken.None)
-                : await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto), alcance, contexto)
+                : await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
+                        alcance, contexto, new TransaccionDeComando(contexto, alcance), new CandadoTrabajador(contexto, alcance))
                     .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue();
         }
@@ -511,8 +516,9 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
             await otra.SaveChangesAsync();
         }
 
+        var alcance = Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id);
         (await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
-                Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id), contexto)
+                alcance, contexto, new TransaccionDeComando(contexto, alcance), new CandadoTrabajador(contexto, alcance))
             .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         await using var lectura = ContextoDeSiembra(_propietario.Id);

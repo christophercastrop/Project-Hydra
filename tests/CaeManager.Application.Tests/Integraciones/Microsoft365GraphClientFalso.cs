@@ -8,6 +8,8 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
 {
     public bool FallaRefresco { get; set; }
     public bool FallaEnvio { get; set; }
+    public bool Incierto { get; set; }
+    public DateTime EntregaNuevoUtc { get; private set; }
 
     /// <summary>Llamadas a cualquiera de los dos envíos: la cuenta que prueba que algo salió, o que no.</summary>
     public int VecesEnviado { get; private set; }
@@ -187,6 +189,9 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
 
         VecesEnviado++;
         UltimaCopia = copia;
+        EntregaNuevoUtc = DateTime.UtcNow;
+        if (Incierto)
+            return Result.Fallo<MensajeEnviadoGraphDto>(EnvioIncierto.Correo);
         return FallaEnvio
             ? Result.Fallo<MensajeEnviadoGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorEnvio", "fallo simulado"))
             : Result.Exito(MensajeEnviadoADevolver);

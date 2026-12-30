@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Trabajadores;
@@ -8,15 +9,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.EstadoMaterializado;
 
+/// <summary>Una fracción por ámbito efectivo. El recuento de Trabajador sirve para distinguir la falta de documentos.</summary>
+public sealed record MedicionExigible(FraccionCumplimiento Total, int ParesTrabajador);
+
 /// <summary>
-/// Un grupo de pares exigidos de <c>EstadosRequisito</c> agregado en SQL por Empresa del Trabajador, Centro y estado en TALVEG,
+/// Un grupo de pares exigidos de <c>EstadosRequisito</c> agregado en SQL por Centro y estado en TALVEG,
 /// con lo que hace falta para decidir si la tabla sirve (<see cref="Vencidas"/>, <see cref="DeOtraVersion"/>).
 /// </summary>
 /// <param name="Cantidad">Pares del grupo.</param>
 /// <param name="Vencidas">Pares cuya <c>ProximoCambioEl</c> ya llegó: el estado guardado es de un día anterior.</param>
 /// <param name="DeOtraVersion">Pares calculados con una versión de la regla que no es la vigente.</param>
 public sealed record GrupoDeParesExigidos(
-    Guid EmpresaId, Guid CentroId, EstadoTalvegRequisito Estado, int Cantidad, int Vencidas, int DeOtraVersion);
+    Guid CentroId, EstadoTalvegRequisito Estado, int Cantidad, int Vencidas, int DeOtraVersion);
 
 /// <summary>
 /// Lo que el Cuadro de dirección y el Dashboard ejecutivo leen de las tablas del estado materializado (PR 10 del plan). Solo
@@ -38,13 +42,12 @@ public interface ILectorCumplimientoDeDireccion
         IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken);
 
     /// <summary>
-    /// El cumplimiento en contexto Empresa de las Empresas propias del Tenant (la columna por Tenant beneficiario del Cuadro de
-    /// dirección), leído de <c>EstadosRequisito</c>: la fracción de los pares Trabajador × Tipo que exigen los Centros donde
-    /// sus Trabajadores tienen Asignación activa. <c>null</c> si la tabla no puede decidirlo y hay que calcular.
+    /// El cumplimiento de esos Centros sumando pares (Inicio, Visión de cartera y la columna por Tenant beneficiario del
+    /// Cuadro de dirección), leído de <c>EstadosRequisito</c>: todos los pares de Trabajador y Empresa exigibles, incluso heredados.
+    /// <c>null</c> si la tabla no puede decidirlo y hay que calcular.
     /// </summary>
-    /// <param name="centrosPorEmpresa">Los pares (Empresa propia, Centro) de sus Asignaciones activas, como los saca la consulta de siempre.</param>
-    Task<FraccionCumplimiento?> CumplimientoExigidoAsync(
-        IReadOnlySet<(Guid EmpresaId, Guid CentroId)> centrosPorEmpresa, CancellationToken cancellationToken);
+    /// <param name="centroIds">Los Centros visibles, incluso sin Asignaciones activas.</param>
+    Task<MedicionExigible?> CumplimientoExigidoAsync(IReadOnlySet<Guid> centroIds, CancellationToken cancellationToken);
 }
 
 /// <summary>El lector que nunca lee: todo se calcula. Para los contenedores que no registran las tablas del estado.</summary>
@@ -60,9 +63,9 @@ public sealed class SinLectorDeCumplimientoDeDireccion : ILectorCumplimientoDeDi
         IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, FraccionCumplimiento>>(new Dictionary<Guid, FraccionCumplimiento>());
 
-    public Task<FraccionCumplimiento?> CumplimientoExigidoAsync(
-        IReadOnlySet<(Guid EmpresaId, Guid CentroId)> centrosPorEmpresa, CancellationToken cancellationToken) =>
-        Task.FromResult<FraccionCumplimiento?>(null);
+    public Task<MedicionExigible?> CumplimientoExigidoAsync(
+        IReadOnlySet<Guid> centroIds, CancellationToken cancellationToken) =>
+        Task.FromResult<MedicionExigible?>(null);
 }
 
 /// <inheritdoc cref="ILectorCumplimientoDeDireccion"/>
@@ -71,7 +74,8 @@ public sealed class LectorCumplimientoDeDireccion(
     ILectorEstadoCentros lectorCentros,
     IAlcanceDatosService alcanceDatos,
     ITrabajadoresQueryContext trabajadoresContext,
-    IDocumentosQueryContext documentosContext)
+    IDocumentosQueryContext documentosContext,
+    ICalculoEstadoCentroService calculoCentro)
     : ILectorCumplimientoDeDireccion
 {
     public async Task<IReadOnlyDictionary<Guid, FraccionCumplimiento>> CumplimientoDeCentrosAsync(
@@ -82,101 +86,107 @@ public sealed class LectorCumplimientoDeDireccion(
         return leidos.ToDictionary(l => l.Key, l => l.Value.Cumplimiento);
     }
 
-    public async Task<FraccionCumplimiento?> CumplimientoExigidoAsync(
-        IReadOnlySet<(Guid EmpresaId, Guid CentroId)> centrosPorEmpresa, CancellationToken cancellationToken)
+    public async Task<MedicionExigible?> CumplimientoExigidoAsync(
+        IReadOnlySet<Guid> centros, CancellationToken cancellationToken)
     {
-        if (centrosPorEmpresa.Count == 0)
+        if (centros.Count == 0)
             return null;
 
-        // Quien no alcanza el Tenant entero no ve este agregado y nunca llega aquí; se comprueba igualmente: la tabla guarda
-        // el estado de todos los Centros y no se recorta a una cartera parcial.
+        // Con cartera parcial Inicio debe calcular sobre sus Centros visibles, sin usar el agregado del Tenant propietario.
         if (!await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken))
             return null;
 
-        if (!await lectorCentros.TenantCompletoAsync(cancellationToken))
-            return null;
-
-        var centroIds = centrosPorEmpresa.Select(c => c.CentroId).Distinct().ToList();
-        var empresaIds = centrosPorEmpresa.Select(c => c.EmpresaId).Distinct().ToList();
-
-        // Un Centro con Asignaciones activas y sin fila propia es un hueco que cubrirá el cotejo (diseño § 13.7): se calcula.
-        var centrosConFila = await tablas.EstadosEntidad
-            .CountAsync(e => e.Ambito == AmbitoEstadoEntidad.Centro && centroIds.Contains(e.EntidadId), cancellationToken);
-        if (centrosConFila != centroIds.Count)
-            return null;
-
+        var trabajadores = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var empresas = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        var centroIds = centros.ToList();
         var hoy = DiaDeNegocio.Hoy();
         const int versionDeLaRegla = CalculoEstadoMaterializado.VersionDeLaRegla;
 
-        // Una sentencia: los pares Trabajador × Tipo de esos Centros, de Trabajadores de las Empresas propias, por Empresa,
-        // Centro y estado. Las Empresas y los Trabajadores salen ya con el filtro global (los eliminados no cuentan).
+        // En una sentencia, con el filtro del Tenant propietario y la RLS. La fila de versión, la cola vacía y la
+        // cobertura de Centros se comprueban en la misma lectura que los pares y las posibles renuncias.
         var pares = tablas.EstadosRequisito
-            .Where(p => p.AmbitoTitular == AmbitoAplicacion.Trabajador && centroIds.Contains(p.CentroId));
-        var grupos = (await (
-                from p in pares
-                join t in trabajadoresContext.Trabajadores on p.TitularId equals t.Id
-                where t.EmpresaId != null && empresaIds.Contains(t.EmpresaId.Value)
-                group p by new { EmpresaId = t.EmpresaId!.Value, p.CentroId, p.EstadoTalveg } into g
-                select new
-                {
-                    g.Key.EmpresaId,
-                    g.Key.CentroId,
-                    g.Key.EstadoTalveg,
-                    Cantidad = g.Count(),
-                    Vencidas = g.Count(x => x.ProximoCambioEl != null && x.ProximoCambioEl <= hoy),
-                    DeOtraVersion = g.Count(x => x.VersionCalculo != versionDeLaRegla),
-                }).ToListAsync(cancellationToken))
-            .Select(g => new GrupoDeParesExigidos(g.EmpresaId, g.CentroId, g.EstadoTalveg, g.Cantidad, g.Vencidas, g.DeOtraVersion))
-            .ToList();
+            .Where(p => centroIds.Contains(p.CentroId))
+            .Where(p => (p.AmbitoTitular == AmbitoAplicacion.Empresa && (empresas == null || empresas.Contains(p.TitularId)))
+                || (p.AmbitoTitular == AmbitoAplicacion.Trabajador && (trabajadores == null || trabajadores.Contains(p.TitularId))
+                    && trabajadoresContext.Trabajadores.Any(t => t.Id == p.TitularId)))
+            .Where(p => tablas.VersionesEstadoTenant.Any() && !tablas.RecalculosPendientes.Any()
+                && tablas.EstadosEntidad.Count(e => e.Ambito == AmbitoEstadoEntidad.Centro && centroIds.Contains(e.EntidadId)) == centroIds.Count);
+        var filas = await (
+            from p in pares
+            join centro in tablas.EstadosEntidad.Where(e => e.Ambito == AmbitoEstadoEntidad.Centro)
+                on p.CentroId equals centro.EntidadId
+            join d in documentosContext.Documentos.Operativos() on p.DocumentoEfectivoId equals (Guid?)d.Id into documentos
+            from d in documentos.DefaultIfEmpty()
+            group p by new
+            {
+                p.CentroId,
+                p.EstadoTalveg,
+                p.AmbitoTitular,
+                Renuncia = d != null && d.EsRenuncia,
+                // Solo se desglosan los posibles pendientes. La peor acreditación del par no identifica
+                // el pendiente del documento efectivo si hay varios canales.
+                Candidato = centro.PendientesEnPlataforma > 0 && p.BloqueaAcceso ? p.DocumentoEfectivoId : null
+            } into g
+            select new
+            {
+                g.Key.CentroId,
+                g.Key.EstadoTalveg,
+                g.Key.Renuncia,
+                g.Key.AmbitoTitular,
+                g.Key.Candidato,
+                Cantidad = g.Count(),
+                Vencidas = g.Count(x => x.ProximoCambioEl != null && x.ProximoCambioEl <= hoy),
+                DeOtraVersion = g.Count(x => x.VersionCalculo != versionDeLaRegla),
+            }).ToListAsync(cancellationToken);
 
-        // La renuncia no se guarda en el par: está en el documento efectivo (Documento.EsRenuncia) y nunca es conforme. El
-        // documento efectivo es siempre un operativo (nunca un histórico sustituido).
-        var renuncias = (await (
-                from p in pares
-                join t in trabajadoresContext.Trabajadores on p.TitularId equals t.Id
-                join d in documentosContext.Documentos.Operativos() on p.DocumentoEfectivoId equals (Guid?)d.Id
-                where d.EsRenuncia && t.EmpresaId != null && empresaIds.Contains(t.EmpresaId.Value)
-                group p by new { EmpresaId = t.EmpresaId!.Value, p.CentroId, p.EstadoTalveg } into g
-                select new { g.Key.EmpresaId, g.Key.CentroId, g.Key.EstadoTalveg, Cantidad = g.Count() })
-                .ToListAsync(cancellationToken))
-            .Select(g => new GrupoDeParesExigidos(g.EmpresaId, g.CentroId, g.EstadoTalveg, g.Cantidad, 0, 0))
+        var grupos = filas.GroupBy(f => (f.CentroId, f.EstadoTalveg))
+            .Select(g => new GrupoDeParesExigidos(g.Key.CentroId, g.Key.EstadoTalveg, g.Sum(f => f.Cantidad),
+                g.Sum(f => f.Vencidas), g.Sum(f => f.DeOtraVersion)))
             .ToList();
-
-        // Sin ningún par guardado para Centros donde hay Asignaciones activas no se sabe si no se exige nada o si faltan filas
-        // (un hueco del detector, diseño § 13.7): lo que sí se sabe es calcular.
+        // Sin pares guardados, una tabla incompleta y un ámbito sin exigencias son indistinguibles.
         if (grupos.Count == 0)
             return null;
 
-        return Sumar(grupos, renuncias, centrosPorEmpresa);
+        var candidatos = filas.Where(f => f.Candidato.HasValue).Select(f => f.CentroId).Distinct().ToList();
+        var pendientes = candidatos.Count == 0
+            ? new HashSet<(Guid, Guid)>()
+            : (await calculoCentro.PendientesEnLaPlataformaAsync(candidatos, hoy, cancellationToken))
+                .Where(p => p.BloqueaAcceso).Select(p => (p.CentroId, p.DocumentoId)).ToHashSet();
+        var excluidos = filas.Where(f => f.Renuncia || (f.Candidato is { } id && pendientes.Contains((f.CentroId, id))))
+            .Select(f => new GrupoDeParesExigidos(f.CentroId, f.EstadoTalveg, f.Cantidad, 0, 0))
+            .ToList();
+
+        var total = Sumar(grupos, excluidos, centros);
+        return total is null ? null : new MedicionExigible(total,
+            filas.Where(f => f.AmbitoTitular == AmbitoAplicacion.Trabajador).Sum(f => f.Cantidad));
     }
 
     /// <summary>
-    /// La fracción de los grupos que pertenecen a las (Empresa, Centro) dadas, con la misma regla de «al día» que el cálculo
+    /// La fracción de los grupos de los Centros dados, con la misma regla de «al día» que el cálculo
     /// (<see cref="CumplimientoDocumental.EsConforme(EstadoDocumento, bool)"/>): todo par entra en el denominador y solo el que
-    /// vale y no está en renuncia, en el numerador. Pura. <c>null</c> si algún grupo no se puede dar por bueno: una frontera ya
+    /// vale sin renuncia ni pendiente bloqueante, en el numerador. Pura. <c>null</c> si algún grupo no se puede dar por bueno: una frontera ya
     /// llegada, otra versión de la regla o un estado que no es el de un documento.
     /// </summary>
     public static FraccionCumplimiento? Sumar(
         IReadOnlyCollection<GrupoDeParesExigidos> grupos,
-        IReadOnlyCollection<GrupoDeParesExigidos> renuncias,
-        IReadOnlySet<(Guid EmpresaId, Guid CentroId)> centrosPorEmpresa)
+        IReadOnlyCollection<GrupoDeParesExigidos> excluidos,
+        IReadOnlySet<Guid> centros)
     {
-        var renunciasPorGrupo = renuncias
-            .GroupBy(r => (r.EmpresaId, r.CentroId, r.Estado))
+        var excluidosPorGrupo = excluidos
+            .GroupBy(r => (r.CentroId, r.Estado))
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Cantidad));
 
         var alDia = 0;
         var requeridos = 0;
-        foreach (var grupo in grupos.Where(g => centrosPorEmpresa.Contains((g.EmpresaId, g.CentroId))))
+        foreach (var grupo in grupos.Where(g => centros.Contains(g.CentroId)))
         {
             if (grupo.Vencidas > 0 || grupo.DeOtraVersion > 0 || grupo.Estado.ComoEstadoDocumento() is not { } estado)
                 return null;
 
-            var enRenuncia = Math.Min(grupo.Cantidad, renunciasPorGrupo.GetValueOrDefault((grupo.EmpresaId, grupo.CentroId, grupo.Estado)));
+            var excluidosDelGrupo = Math.Min(grupo.Cantidad, excluidosPorGrupo.GetValueOrDefault((grupo.CentroId, grupo.Estado)));
             requeridos += grupo.Cantidad;
-            // Una renuncia nunca es conforme (EsConforme(estado, esRenuncia: true) es siempre falso): solo suman los demás.
             if (CumplimientoDocumental.EsConforme(estado, esRenuncia: false))
-                alDia += grupo.Cantidad - enRenuncia;
+                alDia += grupo.Cantidad - excluidosDelGrupo;
         }
 
         return new FraccionCumplimiento(alDia, requeridos);

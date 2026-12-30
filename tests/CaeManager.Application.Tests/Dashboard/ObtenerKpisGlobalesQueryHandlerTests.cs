@@ -32,7 +32,21 @@ public class ObtenerKpisGlobalesQueryHandlerTests
             TasaCumplimientoDocumental: tasa,
             SinCarteraAsignada: sinCarteraAsignada,
             DocumentosSinConfirmar: sinConfirmar,
-            DocumentosSinCaducidad: sinCaducidad);
+            DocumentosSinCaducidad: sinCaducidad,
+            CumplimientoExigido: new(vigentes + proximos + urgentes + sinCaducidad,
+                vigentes + proximos + urgentes + vencidos + sinConfirmar + sinCaducidad));
+
+    [Fact]
+    public void La_cartera_redondea_una_vez_despues_de_sumar_los_pares_exigidos()
+    {
+        var resultado = ObtenerKpisGlobalesQueryHandler.Fusionar(
+        [
+            (Cliente("Uno"), Kpis(tasa: 33) with { CumplimientoExigido = new(1, 3) }),
+            (Cliente("Dos"), Kpis(tasa: 100) with { CumplimientoExigido = new(1, 1) })
+        ]);
+
+        resultado.TasaCumplimientoDocumentalPromedio.Should().Be(50, "2 de 4, sin truncar el 49,75 de ponderar tasas redondeadas");
+    }
 
     [Fact]
     public void Suma_los_conteos_de_todos_los_clientes()
@@ -176,7 +190,7 @@ public class ObtenerKpisGlobalesQueryHandlerTests
         var resultado = ObtenerKpisGlobalesQueryHandler.Fusionar(
         [
             (Cliente("ConDocumentos"), Kpis(vigentes: 81, tasa: 100)),
-            (Cliente("TodoPorHacer"), Kpis(tasa: 0, centros: 3) with { ParesExigidosSinDocumento = 19 })
+            (Cliente("TodoPorHacer"), Kpis(tasa: 0, centros: 3) with { CumplimientoExigido = new(0, 19) })
         ]);
 
         resultado.HayCumplimientoDocumentalQueMedir.Should().BeTrue();

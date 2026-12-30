@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacion;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
@@ -39,6 +41,9 @@ public class PedirPrioridadValidacionTrasEnviarTests
             .Handle(new PedirPrioridadValidacionCommand(centro.Id, ["prl@centro.test"], "Asunto", "<p>Cuerpo</p>"), corte.Token);
 
         resultado.EsExitoso.Should().BeTrue();
+        var mensaje = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<EnviarMensajeNuevoCommand>().Which;
+        mensaje.Origen.Should().Be(OrigenSalidaComunicacion.PrioridadValidacion);
+        mensaje.CentroPrioridadId.Should().Be(centro.Id);
         corte.IsCancellationRequested.Should().BeTrue("control: la persona salió de la pantalla con el correo ya enviado");
         solicitudes.Agregadas.Should().ContainSingle();
         unidad.Guardados.Should().Be(fallaElGuardado ? 0 : 1);

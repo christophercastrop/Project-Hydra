@@ -569,7 +569,7 @@ public partial class FacturacionPorClienteEmpresarial : CaeManager.Web.Component
     internal static string UnidadConcepto(ConceptoFacturable concepto) => concepto switch
     {
         ConceptoFacturable.TrabajadorActivo => "Por trabajador con asignación activa en algún momento del período",
-        ConceptoFacturable.AltaCentro => "Por centro dado de alta durante el período",
+        ConceptoFacturable.AltaCentro => "Por alta de Centro cobrable del período",
         ConceptoFacturable.VisitaTrabajadorExtranjero => "Por trabajador sin DNI español que visita un centro en el período",
         ConceptoFacturable.DocumentoGestionado => "Por documento creado en el período para un trabajador asignado",
         ConceptoFacturable.TecnicoAsignadoProyecto => "Por técnico distinto asignado a alguna obra en el período (los eventos no se facturan)",

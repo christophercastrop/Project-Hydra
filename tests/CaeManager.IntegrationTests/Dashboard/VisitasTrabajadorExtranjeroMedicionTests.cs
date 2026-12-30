@@ -138,9 +138,9 @@ public class VisitasTrabajadorExtranjeroMedicionTests : IAsyncLifetime
         var deUnaPasada = await medicion.MedirMesesAsync(
             meses.Select(m => new MesAMedir(m, corte)).ToList(), CancellationToken.None, medirDocumental: false);
 
-        deUnaPasada.Select(m => m.VisitasTrabajadorExtranjero).Should().Equal(1, 3, 1);
-        deUnaPasada.Select(m => m.AltasCentros).Should().Equal(0, 1, 0);
-        deUnaPasada.Select(m => m.ObrasNuevas).Should().Equal(0, 1, 0);
+        deUnaPasada.Select(m => m.Medida.VisitasTrabajadorExtranjero).Should().Equal(1, 3, 1);
+        deUnaPasada.Select(m => m.Medida.AltasCentros).Should().Equal(0, 1, 0);
+        deUnaPasada.Select(m => m.Medida.ObrasNuevas).Should().Equal(0, 1, 0);
 
         // La vida de los Trabajadores repartida por mes, cada uno con su corte al final del mes: el pasaporte recurrente se
         // da de alta en septiembre, el otro pasaporte en octubre y el DNI en octubre, que se elimina en noviembre.
@@ -151,12 +151,12 @@ public class VisitasTrabajadorExtranjeroMedicionTests : IAsyncLifetime
         var alFinalDeCadaMes = await medicion.MedirMesesAsync(
             meses.Select(m => new MesAMedir(m, m.FinUtc)).ToList(), CancellationToken.None, medirDocumental: false);
 
-        alFinalDeCadaMes.Select(m => m.AltasTrabajadores).Should().Equal(1, 2, 0);
-        alFinalDeCadaMes.Select(m => m.BajasTrabajadores).Should().Equal(0, 0, 1);
-        alFinalDeCadaMes.Select(m => m.TrabajadoresActivos).Should().Equal(1, 3, 2);
-        alFinalDeCadaMes.Select(m => m.ExtranjerosActivos).Should().Equal(1, 2, 2);
-        alFinalDeCadaMes.Select(m => m.CentrosActivos).Should().Equal(0, 1, 1);
-        alFinalDeCadaMes.Select(m => m.VisitasTrabajadorExtranjero).Should().Equal([0, 0, 0],
+        alFinalDeCadaMes.Select(m => m.Medida.AltasTrabajadores).Should().Equal(1, 2, 0);
+        alFinalDeCadaMes.Select(m => m.Medida.BajasTrabajadores).Should().Equal(0, 0, 1);
+        alFinalDeCadaMes.Select(m => m.Medida.TrabajadoresActivos).Should().Equal(1, 3, 2);
+        alFinalDeCadaMes.Select(m => m.Medida.ExtranjerosActivos).Should().Equal(1, 2, 2);
+        alFinalDeCadaMes.Select(m => m.Medida.CentrosActivos).Should().Equal(0, 1, 1);
+        alFinalDeCadaMes.Select(m => m.Medida.VisitasTrabajadorExtranjero).Should().Equal([0, 0, 0],
             "las Visitas se crearon hoy: con el corte en 2025 aún no existían");
     }
 

@@ -75,12 +75,18 @@
                     <div class="fact-kpi" data-fact-kpi="centros">
                         <span class="fact-kpi-etiqueta" title="@T["FactKpiCentrosAyuda"]">@T["FactKpiCentros"]</span>
                         <b>@N(_datos.Total.CentrosNuevos)</b>
-                        <span>@T["FactKpiCentrosSub", N(CentrosCobrados)]</span>
+                        @if (VeImportes)
+                        {
+                            <span>@T["FactKpiCentrosSub", N(CentrosCobrados)]</span>
+                        }
                     </div>
                     <div class="fact-kpi" data-fact-kpi="obras">
                         <span class="fact-kpi-etiqueta" title="@T["FactKpiObrasAyuda"]">@T["FactKpiObras"]</span>
                         <b>@N(_datos.Total.ObrasNuevas)</b>
-                        <span>@T["FactKpiObrasSub", N(ObrasCobradas)]</span>
+                        @if (VeImportes)
+                        {
+                            <span>@T["FactKpiObrasSub", N(ObrasCobradas)]</span>
+                        }
                     </div>
                     <div class="fact-kpi" data-fact-kpi="ingreso">
                         <span class="fact-kpi-etiqueta" title="@T["FactKpiIngresoAyuda"]">@T["FactKpiIngreso"]</span>
@@ -290,6 +296,7 @@
                         }
                     </div>
 
+                    <CaeManager.Web.Features.Facturacion.Pages.MotivosAltasCentro Altas="@e.AltasParaCobro" />
                     <div class="fact-tres">
                         <section class="fact-tarjeta" data-fact="cuota-empresa">
                             <div class="fact-tarjeta-cabecera">
@@ -351,7 +358,11 @@
                             <div class="fact-tarjeta-cabecera">
                                 <h3>@T["FactCrecimientoTitulo"]</h3>
                             </div>
-                            <span class="fact-nota">@(e.Centro.PrecioUnitario is not null && e.Centro.CobroActivo ? T["FactCentrosSeCobran"].Value : T["FactCentrosNoSeCobran"].Value)</span>
+                            <span class="fact-nota">@T["FactCentrosCrecimiento"]</span>
+                            @if (VeImportes && (e.Centro.PrecioUnitario is null || !e.Centro.CobroActivo))
+                            {
+                                <span class="fact-nota">@T["FactCentrosNoSeCobran"]</span>
+                            }
                             @foreach (var cliente in e.CentrosPorCliente)
                             {
                                 <div class="fact-linea"><span>@(cliente.ClienteNombre.Length == 0 ? SinDato : cliente.ClienteNombre)</span><b>@N(cliente.Centros)</b></div>

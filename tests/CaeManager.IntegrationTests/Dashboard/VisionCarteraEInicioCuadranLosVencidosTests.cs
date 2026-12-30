@@ -240,7 +240,8 @@ public class VisionCarteraEInicioCuadranLosVencidosTests : IAsyncLifetime
 
         // Inicio: el Tenant beneficiario seleccionado, sin ámbito explícito.
         await using var servicioInicio = ServiciosDeAplicacion(usuario, rol, seleccionado: true);
-        var inicio = await servicioInicio.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery());
+        var inicio = await servicioInicio.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true });
+        inicio.ExigiblesDeInicio.Should().Be(inicio.Fraccion);
         return (fila, inicio);
     }
 

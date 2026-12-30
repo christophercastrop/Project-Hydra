@@ -736,10 +736,24 @@ public class AppCollection : ICollectionFixture<WebAppFixture>;
 /// una colección propia — no "AppCollection" — para no forzar el sembrado
 /// del segundo tenant en el resto de la suite E2E.
 /// </summary>
-public sealed class WebAppFixtureConSegundoTenant : WebAppFixture
+public sealed class WebAppFixtureConSegundoTenant : WebAppFixture, IAsyncLifetime
 {
+    // Esta colección rota la firma de carnés. El llavero vive junto a las claves de Data Protection
+    // y las demás aplicaciones E2E arrancan desde el mismo directorio de compilación.
+    private readonly DirectoryInfo _claves = Directory.CreateTempSubdirectory("talveg-carnes-");
+
     protected override IReadOnlyDictionary<string, string> VariablesDeEntornoAdicionales() =>
-        new Dictionary<string, string> { ["SegundoTenant__Activo"] = "true" };
+        new Dictionary<string, string>
+        {
+            ["SegundoTenant__Activo"] = "true",
+            ["DataProtection__RutaClaves"] = _claves.FullName
+        };
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await base.DisposeAsync();
+        _claves.Delete(recursive: true);
+    }
 }
 
 [CollectionDefinition("AppCollectionMultiTenant")]

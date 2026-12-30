@@ -85,7 +85,7 @@ public class TextosSinLocalizarCongeladosTests
         // TextosInicio.resx (aterrizaje en Mi trabajo, D-2). El resto de Inicio sigue sin migrar.
         // 50 → 49 al localizar la pista de la próxima visita y 49 → 47 al llevar el título y la descripción
         // del contexto sin datos a TextosInicio.resx y su versión en catalán.
-        ["Dashboard"] = 47, // 52 → 50 el 2026-12-24: el título y la descripción del error de carga de Inicio salen de TextosInicio.resx. Antes: 53 → 52 al mover la instancia de claves en Inicio: el detector tomaba por texto «(var i = 0; i» del @for de los grupos (falso positivo; no se ha localizado texto). Antes: 55 → 53 el 2026-10-21 (revisión 1:1 del piloto): el detalle del anillo y las pistas de «Centros / plataformas» y «Vigentes» salen de TextosInicio.resx.
+        ["Dashboard"] = 46, // 52 → 50 el 2026-12-24: el título y la descripción del error de carga de Inicio salen de TextosInicio.resx. Antes: 53 → 52 al mover la instancia de claves en Inicio: el detector tomaba por texto «(var i = 0; i» del @for de los grupos (falso positivo; no se ha localizado texto). Antes: 55 → 53 el 2026-10-21 (revisión 1:1 del piloto): el detalle del anillo y las pistas de «Centros / plataformas» y «Vigentes» salen de TextosInicio.resx.
         // 89 → 1 el 2026-09-23 al migrar la Feature a TextosDashboardEjecutivo.resx. El 1 que
         // queda NO es texto: es un falso positivo del detector de markup, que toma por texto lo
         // que hay entre el «>» de <CampoSelect …> y el «<» del genérico de

@@ -16,6 +16,9 @@ public interface IProyectoTecnicoRepository
     Task<IReadOnlyList<ProyectoTecnico>> ObtenerSinBajaCumplidaDeTrabajadorAsync(
         Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default);
 
+    /// <summary>Identifica a los Trabajadores que hay que bloquear antes de decidir quién puede volver.</summary>
+    Task<IReadOnlyList<Guid>> ObtenerTrabajadorIdsDeBajasPorCierreAsync(Guid proyectoId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Todos los que dio de baja el cierre a mano del Proyecto (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>),
     /// cada uno con si puede volver a estar activo al reabrirlo.

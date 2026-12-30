@@ -17,8 +17,8 @@
 AsistenteIa.Tareas.Queries :: ListarTareasAsistenteQueryHandler[AsistenteIa.Tareas.Queries.ListarTareasAsistenteQuery] = 1
 # Igual que ListarTareasAsistenteQuery, para una sola tarea del propio usuario.
 AsistenteIa.Tareas.Queries :: ObtenerTareaAsistenteQueryHandler[AsistenteIa.Tareas.Queries.ObtenerTareaAsistenteQuery] = 1
-# Solo la envia ObtenerCuadroDireccionQuery, y solo para un Tenant tras AlcanzaElTenantEnteroAsync, que al Tenant
-# solo Inbound dentro de una peticion de Outbound le dice que no (cartera Ninguno).
+# Inicio pasa todos los Centros visibles, incluso sin Asignaciones activas. El lector exige AlcanzaElTenantEnteroAsync
+# antes de tocar las tablas y devuelve null si no hay cobertura completa del Tenant propietario.
 Dashboard.Queries :: ObtenerCumplimientoExigidoTenantQueryHandler[Dashboard.Queries.ObtenerCumplimientoExigidoTenantQuery] = 1
 # Plano de Operacion, no de Outbound del Tenant: las vigencias de las Asignaciones de Operacion externas en las que el
 # Tenant de origen es el Operador CAE (filas suyas, leidas con AmbitoTenantExplicito en su Tenant), tras

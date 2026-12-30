@@ -51,6 +51,52 @@ public class KpisDashboardConPendientesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task El_evento_suma_su_requisito_adicional_y_no_duplica_el_que_ya_exige_el_Centro(bool conAsignacion)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var trabajador = mundo.Trabajador();
+        if (conAsignacion) mundo.Asignacion(trabajador, centro);
+        var comun = mundo.Tipo(RequisitoDocumental.Si);
+        var adicional = mundo.Tipo(RequisitoDocumental.No, nombre: "Solo del evento");
+        mundo.DocumentoDe(trabajador, comun);
+        var hoy = DiaDeNegocio.Hoy();
+        var evento = Proyecto.Crear(centro.ClienteId, centro.Id, "Evento Demo", hoy.AddDays(-1), hoy.AddDays(30), null, TipoProyecto.Evento);
+        var proyectos = new ProyectosQueryContextFalso();
+        proyectos.ListaProyectos.Add(evento);
+        proyectos.ListaProyectosTecnicos.Add(new ProyectoTecnico(evento.Id, trabajador.Id, hoy.AddDays(-1)));
+        proyectos.ListaProyectosRequisitos.Add(new ProyectoRequisito(evento.Id, comun.Id));
+        proyectos.ListaProyectosRequisitos.Add(new ProyectoRequisito(evento.Id, adicional.Id));
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso(), proyectos: proyectos)
+            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.Fraccion.Should().Be(new FraccionCumplimiento(1, 2));
+    }
+
+    /// <summary>Lo que un Centro exige y falta cuenta en contra aunque todos los documentos subidos estén al día.</summary>
+    [Fact]
+    public async Task Un_documento_exigido_que_falta_baja_el_porcentaje_aunque_todo_lo_subido_este_al_dia()
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var conDocumento = mundo.Trabajador();
+        var sinDocumento = mundo.TrabajadorDeSubcontrata("00000000T");
+        var tipo = mundo.Tipo(RequisitoDocumental.Si);
+        mundo.Asignacion(conDocumento, centro);
+        mundo.Asignacion(sinDocumento, centro);
+        mundo.DocumentoDe(conDocumento, tipo);
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosDeTrabajador.Should().Be(1, "control: todo lo subido es un documento al día");
+        kpis.Fraccion.Should().Be(new FraccionCumplimiento(1, 2));
+        kpis.TasaCumplimientoDocumental.Should().Be(50);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Una_Empresa_con_documento_vencido_y_sin_Centros_informa_pendientes_solo_si_es_visible(bool visible)
     {
         var mundo = new MundoAcreditaciones();
@@ -268,6 +314,8 @@ public class KpisDashboardConPendientesTests
         kpis.DocumentosVencidos.Should().Be(vencidos);
         kpis.DocumentosVigentes.Should().Be(2 - vencidos, "se mueve de estado, no se cuenta dos veces");
         kpis.TasaCumplimientoDocumental.Should().Be(tasa);
+        kpis.SinDatos.Should().Be(!centroVisible);
+        kpis.Fraccion.Requeridos.Should().Be(centroVisible ? 2 : 0);
         kpis.DocumentosVencidosPorFechaPropia.Should().Be(0, "solo lo da por vencido el Centro: /documentos no lo filtraría");
     }
 
@@ -298,7 +346,8 @@ public class KpisDashboardConPendientesTests
         kpis.DocumentosSinConfirmar.Should().Be(sinConfirmar);
         kpis.UrgentesComoEnAlertas.Should().Be(urgentesComoEnAlertas);
         kpis.ProximosComoEnAlertas.Should().Be(proximosComoEnAlertas);
-        kpis.Fraccion.Should().Be(KpisDashboardDto.FraccionDe(0, 0, 0, vencidos, sinConfirmar, 0));
+        kpis.DocumentosDeTrabajador.Should().Be(vencidos + sinConfirmar);
+        kpis.Fraccion.Should().Be(new FraccionCumplimiento(0, 1));
         kpis.TasaCumplimientoDocumental.Should().Be(0);
     }
 
@@ -377,7 +426,114 @@ public class KpisDashboardConPendientesTests
         kpis.TienePendientesDocumentales.Should().BeTrue("el Centro visible está Vencido");
     }
 
-    private static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,
+    [Theory]
+    [InlineData(true, false, 1, 2)]
+    [InlineData(true, true, 2, 2)]
+    [InlineData(false, false, 1, 1)]
+    [InlineData(false, true, 1, 1)]
+    public async Task El_requisito_de_Empresa_por_subcontratacion_exige_el_vinculo_visible_en_ese_Centro(
+        bool visible, bool cubierto, int alDia, int requeridos)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var persona = mundo.TrabajadorDeSubcontrata();
+        mundo.Asignacion(persona, centro);
+        mundo.DocumentoDe(persona, mundo.Tipo(RequisitoDocumental.Si));
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "De Empresa");
+        if (cubierto) mundo.DocumentoDeEmpresa(tipo);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [centro.ClienteId],
+            centroIdsVisibles: [centro.Id], trabajadorIdsVisibles: [persona.Id], empresaIdsVisibles: [centro.EmpresaId],
+            subcontrataIdsVisibles: visible ? [mundo.EmpresaId] : []);
+        var handler = Handler(mundo, cartera);
+        var inicio = await handler.Handle(new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, CancellationToken.None);
+        var outbound = await handler.Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        inicio.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(alDia, requeridos));
+        outbound.Fraccion.Should().Be(inicio.ExigiblesDeInicio);
+        outbound.ExigiblesPorCentro![centro.Id].Should().Be(outbound.Fraccion);
+    }
+
+    [Fact]
+    public async Task La_visibilidad_por_subcontratacion_no_se_extiende_a_otra_relacion_de_la_misma_Empresa()
+    {
+        var mundo = new MundoAcreditaciones();
+        var uno = mundo.Centro();
+        var dos = mundo.Centro("Segundo");
+        var directo = mundo.Trabajador();
+        var deSubcontrata = mundo.TrabajadorDeSubcontrata();
+        mundo.Asignacion(directo, uno);
+        mundo.Asignacion(deSubcontrata, dos);
+        mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "De Empresa");
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [uno.ClienteId, dos.ClienteId],
+            centroIdsVisibles: [uno.Id, dos.Id], trabajadorIdsVisibles: [directo.Id, deSubcontrata.Id],
+            empresaIdsVisibles: [uno.EmpresaId, dos.EmpresaId], subcontrataIdsVisibles: [mundo.EmpresaId]);
+        var kpis = await Handler(mundo, cartera).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.Fraccion.Should().Be(new FraccionCumplimiento(0, 1));
+        kpis.ExigiblesPorCentro!.Keys.Should().Equal(dos.Id);
+    }
+
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 2)]
+    public async Task El_anillo_cuenta_los_requisitos_visibles_aunque_falten_y_descarta_los_voluntarios(bool empresaVisible, int total)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro(empresaId: mundo.EmpresaId);
+        var ana = mundo.Trabajador();
+        mundo.Asignacion(ana, centro);
+        mundo.Asignacion(ana, mundo.Centro("Fuera de cartera"));
+        mundo.Asignacion(mundo.Trabajador("00000000T"), centro);
+        mundo.DocumentoDe(ana, mundo.Tipo(RequisitoDocumental.Si));
+        mundo.DocumentoDe(ana, mundo.Tipo(RequisitoDocumental.No, nombre: "Voluntario"));
+        mundo.Tipo(RequisitoDocumental.Si, nombre: "Falta");
+        mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "De Empresa");
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [centro.ClienteId],
+            centroIdsVisibles: [centro.Id], trabajadorIdsVisibles: [ana.Id], empresaIdsVisibles: empresaVisible ? [mundo.EmpresaId] : []);
+
+        var kpis = await Handler(mundo, cartera).Handle(
+            new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, CancellationToken.None);
+
+        kpis.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(1, total));
+        kpis.Fraccion.Should().Be(kpis.ExigiblesDeInicio);
+        kpis.TasaCumplimientoDocumental.Should().Be(empresaVisible ? 33 : 50);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_documentos_el_recuento_de_faltantes_y_el_anillo_respetan_la_misma_cartera_de_Trabajadores(bool incluirAnillo)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var ana = mundo.Trabajador();
+        mundo.Asignacion(ana, centro);
+        mundo.Asignacion(mundo.Trabajador("00000000T"), centro);
+        mundo.Tipo(RequisitoDocumental.Si);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [centro.ClienteId],
+            centroIdsVisibles: [centro.Id], trabajadorIdsVisibles: [ana.Id]);
+
+        var kpis = await Handler(mundo, cartera).Handle(
+            new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = incluirAnillo }, CancellationToken.None);
+
+        kpis.ParesExigidosSinDocumento.Should().Be(1);
+        kpis.Fraccion.Should().Be(new FraccionCumplimiento(0, 1));
+        kpis.ExigiblesDeInicio.Should().Be(incluirAnillo ? new FraccionCumplimiento(0, 1) : null);
+    }
+
+    [Fact]
+    public async Task El_anillo_respeta_el_vencimiento_adelantado_por_el_Centro_de_Trabajo()
+    {
+        var (mundo, tipo, _, _) = ConCentroQueAdelanta();
+        VenceEnElCentro(mundo, tipo, -1, VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)));
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(
+            new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, CancellationToken.None);
+
+        kpis.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(0, 1));
+    }
+
+    internal static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,
         EmpresasQueryContextFalso? empresas = null, ProyectosQueryContextFalso? proyectos = null)
     {
         var configuracion = new ConfiguracionQueryContextFalso();

@@ -30,7 +30,8 @@ public enum OrigenSalidaComunicacion
 /// modificada en el contexto, y el registro se niega a guardar con cambios pendientes ajenos.
 /// La fila atestigua la orden de salida autorizada, no la entrega: un fallo posterior de Graph
 /// deja la fila sin correo, nunca correo sin fila. Lo mismo la guarda de envío C-04 del correo y un reintento:
-/// cada intento autorizado es una fila.
+/// cada intento autorizado es una fila. Para las prioridades y las reclamaciones identificadas,
+/// <see cref="RegistroSalidaAceptada"/> conserva aparte la salida aceptada o sin confirmar.
 /// </para>
 /// <para>
 /// La respuesta a un hilo se registra más tarde, en la puerta que el cliente de Graph pasa justo antes de entregar: antes tiene que
@@ -54,7 +55,13 @@ public static class RegistroSalidaComunicaciones
     public static Task RegistrarSalidaAsync(
         this IRegistroExportacionService registro, OrigenSalidaComunicacion origen, Guid conexionId,
         IReadOnlyList<string> destinatarios, IReadOnlyList<string>? copia, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        registro.RegistrarSalidaAsync(origen, conexionId, destinatarios, copia, adjuntos, null, null, cancellationToken);
+
+    internal static Task RegistrarSalidaAsync(
+        this IRegistroExportacionService registro, OrigenSalidaComunicacion origen, Guid conexionId,
+        IReadOnlyList<string> destinatarios, IReadOnlyList<string>? copia, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos,
+        Guid? envioReclamacionId, Guid? centroPrioridadId, CancellationToken cancellationToken)
     {
         var criterios = new Dictionary<string, string>
         {
@@ -65,6 +72,12 @@ public static class RegistroSalidaComunicaciones
         };
         if (copia is { Count: > 0 })
             criterios["copia"] = string.Join(", ", copia.Select(Enmascarar));
+        if (envioReclamacionId.HasValue || centroPrioridadId.HasValue)
+            criterios["intento"] = "true";
+        if (envioReclamacionId is { } id)
+            criterios["envioReclamacionId"] = id.ToString();
+        if (origen == OrigenSalidaComunicacion.PrioridadValidacion && centroPrioridadId is { } centroId)
+            criterios["centroId"] = centroId.ToString();
 
         return registro.RegistrarAsync(nameof(Mensaje), adjuntos?.Count ?? 0, criterios, cancellationToken);
     }

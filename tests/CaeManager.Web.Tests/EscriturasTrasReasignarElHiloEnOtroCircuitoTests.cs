@@ -20,6 +20,7 @@ using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Usuarios;
 using CaeManager.Application.Visitas;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
@@ -894,9 +895,10 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton<IConexionIntegracionRepository>(new ConexionIntegracionRepository(circuito));
         servicios.AddSingleton<ICredencialIntegracionRepository>(new CredencialIntegracionRepository(circuito));
         servicios.AddSingleton<ILineaWhatsAppRepository>(new LineaWhatsAppRepository(circuito));
+        var auditoria = new RegistroAccesoDatoSensibleRepository(circuito, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance);
+        servicios.AddSingleton<IRegistroAccesoDatoSensibleRepository>(auditoria);
         servicios.AddSingleton<IRegistroExportacionService>(new RegistroExportacionService(
-            Doble.De<IActorAuditoria>(ActorAuditoria.SinResolver),
-            new RegistroAccesoDatoSensibleRepository(circuito, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance)));
+            Doble.De<IActorAuditoria>(ActorAuditoria.SinResolver), auditoria));
         servicios.AddSingleton(Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }));
         servicios.AddSingleton(Doble.De<IFileStorageService>());
         servicios.AddSingleton<IRegistroArchivosPendientes, ApunteSinEfecto>();

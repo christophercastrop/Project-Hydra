@@ -170,7 +170,7 @@ public class ValoracionOperadorCaeTests
     }
 
     /// <summary>
-    /// El cumplimiento de contexto Empresa (pares exigidos) se suma por pares, nunca como media de porcentajes; si un Tenant
+    /// El cumplimiento de los Tenants beneficiarios (pares exigidos) se suma por pares, nunca como media de porcentajes; si un Tenant
     /// no lo trae, el total no se inventa.
     /// </summary>
     [Fact]
@@ -186,33 +186,26 @@ public class ValoracionOperadorCaeTests
     }
 
     [Fact]
-    public void El_cumplimiento_exigido_del_Tenant_solo_cuenta_los_pares_de_sus_Empresas_propias_como_el_listado_de_Empresas()
+    public void El_cumplimiento_exigido_cuenta_tambien_a_las_Subcontratas_de_esos_Centros()
     {
         var propia = Guid.NewGuid();
         var subcontrata = Guid.NewGuid();
         var centro = Guid.NewGuid();
         var otroCentro = Guid.NewGuid();
-        var otraPropia = Guid.NewGuid();
         ParDocumentalExigido Par(Guid? empresa, EstadoDocumento estado, Guid? enCentro = null) =>
             new(enCentro ?? centro, Guid.NewGuid(), empresa, Guid.NewGuid(), Guid.NewGuid(), estado, PendienteEnPlataforma: false, EsRenuncia: false);
 
         var pares = new[]
         {
             Par(propia, EstadoDocumento.Vigente),
-            Par(propia, EstadoDocumento.Faltante),
-            Par(propia, EstadoDocumento.Vencido),
-            Par(propia, EstadoDocumento.Faltante),
-        }.Concat(Enumerable.Range(0, 20).Select(_ => Par(subcontrata, EstadoDocumento.Vigente)))
-         .Append(Par(null, EstadoDocumento.Vigente))
-         .Append(Par(otraPropia, EstadoDocumento.Faltante, otroCentro))
-         .Append(Par(propia, EstadoDocumento.Vigente, otroCentro));
-        var centrosPorEmpresa = new HashSet<(Guid, Guid)> { (propia, centro), (otraPropia, otroCentro) };
+            Par(subcontrata, EstadoDocumento.Vencido),
+            Par(null, EstadoDocumento.Faltante),
+            Par(propia, EstadoDocumento.Vencido, otroCentro),
+        };
 
-        var fraccion = ObtenerCumplimientoExigidoTenantQueryHandler.DeEmpresasPropias(pares, centrosPorEmpresa);
-
-        fraccion.Should().Be(new FraccionCumplimiento(1, 5),
-            "la subcontrata que comparte Centro, el Trabajador sin Empresa y el par de un evento en el Centro de otra Empresa propia no entran: es la suma de las filas de Empresa 360");
-        ObtenerCumplimientoExigidoTenantQueryHandler.DeEmpresasPropias(pares, new HashSet<(Guid, Guid)>()).Requeridos.Should().Be(0);
+        CumplimientoExigidoDelAmbito.De(pares, new HashSet<Guid> { centro }).Should().Be(new FraccionCumplimiento(1, 3),
+            "el vencido de la Subcontrata y el que falta sin Empresa propia restan; el Centro que no se pide no entra");
+        CumplimientoExigidoDelAmbito.De(pares, new HashSet<Guid>()).Requeridos.Should().Be(0);
     }
 
     [Fact]

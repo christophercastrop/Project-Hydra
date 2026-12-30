@@ -108,8 +108,10 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
         ibertec.Requerimientos.Valor.Should().Be(1, "la reclamación enviada hace 40 días es de otro mes");
         ibertec.Solicitudes.Total.Valor.Should().Be(1,
             "una conversación con dos entrantes es una solicitud; la que empezó el mes pasado y la eliminada no cuentan");
-        ibertec.Cumplimiento.Porcentaje.Should().Be(100, "su único Documento vivo de Trabajador está vigente");
-        ibertec.Cumplimiento.SinDatos.Should().BeFalse();
+        ibertec.Cumplimiento.Vigentes.Should().Be(1, "su único Documento vivo de Trabajador está vigente");
+        ibertec.Cumplimiento.SinDatos.Should().BeTrue("no hay Asignaciones que exijan documentos");
+        ibertec.Cumplimiento.Medido.Should().Be(FraccionCumplimiento.SinRequisitos);
+        ibertec.Cumplimiento.Exigido.Should().Be(ibertec.Cumplimiento.Medido);
 
         cuadro.Total.TrabajadoresActivos.Valor.Should().Be(5);
         cuadro.Total.BajasTrabajadores.Valor.Should().Be(1);

@@ -31,11 +31,10 @@ public record SolicitudesDelMesDto(CifraMensual Total, IReadOnlyList<FranjaSolic
 /// <summary>
 /// El cumplimiento documental de hoy, no el del mes: es una foto en <paramref name="MedidoEnUtc"/> y no se
 /// reconstruye para meses pasados. Los recuentos son los de <see cref="KpisDashboardDto"/> (Documentos de
-/// Trabajador operativos, clasificados con la calculadora única) y el porcentaje sale de
-/// <see cref="KpisDashboardDto.FraccionDe"/> y <see cref="KpisDashboardDto.SinDocumentos"/>, la misma
-/// definición que Inicio y el Dashboard ejecutivo.
+/// Trabajador clasificados por estado). El porcentaje se obtiene de los pares exigidos de
+/// <see cref="KpisDashboardDto.Fraccion"/>, igual que en Inicio y el Dashboard ejecutivo.
 /// <para>
-/// <paramref name="Proximos"/>, <paramref name="Urgentes"/> y <paramref name="Vencidos"/> son solo las entradas de la tasa
+/// <paramref name="Proximos"/>, <paramref name="Urgentes"/> y <paramref name="Vencidos"/> son recuentos por estado
 /// (Documentos de Trabajador) y el Cuadro no los pinta como recuento: no son la cifra de vencidos y por vencer de
 /// Alertas, Mi trabajo e Inicio, que suma también los de Empresa (<see cref="KpisDashboardDto.VencidosComoEnAlertas"/>).
 /// Quien quiera mostrar un recuento de vencidos en el Cuadro lo toma de ahí, no de estos campos.
@@ -43,7 +42,7 @@ public record SolicitudesDelMesDto(CifraMensual Total, IReadOnlyList<FranjaSolic
 /// </summary>
 public record CumplimientoActualDto(
     int Vigentes, int Proximos, int Urgentes, int Vencidos, int SinConfirmar, int SinCaducidad,
-    int ParesExigidosSinDocumento, int Porcentaje, bool SinDatos, DateTime MedidoEnUtc,
+    FraccionCumplimiento Medido, int Porcentaje, bool SinDatos, DateTime MedidoEnUtc,
     FraccionCumplimiento? Exigido = null);
 
 /// <summary>
@@ -241,8 +240,8 @@ public class ObtenerCuadroDireccionQueryHandler(
                         EstadoPersistido = cierre.Estimado ? EstadoCifraMensual.Estimado : EstadoCifraMensual.Existe,
                         Documental = await mediator.Send(new ObtenerKpisDashboardQuery(), cancellationToken)
                     };
-                // Contexto Empresa del Tenant beneficiario (pares exigidos, los que faltan en contra): foto de hoy, como "Documental".
-                medicion = medicion with { CumplimientoExigido = await mediator.Send(new ObtenerCumplimientoExigidoTenantQuery(), cancellationToken) };
+                // La columna y el total usan la misma lectura de hoy, también en un mes cerrado.
+                medicion = medicion with { CumplimientoExigido = medicion.Documental.Fraccion };
                 porTenant.Add((cliente, medicion));
             }
         }
@@ -287,8 +286,7 @@ public class ObtenerCuadroDireccionQueryHandler(
 
     /// <summary>
     /// Fusión pura, sin infraestructura, para probarla con datos fabricados: los recuentos se suman; el
-    /// cumplimiento del total se recalcula con <see cref="KpisDashboardDto.FraccionDe"/> sobre los recuentos
-    /// sumados (nunca la media de porcentajes); las solicitudes se reparten por franja sobre todas juntas. Cada
+    /// cumplimiento del total suma las fracciones antes de redondear y las solicitudes se reparten por franja sobre todas juntas. Cada
     /// cifra mensual lleva el estado del mes: parcial si no ha terminado.
     /// </summary>
     public static CuadroDireccionDto Fusionar(
@@ -346,10 +344,7 @@ public class ObtenerCuadroDireccionQueryHandler(
         var vencidos = mediciones.Sum(m => m.Documental.DocumentosVencidos);
         var sinConfirmar = mediciones.Sum(m => m.Documental.DocumentosSinConfirmar);
         var sinCaducidad = mediciones.Sum(m => m.Documental.DocumentosSinCaducidad);
-        var paresExigidos = mediciones.Sum(m => m.Documental.ParesExigidosSinDocumento);
-        var (porcentaje, sinDatos) = KpisDashboardDto.SinDocumentos(
-            KpisDashboardDto.FraccionDe(vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad),
-            paresExigidos);
+        var medido = FraccionCumplimiento.Sumar(mediciones.Select(m => m.Documental.Fraccion));
 
         return new CifrasCuadroDireccionDto(
             TrabajadoresActivos: Suma(m => m.TrabajadoresActivos),
@@ -362,8 +357,8 @@ public class ObtenerCuadroDireccionQueryHandler(
             Solicitudes: new SolicitudesDelMesDto(
                 new CifraMensual(solicitudes.Count, estado), DefinicionesCuadroDireccion.PorFranja(solicitudes)),
             Cumplimiento: new CumplimientoActualDto(
-                vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad, paresExigidos,
-                porcentaje, sinDatos, ahoraUtc,
+                vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad, medido,
+                medido.Porcentaje ?? 100, medido.Porcentaje is null, ahoraUtc,
                 SumarExigido(mediciones.Select(m => m.CumplimientoExigido))),
             Gestiones: mediciones.Count > 0 && mediciones.All(m => m.GestionesCompletadas is not null)
                 ? new CifraMensual(mediciones.Sum(m => m.GestionesCompletadas!.Value), estado)
@@ -380,7 +375,7 @@ public class ObtenerCuadroDireccionQueryHandler(
     }
 
     /// <summary>
-    /// El cumplimiento en contexto Empresa de un conjunto de Tenants: la fracción de los pares sumados, nunca la media de
+    /// El cumplimiento de un conjunto de Tenants beneficiarios: la fracción de los pares sumados, nunca la media de
     /// porcentajes. Null si alguna medición no lo trae (la serie mensual no lo reconstruye).
     /// </summary>
     public static FraccionCumplimiento? SumarExigido(IEnumerable<FraccionCumplimiento?> fracciones)

@@ -82,6 +82,8 @@ public class DashboardEjecutivoMultiTenantTests : IAsyncLifetime
         // ObtenerClientesAutorizadosQuery lee también la vía de Operación.
         servicios.AddSingleton<CaeManager.Application.Operaciones.IOperacionesQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Facturacion.IFacturacionQueryContext>(_dbContext);
+        servicios.AddSingleton<CaeManager.Application.Dashboard.ICierresCuadroDireccion>(_dbContext);
+        servicios.AddSingleton<CaeManager.Application.Reclamaciones.IReclamacionesQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Proyectos.IProyectosQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Retencion.IRetencionQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Incidencias.IIncidenciasQueryContext>(_dbContext);

@@ -842,6 +842,25 @@ public static class Ayudas
         await enlace.ClickAsync();
     }
 
+    public static async Task AbrirAsignacionACentroAsync(IPage page, ILocator fila, string nombre, string apellidos)
+    {
+        await page.GetByPlaceholder("Filtrar esta pantalla: Nombre, DNI o alias").FillAsync(apellidos);
+        // La lista sin filtrar ya puede tener una sola fila. El chip acredita que se aplicó
+        // esta búsqueda y aria-busy que terminó la consulta correspondiente.
+        var chip = page.Locator(".chip-filtro").Filter(new()
+        {
+            Has = page.GetByRole(AriaRole.Button, new() { Name = "Quitar filtro de búsqueda", Exact = true })
+        });
+        await Assertions.Expect(chip).ToContainTextAsync($"Búsqueda: \"{apellidos}\"", new() { Timeout = 15_000 });
+        var lista = page.Locator(".marco-lista-trabajadores .lista-filas-acordeon");
+        await EsperarListaListaAsync(lista);
+        await Assertions.Expect(lista.Locator(".fila-pulsable")).ToHaveCountAsync(1, new() { Timeout = 15_000 });
+        await Assertions.Expect(fila).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Selección múltiple", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {nombre} {apellidos}", Exact = true }).CheckAsync();
+        await page.Locator(".barra-acciones-lote").GetByRole(AriaRole.Button, new() { Name = "Asignar a un centro", Exact = true }).ClickAsync();
+    }
+
     /// <summary>
     /// Espera a que un listado esté de verdad listo: la rejilla ha terminado la carga observada (<c>aria-busy="false"</c>,
     /// que el producto renderiza desde su estado de carga) y, si se pasan <paramref name="filas"/>, hay al menos una. Un

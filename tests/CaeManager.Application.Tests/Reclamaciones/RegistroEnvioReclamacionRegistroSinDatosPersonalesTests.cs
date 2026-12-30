@@ -94,7 +94,8 @@ public class RegistroEnvioReclamacionRegistroSinDatosPersonalesTests
             registro,
             unitOfWork,
             envios ?? new EnvioReclamacionRepositorioFalso(),
-            new DescarteCambiosPendientesFalso());
+            new DescarteCambiosPendientesFalso(),
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
 
     private static Task<Result> Enviar(RegistroEnvioReclamacionService servicio) =>
         servicio.EnviarYRegistrarAsync(

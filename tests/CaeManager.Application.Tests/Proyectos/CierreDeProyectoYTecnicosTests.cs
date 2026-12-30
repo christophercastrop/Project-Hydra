@@ -46,7 +46,8 @@ public class CierreDeProyectoYTecnicosTests
             .Handle(new CerrarProyectoCommand(proyecto.Id, fecha, version), CancellationToken.None);
 
     private Task<Result> ReabrirAsync(Proyecto proyecto, DateOnly? nuevoFin = null) =>
-        new ReabrirProyectoCommandHandler(_proyectos, _tecnicos, new AlcanceDatosServiceFalso(tieneAccesoTotal: true), _guardado)
+        new ReabrirProyectoCommandHandler(_proyectos, _tecnicos, new AlcanceDatosServiceFalso(tieneAccesoTotal: true), _guardado,
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso())
             .Handle(new ReabrirProyectoCommand(proyecto.Id, NuevaFechaFinPrevista: nuevoFin), CancellationToken.None);
 
     [Theory]

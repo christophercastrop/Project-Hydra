@@ -113,42 +113,8 @@ public class CentrosGestionarEnVivoE2ETests(WebAppFixture fixture)
         await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden, Timeout = 15_000 });
 
         // --- Paso 3: Asignar el Trabajador al Centro (queda Faltante) ---
-        await page.GetByPlaceholder("Filtrar esta pantalla: nombre, DNI o alias").FillAsync(apellidosTrabajador);
         var filaTrabajador = page.Locator(".marco-lista-trabajadores .tarjeta-fila-acordeon", new PageLocatorOptions { Has = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = $"Abrir la vista rápida de {nombreTrabajador} {apellidosTrabajador}", Exact = true }) });
-        await filaTrabajador.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
-        // La fila ya estaba en la lista sin filtrar, así que verla no dice que el filtro haya llegado; y la
-        // recarga del filtro limpia la selección. La barrera es la lista filtrada: queda solo esa fila.
-        await Expect(page.Locator(".marco-lista-trabajadores .fila-pulsable")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
-
-        // Quedan recargas de la lista en vuelo tras el alta del Trabajador y el filtro; al aterrizar limpian la selección.
-        // Se espera a que el DOM esté quieto 1,5 s (condición, no reloj) antes de seleccionar.
-        await page.WaitForFunctionAsync("""
-            () => new Promise(resolver => {
-                let temporizador;
-                const observador = new MutationObserver(() => { clearTimeout(temporizador); temporizador = setTimeout(fin, 1500); });
-                const fin = () => { observador.disconnect(); resolver(true); };
-                observador.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-                temporizador = setTimeout(fin, 1500);
-            })
-            """, null, new PageWaitForFunctionOptions { Timeout = 30_000 });
-        // El ☑ de la cabecera de la lista (rediseño de listados, fase 1): un icono con nombre accesible, sin texto visible.
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Selección múltiple", Exact = true }).ClickAsync();
-        // Una recarga de la lista posterior al alta del Trabajador limpia la selección (CargarListaAsync sin conservarSeleccion):
-        // se marca y se abre «Asignar a un centro» con un tiempo acotado; si la recarga borró la selección, la barra de lote
-        // desaparece, el clic agota el tiempo y se vuelve a marcar. Hipótesis de causa (no demostrada): la recarga propia
-        // del alta aterriza después del filtro.
-        for (var intento = 1; ; intento++)
-        {
-            var casilla = filaTrabajador.Locator("input[type=\"checkbox\"]");
-            if (!await casilla.IsCheckedAsync()) await casilla.CheckAsync();
-            try
-            {
-                await page.Locator(".barra-acciones-lote").GetByRole(AriaRole.Button, new() { Name = "Asignar a un centro", Exact = true })
-                    .ClickAsync(new LocatorClickOptions { Timeout = 3_000 });
-                break;
-            }
-            catch (TimeoutException) when (intento < 3) { }
-        }
+        await Ayudas.AbrirAsignacionACentroAsync(page, filaTrabajador, nombreTrabajador, apellidosTrabajador);
         await Ayudas.ElegirOpcionEnSelectorAvanzadoPorTextoAsync(page,
             page.Locator(".modal-cuerpo").GetByLabel("Centro", new LocatorGetByLabelOptions { Exact = true }),
             $"{nombreCentro} ({razonSocialCliente})");

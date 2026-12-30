@@ -25,10 +25,12 @@ namespace CaeManager.IntegrationTests.Coherencia;
 public class LaToleranciaNoCambiaEnSilencioLosRegistrosTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly DateTimeOffset _instante = DateTimeOffset.UtcNow;
     private EscenarioDeFotoDeSuperficies _escenario = null!;
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
         _escenario = new EscenarioDeFotoDeSuperficies(_cadenaConexion);
         await _escenario.SembrarAsync();
     }
@@ -40,6 +42,7 @@ public class LaToleranciaNoCambiaEnSilencioLosRegistrosTests : IAsyncLifetime
     [Fact]
     public async Task La_tolerancia_solo_cambia_el_bloqueo_y_exactamente_en_lo_que_la_regla_exige()
     {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
         var fallos = new List<string>();
 
         var fotoUnoCon = await _escenario.TomarFotoAsync(_escenario.TenantUno);

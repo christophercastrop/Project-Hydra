@@ -32,14 +32,37 @@ public class ReabrirProyectoCommandValidator : AbstractValidator<ReabrirProyecto
 }
 
 public class ReabrirProyectoCommandHandler(
-    IProyectoRepository repositorio, IProyectoTecnicoRepository tecnicos, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IProyectoRepository repositorio, IProyectoTecnicoRepository tecnicos, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion, ICandadoTrabajador candado)
     : IRequestHandler<ReabrirProyectoCommand, Result>
 {
-    public async Task<Result> Handle(ReabrirProyectoCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(ReabrirProyectoCommand request, CancellationToken cancellationToken) =>
+        transaccion.EjecutarConcesionAsync(ct => ReabrirAsync(request, ct), cancellationToken);
+
+    private async Task<Proyecto?> ObtenerVisibleAsync(Guid id, CancellationToken cancellationToken)
     {
-        var proyecto = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
-        if (proyecto is null || !await ProyectoAutorizacion.VisibleAsync(proyecto.ClienteId, alcanceDatos, cancellationToken))
-            return Result.Fallo(Error.Crear("Proyecto.NoEncontrado", "El proyecto no existe o no tienes acceso."));
+        var proyecto = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
+        return proyecto is not null && await ProyectoAutorizacion.VisibleAsync(proyecto.ClienteId, alcanceDatos, cancellationToken)
+            ? proyecto : null;
+    }
+
+    private async Task<Result> ReabrirAsync(ReabrirProyectoCommand request, CancellationToken cancellationToken)
+    {
+        var noEncontrado = Error.Crear("Proyecto.NoEncontrado", "El proyecto no existe o no tienes acceso.");
+        var proyecto = await ObtenerVisibleAsync(request.Id, cancellationToken);
+        if (proyecto is null) return Result.Fallo(noEncontrado);
+
+        // La eliminación del Trabajador no toca una baja ya cumplida. Compartimos su candado
+        // hasta confirmar y solo después de la espera decidimos quién puede volver.
+        var trabajadores = (await tecnicos.ObtenerTrabajadorIdsDeBajasPorCierreAsync(proyecto.Id, cancellationToken)).ToHashSet();
+        if (trabajadores.Count > 0)
+        {
+            if (!await candado.TomarAsync(trabajadores, cancellationToken))
+                return Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+
+            proyecto = await ObtenerVisibleAsync(request.Id, cancellationToken);
+            if (proyecto is null) return Result.Fallo(noEncontrado);
+        }
 
         if (ConcurrenciaOptimista.Verificar(proyecto, request.Version, "este proyecto") is { } conflicto)
             return Result.Fallo(conflicto);
@@ -60,10 +83,14 @@ public class ReabrirProyectoCommandHandler(
             return Result.Fallo(Error.Crear("Proyecto.EventoFinPasado",
                 "La fecha de fin de este evento ya pasó y se volvería a cerrar solo. Indica una fecha de fin de hoy o posterior para reabrirlo."));
 
+        var bajas = await tecnicos.ObtenerDadosDeBajaPorCierreAsync(proyecto.Id, cancellationToken);
+        if (bajas.Any(b => !trabajadores.Contains(b.Tecnico.TrabajadorId)))
+            return Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+
         var fechaCierre = proyecto.FechaCierreReal!.Value;
         proyecto.Reabrir(hoy, request.NuevaFechaFinPrevista);
 
-        foreach (var baja in await tecnicos.ObtenerDadosDeBajaPorCierreAsync(proyecto.Id, cancellationToken))
+        foreach (var baja in bajas)
             baja.Tecnico.DeshacerBajaPorCierre(baja.PuedeVolver, fechaCierre);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

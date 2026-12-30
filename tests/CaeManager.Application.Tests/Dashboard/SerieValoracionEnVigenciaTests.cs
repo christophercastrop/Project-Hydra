@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
@@ -90,6 +91,34 @@ public class SerieValoracionEnVigenciaTests
         tramos.Should().ContainSingle(t => t.Tenant == A).Which.Tramos.Should().Equal(new TramoDeVigencia(QuinceSep, Septiembre.FinUtc));
     }
 
+    [Fact]
+    public async Task En_un_tramo_parcial_de_enero_se_cobra_solo_el_alta_dudosa_de_la_foto()
+    {
+        var mes = new MesCuadroDireccion(2027, 1);
+        var inicio = mes.InicioUtc.AddDays(10);
+        var foto = new FotoCierreMensual(Medicion(3, 0, 0), [])
+        {
+            AltasParaCobro =
+            [
+                new(A, "Antes del tramo", inicio.AddTicks(-1), MotivoAltaCentro.Ordinaria),
+                new(A, "Sin uso", inicio, MotivoAltaCentro.SinActividad),
+                new(A, "Sin historial", inicio.AddDays(1), MotivoAltaCentro.ActividadDesconocida),
+            ],
+        };
+        var cierre = CierreMensualTenantBeneficiario.Crear(2027, 1, foto.Serializar(), false, mes.FinUtc.AddHours(1));
+        var handler = new ObtenerSerieCuadroDireccionQueryHandler(
+            new Autorizados([new ClienteAutorizadoDto(A, "A", EsOrigen: false)]),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: true), new MedicionPorTramos(),
+            new TarifasFalsas(), new OperacionesFalsas(inicio), new DireccionDelOperador(),
+            new PoliticaAccesoTotalFalsa(false), new RelojFijo(mes.FinUtc.AddDays(2)), new CierreDeSeptiembre(cierre));
+
+        var serie = await handler.Handle(new ObtenerSerieCuadroDireccionQuery(2027, 1, 1, ConFacturacion: true), default);
+        var linea = Mes(serie, A, mes).Single(l => l.Concepto == ConceptoTarifaOperadorCae.CentroNuevo);
+        linea.Unidades.Should().Be(1, "el recuento en vivo del tramo da dos y la foto tiene tres altas brutas");
+        linea.Importe.Should().Be(50m);
+        serie.Tenants.Single().Meses.Single().Cifras.AltasCentros.Valor.Should().Be(3);
+    }
+
     private static IReadOnlyList<LineaFacturacionCuadroDto> Mes(SerieCuadroDireccionDto serie, Guid tenant, MesCuadroDireccion mes) =>
         serie.Tenants.Single(t => t.TenantId == tenant).Meses.Single(p => p.Anyo == mes.Anyo && p.Mes == mes.Mes).Facturacion!;
 
@@ -131,14 +160,14 @@ public class SerieValoracionEnVigenciaTests
     {
         private readonly List<AsignacionOperacion> _asignaciones;
 
-        public OperacionesFalsas()
+        public OperacionesFalsas(DateTime? desdeA = null)
         {
             var raizIncoherente = AsignacionOperacion.Externa(C, Operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, Enero, null, Enero);
             typeof(AsignacionOperacion).GetProperty(nameof(AsignacionOperacion.EsRaiz))!.SetValue(raizIncoherente, true);
 
             _asignaciones =
             [
-                AsignacionOperacion.Externa(A, Operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, QuinceSep, null, QuinceSep),
+                AsignacionOperacion.Externa(A, Operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, desdeA ?? QuinceSep, null, desdeA ?? QuinceSep),
                 AsignacionOperacion.Externa(E, Operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, DiezOct, null, DiezOct),
                 // Programada: se creó antes de su inicio y nunca se activó, aunque su inicio ya pasó.
                 AsignacionOperacion.Externa(B, Operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, Enero, null, Enero.AddDays(-1)),
@@ -182,7 +211,7 @@ public class SerieValoracionEnVigenciaTests
         public void Agregar(TarifaOperadorCae tarifa) => throw new NotSupportedException();
     }
 
-    private sealed class CierreDeSeptiembre : ICierresCuadroDireccion
+    private sealed class CierreDeSeptiembre(CierreMensualTenantBeneficiario? adicional = null) : ICierresCuadroDireccion
     {
         private readonly List<CierreMensualTenantBeneficiario> _cierres =
         [
@@ -191,7 +220,7 @@ public class SerieValoracionEnVigenciaTests
         ];
 
         public IQueryable<CierreMensualTenantBeneficiario> CierresMensuales =>
-            new TestAsyncQueryable<CierreMensualTenantBeneficiario>(_cierres.AsQueryable());
+            new TestAsyncQueryable<CierreMensualTenantBeneficiario>((adicional is null ? _cierres : _cierres.Append(adicional)).AsQueryable());
 
         public void Agregar(CierreMensualTenantBeneficiario cierre) => throw new NotSupportedException();
     }
@@ -200,9 +229,9 @@ public class SerieValoracionEnVigenciaTests
     {
         public List<(Guid? Tenant, IReadOnlyList<TramoDeVigencia> Tramos)> Pedidos { get; } = [];
 
-        public override Task<IReadOnlyList<MedicionCuadroDireccion>> MedirMesesAsync(
+        public override Task<IReadOnlyList<(MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro)>> MedirMesesAsync(
             IReadOnlyList<MesAMedir> meses, CancellationToken cancellationToken, bool medirDocumental = true) =>
-            Task.FromResult<IReadOnlyList<MedicionCuadroDireccion>>(meses.Select(_ => EnVivo).ToList());
+            Task.FromResult<IReadOnlyList<(MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro)>>(meses.Select(_ => (EnVivo, (IReadOnlyList<AltaCentroDelMes>?)null)).ToList());
 
         public override Task<UnidadesOperadorCae> MedirUnidadesOperadorAsync(
             IReadOnlyList<TramoDeVigencia> tramos, DateTime corteUtc, CancellationToken cancellationToken)

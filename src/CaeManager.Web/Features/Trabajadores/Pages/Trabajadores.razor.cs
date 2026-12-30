@@ -1709,8 +1709,25 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
     private bool TodosSeleccionados =>
         FilasPintadas.Count > 0 && FilasPintadas.All(e => _seleccionados.Contains(e.Id));
 
+    private EventCallback<ChangeEventArgs> CambioSeleccion(Guid? id)
+    {
+        // El cambio puede llegar después de que termine el filtro, cuando ya se admite
+        // la selección en la página nueva. Cada respuesta sustituye la lista completa.
+        var pagina = _elementosPagina;
+        return EventCallback.Factory.Create<ChangeEventArgs>(this, (ChangeEventArgs cambio) =>
+        {
+            if (!_seleccionMultiple || !ReferenceEquals(pagina, _elementosPagina)) return;
+            if (id is null)
+                AlternarSeleccionTodos((bool)cambio.Value!);
+            else if (FilasPintadas.Any(f => f.Id == id.Value))
+                AlternarSeleccion(id.Value, (bool)cambio.Value!);
+        });
+    }
+
     private void AlternarSeleccionTodos(bool marcar)
     {
+        // El cambio puede haberse enviado antes de que el navegador recibiera el disabled.
+        if (_cargando || _errorCarga) return;
         // Solo las filas pintadas: las de un grupo plegado no se ven y no se pueden seleccionar a ciegas.
         if (marcar)
             foreach (var elemento in FilasPintadas) _seleccionados.Add(elemento.Id);
@@ -1720,6 +1737,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
 
     private void AlternarSeleccion(Guid id, bool marcado)
     {
+        if (_cargando || _errorCarga) return;
         if (marcado) _seleccionados.Add(id);
         else _seleccionados.Remove(id);
     }

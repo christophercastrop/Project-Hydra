@@ -34,7 +34,7 @@
     <value>Estimado: el mes terminó y sus cifras se han reconstruido con los datos de hoy, porque no tiene cierre mensual. El primer cierre real en TALVEG es octubre de 2026, el 1 de noviembre a las 00:00, hora de Madrid.</value>
   </data>
   <data name="EstadoCerradoTitulo" xml:space="preserve">
-    <value>Tancat el dia 1 a les 00:00, hora de Madrid: són les xifres que es van congelar en el tancament del mes, excepte, entre d'altres, l'indicador «Gestiones de extranjeros» i la pestanya Facturació, que compten els estrangers en viu. Si la gestió d'una Empresa va començar o acabar dins del mes, la seva quota es torna a comptar en viu.</value>
+    <value>Tancat el dia 1 a les 00:00, hora de Madrid: són les xifres que es van congelar en el tancament del mes, excepte, entre d'altres, l'indicador «Gestiones de extranjeros» i la pestanya Facturació, que compten els estrangers en viu. Si la gestió d’una Empresa va començar o acabar dins del mes, es conserva la tarifa i es tornen a comptar en viu les Obres i els estrangers. Des del gener de 2027, els tancaments amb desglossament conserven també les altes de Centres d’aquest tram. Sense desglossament, es tornen a comptar en viu.</value>
   </data>
   <data name="EtiquetaMomento" xml:space="preserve">
     <value>Mes del cuadro</value>
@@ -124,7 +124,7 @@
     <value>{0} altas este mes</value>
   </data>
   <data name="KpiCumplimiento" xml:space="preserve">
-    <value>Documents de Treballador al dia</value>
+    <value>Documents exigits al dia</value>
   </data>
   <data name="KpiCumplimientoSub" xml:space="preserve">
     <value>foto de hoy, no se reconstruye en meses pasados</value>
@@ -892,10 +892,10 @@
     <value>Files Treballador × Visita</value>
   </data>
   <data name="FactKpiCentros" xml:space="preserve">
-    <value>Centres nous</value>
+    <value>Altes de Centres per a la quota</value>
   </data>
   <data name="FactKpiCentrosAyuda" xml:space="preserve">
-    <value>Centres donats d&apos;alta en el mes. Es cobren només si la tarifa de l&apos;Empresa ho té actiu.</value>
+    <value>Altes que entren en el càlcul de la quota segons el període de gestió. Només es cobren si la tarifa està activa. Des del gener de 2027 s’exclouen les altes amb baixa el mateix mes quan l’historial complet confirma que no hi va haver activitat.</value>
   </data>
   <data name="FactKpiCentrosSub" xml:space="preserve">
     <value>{0} es cobren · el nombre es mostra sempre</value>
@@ -937,7 +937,7 @@
     <value>Estrangers</value>
   </data>
   <data name="FactColCentros" xml:space="preserve">
-    <value>Centres nous</value>
+    <value>Altes de Centres per a la quota</value>
   </data>
   <data name="FactColObras" xml:space="preserve">
     <value>Obres noves</value>
@@ -1054,7 +1054,7 @@
     <value>Estrangers gestionats</value>
   </data>
   <data name="FactConceptoCentros" xml:space="preserve">
-    <value>Centres nous</value>
+    <value>Altes de Centres per a la quota</value>
   </data>
   <data name="FactConceptoObras" xml:space="preserve">
     <value>Obres noves</value>
@@ -1086,8 +1086,8 @@
   <data name="FactIngresoRelacionDef" xml:space="preserve">
     <value>Cost × estranger ÷ cost × gestió</value>
   </data>
-  <data name="FactCentrosSeCobran" xml:space="preserve">
-    <value>Es cobren segons la tarifa</value>
+  <data name="FactCentrosCrecimiento" xml:space="preserve">
+    <value>Aquest desglossament inclou totes les altes del mes, també les que queden fora de la quota.</value>
   </data>
   <data name="FactCentrosNoSeCobran" xml:space="preserve">
     <value>No es cobren amb la tarifa actual; el nombre es mostra igualment</value>
@@ -1210,9 +1210,9 @@
     <value>No hi ha canvis per desar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Els canvis valen des d'ara: els mesos sense xifres desades, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos amb xifres desades conserven la seva tarifa, els seus Centres i les seves Obres; si la gestió de l'Empresa va començar o acabar dins del mes, conserven la tarifa i la resta es torna a comptar en viu. La pestanya Facturació compta els estrangers en viu. El Client nou no es cobra.</value>
+    <value>Els canvis valen des d'ara: els mesos sense xifres desades, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos amb xifres desades conserven la seva tarifa, els seus Centres i les seves Obres. Si la gestió d’una Empresa va començar o acabar dins del mes, es conserva la tarifa i es tornen a comptar en viu les Obres i els estrangers. Des del gener de 2027, els tancaments amb desglossament conserven també les altes de Centres d’aquest tram. Sense desglossament, es tornen a comptar en viu. La pestanya Facturació compta els estrangers en viu. El Client nou no es cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
-    <value>Documents exigits als seus Treballadors als seus Centres que estan al dia; els que falten compten en contra (el mateix que el llistat d'Empreses)</value>
+    <value>Percentatge de requisits documentals d’Empresa i de Treballador al dia als Centres de Treball visibles. Els documents que falten compten en contra.</value>
   </data>
 </root>

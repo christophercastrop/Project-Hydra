@@ -55,6 +55,9 @@ public record EnviarMensajeNuevoCommand(
 {
     /// <summary>El correo salió, pero no hay conversación que enlazar. No es un Id: quien guarde el resultado tiene que distinguirlo.</summary>
     public static readonly Guid SinConversacion = Guid.Empty;
+
+    internal Guid? EnvioReclamacionId { get; init; }
+    internal Guid? CentroPrioridadId { get; init; }
 }
 
 public class EnviarMensajeNuevoCommandValidator : AbstractValidator<EnviarMensajeNuevoCommand>
@@ -105,6 +108,7 @@ public class EnviarMensajeNuevoCommandHandler(
     IResolucionParticipanteConversacionService resolucionParticipante,
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
+    RegistroSalidaAceptada salidasAceptadas,
     IActorAuditoria actorAuditoria,
     ITenantActual tenantActual,
     IDescarteCambiosPendientes descarteCambios,
@@ -189,7 +193,8 @@ public class EnviarMensajeNuevoCommandHandler(
             return Result.Fallo<Guid>(origen.Error);
         var sugerencia = origen.Valor;
         await registroSalida.RegistrarSalidaAsync(
-            request.Origen, conexion.Id, request.Destinatarios, request.Copia, request.Adjuntos, cancellationToken);
+            request.Origen, conexion.Id, request.Destinatarios, request.Copia, request.Adjuntos,
+            request.EnvioReclamacionId, request.CentroPrioridadId, cancellationToken);
 
         var tokenResultado = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (tokenResultado.EsFallido)
@@ -198,12 +203,16 @@ public class EnviarMensajeNuevoCommandHandler(
         // Puerta justo antes de enviar: lo comprobado arriba (buzón, cartera, Tenant solo Inbound y conexión operativa) otra
         // vez, con lo guardado y con la autorización recalculada. Otra persona puede haberlo cambiado entre medias.
         Error? motivo = null;
+        // Una baja mientras Graph responde no debe ocultar la salida, incluso si queda sin confirmar.
+        DateTime salidaUtc = default;
         async Task<bool> PuedeSalirAsync(CancellationToken ct)
         {
             memorias.Descartar();
             soloHilosConEmpresa = await memorias.VolverAAcotarComunicacionesAsync(ct) || soloHilosConEmpresa;
             using var ambito = AmbitoComunicacionesSoloInbound.Fijar(soloHilosConEmpresa);
             motivo = await ComprobarAntesDeEnviarAsync(ct);
+            if (motivo is null)
+                salidaUtc = DateTime.UtcNow;
             return motivo is null;
         }
 
@@ -240,18 +249,28 @@ public class EnviarMensajeNuevoCommandHandler(
             tokenResultado.Valor, BuzonGraph.De(conexion), request.Destinatarios, request.Asunto, request.CuerpoHtml, request.Adjuntos,
             PuedeSalirAsync, cancellationToken, request.Copia,
             contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega);
+        var traza = (ILogger?)logger ?? NullLogger.Instance;
         if (envioResultado.EsFallido)
-            return Result.Fallo<Guid>(motivo ?? envioResultado.Error);
+        {
+            var error = motivo ?? envioResultado.Error;
+            if (EnvioIncierto.Es(error))
+                await RegistrarSalidaAsync(confirmada: false);
+            return Result.Fallo<Guid>(error);
+        }
+
+        Task RegistrarSalidaAsync(bool confirmada) =>
+            salidasAceptadas.RegistrarAsync(autorizadoPor, conexion.TenantId, request.CentroPrioridadId,
+                request.EnvioReclamacionId, salidaUtc, confirmada, traza);
 
         // El correo ya salió: nada de lo que falle desde aquí lo deshace ni se devuelve como error.
         var (mensajeExternoId, hiloExternoId) = (envioResultado.Valor.MensajeExternoId, envioResultado.Valor.HiloExternoId);
         var aceptado = new EnvioAceptado("Graph", DateTime.UtcNow, autorizadoPor, conexion.TenantId, CanalConversacion.Correo, mensajeExternoId);
         var (conexionId, remitente) = (conexion.Id, conexion.BuzonEmail);
-        var traza = (ILogger?)logger ?? NullLogger.Instance;
         OrigenContenidoEnvio.TrazarEnvioAceptado(traza, "Microsoft 365", conversacionId: null, mensajeExternoId, sugerencia);
 
         var registro = new RegistroEnvioAceptado(
             conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, traza);
+        await RegistrarSalidaAsync(confirmada: true);
         var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, conversacionId: null, almacenamiento, guardado, traza);
         await adjuntos.AlmacenarAsync(request.Adjuntos);
 

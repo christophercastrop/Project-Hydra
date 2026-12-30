@@ -762,125 +762,130 @@ public class EjecutarImportacionCombinadaCommandHandler(
         var centrosActualizados = 0;
         const string ClienteOEmpresaDelCentro = "El Cliente empresarial o la empresa de este centro";
 
-        foreach (var fila in plan.Centros)
+        // Mantener el orden de las hojas en el resultado aunque la de Centros se procese al confirmar.
+        var inicioDeCentros = omitidosEnEscritura.Count;
+        void PrepararCentros()
         {
-            // Con ámbito acotado, se resuelve cada referencia antes de consultar la siguiente o el Centro de Trabajo.
-            var busquedaClienteDelCentro = clientesIdPorRazonSocial.Buscar(fila.RazonSocialCliente, out var clienteId);
-            bool ClienteDelCentroEnAmbito() => ambito.Cliente(clienteId);
-            if (busquedaClienteDelCentro != ResultadoBusquedaPorNombre.Unico || (recortaClientes && !ClienteDelCentroEnAmbito()))
+            var omitidosDeCentro = new List<ItemImportacionDto>();
+            foreach (var fila in plan.Centros)
             {
-                omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, busquedaClienteDelCentro switch
-                    {
-                        ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
-                        ResultadoBusquedaPorNombre.Rechazado => MotivoNombreRechazado(fila.RazonSocialCliente, ClienteOEmpresaDelCentro),
-                        ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
-                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
-                            MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
-                        _ => AmbitoCargaMasiva.Motivo(ClienteOEmpresaDelCentro),
-                    }));
-                continue;
-            }
-
-            var busquedaEmpresaDelCentro = empresasIdPorRazonSocial.Buscar(fila.RazonSocialEmpresa, out var empresaId);
-            if (busquedaEmpresaDelCentro != ResultadoBusquedaPorNombre.Unico || (recortaEmpresas && !ambito.Empresa(empresaId)))
-            {
-                omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, busquedaEmpresaDelCentro switch
-                    {
-                        ResultadoBusquedaPorNombre.Ambiguo => MotivoVariasEmpresas(fila.RazonSocialEmpresa),
-                        ResultadoBusquedaPorNombre.Rechazado => MotivosDeOmision.EmpresaConOtroCif(fila.RazonSocialEmpresa),
-                        ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
-                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Empresa,
-                            $"No se encontró la empresa \"{fila.RazonSocialEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."),
-                        _ => MotivoEmpresaDelCentroFueraDeAmbito(ClienteDelCentroEnAmbito(), empresaId, fila.RazonSocialEmpresa),
-                    }));
-                continue;
-            }
-
-            var clave = ClaveCentro(clienteId, fila.Nombre);
-
-            var busquedaCentro = centrosPorClienteYNombre.Buscar(clave, out var existente);
-            if (busquedaCentro == ResultadoBusquedaPorNombre.Ambiguo)
-            {
-                omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre,
-                    $"Hay varios centros llamados \"{fila.Nombre}\" en este Cliente empresarial (el nombre solo cambia en mayúsculas); la importación no puede saber cuál actualizar. Unifica o renombra los duplicados y vuelve a importar."));
-                continue;
-            }
-
-            if (busquedaCentro == ResultadoBusquedaPorNombre.Unico && existente is not null)
-            {
-                if (!ambito.Centro(existente.Id))
+                // Con ámbito acotado, se resuelve cada referencia antes de consultar la siguiente o el Centro de Trabajo.
+                var busquedaClienteDelCentro = clientesIdPorRazonSocial.Buscar(fila.RazonSocialCliente, out var clienteId);
+                bool ClienteDelCentroEnAmbito() => ambito.Cliente(clienteId);
+                if (busquedaClienteDelCentro != ResultadoBusquedaPorNombre.Unico || (recortaClientes && !ClienteDelCentroEnAmbito()))
                 {
-                    omitidosEnEscritura.Add(new ItemImportacionDto(
-                        "Centros", fila.Fila, fila.Nombre, AmbitoCargaMasiva.Motivo("Este centro")));
+                    omitidosDeCentro.Add(new ItemImportacionDto(
+                        "Centros", fila.Fila, fila.Nombre, busquedaClienteDelCentro switch
+                        {
+                            ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
+                            ResultadoBusquedaPorNombre.Rechazado => MotivoNombreRechazado(fila.RazonSocialCliente, ClienteOEmpresaDelCentro),
+                            ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
+                                ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
+                                MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
+                            _ => AmbitoCargaMasiva.Motivo(ClienteOEmpresaDelCentro),
+                        }));
                     continue;
                 }
 
-                if (!idsDeCentrosCreados.Contains(existente.Id)) Contrastar(fila.YaExiste, existe: true);
-                if (existente.EmpresaId != empresaId)
+                var busquedaEmpresaDelCentro = empresasIdPorRazonSocial.Buscar(fila.RazonSocialEmpresa, out var empresaId);
+                if (busquedaEmpresaDelCentro != ResultadoBusquedaPorNombre.Unico || (recortaEmpresas && !ambito.Empresa(empresaId)))
                 {
-                    omitidosEnEscritura.Add(new ItemImportacionDto(
-                        "Centros", fila.Fila, fila.Nombre, MotivosDeOmision.CentroDeOtraEmpresa));
+                    omitidosDeCentro.Add(new ItemImportacionDto(
+                        "Centros", fila.Fila, fila.Nombre, busquedaEmpresaDelCentro switch
+                        {
+                            ResultadoBusquedaPorNombre.Ambiguo => MotivoVariasEmpresas(fila.RazonSocialEmpresa),
+                            ResultadoBusquedaPorNombre.Rechazado => MotivosDeOmision.EmpresaConOtroCif(fila.RazonSocialEmpresa),
+                            ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
+                                ClienteOEmpresaDelCentro, EntidadDelAmbito.Empresa,
+                                $"No se encontró la empresa \"{fila.RazonSocialEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."),
+                            _ => MotivoEmpresaDelCentroFueraDeAmbito(ClienteDelCentroEnAmbito(), empresaId, fila.RazonSocialEmpresa),
+                        }));
                     continue;
                 }
 
-                if (reemplazar && fila.YaExiste && plan.CentrosAlAnalizar?.GetValueOrDefault(fila.Fila) != existente.Id)
+                var clave = ClaveCentro(clienteId, fila.Nombre);
+
+                var busquedaCentro = centrosPorClienteYNombre.Buscar(clave, out var existente);
+                if (busquedaCentro == ResultadoBusquedaPorNombre.Ambiguo)
                 {
-                    planDesfasado = true;
+                    omitidosDeCentro.Add(new ItemImportacionDto(
+                        "Centros", fila.Fila, fila.Nombre,
+                        $"Hay varios centros llamados \"{fila.Nombre}\" en este Cliente empresarial (el nombre solo cambia en mayúsculas); la importación no puede saber cuál actualizar. Unifica o renombra los duplicados y vuelve a importar."));
                     continue;
                 }
 
-                var codigoCentro = ResolverTexto(existente.CodigoCentro, fila.CodigoCentro, reemplazar);
-                var direccion = ResolverTexto(existente.Direccion, fila.Direccion, reemplazar);
-                var contacto = ResolverTexto(existente.Contacto, fila.Contacto, reemplazar);
-                var contratoVigenteHasta = reemplazar
-                    ? fila.ContratoVigenteHasta ?? existente.ContratoVigenteHasta
-                    : existente.ContratoVigenteHasta ?? fila.ContratoVigenteHasta;
-
-                if (codigoCentro != existente.CodigoCentro || direccion != existente.Direccion
-                    || contacto != existente.Contacto || contratoVigenteHasta != existente.ContratoVigenteHasta)
+                if (busquedaCentro == ResultadoBusquedaPorNombre.Unico && existente is not null)
                 {
-                    try
+                    if (!ambito.Centro(existente.Id))
                     {
-                        existente.Actualizar(existente.Nombre, codigoCentro, direccion, contacto, contratoVigenteHasta);
-                        centrosActualizados++;
+                        omitidosDeCentro.Add(new ItemImportacionDto(
+                            "Centros", fila.Fila, fila.Nombre, AmbitoCargaMasiva.Motivo("Este centro")));
+                        continue;
                     }
-                    catch (ArgumentException ex)
+
+                    if (!idsDeCentrosCreados.Contains(existente.Id)) Contrastar(fila.YaExiste, existe: true);
+                    if (existente.EmpresaId != empresaId)
                     {
-                        omitidosEnEscritura.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
+                        omitidosDeCentro.Add(new ItemImportacionDto(
+                            "Centros", fila.Fila, fila.Nombre, MotivosDeOmision.CentroDeOtraEmpresa));
+                        continue;
                     }
+
+                    if (reemplazar && fila.YaExiste && plan.CentrosAlAnalizar?.GetValueOrDefault(fila.Fila) != existente.Id)
+                    {
+                        planDesfasado = true;
+                        continue;
+                    }
+
+                    var codigoCentro = ResolverTexto(existente.CodigoCentro, fila.CodigoCentro, reemplazar);
+                    var direccion = ResolverTexto(existente.Direccion, fila.Direccion, reemplazar);
+                    var contacto = ResolverTexto(existente.Contacto, fila.Contacto, reemplazar);
+                    var contratoVigenteHasta = reemplazar
+                        ? fila.ContratoVigenteHasta ?? existente.ContratoVigenteHasta
+                        : existente.ContratoVigenteHasta ?? fila.ContratoVigenteHasta;
+
+                    if (codigoCentro != existente.CodigoCentro || direccion != existente.Direccion
+                        || contacto != existente.Contacto || contratoVigenteHasta != existente.ContratoVigenteHasta)
+                    {
+                        try
+                        {
+                            existente.Actualizar(existente.Nombre, codigoCentro, direccion, contacto, contratoVigenteHasta);
+                            centrosActualizados++;
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            omitidosDeCentro.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
+                        }
+                    }
+
+                    continue;
                 }
 
-                continue;
-            }
+                var clienteDelCentroEnAmbito = ClienteDelCentroEnAmbito();
+                if (!clienteDelCentroEnAmbito || !ambito.Empresa(empresaId))
+                {
+                    omitidosDeCentro.Add(new ItemImportacionDto(
+                        "Centros", fila.Fila, fila.Nombre, MotivoEmpresaDelCentroFueraDeAmbito(clienteDelCentroEnAmbito, empresaId, fila.RazonSocialEmpresa)));
+                    continue;
+                }
 
-            var clienteDelCentroEnAmbito = ClienteDelCentroEnAmbito();
-            if (!clienteDelCentroEnAmbito || !ambito.Empresa(empresaId))
-            {
-                omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, MotivoEmpresaDelCentroFueraDeAmbito(clienteDelCentroEnAmbito, empresaId, fila.RazonSocialEmpresa)));
-                continue;
+                Contrastar(fila.YaExiste, existe: false);
+                try
+                {
+                    var centro = new Centro(
+                        clienteId, empresaId, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
+                    centroRepositorio.Agregar(centro);
+                    centrosPorClienteYNombre.Agregar(clave, centro);
+                    idsDeCentrosCreados.Add(centro.Id);
+                    empresasDeCentrosNuevos.UnionWith([clienteId, empresaId]);
+                }
+                catch (ArgumentException ex)
+                {
+                    omitidosDeCentro.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
+                }
             }
-
-            Contrastar(fila.YaExiste, existe: false);
-            try
-            {
-                var centro = new Centro(
-                    clienteId, empresaId, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
-                centroRepositorio.Agregar(centro);
-                centrosPorClienteYNombre.Agregar(clave, centro);
-                idsDeCentrosCreados.Add(centro.Id);
-                empresasDeCentrosNuevos.UnionWith([clienteId, empresaId]);
-            }
-            catch (ArgumentException ex)
-            {
-                omitidosEnEscritura.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
-            }
+            omitidosEnEscritura.InsertRange(inicioDeCentros, omitidosDeCentro);
         }
-
-        await requisitosMinimos.AgregarAsync(idsDeCentrosCreados, cancellationToken);
 
         // El aviso específico solo se da si quien carga acaba de crear la Empresa y puede citar al Cliente empresarial.
         string MotivoEmpresaDelCentroFueraDeAmbito(bool clienteDelCentroEnAmbito, Guid idDeEmpresa, string razonSocial) =>
@@ -1042,8 +1047,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // D-P11: con Empresas propias nuevas, el guardado va bajo el candado de Empresa propia del Tenant y repite el
         // recuento que decide contra lo que otra operación haya confirmado desde el de cada fila, que va sin candado.
         // También con filas omitidas por el límite: su aviso sale de ahí, solo si esta confirmación guarda la marca.
-        // Y con Centros nuevos, como CrearCentroCommand: es el candado de la baja de sus Empresas.
-        if (empresasCreadas == 0 && !limiteRechazado && idsDeCentrosCreados.Count == 0)
+        // El catálogo se leyó antes de esperar para detectar conflictos. Como en CrearCentroCommand,
+        // cada alta se fecha dentro del candado que también toma el cierre mensual.
+        if (empresasCreadas == 0 && !limiteRechazado && plan.Centros.Count == 0)
         {
             if (!await operacionImportacionRepositorio.GuardarSiOperacionNuevaAsync(cancellationToken))
             {
@@ -1061,6 +1067,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 // PR #2193, MEDIO 1).
                 if (!await operacionImportacionRepositorio.ExisteAsync(plan.OperacionId, ct))
                 {
+                    PrepararCentros();
+                    if (planDesfasado)
+                    {
+                        operacionImportacionRepositorio.DescartarPendientes();
+                        return Result.Fallo(ErroresCargaMasiva.DatosCambiadosDesdeElAnalisis);
+                    }
+
                     // Lo que cada fila dio por dentro del ámbito se decidió antes de esperar este candado: se invalida el
                     // alcance y se relee aquí. Si algo quedó fuera, no se escribe nada (issue #2118).
                     invalidadorAlcance?.Invalidar();
@@ -1087,6 +1100,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                         var centrosDeAhora = await centrosContext.Centros.AsNoTracking().ToListAsync(ct);
                         if (centrosDeAhora.Any(c => clavesNuevas.Contains(ClaveDe(c))))
                             return Result.Fallo(ErroresCargaMasiva.CentroCreadoAlConfirmar);
+                        await requisitosMinimos.AgregarAsync(idsDeCentrosCreados, ct);
                     }
                     if (await limiteEmpresaPropia.ComprobarGuardadoAsync(empresasCreadas, ct) is { } limite)
                         return Result.Fallo(limite);

@@ -412,7 +412,7 @@
     <value>Documentos exigidos a sus Trabajadores en sus Centros que están al día; los que faltan cuentan en contra</value>
   </data>
   <data name="ColCumplimiento" xml:space="preserve">
-    <value>Cumplimiento</value>
+    <value>Cumplimiento de sus Trabajadores</value>
   </data>
   <data name="ColEstadoDocumental" xml:space="preserve">
     <value>Estado documental</value>

@@ -988,9 +988,8 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
     private sealed record AlertaCuadro(string Empresa, int Porcentaje, int Prioridad);
 
     /// <summary>
-    /// El cumplimiento de una fila de Empresa: contexto Empresa (pares exigidos a sus Trabajadores en sus Centros, los que
-    /// faltan en contra), el mismo número que /empresas y Empresa 360. No es el «documentos de Trabajador al día» del KPI
-    /// global, que sigue igual a Inicio (decisión de Coordinación, 2026-10-21). Null sin pares exigidos.
+    /// Cumplimiento del Tenant beneficiario sobre los requisitos de Empresa y de Trabajador de los Centros de Trabajo visibles.
+    /// Sin requisitos no hay porcentaje.
     /// </summary>
     private static int? CumplimientoEmpresa(CumplimientoActualDto cumplimiento) => cumplimiento.Exigido?.Porcentaje;
 

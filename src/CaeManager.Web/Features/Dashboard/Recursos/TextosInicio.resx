@@ -58,10 +58,10 @@
     <value>Sin datos de cumplimiento documental</value>
   </data>
   <data name="AnilloSinDatosDetalle" xml:space="preserve">
-    <value>No hay documentos de trabajador ni documentación exigida por los centros de trabajo que medir.</value>
+    <value>No hay requisitos exigibles en los centros de trabajo visibles. Documentos de trabajador recibidos: {0}.</value>
   </data>
-  <data name="AnilloSinDocumentosDetalle" xml:space="preserve">
-    <value>Ningún documento subido. Los centros de trabajo exigen {0} (uno por trabajador, tipo de documento y centro).</value>
+  <data name="AnilloSinTotal" xml:space="preserve">
+    <value>Falta conocer el total de requisitos exigibles. Documentos de trabajador recibidos: {0}.</value>
   </data>
   <data name="CentrosBloqueadosKpiUno" xml:space="preserve">
     <value>1 Centro de Trabajo con bloqueo de la plataforma CAE del Cliente: el porcentaje cuenta documentos, no acceso.</value>
@@ -133,19 +133,13 @@
     <value>Centros con bloqueo</value>
   </data>
   <data name="AnilloAlDiaDetalle" xml:space="preserve">
-    <value>{0} de {1} documentos de Trabajador al día (vigentes, por vencer y sin caducidad). Mide los documentos subidos: los que faltan no cuentan aquí, y sí en Empresas y en las fichas de Empresa y de Trabajador.</value>
+    <value>{0} de {1} requisitos de trabajador y empresa al día. Pendientes: {2}.</value>
   </data>
   <data name="KpiCentrosBloqueadosUno" xml:space="preserve">
     <value>1 centro con trabajadores bloqueados</value>
   </data>
   <data name="KpiCentrosBloqueadosVarios" xml:space="preserve">
     <value>{0} centros con trabajadores bloqueados</value>
-  </data>
-  <data name="KpiVigentesAlDia" xml:space="preserve">
-    <value>+{0} por vencer o sin caducidad = {1} al día</value>
-  </data>
-  <data name="KpiVigentesNoAlDia" xml:space="preserve">
-    <value>{0} de {1} no al día (vencidos o sin confirmar)</value>
   </data>
   <data name="PendientesSinComprobar" xml:space="preserve">
     <value>No se han podido comprobar todos tus pendientes.</value>

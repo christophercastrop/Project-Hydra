@@ -94,7 +94,8 @@ public class RegistroEnvioReclamacionService(
     ILogger<RegistroEnvioReclamacionService> logger,
     IUnitOfWork unitOfWork,
     IEnvioReclamacionRepository envios,
-    IDescarteCambiosPendientes descarteCambios) : IRegistroEnvioReclamacionService
+    IDescarteCambiosPendientes descarteCambios,
+    RegistroSalidaAceptada salidas) : IRegistroEnvioReclamacionService
 {
     /// <summary>
     /// Fallo con efecto: la reclamación llegó a una parte de los
@@ -262,7 +263,7 @@ public class RegistroEnvioReclamacionService(
             Result<Guid> envioResultado;
             try
             {
-                envioResultado = await mediator.Send(mensaje, sinCorte);
+                envioResultado = await mediator.Send(mensaje with { EnvioReclamacionId = envio.Id }, sinCorte);
             }
             catch
             {
@@ -298,6 +299,7 @@ public class RegistroEnvioReclamacionService(
             // Hoy, además, ninguna Sesión Privilegiada de soporte llega hasta
             // aquí — AutorizacionEscrituraBehavior deniega toda escritura que
             // no sea de aprovisionamiento antes del handler.
+            var autorizadoPor = await salidas.ActorAntesDeEnviarAsync();
             var responderA = await correoDelActorReal.ObtenerAsync(sinCorte);
 
             if (responderA is null)
@@ -316,7 +318,8 @@ public class RegistroEnvioReclamacionService(
             // es la acción de negocio misma. Un fallo de SMTP no puede acabar
             // registrado ni anunciado como reclamación enviada — mismo
             // contrato que la rama de buzón conectado, que devuelve el fallo
-            // de EnviarMensajeNuevoCommand sin registrar nada.
+            // de EnviarMensajeNuevoCommand sin crear la reclamación. Una salida
+            // sin confirmar queda aparte en auditoría.
             //
             // Con varios destinatarios, un correo ya entregado no se puede
             // deshacer: el historial registra solo a quienes sí lo recibieron
@@ -343,6 +346,7 @@ public class RegistroEnvioReclamacionService(
                 // el adaptador no contempla) es un destinatario fallido, no un fallo de todo el envío: dejarla subir tras haber
                 // entregado ya a un destinatario anterior dejaba ese correo salido y sin registrar. La cancelación sí sube.
                 Result resultadoCorreo;
+                var salidaUtc = DateTime.UtcNow;
                 try
                 {
                     resultadoCorreo = await emailService.EnviarAsync(
@@ -375,6 +379,11 @@ public class RegistroEnvioReclamacionService(
                 }
                 else
                 {
+                    // Un fallo durante la transmisión puede ocultar una entrega. No marcarla como
+                    // entregada ni basarse solo en la creación, que puede pertenecer a otro intento.
+                    if (!FalloCorreoSinEnvio.Acreditado(resultadoCorreo.Error.Codigo))
+                        await salidas.RegistrarAsync(autorizadoPor, envio.TenantId, null, envio.Id, salidaUtc, confirmada: false, logger);
+
                     fallidos.Add(destinatario);
                     // ASVS 4.0.3 V7.1.1: ni la dirección ni el mensaje del error (que un IEmailService puede componer
                     // con ella) van al registro; el código basta para clasificar el fallo.

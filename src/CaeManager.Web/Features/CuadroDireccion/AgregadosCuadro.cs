@@ -1,3 +1,4 @@
+using CaeManager.Domain.Documentos;
 using CaeManager.Application.Dashboard.Queries;
 
 namespace CaeManager.Web.Features.CuadroDireccion;
@@ -38,9 +39,7 @@ public static class AgregadosCuadro
         var vencidos = cifras.Sum(c => c.Cumplimiento.Vencidos);
         var sinConfirmar = cifras.Sum(c => c.Cumplimiento.SinConfirmar);
         var sinCaducidad = cifras.Sum(c => c.Cumplimiento.SinCaducidad);
-        var paresExigidos = cifras.Sum(c => c.Cumplimiento.ParesExigidosSinDocumento);
-        var (porcentaje, sinDatos) = KpisDashboardDto.SinDocumentos(
-            KpisDashboardDto.FraccionDe(vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad), paresExigidos);
+        var medido = FraccionCumplimiento.Sumar(cifras.Select(c => c.Cumplimiento.Medido));
 
         return new CifrasCuadroDireccionDto(
             TrabajadoresActivos: Suma(c => c.TrabajadoresActivos),
@@ -52,7 +51,7 @@ public static class AgregadosCuadro
             Requerimientos: Suma(c => c.Requerimientos),
             Solicitudes: new SolicitudesDelMesDto(Suma(c => c.Solicitudes.Total), franjas),
             Cumplimiento: new CumplimientoActualDto(
-                vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad, paresExigidos, porcentaje, sinDatos,
+                vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad, medido, medido.Porcentaje ?? 100, medido.Porcentaje is null,
                 cifras.Count == 0 ? ahoraUtc : cifras.Max(c => c.Cumplimiento.MedidoEnUtc),
                 ObtenerCuadroDireccionQueryHandler.SumarExigido(cifras.Select(c => c.Cumplimiento.Exigido))),
             Gestiones: cifras.Count > 0 && cifras.All(c => c.Gestiones is not null)

@@ -74,7 +74,8 @@ public class ReplyToDeLaReclamacionPorSmtpTests
             NullLogger<RegistroEnvioReclamacionService>.Instance,
             new UnitOfWorkFalso(),
             new EnvioReclamacionRepositorioFalso(),
-            new DescarteCambiosPendientesFalso());
+            new DescarteCambiosPendientesFalso(),
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
 
         return new Entorno(servicio, correo, integraciones, mediator);
     }

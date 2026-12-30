@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Dashboard.TarifasOperadorCae;
@@ -225,6 +226,34 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
+    public void El_crecimiento_incluye_el_alta_sin_actividad_que_queda_fuera_de_la_cuota()
+    {
+        var datos = Facturacion();
+        var fila = CalculosFacturacionOperadorCae.Fila(
+            TenantA, "Refrielectric S.A.", 0, 0, 0, 0,
+            [new CentrosNuevosPorClienteDto(TenantA, ClientePapelera, "Papelera del Jalón S.A.", 1)],
+            [LineaTarifa(ConceptoTarifaOperadorCae.CentroNuevo, 0, 25m)], []) with
+        {
+            AltasParaCobro = [new AltaCentroDelMes(ClientePapelera, "Nave Norte",
+                CorteDeMesDeNegocio.InicioEnUtc(datos.Anyo, datos.Mes), MotivoAltaCentro.SinActividad)],
+        };
+        var cut = PintarFacturacion(datos with
+        {
+            Filas = [fila],
+            Total = CalculosFacturacionOperadorCae.Total([fila]),
+            CentrosPorCliente = [new CentrosNuevosPorClienteTotalDto("Papelera del Jalón S.A.", 1)],
+        }, Roles.DireccionCae, out _);
+
+        cut.Find("[data-fact-kpi=centros]").TextContent.Should().Contain("Altas de Centros para la cuota");
+        cut.Find("[data-fact-kpi=centros] b").TextContent.Trim().Should().Be("0");
+        cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-enlace").Click();
+        cut.WaitForAssertion(() => cut.Find("[data-fact=centros-empresa] .fact-linea b").TextContent.Trim().Should().Be("1"));
+        cut.Find("[data-fact=centros-empresa]").TextContent.Should().Contain("también las que quedan fuera de la cuota");
+        cut.Find("[data-concepto=Centros] b").TextContent.Trim().Should().Be("0");
+        cut.Find("[data-facturacion=operador]").TextContent.Should().Contain("No se cobra el alta.");
+    }
+
+    [Fact]
     public void Quien_no_gestiona_las_tarifas_ve_las_unidades_pero_ni_importes_ni_botones_de_tarifas()
     {
         var cut = PintarFacturacion(Facturacion(puedeFijar: false), Roles.CoordinadorCae, out _);
@@ -232,6 +261,8 @@ public partial class CuadroDireccionTests
         const string Aviso = "Los importes los ven Dirección CAE y Administrador de la organización";
         cut.Find("[data-fact-kpi=cuota] b").TextContent.Trim().Should().Be(Aviso, "es una regla de rol, no un dato que falte");
         cut.Find("[data-fact=importes-reservados]").TextContent.Trim().Should().Be(Aviso);
+        cut.Find("[data-fact-kpi=centros]").TextContent.Should().NotContain("se cobran");
+        cut.Find("[data-fact-kpi=obras]").TextContent.Should().NotContain("se cobran");
         var fila = cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}']");
         fila.TextContent.Should().Contain(Aviso).And.NotContain("Sin tarifa");
         cut.Find("[data-tabla=facturacion-empresas] tfoot").TextContent.Should().Contain(Aviso);
@@ -299,7 +330,8 @@ public partial class CuadroDireccionTests
 
         pie.Should().Contain("los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor")
             .And.Contain("Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras")
-            .And.Contain("si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo")
+            .And.Contain("Si la gestión de una Empresa empezó o terminó dentro del mes, se conserva la tarifa y se recuentan en vivo las Obras y los extranjeros.")
+            .And.Contain("Desde enero de 2027, los cierres con desglose conservan también las altas de Centros de ese tramo. Sin desglose, se recuentan en vivo.")
             .And.Contain("La pestaña Facturación cuenta los extranjeros en vivo")
             .And.NotContain("desde el mes en curso", "los meses anteriores sin cerrar también se recalculan");
     }

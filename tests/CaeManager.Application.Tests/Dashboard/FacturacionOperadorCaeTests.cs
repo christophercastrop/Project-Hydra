@@ -208,7 +208,7 @@ public class FacturacionOperadorCaeTests
     {
         var cifras = new CifrasCuadroDireccionDto(
             Cifra(10), Cifra(0), Cifra(0), Cifra(3), Cifra(2), Cifra(0), Cifra(0),
-            new SolicitudesDelMesDto(Cifra(0), []), new CumplimientoActualDto(0, 0, 0, 0, 0, 0, 0, 0, true, DateTime.UtcNow),
+            new SolicitudesDelMesDto(Cifra(0), []), new CumplimientoActualDto(0, 0, 0, 0, 0, 0, new(0, 0), 0, true, DateTime.UtcNow),
             Cifra(100), null, Cifra(1), [new CentrosNuevosPorClienteDto(Ebro, Guid.NewGuid(), "Papelera", 2)]);
         var punto = new PuntoSerieCuadroDto(2026, 10, EstadoCifraMensual.Parcial, cifras, lineas);
         return new SerieCuadroDireccionDto(

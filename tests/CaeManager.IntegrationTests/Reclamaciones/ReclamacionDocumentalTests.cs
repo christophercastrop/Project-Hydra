@@ -44,7 +44,7 @@ namespace CaeManager.IntegrationTests.Reclamaciones;
 /// ventana de 3 meses, más el ciclo completo de envío contra Postgres real —
 /// mismo patrón que ObtenerAlertasQueryFaltantesTests.
 /// </summary>
-public class ReclamacionDocumentalTests : IAsyncLifetime
+public partial class ReclamacionDocumentalTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
@@ -464,7 +464,8 @@ public class ReclamacionDocumentalTests : IAsyncLifetime
                 contexto, emailServiceFalso, new ReclamacionDocumentalRepository(contexto),
                 new CurrentUserServiceFalso(usuarioId), new CorreoDelActorRealFalso(null),
                 new MediatorFalso(Guid.NewGuid()), NullLogger<RegistroEnvioReclamacionService>.Instance, contexto,
-                new EnvioReclamacionRepository(contexto), contexto);
+                new EnvioReclamacionRepository(contexto), contexto,
+                SalidasDeReclamacion.Crear(contexto));
             var handler = new EnviarReclamacionCommandHandler(
                 contexto, contexto, contexto, contexto, contexto, contexto,
                 alcance, new ResolucionDestinatariosAgendaService(contexto, contexto),
@@ -1056,7 +1057,8 @@ public class ReclamacionDocumentalTests : IAsyncLifetime
         new(contexto, emailService, new ReclamacionDocumentalRepository(contexto),
             new CurrentUserServiceFalso(Guid.NewGuid()), new CorreoDelActorRealFalso(correoDeQuienReclama),
             mediator, NullLogger<RegistroEnvioReclamacionService>.Instance, contexto,
-            new EnvioReclamacionRepository(contexto), contexto);
+            new EnvioReclamacionRepository(contexto), contexto,
+            SalidasDeReclamacion.Crear(contexto));
 
     /// <summary>
     /// El correo del Gestor CAE que emite la reclamación (decisión D3), o
@@ -1114,17 +1116,20 @@ public class ReclamacionDocumentalTests : IAsyncLifetime
     private class MediatorFalso(Guid conversacionIdADevolver) : IMediator
     {
         public EnviarMensajeNuevoCommand? UltimoEnvio { get; private set; }
+        public Func<EnviarMensajeNuevoCommand, Task>? AntesDeEnviar { get; set; }
         public int VecesLlamado { get; private set; }
         public List<INotification> Publicados { get; } = [];
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is not EnviarMensajeNuevoCommand envio)
                 throw new NotSupportedException($"El doble no cubre {request.GetType().Name}.");
 
+            if (AntesDeEnviar is { } registrar)
+                await registrar(envio);
             UltimoEnvio = envio;
             VecesLlamado++;
-            return Task.FromResult((TResponse)(object)Result.Exito(conversacionIdADevolver));
+            return (TResponse)(object)Result.Exito(conversacionIdADevolver);
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

@@ -191,7 +191,7 @@ public static class FacturacionEndpoints
                     anyo, mes, gestionadas.EsOperadorCae ? gestionadas.Tramos : null), cancellationToken);
             var tarifas = await mediator.Send(
                 new CaeManager.Application.Dashboard.TarifasOperadorCae.ObtenerTarifasOperadorCaeQuery(), cancellationToken);
-            return FacturacionOperadorModelo.Construir(anyo, mes, serie, extranjeros, tarifas, gestionadas.Tramos.Keys.ToList(), ahoraUtc);
+            return FacturacionOperadorModelo.Construir(anyo, mes, serie, extranjeros, tarifas, gestionadas.Tramos.Keys.ToList(), ahoraUtc, gestionadas.Tramos);
         }
         catch (UnauthorizedAccessException)
         {

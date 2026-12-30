@@ -98,7 +98,10 @@ public class PedirPrioridadValidacionCommandHandler(
         var envioResultado = await mediator.Send(
             new EnviarMensajeNuevoCommand(
                 conexionId.Value, request.Destinatarios, request.Asunto, request.CuerpoHtml, centro.ClienteId,
-                Origen: OrigenSalidaComunicacion.PrioridadValidacion),
+                Origen: OrigenSalidaComunicacion.PrioridadValidacion)
+            {
+                CentroPrioridadId = centro.Id,
+            },
             cancellationToken);
         if (envioResultado.EsFallido)
             return Result.Fallo(envioResultado.Error);

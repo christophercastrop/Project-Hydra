@@ -316,6 +316,7 @@ public partial class InicioGen2Tests : BunitContext
             TrabajadoresActivos = origen == "empresa" ? 0 : 1,
             DocumentosVigentes = origen == "empresa" ? 0 : 1,
             TasaCumplimientoDocumental = 100,
+            ExigiblesDeInicio = new(1, 1),
             TienePendientesDocumentales = origen is "centro" or "empresa",
             TrabajadoresBloqueados = origen == "bloqueo" ? 1 : 0,
             DocumentosUrgentes = origen == "urgente" ? 1 : 0
@@ -353,7 +354,8 @@ public partial class InicioGen2Tests : BunitContext
                 DocumentosVigentes = 3,
                 DocumentosProximos = 1,
                 DocumentosEmpresaProximos = 1,
-                TasaCumplimientoDocumental = 100
+                TasaCumplimientoDocumental = 100,
+                ExigiblesDeInicio = new(4, 4)
             },
             ProximoVencimiento = new ProximoVencimientoDto("A. García", "Recibo de cuota de autónomos", new DateOnly(2026, 11, 30), 21)
         });
@@ -363,12 +365,47 @@ public partial class InicioGen2Tests : BunitContext
         cut.Find(".dashboard-resumen").TextContent.Should().NotContain("Hay pendientes");
     }
 
+    [Theory]
+    [InlineData(2, "50% de cumplimiento documental", "Pendientes: 1")]
+    [InlineData(0, "Sin datos de cumplimiento documental", "No hay requisitos exigibles")]
+    [InlineData(null, "Sin datos de cumplimiento documental", "Falta conocer el total")]
+    public void Un_recibido_vigente_no_basta_para_declarar_cumplimiento(int? total, string titulo, string detalle)
+    {
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero() with
+            {
+                TrabajadoresActivos = 1,
+                DocumentosVigentes = 1,
+                TasaCumplimientoDocumental = 100,
+                ExigiblesDeInicio = total is int n ? new(n == 0 ? 0 : 1, n) : null
+            }
+        });
+
+        cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be(titulo);
+        cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Should().Contain(detalle);
+        cut.Find(".dashboard-resumen").InnerHtml.Should().NotContain("100% de cumplimiento");
+    }
+
+    [Fact]
+    public void Si_el_redondeo_oculta_un_requisito_pendiente_el_anillo_enseña_el_recuento_exacto()
+    {
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero() with { TrabajadoresActivos = 1, DocumentosVigentes = 1, ExigiblesDeInicio = new(200, 201) }
+        });
+
+        cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("Hay pendientes");
+        cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Should().Contain("200 de 201").And.Contain("Pendientes: 1");
+        cut.Find(".dashboard-resumen").InnerHtml.Should().NotContain("100% de cumplimiento");
+    }
+
     [Fact]
     public void Sin_pendientes_el_anillo_conserva_el_cien_por_cien_real()
     {
         var cut = Renderizar(new MediadorDeInicio
         {
-            Kpis = KpisACero() with { TrabajadoresActivos = 1, DocumentosVigentes = 1, TasaCumplimientoDocumental = 100 }
+            Kpis = KpisACero() with { TrabajadoresActivos = 1, DocumentosVigentes = 1, TasaCumplimientoDocumental = 100, ExigiblesDeInicio = new(1, 1) }
         });
 
         cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("100% de cumplimiento documental");
@@ -401,12 +438,12 @@ public partial class InicioGen2Tests : BunitContext
     {
         var cut = Renderizar(new MediadorDeInicio
         {
-            Kpis = KpisACero() with { TrabajadoresActivos = 8, Centros = 3, ParesExigidosSinDocumento = 19 }
+            Kpis = KpisACero() with { TrabajadoresActivos = 8, Centros = 3, CumplimientoExigido = new(0, 19), ParesExigidosSinDocumento = 19, ExigiblesDeInicio = new(0, 19) }
         });
 
         cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("0% de cumplimiento documental");
         cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Trim()
-            .Should().Be("Ningún documento subido. Los centros de trabajo exigen 19 (uno por trabajador, tipo de documento y centro).");
+            .Should().Be("0 de 19 requisitos de trabajador y empresa al día. Pendientes: 19.");
         cut.Find(".dashboard-resumen").TextContent.Should().NotContain("100%").And.NotContain("0 de 0");
     }
 
@@ -999,28 +1036,50 @@ public partial class InicioGen2Tests : BunitContext
         PistaDelKpi(cut, "Centros / plataformas").Should().BeNull();
     }
 
-    /// <summary>
-    /// Las cifras cuadran y separan conformes de no conformes: el anillo dice 105 al día de 132; «Vigentes» (80) + 25 más al
-    /// día (5 urgentes + 10 próximos + 10 sin caducidad) = 105, y + 27 no al día (10 vencidos + 17 sin confirmar) = 132.
-    /// </summary>
     [Fact]
-    public void La_pista_de_vigentes_reparte_el_resto_de_los_documentos_que_mide_el_anillo()
+    public void El_anillo_incluye_lo_que_falta_y_Vigentes_conserva_su_recuento_sin_desglosar_la_tasa()
     {
         var cut = Renderizar(new MediadorDeInicio
         {
-            Kpis = new MediadorDeInicio().Kpis with
+            Kpis = KpisACero() with
             {
-                DocumentosVigentes = 80,
-                DocumentosVencidos = 10,
-                DocumentosUrgentes = 5,
-                DocumentosProximos = 10,
-                DocumentosSinConfirmar = 17,
-                DocumentosSinCaducidad = 10
+                TrabajadoresActivos = 3,
+                Centros = 1,
+                DocumentosVigentes = 1,
+                DocumentosProximos = 1,
+                TasaCumplimientoDocumental = 67,
+                CumplimientoExigido = new(2, 3),
+                ExigiblesDeInicio = new(2, 3)
             }
         });
 
-        PistaDelKpi(cut, "Vigentes").Should().Be("+25 por vencer o sin caducidad = 105 al día · 27 de 132 no al día (vencidos o sin confirmar)");
-        cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Trim().Should().StartWith("105 de 132 documentos de Trabajador al día");
+        cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Trim().Should().StartWith("2 de 3 requisitos");
+        PistaDelKpi(cut, "Vigentes").Should().BeNull();
+        DestinoDelKpi(cut, "Vigentes").Should().Be("/documentos?estado=Vigente");
+    }
+
+    [Fact]
+    public void El_anillo_incluye_el_requisito_que_falta_y_el_recuento_de_recibidos_conserva_su_desglose()
+    {
+        var kpis = KpisACero() with
+        {
+            TrabajadoresActivos = 3,
+            Centros = 1,
+            DocumentosVigentes = 80,
+            DocumentosVencidos = 10,
+            DocumentosUrgentes = 5,
+            DocumentosProximos = 10,
+            DocumentosSinConfirmar = 17,
+            DocumentosSinCaducidad = 10,
+            ExigiblesDeInicio = new(105, 133)
+        };
+        var cut = Renderizar(new MediadorDeInicio { Kpis = kpis });
+
+        kpis.Recibidos.Should().Be(new FraccionCumplimiento(105, 132));
+        (kpis.Recibidos.AlDia - kpis.DocumentosVigentes).Should().Be(25);
+        (kpis.Recibidos.Requeridos - kpis.Recibidos.AlDia).Should().Be(27);
+        PistaDelKpi(cut, "Vigentes").Should().BeNull();
+        cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Trim().Should().Be("105 de 133 requisitos de trabajador y empresa al día. Pendientes: 28.");
     }
 
     [Theory]
@@ -1551,8 +1610,7 @@ public partial class InicioGen2Tests : BunitContext
         var cut = Renderizar(new MediadorDeInicio());
 
         cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Trim()
-            .Should().Be("3.983 de 4.383 documentos de Trabajador al día (vigentes, por vencer y sin caducidad). Mide los documentos "
-                + "subidos: los que faltan no cuentan aquí, y sí en Empresas y en las fichas de Empresa y de Trabajador.");
+            .Should().Be("3.983 de 4.383 requisitos de trabajador y empresa al día. Pendientes: 400.");
 
         DestinoDelKpi(cut, "Trabajadores activos").Should().Be("/trabajadores");
         DestinoDelKpi(cut, "Centros / plataformas").Should().Be("/centros");
@@ -1858,7 +1916,8 @@ public partial class InicioGen2Tests : BunitContext
         public KpisDashboardDto Kpis { get; init; } = new(
             TrabajadoresActivos: 418, Centros: 37, DocumentosVencidos: 400, DocumentosUrgentes: 100,
             DocumentosProximos: 71, DocumentosVigentes: 3812, VisitasProgramadas: 12,
-            TasaCumplimientoDocumental: 91);
+            TasaCumplimientoDocumental: 91, CumplimientoExigido: new(3983, 4383))
+        { ExigiblesDeInicio = new(3983, 4383) };
 
         public IReadOnlyList<VisitaListaDto> Visitas { get; init; } = [];
         public IReadOnlyList<PendientePorPlataformaDto> Plataformas { get; init; } = [];
@@ -1940,7 +1999,7 @@ public partial class InicioGen2Tests : BunitContext
                     return Task.FromResult((TResponse)(object)Perfil);
                 case ObtenerKpisDashboardQuery when FalloKpis is { } falloKpis:
                     return Task.FromException<TResponse>(falloKpis);
-                case ObtenerKpisDashboardQuery:
+                case ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio: true }:
                     return KpisPendientes is { } panel
                         ? panel.ContinueWith(_ => (TResponse)(object)Kpis, TaskScheduler.Default)
                         : Task.FromResult((TResponse)(object)Kpis);

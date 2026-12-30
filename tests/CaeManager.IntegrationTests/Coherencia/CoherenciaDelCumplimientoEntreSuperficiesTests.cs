@@ -51,9 +51,9 @@ namespace CaeManager.IntegrationTests.Coherencia;
 ///
 /// <para>
 /// <b>Lo que NO fija, a propósito</b> (decisión pendiente del propietario, ver el informe de la línea): (1) el
-/// tratamiento de los documentos históricos sustituidos —aquí no hay ninguno—; (2) la tasa de Inicio, de Visión de
-/// cartera y del Dashboard Ejecutivo cuenta TODOS los documentos de Trabajador del Tenant, que no es ninguno de los
-/// cuatro contextos: aquí solo se ata su clasificación; (3) los documentos de ámbito Empresa no entran en ningún
+/// tratamiento de los documentos históricos sustituidos —aquí no hay ninguno—; (2) la tasa de Inicio y de Visión de cartera suma todos
+/// los pares exigidos, de Empresa propia y de Subcontrata (no es ninguno de los cuatro contextos); los recuentos de
+/// documentos por estado siguen contando lo subido; (3) este escenario no incluye requisitos de Empresa en ningún
 /// porcentaje; (4) la Subcontrata cuenta cada Trabajador×Tipo una vez aunque trabaje en dos Centros, mientras que el
 /// Trabajador y el Centro cuentan un par por Centro (una fila lo declara).
 /// </para>
@@ -285,6 +285,12 @@ public class CoherenciaDelCumplimientoEntreSuperficiesTests : IAsyncLifetime
 
         // 5. Contexto Cliente empresarial: todos los pares de sus Centros (hoy sin pantalla; la función es el contrato).
         var pares = await calculoCentro.ObtenerParesExigidosAsync([_centroA, _centroB, _centroC], CancellationToken.None);
+        var clientesPorCentro = new Dictionary<Guid, Guid> { [_centroA] = _clienteX, [_centroB] = _clienteX, [_centroC] = _clienteY };
+        var juntos = await calculoCentro.CalcularConParesAsync(clientesPorCentro, CancellationToken.None);
+        juntos.Pares.Should().BeEquivalentTo(pares, "compartir lecturas debe conservar cada par, su estado y su Empresa");
+        juntos.Estados.Should().BeEquivalentTo(await calculoCentro.CalcularAsync([_centroA, _centroB, _centroC], CancellationToken.None),
+            "la tasa no cambia las causas ni el estado de los Centros");
+
         Comprobar("Cliente X", CumplimientoDocumental.De(ContextoCumplimiento.ClienteEmpresarial, _clienteX, pares), 8, 12);
         Comprobar("Cliente Y", CumplimientoDocumental.De(ContextoCumplimiento.ClienteEmpresarial, _clienteY, pares), 2, 5);
         Comprobar("Cliente X = suma de sus Centros A y B",
@@ -305,12 +311,19 @@ public class CoherenciaDelCumplimientoEntreSuperficiesTests : IAsyncLifetime
         Comprobar("Acordeón de la Subcontrata S · suma de Trabajadores",
             FraccionCumplimiento.Sumar(trabajadoresSubcontrata.Select(t => t.Cumplimiento)), 2, 4);
 
-        // 7. Tasa de Inicio: universo de TODOS los documentos de Trabajador (no es un contexto), pero la MISMA
-        //    clasificación: 13 documentos (nueve de P menos el Faltante = 8, q1, q2, s1, s2, s3); al día = 6 de P + s1 + s3 = 8.
+        // 7. Inicio: la tasa son los 17 pares exigidos (10/17: A 6/10, B 2/2, C 2/5), con la Subcontrata dentro. Los
+        //    recuentos de documentos subidos conservan la MISMA clasificación: 13 documentos (nueve de P menos el Faltante = 8, q1, q2, s1, s2, s3); al día = 6 de P + s1 + s3 = 8.
         var kpis = await new ObtenerKpisDashboardQueryHandler(c, c, c, c, c, alcance, calculoCentro, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance), c, c, c, c)
-            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
-        Comprobar("Inicio · tasa (documentos de Trabajador)", kpis.Fraccion, 8, 13);
-        ComprobarPorcentaje("Inicio · % mostrado", kpis.TasaCumplimientoDocumental, 62);
+            .Handle(new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, CancellationToken.None);
+        Comprobar("Inicio · documentos de Trabajador por estado",
+            new FraccionCumplimiento(kpis.DocumentosVigentes + kpis.DocumentosProximos + kpis.DocumentosUrgentes
+                + kpis.DocumentosSinCaducidad, kpis.DocumentosDeTrabajador), 8, 13);
+        Comprobar("Inicio · pares exigidos", kpis.Fraccion, 10, 17);
+        ComprobarPorcentaje("Inicio · % mostrado", kpis.TasaCumplimientoDocumental, 59);
+        kpis.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(10, 17));
+        ComprobarPorcentaje("Inicio · anillo de requisitos", kpis.ExigiblesDeInicio?.Porcentaje, 59);
+        Comprobar("Inicio · tasa (documentos de Trabajador)", kpis.Recibidos, 8, 13);
+        ComprobarPorcentaje("Inicio · tasa sobre documentos recibidos", kpis.Recibidos.Porcentaje, 62);
         if ((kpis.DocumentosSinConfirmar, kpis.DocumentosSinCaducidad) != (2, 1))
             fallos.Add($"Inicio · «Sin confirmar» y «Sin caducidad»: esperados (2, 1), observados ({kpis.DocumentosSinConfirmar}, {kpis.DocumentosSinCaducidad})");
 

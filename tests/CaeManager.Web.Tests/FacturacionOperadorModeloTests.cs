@@ -30,7 +30,7 @@ public class FacturacionOperadorModeloTests
         new CifraMensual(0, EstadoCifraMensual.Parcial), new CifraMensual(0, EstadoCifraMensual.Parcial),
         new CifraMensual(centros, EstadoCifraMensual.Parcial), new CifraMensual(0, EstadoCifraMensual.Parcial),
         new CifraMensual(0, EstadoCifraMensual.Parcial), new SolicitudesDelMesDto(new CifraMensual(0, EstadoCifraMensual.Parcial), []),
-        new CumplimientoActualDto(0, 0, 0, 0, 0, 0, 0, 0, true, Ahora),
+        new CumplimientoActualDto(0, 0, 0, 0, 0, 0, new(0, 0), 0, true, Ahora),
         Gestiones: gestiones is null ? null : new CifraMensual(gestiones.Value, EstadoCifraMensual.Parcial),
         ObrasNuevas: obras is null ? null : new CifraMensual(obras.Value, EstadoCifraMensual.Parcial));
 

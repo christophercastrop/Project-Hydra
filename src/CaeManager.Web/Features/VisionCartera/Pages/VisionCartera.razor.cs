@@ -123,7 +123,7 @@ public partial class VisionCartera : CaeManager.Web.Components.PaginaInteractiva
 
     private IReadOnlyList<ClienteRiesgoDto> SinCartera => Organizaciones.Where(o => o.SinCarteraAsignada).ToList();
 
-    /// <summary>Con cartera pero sin documentos de Trabajador ni documentación exigida por sus Centros de Trabajo: su 100% es «sin datos».</summary>
+    /// <summary>Con cartera pero sin requisitos de Trabajador ni de Empresa en los Centros visibles, el 100% indica «sin datos».</summary>
     private IReadOnlyList<ClienteRiesgoDto> SinDatos => ConCartera.Where(o => o.SinDatos).ToList();
 
     /// <summary>Las que tienen algún Trabajador bloqueado o algún Centro de Trabajo con bloqueo de la plataforma (D-7): nunca en verde.</summary>
@@ -131,7 +131,7 @@ public partial class VisionCartera : CaeManager.Web.Components.PaginaInteractiva
 
     /// <summary>
     /// La media solo existe si alguna organización pesa en ella (lo dice la
-    /// consulta): con cartera pero sin ningún documento con fecha en ninguna,
+    /// consulta): con cartera pero sin requisitos de Trabajador ni de Empresa en ninguna,
     /// el 100 que queda es «nada que medir».
     /// </summary>
     private bool HayMediaQueMostrar => _kpis is { HayCumplimientoDocumentalQueMedir: true };

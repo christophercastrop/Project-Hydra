@@ -386,12 +386,8 @@ internal sealed class RegistroEnvioAceptado(
     /// accede y en qué Tenant escribiría ahora: la identidad sola no lo dice. No compara el Encargo de administración: es el
     /// techo del rol, se resuelve de nuevo durante el Command y no cambia de quién es la escritura.
     /// </summary>
-    public async Task<bool> SigueLaIdentidadAsync(EnvioAceptado envio)
-    {
-        var actual = await actorAuditoria.ObtenerAsync();
-        return tenantActual.TenantId == envio.TenantPropietarioId
-            && (actual with { EncargoAdministracionId = null }) == (envio.AutorizadoPor with { EncargoAdministracionId = null });
-    }
+    public Task<bool> SigueLaIdentidadAsync(EnvioAceptado envio) =>
+        RegistroSalidaAceptada.SigueLaIdentidadAsync(actorAuditoria, tenantActual, envio.AutorizadoPor, envio.TenantPropietarioId);
 
     /// <summary>Con el mensaje ya guardado, no poder comprobarlo se trata como que cambió: no se escribe nada más.</summary>
     private async Task<bool> SeConfirmaLaIdentidadAsync(EnvioAceptado envio)

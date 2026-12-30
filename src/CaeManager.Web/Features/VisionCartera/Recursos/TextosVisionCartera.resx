@@ -85,7 +85,7 @@
     <value>En {0} de {1} organizaciones</value>
   </data>
   <data name="PistaMediaPonderada" xml:space="preserve">
-    <value>Ponderada por volumen de documentos</value>
+    <value>Ponderada por documentos exigidos</value>
   </data>
   <data name="PistaMediaSinCartera" xml:space="preserve">
     <value>Sin empresas asignadas en ninguna organización</value>
@@ -97,13 +97,13 @@
     <value>{0}% de cumplimiento documental promedio</value>
   </data>
   <data name="DetalleMedia" xml:space="preserve">
-    <value>Media ponderada por el volumen de documentos con vencimiento de cada una de las organizaciones que la forman ({0}).</value>
+    <value>Media ponderada por el volumen de documentos exigidos de cada una de las organizaciones que la forman ({0}).</value>
   </data>
   <data name="CalculoMediaTitulo" xml:space="preserve">
     <value>Cómo se calcula</value>
   </data>
   <data name="DetalleTasaOrganizacion" xml:space="preserve">
-    <value>Tasa de cada organización: documentos de trabajador al día (vigentes, por vencer —válidos hoy— y sin caducidad) sobre todos los documentos de trabajador; los de vigencia sin confirmar cuentan como no conformes. Es solo documental: los Trabajadores bloqueados y los Centros de Trabajo con bloqueo de la plataforma CAE se cuentan aparte y una organización con alguno no está en verde. Sin ningún documento, la tasa es 0 % si sus Centros de Trabajo exigen documentación; si no exigen ninguna, la organización sale «sin datos».</value>
+    <value>Tasa de cada organización: requisitos de Empresa y de Trabajador al día (vigentes, por vencer —válidos hoy— y sin caducidad) sobre todos los exigidos por los Centros de Trabajo y los eventos visibles. Los documentos que faltan, los de vigencia sin confirmar, las renuncias y los pendientes que bloquean el acceso cuentan como no conformes. Cuentan los Trabajadores de Empresa propia y los de Subcontrata. Es solo documental: los Trabajadores bloqueados y los Centros de Trabajo con bloqueo de la plataforma CAE se cuentan aparte y una organización con alguno no está en verde. Si sus Centros de Trabajo no exigen nada, la organización sale «sin datos».</value>
   </data>
   <data name="SinCumplimientoTitulo" xml:space="preserve">
     <value>Sin cumplimiento que medir</value>
@@ -283,13 +283,13 @@
     <value>En {0} de {1} organizaciones, que no están en verde</value>
   </data>
   <data name="PistaMediaSinDatos" xml:space="preserve">
-    <value>Sin documentos con vencimiento que medir</value>
+    <value>Sin documentación exigida que medir</value>
   </data>
   <data name="PistaMediaConBloqueos" xml:space="preserve">
     <value>Solo documental: los bloqueos se cuentan aparte</value>
   </data>
   <data name="SinCumplimientoDetalleSinDatos" xml:space="preserve">
-    <value>Las organizaciones en las que tienes empresas asignadas no tienen ningún documento con fecha de vencimiento que evaluar.</value>
+    <value>Los Centros de Trabajo de tu cartera no exigen documentación de Empresa ni de Trabajador.</value>
   </data>
   <data name="DetalleBloqueosUna" xml:space="preserve">
     <value>{0} tiene algún bloqueo: no está al día, aunque su porcentaje documental sea alto.</value>
@@ -313,7 +313,7 @@
     <value>Sin datos</value>
   </data>
   <data name="TituloCumplimientoSinDatos" xml:space="preserve">
-    <value>{0}: sin documentos de Trabajador ni documentación exigida por sus Centros de Trabajo, así que no hay cumplimiento que medir</value>
+    <value>{0}: sus Centros de Trabajo no exigen documentación, así que no hay cumplimiento que medir</value>
   </data>
   <data name="BadgeBloqueadosUno" xml:space="preserve">
     <value>1 Centro de Trabajo con bloqueo de la plataforma CAE</value>

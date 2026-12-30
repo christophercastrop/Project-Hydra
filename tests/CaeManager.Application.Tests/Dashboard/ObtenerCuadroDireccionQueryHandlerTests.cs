@@ -1,3 +1,4 @@
+using CaeManager.Domain.Documentos;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using FluentAssertions;
@@ -17,10 +18,11 @@ public class ObtenerCuadroDireccionQueryHandlerTests
     private static MedicionCuadroDireccion Medicion(
         int activos = 0, int altas = 0, int bajas = 0, int centros = 0, int altasCentros = 0,
         int documentos = 0, int requerimientos = 0, IReadOnlyList<DateTime>? solicitudes = null,
-        int vigentes = 0, int vencidos = 0, int sinConfirmar = 0, int paresExigidos = 0, int? extranjeros = null) =>
+        int vigentes = 0, int vencidos = 0, int sinConfirmar = 0, int exigidosSinDocumento = 0, int? extranjeros = null) =>
         new(activos, altas, bajas, centros, altasCentros, documentos, requerimientos, solicitudes ?? [],
             new KpisDashboardDto(activos, centros, vencidos, 0, 0, vigentes, 0, 0,
-                DocumentosSinConfirmar: sinConfirmar, ParesExigidosSinDocumento: paresExigidos),
+                DocumentosSinConfirmar: sinConfirmar,
+                CumplimientoExigido: new(vigentes, vigentes + vencidos + sinConfirmar + exigidosSinDocumento)),
             ExtranjerosActivos: extranjeros);
 
     private static CuadroDireccionDto Fusionar(
@@ -115,7 +117,7 @@ public class ObtenerCuadroDireccionQueryHandlerTests
             (Tenant("EcoPlant"), Medicion(vencidos: 99)));
 
         resultado.Total.Cumplimiento.Porcentaje.Should().Be(
-            KpisDashboardDto.FraccionDe(1, 0, 0, 99, 0, 0).Porcentaje);
+            new FraccionCumplimiento(1, 100).Porcentaje);
         resultado.Total.Cumplimiento.Porcentaje.Should().Be(1);
         resultado.Total.Cumplimiento.SinDatos.Should().BeFalse();
         resultado.Total.Cumplimiento.MedidoEnUtc.Should().Be(EnOctubre);
@@ -124,7 +126,7 @@ public class ObtenerCuadroDireccionQueryHandlerTests
     [Fact]
     public void Sin_documentos_y_con_pares_exigidos_el_cumplimiento_es_cero_y_sin_nada_que_medir_no_se_pinta()
     {
-        var conExigidos = Fusionar(EnOctubre, (Tenant("Ibertec"), Medicion(paresExigidos: 4)));
+        var conExigidos = Fusionar(EnOctubre, (Tenant("Ibertec"), Medicion(exigidosSinDocumento: 4)));
         conExigidos.Total.Cumplimiento.Porcentaje.Should().Be(0);
         conExigidos.Total.Cumplimiento.SinDatos.Should().BeFalse();
 
