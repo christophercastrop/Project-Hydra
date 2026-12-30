@@ -394,6 +394,8 @@ public class AlcanceMemoizadoPorTenantEnFanOutTests : IAsyncLifetime
         servicios.AddSingleton<CaeManager.Application.Auditoria.IAuditoriaQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Tenants.ITenantsQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Facturacion.IFacturacionQueryContext>(_dbContext);
+        servicios.AddSingleton<CaeManager.Application.Dashboard.ICierresCuadroDireccion>(_dbContext);
+        servicios.AddSingleton<CaeManager.Application.Reclamaciones.IReclamacionesQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Proyectos.IProyectosQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Retencion.IRetencionQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Incidencias.IIncidenciasQueryContext>(_dbContext);

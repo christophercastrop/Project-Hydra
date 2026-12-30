@@ -41,7 +41,7 @@ public class FlujoAutorizacionOperadorCaeExternoTests(WebAppFixtureConSegundoTen
         await contextoPlataforma.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
         var plataforma = await contextoPlataforma.NewPageAsync();
         await Ayudas.IniciarSesionAsync(plataforma, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
-        await CruzarActoFundacionalAsync(plataforma);
+        await ActoFundacionalE2E.InicializarSiProcedeAsync(plataforma, fixture.BaseUrl);
 
         await Ayudas.NavegarYEsperarAsync(plataforma, $"{fixture.BaseUrl}/delegaciones");
         await plataforma.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Nuevo Operador CAE externo", Exact = true }).ClickAsync();
@@ -99,13 +99,15 @@ public class FlujoAutorizacionOperadorCaeExternoTests(WebAppFixtureConSegundoTen
             .Not.ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
     }
 
-    /// <summary>
-    /// Mismo acto que <c>FlujoAltaYRevocacionDelegacionTests</c>: la concesión
-    /// AdminPlataforma solo nace cruzando esta puerta. Tolera encontrarla ya cruzada.
-    /// </summary>
-    private async Task CruzarActoFundacionalAsync(IPage page)
+    private static ILocatorAssertions Expect(ILocator locator) => Assertions.Expect(locator);
+}
+
+internal static class ActoFundacionalE2E
+{
+    // La colección comparte la base de pruebas. Cualquiera de los recorridos puede ser el primero.
+    public static async Task InicializarSiProcedeAsync(IPage page, string baseUrl)
     {
-        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/configuracion/plataforma");
+        await Ayudas.NavegarYEsperarAsync(page, $"{baseUrl}/configuracion/plataforma");
         var puerta = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Inicializar administración global" });
         var yaInicializada = page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "No hay nada que inicializar aquí" });
         await puerta.Or(yaInicializada).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
@@ -117,9 +119,7 @@ public class FlujoAutorizacionOperadorCaeExternoTests(WebAppFixtureConSegundoTen
             await confirmacion.GetByLabel(
                 "Entiendo que este paso se ejecuta una sola vez y no vuelve a estar disponible.").CheckAsync();
             await confirmacion.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Sí, inicializar" }).ClickAsync();
-            await Expect(yaInicializada).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await Assertions.Expect(yaInicializada).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
         }
     }
-
-    private static ILocatorAssertions Expect(ILocator locator) => Assertions.Expect(locator);
 }

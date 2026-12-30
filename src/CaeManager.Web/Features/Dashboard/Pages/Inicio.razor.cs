@@ -139,8 +139,8 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     // cola lo deja fuera a propósito (ObtenerBandejaGestorQuery), el anillo lo cuenta como al día y el cierre de «Requiere
     // atención» lo anuncia como «Próximo vencimiento» bajo «Nada pendiente ahora mismo»; contarlo aquí hacía que el anillo
     // dijera «Hay pendientes» justo debajo, en un Tenant beneficiario con todo al día.
-    private bool CumplimientoCompletoConPendientes => _kpis is { TasaCumplimientoDocumental: 100 } k
-        && (k.TienePendientesDocumentales || k.CentrosBloqueados > 0 || k.TrabajadoresBloqueados > 0
+    private bool CumplimientoCompletoConPendientes => _kpis is { ExigiblesDeInicio: { Porcentaje: 100 } exigibles } k
+        && (exigibles.AlDia < exigibles.Requeridos || k.TienePendientesDocumentales || k.CentrosBloqueados > 0 || k.TrabajadoresBloqueados > 0
             || k.DocumentosVencidos > 0 || k.DocumentosUrgentes > 0
             || k.DocumentosSinConfirmar > 0 || k.VisitasUrgentes > 0
             || _pendientePorPlataforma.Any(p => p.PendientesDeSubir > 0 || p.Rechazadas > 0)
@@ -370,7 +370,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             _esCoordinadorCae = estadoAutenticacion.User.IsInRole(Roles.CoordinadorCae);
             var perfilVocabulario = await Mediator.Send(new ObtenerPerfilVocabularioActualQuery(), token);
 
-            var kpis = await Mediator.Send(new ObtenerKpisDashboardQuery(), token);
+            var kpis = await Mediator.Send(new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, token);
 
             if (kpis.SinCarteraAsignada && RolesMiTrabajo.Any(estadoAutenticacion.User.IsInRole))
             {
@@ -543,32 +543,6 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             .ToList();
 
         return (empresas, activoEsOrigen);
-    }
-
-    /// <summary>
-    /// Pista de «Vigentes»: reparte el resto de los Documentos de Trabajador medidos por conformidad, con la única definición
-    /// de <see cref="CaeManager.Domain.Documentos.CumplimientoDocumental"/>. Vigentes + «por vencer o sin caducidad» = el «al día»
-    /// del anillo, y + «no al día» = su denominador (<see cref="KpisDashboardDto.Fraccion"/>). La pista escribe la suma y el
-    /// total («+7 … = 18 al día · 15 de 33 no al día»): con solo los sumandos, «Vigentes 11 · 7 más al día · 15 no al día» no
-    /// se leía como una cuenta (revisión 1:1 del 2026-11-09). Antes
-    /// se repartía por cercanía a la fecha («vencidos o por vencer», «sin confirmar o sin caducidad») y cada parte mezclaba
-    /// documentos al día con otros que no lo están.
-    /// </summary>
-    private string? PistaVigentes
-    {
-        get
-        {
-            if (_kpis is null) return null;
-            var fraccion = _kpis.Fraccion;
-            var masAlDia = fraccion.AlDia - _kpis.DocumentosVigentes;
-            var noAlDia = fraccion.Requeridos - fraccion.AlDia;
-            var partes = new List<string>();
-            if (masAlDia > 0)
-                partes.Add(Textos["KpiVigentesAlDia", masAlDia.ToString("N0"), fraccion.AlDia.ToString("N0")].Value);
-            if (noAlDia > 0)
-                partes.Add(Textos["KpiVigentesNoAlDia", noAlDia.ToString("N0"), fraccion.Requeridos.ToString("N0")].Value);
-            return partes.Count == 0 ? null : string.Join(" · ", partes);
-        }
     }
 
     /// <summary>

@@ -1,11 +1,19 @@
+using System.Text.Json;
+using CaeManager.Application.Asignaciones;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Empresas;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
 using CaeManager.Infrastructure.Dashboard;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -73,6 +81,94 @@ public class CierresMensualesAislamientoTests
         var cierre = await LeerCierreAsync(arnes, tenant, mesAnterior);
         cierre.TenantId.Should().Be(tenant.Id);
         cierre.Estimado.Should().Be(new MesCuadroDireccion(mesAnterior.Year, mesAnterior.Month).CierreEsEstimado);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_cierre_espera_la_confirmacion_del_alta_o_la_baja_antes_de_medir(bool baja)
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await arnes.SembrarAsync(ArnesPilotoOutbound.Configurar(ArnesPilotoOutbound.FechaDemostracion()));
+        var id = await arnes.TenantIdAsync(CatalogoPilotoOutbound.NombreTenantA);
+        using var lectura = arnes.Servicios.CreateScope();
+        var tenant = await lectura.ServiceProvider.GetRequiredService<CaeManager.Application.Tenants.ITenantsQueryContext>()
+            .Tenants.SingleAsync(t => t.Id == id);
+        var mes = MesDelTenant().AddMonths(1);
+        if (mes < new DateOnly(2027, 1, 1)) mes = new DateOnly(2027, 1, 1);
+        var fin = DiaDeNegocio.InicioEnUtc(mes.AddMonths(1));
+        // El único cierre pendiente cuando llegue el escritor debe ser el del mes de la prueba.
+        await CrearServicio(arnes, new RelojFijo(DiaDeNegocio.InicioEnUtc(mes))).ProcesarAsync(CancellationToken.None);
+        var servicio = CrearServicio(arnes, new RelojFijo(fin.AddSeconds(1)));
+        const string nombre = "Planta pendiente al cierre";
+        var pendiente = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        async Task EscribirAsync()
+        {
+            using var actor = AmbitoActorAuditoria.EstablecerSistema();
+            using var ambito = AmbitoTenantExplicito.Establecer(id);
+            using var scope = arnes.Servicios.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var modelo = await db.Centros.FirstAsync(limite.Token);
+            var centro = new Centro(modelo.ClienteId, modelo.EmpresaId, nombre);
+            var alta = fin.AddMinutes(-5);
+            db.Entry(centro).Property(c => c.CreadoEnUtc).CurrentValue = alta;
+
+            void Auditar(DateTime fecha, object datos, string? antes = null)
+            {
+                var registro = new RegistroAuditoria("Centro", centro.Id, antes is null ? "Creado" : "Modificado",
+                    antes, JsonSerializer.Serialize(datos), null, TipoActorAuditoria.Sistema);
+                db.Entry(registro).Property(r => r.FechaUtc).CurrentValue = fecha;
+                db.RegistrosAuditoria.Add(registro);
+            }
+
+            if (baja)
+            {
+                db.Centros.Add(centro);
+                Auditar(alta, new { CreadoEnUtc = alta });
+                await db.SaveChangesAsync(limite.Token);
+            }
+
+            async Task<Result> GuardarAsync(CancellationToken ct)
+            {
+                if (baja)
+                {
+                    centro.MarcarComoEliminado(Guid.NewGuid());
+                    db.Entry(centro).Property(c => c.EliminadoEnUtc).CurrentValue = fin.AddSeconds(-2);
+                    Auditar(fin.AddSeconds(2), new { centro.EliminadoEnUtc }, "{}");
+                }
+                else
+                {
+                    db.Centros.Add(centro);
+                }
+                await db.SaveChangesAsync(ct);
+                pendiente.TrySetResult();
+                // Solo confirmar cuando PostgreSQL vea al cierre esperando a esta conexión.
+                while (!await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS (SELECT 1 FROM pg_locks l
+                        WHERE l.locktype = 'advisory' AND NOT l.granted
+                        AND pg_backend_pid() = ANY(pg_blocking_pids(l.pid))) AS "Value"
+                    """).SingleAsync(ct))
+                    await Task.Delay(20, ct);
+                return Result.Exito();
+            }
+
+            var resultado = baja
+                ? await scope.ServiceProvider.GetRequiredService<ISerializacionAsignaciones>().EjecutarConRecuperacionAsync(GuardarAsync, limite.Token)
+                : await scope.ServiceProvider.GetRequiredService<ILimiteEmpresaPropia>().SerializarConRecuperacionAsync(GuardarAsync, limite.Token);
+            resultado.EsExitoso.Should().BeTrue();
+        }
+
+        var escritura = EscribirAsync();
+        if (await Task.WhenAny(pendiente.Task, escritura) == escritura)
+            await escritura;
+        await Task.WhenAll(escritura, servicio.ProcesarAsync(limite.Token));
+        var cierre = await LeerCierreAsync(arnes, tenant, mes);
+        FotoCierreMensual.Leer(cierre.FotoJson).AltasParaCobro!.Single(a => a.Nombre == nombre)
+            .Motivo.Should().Be(baja ? MotivoAltaCentro.SinActividad : MotivoAltaCentro.Ordinaria);
+        await servicio.ProcesarAsync(limite.Token);
+        (await LeerCierreAsync(arnes, tenant, mes)).FotoJson.Should().Be(cierre.FotoJson);
     }
 
     [Fact]

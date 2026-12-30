@@ -111,6 +111,18 @@ public interface ICalculoEstadoCentroService
     Task<IReadOnlyDictionary<Guid, ResultadoEstadoCentro>> CalcularAsync(
         IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken);
 
+    /// <summary>Estados y pares exigidos de Trabajador y Empresa, incluidos los heredados y los de evento. El llamador aplica la visibilidad de cada colectivo.</summary>
+    async Task<(IReadOnlyDictionary<Guid, ResultadoEstadoCentro> Estados, IReadOnlyList<ParDocumentalExigido> Pares,
+        IReadOnlyList<ParDocumentalDeEmpresaExigido> Empresas,
+        IReadOnlySet<(Guid CentroId, Guid EmpresaId, bool PorSubcontrata)> Vinculos)>
+        CalcularConParesAsync(IReadOnlyDictionary<Guid, Guid> clientePorCentro, CancellationToken cancellationToken,
+            IReadOnlyDictionary<Guid, Guid>? empresaPorCentro = null)
+    {
+        var ids = clientePorCentro.Keys.ToList();
+        return (await CalcularAsync(ids, cancellationToken), await ObtenerParesExigidosAsync(ids, cancellationToken),
+            await ObtenerParesDeEmpresaExigidosAsync(ids, cancellationToken), new HashSet<(Guid, Guid, bool)>());
+    }
+
     /// <summary>
     /// Cumplimiento documental de cada Centro (Centro 360, Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md
     /// § 0.5): <c>Requeridos</c> son los pares Trabajador×TipoDocumento incluidos explícitamente en el Centro para sus Trabajadores con
@@ -127,6 +139,10 @@ public interface ICalculoEstadoCentroService
     /// </summary>
     Task<IReadOnlyDictionary<Guid, FraccionCumplimiento>> CalcularCumplimientoAsync(
         IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken);
+
+    /// <summary>La fila materializada no identifica qué documento efectivo está pendiente en un canal del Centro.</summary>
+    Task<IReadOnlyList<PendienteEnPlataformaDeCentro>> PendientesEnLaPlataformaAsync(
+        List<Guid> conGestionCae, DateOnly hoy, CancellationToken cancellationToken) => throw new NotSupportedException();
 
     /// <summary>
     /// Los pares exigidos de esos Centros, uno por Centro × Trabajador × TipoDocumento, con el estado de su documento
@@ -196,8 +212,47 @@ public class CalculoEstadoCentroService(
         return asignacionesContext.Asignaciones.Where(a => inactivos.Contains(a.TrabajadorId) == false);
     }
 
-    public async Task<IReadOnlyDictionary<Guid, ResultadoEstadoCentro>> CalcularAsync(
-        IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<Guid, ResultadoEstadoCentro>> CalcularAsync(
+        IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken) =>
+        CalcularEstadosAsync(centroIds, null, cancellationToken);
+
+    public async Task<(IReadOnlyDictionary<Guid, ResultadoEstadoCentro> Estados, IReadOnlyList<ParDocumentalExigido> Pares,
+        IReadOnlyList<ParDocumentalDeEmpresaExigido> Empresas,
+        IReadOnlySet<(Guid CentroId, Guid EmpresaId, bool PorSubcontrata)> Vinculos)>
+        CalcularConParesAsync(IReadOnlyDictionary<Guid, Guid> clientePorCentro, CancellationToken cancellationToken,
+            IReadOnlyDictionary<Guid, Guid>? empresaPorCentro = null)
+    {
+        var pares = new ParesDeInicio(clientePorCentro, empresaPorCentro);
+        var estados = await CalcularEstadosAsync([.. clientePorCentro.Keys], pares, cancellationToken);
+        var trabajadores = UnirConParesDeEvento(pares.DeAsignaciones, pares.DeEventos);
+        var pendientes = pares.Pendientes.Where(p => p.BloqueaAcceso && p.TrabajadorId.HasValue)
+            .Select(p => (p.CentroId, p.TrabajadorId!.Value, p.TipoDocumentoId)).ToHashSet();
+        for (var i = 0; i < trabajadores.Count; i++)
+        {
+            var par = trabajadores[i];
+            if (pendientes.Contains((par.CentroId, par.TrabajadorId, par.TipoDocumentoId)))
+                trabajadores[i] = par with { PendienteEnPlataforma = true };
+        }
+        return (estados, trabajadores, pares.Empresas, pares.Vinculos);
+    }
+
+    private sealed record TipoDeEmpresa(Guid Id, bool Archivado, bool CuentaParaCumplimiento);
+
+    private sealed class ParesDeInicio(IReadOnlyDictionary<Guid, Guid> clientePorCentro, IReadOnlyDictionary<Guid, Guid>? empresaPorCentro)
+    {
+        public IReadOnlyDictionary<Guid, Guid>? EmpresaPorCentro { get; } = empresaPorCentro;
+        public IReadOnlyList<(Guid CentroId, Guid EmpresaId)> ConTrabajadores { get; set; } = [];
+        public HashSet<(Guid CentroId, Guid EmpresaId, bool PorSubcontrata)> Vinculos { get; } = [];
+        public IReadOnlyList<TipoDeEmpresa>? TiposDeEmpresa { get; set; }
+        public IReadOnlyList<PendienteEnPlataformaDeCentro> Pendientes { get; set; } = [];
+        public IReadOnlyList<ParDocumentalDeEmpresaExigido> Empresas { get; set; } = [];
+        public IReadOnlyDictionary<Guid, Guid> ClientePorCentro { get; } = clientePorCentro;
+        public List<ParDocumentalExigido> DeAsignaciones { get; } = [];
+        public List<ParDocumentalExigido> DeEventos { get; } = [];
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, ResultadoEstadoCentro>> CalcularEstadosAsync(
+        IReadOnlyList<Guid> centroIds, ParesDeInicio? pares, CancellationToken cancellationToken)
     {
         if (centroIds.Count == 0)
             return new Dictionary<Guid, ResultadoEstadoCentro>();
@@ -217,12 +272,18 @@ public class CalculoEstadoCentroService(
         if (conGestionCae.Count > 0)
         {
             var (filasDeCentros, plazos) = await LeerFilasDeCentrosAsync(conGestionCae, cancellationToken);
-            await AgregarCausasDeEmpresaAsync(conGestionCae, filasDeCentros, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
-            await AgregarCausasDeTrabajadorAsync(conGestionCae, filasDeCentros, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
-            await AgregarCausasDeRequisitosDeEventoAsync(conGestionCae, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
+            await AgregarCausasDeEmpresaAsync(conGestionCae, filasDeCentros, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, pares, cancellationToken);
+            await AgregarCausasDeTrabajadorAsync(conGestionCae, filasDeCentros, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, pares, cancellationToken);
+            await AgregarCausasDeRequisitosDeEventoAsync(conGestionCae, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, pares, cancellationToken);
             await AgregarCausasDeVigenciaEnPlataformaAsync(conGestionCae, hoy, causasPorCentro, cancellationToken);
             await AgregarCausasDeRechazoEnPlataformaAsync(conGestionCae, causasPorCentro, cancellationToken);
-            await AgregarCausasPendientesEnPlataformaAsync(conGestionCae, hoy, causasPorCentro, cancellationToken);
+            var pendientes = await AgregarCausasPendientesEnPlataformaAsync(conGestionCae, hoy, causasPorCentro, cancellationToken);
+            if (pares is not null)
+            {
+                pares.Pendientes = pendientes;
+                pares.Empresas = await ObtenerParesDeEmpresaAsync(conGestionCae, pendientes, hoy, cancellationToken,
+                    compartidos: pares, filasLeidas: filasDeCentros);
+            }
         }
 
         var resultado = causasPorCentro.ToDictionary(
@@ -293,8 +354,8 @@ public class CalculoEstadoCentroService(
 
         var vencidasEnPlataforma = await (
             from acreditacion in documentosContext.AcreditacionesDocumentoPlataforma
-            // Un documento que la plataforma no pide no pone el Centro en rojo por su fecha. MarcarNoRequerida ya la borra,
-            // pero hay filas No requeridas anteriores a esa regla que conservan una vigencia: la lectura no se fía de ella.
+                // Un documento que la plataforma no pide no pone el Centro en rojo por su fecha. MarcarNoRequerida ya la borra,
+                // pero hay filas No requeridas anteriores a esa regla que conservan una vigencia: la lectura no se fía de ella.
             where acreditacion.Estado != EstadoAcreditacion.NoRequerida
             where acreditacion.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
             where acreditacion.FechaVencimientoEnPlataforma != null
@@ -517,7 +578,7 @@ public class CalculoEstadoCentroService(
     /// sujeto y tipo, aunque el Centro tenga varios accesos de plataforma o el sujeto copias duplicadas del documento.
     /// </para>
     /// </summary>
-    private async Task AgregarCausasPendientesEnPlataformaAsync(
+    private async Task<IReadOnlyList<PendienteEnPlataformaDeCentro>> AgregarCausasPendientesEnPlataformaAsync(
         IReadOnlyList<Guid> centroIds, DateOnly hoy,
         Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
     {
@@ -554,6 +615,7 @@ public class CalculoEstadoCentroService(
                 pendiente.DocumentoId, pendiente.TipoDocumentoId, pendiente.FechaVencimiento, pendiente.TrabajadorId,
                 PendienteEnPlataforma: true, BloqueaAcceso: pendiente.BloqueaAcceso));
         }
+        return pendientes;
     }
 
     /// <summary>
@@ -580,16 +642,14 @@ public class CalculoEstadoCentroService(
     private async Task AgregarCausasDeEmpresaAsync(
         IReadOnlyList<Guid> centroIds, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
         IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
-        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
+        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, ParesDeInicio? pares, CancellationToken cancellationToken)
     {
-        var centros = await centrosContext.Centros
-            .Where(c => centroIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.EmpresaId })
-            .ToListAsync(cancellationToken);
-
-        var centroIdsPorEmpresa = centros
-            .GroupBy(c => c.EmpresaId)
-            .ToDictionary(g => g.Key, g => g.Select(c => c.Id).ToList());
+        var empresaDelCentro = pares?.EmpresaPorCentro is { } conocidas
+            ? centroIds.ToDictionary(id => id, id => conocidas[id])
+            : await centrosContext.Centros.Where(c => centroIds.Contains(c.Id)).Select(c => new { c.Id, c.EmpresaId })
+                .ToDictionaryAsync(c => c.Id, c => c.EmpresaId, cancellationToken);
+        var centroIdsPorEmpresa = empresaDelCentro.GroupBy(c => c.Value)
+            .ToDictionary(g => g.Key, g => g.Select(c => c.Key).ToList());
 
         var empresaIds = centroIdsPorEmpresa.Keys.ToList();
         var tiposConPlazo = plazos.Keys.Select(p => p.TipoDocumentoId).Distinct().ToList();
@@ -626,8 +686,10 @@ public class CalculoEstadoCentroService(
             }
         }
 
+        var conTrabajadores = await EmpresasConTrabajadoresAsync(empresaDelCentro.Keys.ToList(), cancellationToken, pares);
+        if (pares is not null) pares.ConTrabajadores = conTrabajadores;
         await AgregarVencidosDeOtrasEmpresasAsync(
-            centros.ToDictionary(c => c.Id, c => c.EmpresaId), filasDeCentros, plazos, hoy, umbralAmbarDias, umbralRojoDias, causasPorCentro, cancellationToken);
+            empresaDelCentro, conTrabajadores, filasDeCentros, plazos, hoy, umbralAmbarDias, umbralRojoDias, causasPorCentro, cancellationToken);
     }
 
     /// <summary>Un Documento operativo de un Trabajador o de una Empresa (<see cref="TitularId"/>), con lo que decide su vigencia.</summary>
@@ -678,11 +740,12 @@ public class CalculoEstadoCentroService(
     /// </para>
     /// </summary>
     private async Task AgregarVencidosDeOtrasEmpresasAsync(
-        Dictionary<Guid, Guid> empresaDelCentro, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
+        Dictionary<Guid, Guid> empresaDelCentro, IReadOnlyList<(Guid CentroId, Guid EmpresaId)> conTrabajadores,
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
         IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
     {
-        var pares = (await EmpresasConTrabajadoresAsync(empresaDelCentro.Keys.ToList(), cancellationToken))
+        var pares = conTrabajadores
             .Where(p => empresaDelCentro.TryGetValue(p.CentroId, out var propia) && propia != p.EmpresaId)
             .ToList();
         if (pares.Count == 0)
@@ -755,23 +818,46 @@ public class CalculoEstadoCentroService(
     /// Subcontrata, como en <see cref="PendientesEnPlataformaDeCentros"/>. Una vez por Centro y Empresa.
     /// </summary>
     private async Task<IReadOnlyList<(Guid CentroId, Guid EmpresaId)>> EmpresasConTrabajadoresAsync(
-        List<Guid> centroIds, CancellationToken cancellationToken) =>
-        (await (
+        List<Guid> centroIds, CancellationToken cancellationToken, ParesDeInicio? pares = null)
+    {
+        var filas = await (
             from asignacion in AsignacionesQueCuentan()
             where asignacion.FechaBaja == null && centroIds.Contains(asignacion.CentroId)
             join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
             select new { asignacion.CentroId, trabajador.EmpresaId, trabajador.SubcontrataId })
-            .ToListAsync(cancellationToken))
-            .Select(a => (a.CentroId, EmpresaId: a.EmpresaId ?? a.SubcontrataId))
-            .Where(a => a.EmpresaId is not null)
-            .Select(a => (a.CentroId, EmpresaId: a.EmpresaId!.Value))
-            .Distinct()
-            .ToList();
+            .ToListAsync(cancellationToken);
+        var empresas = new HashSet<(Guid CentroId, Guid EmpresaId)>();
+        foreach (var fila in filas)
+        {
+            if ((fila.EmpresaId ?? fila.SubcontrataId) is not { } id) continue;
+            empresas.Add((fila.CentroId, id));
+            // Una misma Empresa puede aparecer por ambos vínculos. La visibilidad se decide antes de contar el par.
+            pares?.Vinculos.Add((fila.CentroId, id, fila.EmpresaId is null));
+        }
+        return empresas.ToList();
+    }
+
+    private static Dictionary<(Guid, Guid), DocumentoConVigencia> EfectivosDeInicio(IEnumerable<DocumentoConVigencia> documentos, DateOnly hoy) =>
+        DocumentoEfectivo.UnoPorClave(documentos, d => (d.TitularId, d.TipoDocumentoId), d => d.EstadoVigencia,
+            d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
+
+    private static ParDocumentalExigido ParDeInicio(
+        ParesDeInicio pares, Dictionary<(Guid, Guid), DocumentoConVigencia> efectivos,
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos,
+        Guid centroId, Guid? empresaId, Guid trabajadorId, Guid tipoId, DateOnly hoy, int ambar, int rojo)
+    {
+        var estado = efectivos.TryGetValue((trabajadorId, tipoId), out var documento)
+            ? VencimientoEnCentro.Estado(documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision,
+                documento.EsRenuncia, plazos.TryGetValue((tipoId, centroId), out var meses) ? meses : null, hoy, ambar, rojo)
+            : EstadoDocumento.Faltante;
+        return new ParDocumentalExigido(centroId, pares.ClientePorCentro[centroId], empresaId, trabajadorId, tipoId,
+            estado, PendienteEnPlataforma: false, EsRenuncia: documento?.EsRenuncia == true);
+    }
 
     private async Task AgregarCausasDeTrabajadorAsync(
         IReadOnlyList<Guid> centroIds, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
         IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
-        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
+        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, ParesDeInicio? pares, CancellationToken cancellationToken)
     {
         var asignacionesActivas = await (
             from asignacion in AsignacionesQueCuentan()
@@ -782,6 +868,7 @@ public class CalculoEstadoCentroService(
                 asignacion.CentroId,
                 TrabajadorId = trabajador.Id,
                 TrabajadorNombre = trabajador.Nombre + " " + trabajador.Apellidos,
+                trabajador.EmpresaId,
                 trabajador.TipoContratacion
             })
             .ToListAsync(cancellationToken);
@@ -833,23 +920,43 @@ public class CalculoEstadoCentroService(
         // reacotada a estos Centros. Candidatos = todo el catálogo de Trabajador, no solo
         // EsObligatorio=true: un Centro puede exigir explícitamente un tipo no obligatorio
         // globalmente (Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.4, TipoDocumentoCentro.Incluido).
-        var tiposCandidatos = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-            .Select(t => new { t.Id, t.Nombre, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
+        var incluirEmpresas = pares is not null;
+        var catalogo = await tiposDocumentoContext.TiposDocumento
+            .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || (incluirEmpresas && t.AmbitoAplicacion == AmbitoAplicacion.Empresa))
+            .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion, t.Archivado, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
             .ToListAsync(cancellationToken);
+        if (pares is not null)
+            pares.TiposDeEmpresa = catalogo.Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa)
+                .Select(t => new TipoDeEmpresa(t.Id, t.Archivado, t.CuentaParaCumplimiento)).ToList();
+        var tiposCandidatos = catalogo.Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador).ToList();
 
         if (tiposCandidatos.Count == 0) return;
 
-        var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
+        // Si todo es opcional, las causas por vigencia ya están calculadas y no hay huecos que buscar.
+        var incluidos = filasDeCentros.Values.Where(f => f.Incluido).Select(f => f.TipoDocumentoId).ToHashSet();
+        var tipoIdsCandidatos = tiposCandidatos.Where(t => t.CuentaParaCumplimiento || incluidos.Contains(t.Id))
+            .Select(t => t.Id).ToHashSet();
+        if (tipoIdsCandidatos.Count == 0) return;
 
-        var parejasConDocumento = (await documentosContext.Documentos.Operativos()
-            .Where(d => d.TrabajadorId != null
-                && trabajadorIds.Contains(d.TrabajadorId!.Value)
-                && tipoIdsCandidatos.Contains(d.TipoDocumentoId))
-            .Select(d => new { TrabajadorId = d.TrabajadorId!.Value, d.TipoDocumentoId })
-            .ToListAsync(cancellationToken))
-            .Select(d => (d.TrabajadorId, d.TipoDocumentoId))
-            .ToHashSet();
+        var candidatos = documentosContext.Documentos.Operativos()
+            .Where(d => d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId!.Value)
+                && tipoIdsCandidatos.Contains(d.TipoDocumentoId));
+        Dictionary<(Guid, Guid), DocumentoConVigencia>? efectivos = null;
+        HashSet<(Guid, Guid)> parejasConDocumento;
+        if (pares is null)
+        {
+            parejasConDocumento = (await candidatos.Select(d => new { TrabajadorId = d.TrabajadorId!.Value, d.TipoDocumentoId })
+                .ToListAsync(cancellationToken)).Select(d => (d.TrabajadorId, d.TipoDocumentoId)).ToHashSet();
+        }
+        else
+        {
+            // En la misma sentencia que comprueba la existencia se trae la vigencia para resolver duplicados y renuncias.
+            var leidos = await candidatos.Select(d => new DocumentoConVigencia(
+                d.Id, d.TrabajadorId!.Value, d.TipoDocumentoId, string.Empty, d.EstadoVigencia, d.FechaVencimiento,
+                d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia)).ToListAsync(cancellationToken);
+            efectivos = EfectivosDeInicio(leidos, hoy);
+            parejasConDocumento = efectivos.Keys.ToHashSet();
+        }
 
         foreach (var asignacion in asignacionesActivas)
         {
@@ -859,6 +966,10 @@ public class CalculoEstadoCentroService(
                         filasDeCentros, tipo.Id, asignacion.CentroId, tipo.CuentaParaCumplimiento,
                         tipo.TiposContratacionDeSerie, asignacion.TipoContratacion))
                     continue;
+
+                if (pares is not null)
+                    pares.DeAsignaciones.Add(ParDeInicio(pares, efectivos!, plazos, asignacion.CentroId, asignacion.EmpresaId,
+                        asignacion.TrabajadorId, tipo.Id, hoy, umbralAmbarDias, umbralRojoDias));
 
                 if (parejasConDocumento.Contains((asignacion.TrabajadorId, tipo.Id)))
                     continue;
@@ -929,7 +1040,7 @@ public class CalculoEstadoCentroService(
     /// 2026-11-08) trae su propio par, bloquee o no el acceso, para que el Centro «Pendiente» no figure con 0/0 «sin requisitos»
     /// (el no bloqueante deja el par al día, como el de un Trabajador: <see cref="ReglaPendienteEnPlataforma"/>).
     /// </summary>
-    private async Task<IReadOnlyList<PendienteEnPlataformaDeCentro>> PendientesEnLaPlataformaAsync(
+    public async Task<IReadOnlyList<PendienteEnPlataformaDeCentro>> PendientesEnLaPlataformaAsync(
         List<Guid> conGestionCae, DateOnly hoy, CancellationToken cancellationToken) =>
         conGestionCae.Count == 0
             ? []
@@ -1031,7 +1142,7 @@ public class CalculoEstadoCentroService(
     private async Task AgregarCausasDeRequisitosDeEventoAsync(
         List<Guid> conGestionCae, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy,
         int umbralAmbarDias, int umbralRojoDias,
-        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
+        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, ParesDeInicio? pares, CancellationToken cancellationToken)
     {
         var requisitos = await RequisitosDeEventosAsync(conGestionCae, hoy, cancellationToken);
         if (requisitos.Count == 0) return;
@@ -1053,10 +1164,14 @@ public class CalculoEstadoCentroService(
             .ToList();
         var efectivosConPlazo = EfectivosDeTipos(leidos, plazos.Keys.Select(p => p.TipoDocumentoId).ToHashSet(), hoy);
         var documentos = leidos.ToLookup(d => (d.TitularId, d.TipoDocumentoId));
+        var efectivos = pares is null ? null : EfectivosDeInicio(leidos, hoy);
 
         foreach (var requisito in requisitos)
         {
             if (!nombresTipo.TryGetValue(requisito.TipoDocumentoId, out var nombreTipo)) continue;
+            if (pares is not null)
+                pares.DeEventos.Add(ParDeInicio(pares, efectivos!, plazos, requisito.CentroId, requisito.EmpresaId,
+                    requisito.TrabajadorId, requisito.TipoDocumentoId, hoy, umbralAmbarDias, umbralRojoDias));
             var causas = causasPorCentro[requisito.CentroId];
             var descripcion = $"{nombreTipo} — {requisito.TrabajadorNombre}";
             var delPar = documentos[(requisito.TrabajadorId, requisito.TipoDocumentoId)].ToList();
@@ -1150,14 +1265,17 @@ public class CalculoEstadoCentroService(
     /// Trabajadores; la marca de pendiente de un par solo la dan los que bloquean el acceso (<c>BloqueaAcceso</c>).
     /// </param>
     /// <param name="soloEmpresas">Solo los pares de esas Empresas; los de cada Empresa no dependen de las demás.</param>
+    /// <param name="compartidos">Empresas y catálogo leídos para calcular los estados en el mismo lote.</param>
+    /// <param name="filasLeidas">Configuración de tipos ya leída para esos Centros.</param>
     private async Task<IReadOnlyList<ParDocumentalDeEmpresaExigido>> ObtenerParesDeEmpresaAsync(
         List<Guid> conGestionCae, IReadOnlyList<PendienteEnPlataformaDeCentro> pendientes, DateOnly hoy, CancellationToken cancellationToken,
-        IReadOnlySet<Guid>? soloEmpresas = null)
+        IReadOnlySet<Guid>? soloEmpresas = null, ParesDeInicio? compartidos = null,
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro>? filasLeidas = null)
     {
         if (conGestionCae.Count == 0)
             return [];
 
-        var empresasConTrabajadores = await EmpresasConTrabajadoresAsync(conGestionCae, cancellationToken);
+        var empresasConTrabajadores = compartidos?.ConTrabajadores ?? await EmpresasConTrabajadoresAsync(conGestionCae, cancellationToken);
 
         // El Pendiente de Empresa de un Centro sin Trabajadores suyos (decisión del 2026-11-08) no sale de ninguna Asignación: el
         // par sale de él, para que el porcentaje y el Pendiente tengan el mismo universo; bloquee o no el acceso, aunque solo
@@ -1176,16 +1294,16 @@ public class CalculoEstadoCentroService(
         if (empresasPorCentro.Count == 0)
             return [];
 
-        var tiposCandidatos = await tiposDocumentoContext.TiposDocumento
+        var tiposCandidatos = compartidos?.TiposDeEmpresa ?? await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa)
-            .Select(t => new { t.Id, t.Archivado, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si })
+            .Select(t => new TipoDeEmpresa(t.Id, t.Archivado, t.Requerido == RequisitoDocumental.Si))
             .ToListAsync(cancellationToken);
 
         if (tiposCandidatos.Count == 0)
             return [];
 
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
+        var filasPorPar = filasLeidas ?? (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && conGestionCae.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
@@ -1273,6 +1391,10 @@ public class CalculoEstadoCentroService(
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
+
+        // Sin requisitos de serie ni inclusiones del Centro no hay pares de Asignación. Los eventos se calculan aparte.
+        if (!tiposCandidatos.Any(t => t.CuentaParaCumplimiento) && !filasPorPar.Values.Any(f => f.Incluido))
+            return [];
 
         var trabajadorIds = asignacionesActivas.Select(a => a.TrabajadorId).Distinct().ToList();
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);

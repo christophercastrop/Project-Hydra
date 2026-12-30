@@ -58,10 +58,10 @@
     <value>Sense dades de compliment documental</value>
   </data>
   <data name="AnilloSinDatosDetalle" xml:space="preserve">
-    <value>No hi ha documents de treballador ni documentació exigida pels centres de treball per mesurar.</value>
+    <value>No hi ha requisits exigibles als centres de treball visibles. Documents de treballador rebuts: {0}.</value>
   </data>
-  <data name="AnilloSinDocumentosDetalle" xml:space="preserve">
-    <value>Cap document pujat. Els centres de treball n'exigeixen {0} (un per treballador, tipus de document i centre).</value>
+  <data name="AnilloSinTotal" xml:space="preserve">
+    <value>Falta conèixer el total de requisits exigibles. Documents de treballador rebuts: {0}.</value>
   </data>
   <data name="CentrosBloqueadosKpiUno" xml:space="preserve">
     <value>1 Centre de Treball amb bloqueig de la plataforma CAE del Client: el percentatge compta documents, no accés.</value>
@@ -133,19 +133,13 @@
     <value>Centres amb bloqueig</value>
   </data>
   <data name="AnilloAlDiaDetalle" xml:space="preserve">
-    <value>{0} de {1} documents de Treballador al dia (vigents, per vèncer i sense caducitat). Mesura els documents pujats: els que falten no hi compten, i sí a Empreses i a les fitxes d'Empresa i de Treballador.</value>
+    <value>{0} de {1} requisits de treballador i empresa al dia. Pendents: {2}.</value>
   </data>
   <data name="KpiCentrosBloqueadosUno" xml:space="preserve">
     <value>1 centre amb treballadors bloquejats</value>
   </data>
   <data name="KpiCentrosBloqueadosVarios" xml:space="preserve">
     <value>{0} centres amb treballadors bloquejats</value>
-  </data>
-  <data name="KpiVigentesAlDia" xml:space="preserve">
-    <value>+{0} per vèncer o sense caducitat = {1} al dia</value>
-  </data>
-  <data name="KpiVigentesNoAlDia" xml:space="preserve">
-    <value>{0} de {1} no al dia (vençuts o sense confirmar)</value>
   </data>
   <data name="PendientesSinComprobar" xml:space="preserve">
     <value>No s’han pogut comprovar tots els teus pendents.</value>

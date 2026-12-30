@@ -140,7 +140,7 @@ public partial class CuadroDireccionTests
     public void Una_Empresa_con_cumplimiento_bajo_sale_en_Que_requiere_una_decision()
     {
         var cuadro = Cuadro(EstadoCifraMensual.Parcial);
-        var baja = cuadro.Tenants[1] with { Cifras = cuadro.Tenants[1].Cifras with { Cumplimiento = new CumplimientoActualDto(9, 0, 0, 1, 0, 0, 0, 90, false, DateTime.UtcNow, Exigido: new(62, 100)) } };
+        var baja = cuadro.Tenants[1] with { Cifras = cuadro.Tenants[1].Cifras with { Cumplimiento = new CumplimientoActualDto(9, 0, 0, 1, 0, 0, new(0, 0), 90, false, DateTime.UtcNow, Exigido: new(62, 100)) } };
         cuadro = cuadro with { Tenants = [cuadro.Tenants[0], baja] };
 
         var cut = Pintar(cuadro, Roles.DireccionCae, out _);

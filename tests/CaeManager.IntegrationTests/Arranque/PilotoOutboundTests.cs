@@ -120,6 +120,8 @@ public class PilotoOutboundTests(PilotoOutboundFixture fixture, ITestOutputHelpe
 
         PilotoOutboundAutoverificacion.Discrepancias(fixture.Informe).Should().BeEmpty();
         fixture.Informe.Tenants.Should().HaveCount(CatalogoPilotoOutbound.Tenants.Count);
+        fixture.Informe.Tenants.Should().Contain(m => m.ReferenciaExigida.Requeridos > m.ParesExigidos,
+            "el piloto exige documentos de Empresa además de los pares de Trabajador");
     }
 
     /// <summary>
@@ -648,6 +650,13 @@ public class PilotoOutboundTests(PilotoOutboundFixture fixture, ITestOutputHelpe
         void UnaSola(PilotoOutboundAutoverificacion.Informe apartado, string fragmento) =>
             PilotoOutboundAutoverificacion.Discrepancias(apartado).Should().ContainSingle()
                 .Which.Should().Contain(fragmento);
+
+        PilotoOutboundAutoverificacion.Informe ConMedicion(PilotoOutboundAutoverificacion.MedicionTenant medida) =>
+            informe with { Tenants = [.. informe.Tenants.Select(t => t.Clave == medida.Clave ? medida : t)] };
+        UnaSola(ConMedicion(h with { InicioCumplimiento = h.InicioCumplimiento - 1 }), "Inicio · % de cumplimiento");
+        UnaSola(ConMedicion(h with { InicioExigido = FraccionCumplimiento.SinRequisitos }), "Inicio · pares exigidos");
+        UnaSola(ConMedicion(h with { VisionCarteraCumplimiento = h.InicioCumplimiento - 1 }), "Visión de cartera · % de cumplimiento");
+        UnaSola(ConMedicion(h with { PorcentajeDocumentosSubidos = 0 }), "Inicio · documentos subidos al día");
 
         UnaSola(ConH(h.Estructura with { VoluntariosInactivos = 0 }), "H «" + CatalogoPilotoOutbound.NombreTenantH + "» · Trabajadores · voluntarios inactivos");
         UnaSola(ConH(h.Estructura with { EventosEnCurso = 0, Proyectos = h.Estructura.Proyectos }), "Eventos · en curso");

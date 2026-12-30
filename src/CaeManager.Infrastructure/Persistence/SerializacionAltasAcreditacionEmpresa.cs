@@ -14,8 +14,6 @@ public class SerializacionAltasAcreditacionEmpresa(
     CaeManagerDbContext dbContext, ITransaccionDeComando transaccion, ITenantActual tenantActual)
     : ISerializacionAltasAcreditacionEmpresa
 {
-    private const string Espacio = "app.altas_acreditacion_empresa:";
-
     public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
         EjecutarAsync(operacion, transaccion.EjecutarAsync, cancellationToken);
 
@@ -54,7 +52,7 @@ public class SerializacionAltasAcreditacionEmpresa(
         var tenantId = tenantActual.TenantId
                        ?? throw new InvalidOperationException("Las altas con acreditación de Documentos de Empresa exigen un Tenant en curso.");
 
-        return await CandadoDeTenantConTope.TomarAsync(dbContext, Espacio + tenantId, cancellationToken)
+        return await CandadoDeTenantConTope.TomarAsignacionesAsync(dbContext, tenantId, cancellationToken)
             ? await operacion(cancellationToken)
             : Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
     }

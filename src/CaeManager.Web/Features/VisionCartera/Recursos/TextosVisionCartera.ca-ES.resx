@@ -85,7 +85,7 @@
     <value>En {0} de {1} organizaciones</value>
   </data>
   <data name="PistaMediaPonderada" xml:space="preserve">
-    <value>Ponderada por volumen de documentos</value>
+    <value>Ponderada pels documents exigits</value>
   </data>
   <data name="PistaMediaSinCartera" xml:space="preserve">
     <value>Sin empresas asignadas en ninguna organización</value>
@@ -97,13 +97,13 @@
     <value>{0}% de cumplimiento documental promedio</value>
   </data>
   <data name="DetalleMedia" xml:space="preserve">
-    <value>Mitjana ponderada pel volum de documents amb venciment de cadascuna de les organitzacions que la formen ({0}).</value>
+    <value>Mitjana ponderada pel volum de documents exigits de cadascuna de les organitzacions que la formen ({0}).</value>
   </data>
   <data name="CalculoMediaTitulo" xml:space="preserve">
     <value>Com es calcula</value>
   </data>
   <data name="DetalleTasaOrganizacion" xml:space="preserve">
-    <value>Taxa de cada organització: documents de treballador al dia (vigents, per vèncer —vàlids avui— i sense caducitat) sobre tots els documents de treballador; els de vigència sense confirmar compten com a no conformes. És només documental: els Treballadors bloquejats i els Centres de Treball amb bloqueig de la plataforma CAE es compten a part i una organització amb algun no està en verd. Sense cap document, la taxa és 0 % si els seus Centres de Treball exigeixen documentació; si no n'exigeixen cap, l'organització surt «sense dades».</value>
+    <value>Taxa de cada organització: requisits d’empresa i de treballador al dia (vigents, per vèncer —vàlids avui— i sense caducitat) sobre tots els exigits pels centres de treball i els esdeveniments visibles. Els documents que falten, els de vigència sense confirmar, les renúncies i els pendents que bloquegen l’accés compten com a no conformes. Compten els Treballadors d'Empresa pròpia i els de Subcontracta. És només documental: els Treballadors bloquejats i els Centres de Treball amb bloqueig de la plataforma CAE es compten a part i una organització amb algun no està en verd. Si els seus Centres de Treball no exigeixen res, l’organització surt «sense dades».</value>
   </data>
   <data name="SinCumplimientoTitulo" xml:space="preserve">
     <value>Sin cumplimiento que medir</value>
@@ -283,13 +283,13 @@
     <value>En {0} de {1} organizaciones, que no están en verde</value>
   </data>
   <data name="PistaMediaSinDatos" xml:space="preserve">
-    <value>Sin documentos con vencimiento que medir</value>
+    <value>Sense documentació exigida per mesurar</value>
   </data>
   <data name="PistaMediaConBloqueos" xml:space="preserve">
     <value>Solo documental: los bloqueos se cuentan aparte</value>
   </data>
   <data name="SinCumplimientoDetalleSinDatos" xml:space="preserve">
-    <value>Las organizaciones en las que tienes empresas asignadas no tienen ningún documento con fecha de vencimiento que evaluar.</value>
+    <value>Els centres de treball de la teva cartera no exigeixen documentació d’empresa ni de treballador.</value>
   </data>
   <data name="DetalleBloqueosUna" xml:space="preserve">
     <value>{0} tiene algún bloqueo: no está al día, aunque su porcentaje documental sea alto.</value>
@@ -313,7 +313,7 @@
     <value>Sense dades</value>
   </data>
   <data name="TituloCumplimientoSinDatos" xml:space="preserve">
-    <value>{0}: sin documentos de Trabajador ni documentación exigida por sus Centros de Trabajo, así que no hay cumplimiento que medir</value>
+    <value>{0}: els seus Centres de Treball no exigeixen documentació, així que no hi ha compliment per mesurar</value>
   </data>
   <data name="BadgeBloqueadosUno" xml:space="preserve">
     <value>1 Centro de Trabajo con bloqueo de la plataforma CAE</value>

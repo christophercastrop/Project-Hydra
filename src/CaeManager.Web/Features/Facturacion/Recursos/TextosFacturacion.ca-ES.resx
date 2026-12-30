@@ -60,6 +60,9 @@
   <data name="EstadoCerradoDetalle" xml:space="preserve">
     <value>Tarifes congelades en el tancament, i també els Centres, Obres i estrangers de la quota, excepte en les Empreses la gestió de les quals va començar o acabar dins del mes, que es tornen a comptar en viu; l'Excel d'estrangers els compta en viu.</value>
   </data>
+  <data name="EstadoCerradoDetalleConAltas" xml:space="preserve">
+    <value>El tancament conserva les tarifes i les unitats del mes. Si la gestió va començar o acabar dins del mes, es tornen a comptar les Obres i els estrangers. Des del gener de 2027, les altes de Centres d’aquests trams també es conserven en el tancament. L’Excel d’estrangers fa servir les dades actuals.</value>
+  </data>
   <data name="EstadoSinCerrar" xml:space="preserve">
     <value>Sense tancar</value>
   </data>
@@ -256,7 +259,7 @@
     <value>Per Treballador i Visita: un recurrent que va a 3 Centres durant el mes compta 3. Compta el Passaport; el NIE no.</value>
   </data>
   <data name="AyudaCentros" xml:space="preserve">
-    <value>Centre donat d&apos;alta durant el mes. El nombre de Centres nous es mostra sempre, es cobri o no.</value>
+    <value>Des del gener de 2027, l’alta d’un Centre eliminat aquell mateix mes només s’exclou si consta que no va tenir activitat. La tarifa determina l’import.</value>
   </data>
   <data name="AyudaObras" xml:space="preserve">
     <value>Projecte de tipus Obra. Els Esdeveniments no es cobren.</value>
@@ -280,7 +283,10 @@
     <value>$ / unitat</value>
   </data>
   <data name="DrawerNota" xml:space="preserve">
-    <value>Els canvis valen des d'ara: els mesos sense xifres desades, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos amb xifres desades conserven la seva tarifa, els seus Centres, les seves Obres i els estrangers de la quota; si la gestió de l'Empresa va començar o acabar dins del mes, conserven la tarifa i la resta es torna a comptar en viu. L'Excel d'estrangers els compta sempre en viu. El Client nou no es cobra.</value>
+    <value>Els canvis valen des d'ara: els mesos sense xifres desades, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos amb xifres desades conserven la seva tarifa, els seus Centres, les seves Obres i els estrangers de la quota. Si la gestió d’una Empresa va començar o acabar dins del mes, es conserva la tarifa i es tornen a comptar en viu les Obres i els estrangers. Des del gener de 2027, els tancaments amb desglossament conserven també les altes de Centres d’aquest tram. Sense desglossament, es tornen a comptar en viu. L'Excel d'estrangers els compta sempre en viu. El Client nou no es cobra.</value>
+  </data>
+  <data name="DrawerNotaConAltas" xml:space="preserve">
+    <value>Els mesos sense tancament, inclòs l’actual, es recalculen amb la tarifa vigent. El tancament conserva les tarifes, els Centres, les Obres i els estrangers de la quota. Per a períodes de gestió parcials es tornen a comptar les Obres i els estrangers, i fins al desembre de 2026 també els Centres. L’Excel d’estrangers fa servir les dades actuals. El Client nou no es cobra.</value>
   </data>
   <data name="GuardarTarifas" xml:space="preserve">
     <value>Desar tarifes</value>
@@ -548,5 +554,11 @@
   </data>
   <data name="CsvAlcanceParcial" xml:space="preserve">
     <value>Parcial: falten {0} empreses que no abastes per complet</value>
+  </data>
+  <data name="AltaCentroSinActividad" xml:space="preserve">
+    <value>S’aplica a {0} l’exempció per baixa sense activitat durant el mes de l’alta o de la restauració. No es cobra l’alta.</value>
+  </data>
+  <data name="AltaCentroDudosa" xml:space="preserve">
+    <value>L’alta de {0} compta per al cobrament perquè no s’ha pogut comprovar si hi va haver activitat abans de la baixa.</value>
   </data>
 </root>

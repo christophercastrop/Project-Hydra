@@ -70,17 +70,18 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
     ///
     /// <para>
     /// La baja es el primer día que ya no se está, y <paramref name="primeraBajaQueCuenta"/> dice desde cuál se cobra el mes. La que
-    /// acompaña al cierre de la obra es la excepción: lleva el último día abierto, que sí se estuvo, y el del día 1 cuenta como la
-    /// propia obra.
+    /// acompaña al cierre de la obra lleva el último día abierto, así que el cierre del día 1 cuenta para quien ya estaba de alta.
     /// </para>
     ///
-    /// <para>Quien se da de baja el día de su alta sí cuenta, salvo por la regla del día 1. También un alta futura que no llegó a empezar.</para>
+    /// <para>Desde enero de 2027 la baja debe ser posterior al alta incluso por cierre de obra. Si se elimina al Trabajador antes de empezar,
+    /// la baja se guarda en la fecha de alta y tampoco se cobra. Los meses anteriores conservan su cálculo.</para>
     /// </summary>
     public static Expression<Func<ProyectoTecnico, bool>> FacturableEnMes(DateOnly inicio, DateOnly fin, DateOnly primeraBajaQueCuenta) => tecnico =>
         tecnico.FechaAlta <= fin
         && (tecnico.FechaBaja == null
-            || tecnico.FechaBaja >= primeraBajaQueCuenta
-            || (tecnico.FechaBaja == inicio && tecnico.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto));
+            || ((primeraBajaQueCuenta == inicio || tecnico.FechaBaja > tecnico.FechaAlta)
+                && (tecnico.FechaBaja >= primeraBajaQueCuenta
+                    || (tecnico.FechaBaja >= inicio && tecnico.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto))));
 
     /// <summary>
     /// Baja que acompaña al cierre de su Proyecto, a mano o automático: en la fecha de cierre, o en su propia alta si entró
@@ -110,7 +111,8 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
     /// Con el motivo cambia lo que dice la fecha: la del cierre era el último día que estuvo y la de una desasignación es el
     /// primero que ya no está, así que pasa al día siguiente y el mes del cierre se sigue facturando igual. Los cierres anteriores
     /// a <see cref="PrimerCierreQuePasaAlDiaSiguiente"/> conservan su fecha: en sus meses la baja del día 1 aún cuenta, y moverla
-    /// cobraría uno más. También quien entró después del cierre, que no llegó a estar ningún día con la obra abierta.
+    /// cobraría uno más. Tampoco se mueve la baja de quien entró después del cierre o, desde enero de 2027, el mismo día
+    /// del cierre. Moverla convertiría un alta sin días facturables en una de un día.
     /// </para>
     /// </summary>
     public void DeshacerBajaPorCierre(bool puedeVolver, DateOnly fechaCierre)
@@ -123,7 +125,10 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
         }
 
         MotivoBaja = MotivoBajaProyectoTecnico.Desasignado;
-        if (FechaBaja == fechaCierre && fechaCierre >= PrimerCierreQuePasaAlDiaSiguiente) FechaBaja = fechaCierre.AddDays(1);
+        if (FechaBaja != fechaCierre || fechaCierre < PrimerCierreQuePasaAlDiaSiguiente) return;
+        if (FechaAlta == fechaCierre && fechaCierre > PrimerCierreQuePasaAlDiaSiguiente) return;
+
+        FechaBaja = fechaCierre.AddDays(1);
     }
 
     /// <summary>El día anterior al primer mes en el que darse de baja el día 1 ya no cuenta (enero de 2027).</summary>

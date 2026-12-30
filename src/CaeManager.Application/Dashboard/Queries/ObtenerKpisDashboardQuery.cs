@@ -22,7 +22,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Dashboard.Queries;
 
 [AreaDelEncargo("Dashboard")]
-public record ObtenerKpisDashboardQuery : IRequest<KpisDashboardDto>;
+public record ObtenerKpisDashboardQuery : IRequest<KpisDashboardDto>
+{
+    // Solo controla la proyección del anillo. La tasa siempre mide todos los requisitos visibles.
+    public bool IncluirExigiblesDeInicio { get; init; }
+}
 
 public record KpisDashboardDto(
     int TrabajadoresActivos,
@@ -33,21 +37,12 @@ public record KpisDashboardDto(
     int DocumentosVigentes,
     int VisitasProgramadas,
     /// <summary>
-    /// Solo documental: los Documentos de Trabajador al día según
-    /// <see cref="CumplimientoDocumental"/> (Vigente, Próximo, Urgente y Sin caducidad) sobre todos los
-    /// Documentos de Trabajador, histórico incluido (<see cref="Fraccion"/>). NO es un veredicto de cumplimiento — no
-    /// ve los Trabajadores bloqueados (<see cref="TrabajadoresBloqueados"/>) ni los Centros de Trabajo con bloqueo de la plataforma
-    /// (<see cref="CentrosBloqueados"/>). Su universo (todos los
-    /// documentos, no los pares que exigen los Centros) no es ninguno de los cuatro contextos de
-    /// <see cref="ContextoCumplimiento"/>: queda pendiente de decisión del propietario.
-    ///
-    /// <para>
-    /// Sin ningún Documento de Trabajador en el alcance no hay fracción que calcular y decide
-    /// <see cref="SinDocumentos"/>, con lo que enseñan Centros y Empresas para los mismos datos (decisión del propietario,
-    /// 2026-10-09: «que no dé 100 %»): si los Centros del alcance exigen algún par, vale 0 — todo falta —; si no exigen
-    /// ninguno, no hay nada que medir (<see cref="SinDatos"/>) y el 100 que queda es un valor neutro que no se pinta, igual
-    /// que con <see cref="SinCarteraAsignada"/>.
-    /// </para>
+    /// Se cuentan los requisitos visibles de Empresa y de Trabajador, incluidos los de las Empresas
+    /// subcontratistas de la cadena y los de eventos. Los que faltan también cuentan en el denominador. La tasa no mide los
+    /// Trabajadores bloqueados (<see cref="TrabajadoresBloqueados"/>) ni los Centros de Trabajo con bloqueo de la
+    /// plataforma (<see cref="CentrosBloqueados"/>). Sin ningún par exigido no hay nada que medir
+    /// (<see cref="SinDatos"/>) y el 100 que queda es un valor neutro que no se pinta, igual que con
+    /// <see cref="SinCarteraAsignada"/>.
     /// </summary>
     int TasaCumplimientoDocumental,
     int VisitasUrgentes = 0,
@@ -65,15 +60,14 @@ public record KpisDashboardDto(
     /// </summary>
     int CentrosBloqueados = 0,
     /// <summary>
-    /// Ni un Documento de Trabajador ni un par exigido por los Centros de Trabajo del
-    /// alcance (lo que incluye no tener ningún Centro): el 100 de <see cref="TasaCumplimientoDocumental"/> es «nada que
-    /// medir», nunca «al día», y no se presenta como organización en verde. Es la misma lectura que el <c>null</c> de
-    /// <see cref="FraccionCumplimiento.Porcentaje"/> en Centros y Empresas.
+    /// Sin requisitos de Empresa ni de Trabajador en los Centros de Trabajo visibles, el 100 de
+    /// <see cref="TasaCumplimientoDocumental"/> es «nada que medir», nunca «al día», y no se presenta como organización en
+    /// verde. Es la misma lectura que el <c>null</c> de <see cref="FraccionCumplimiento.Porcentaje"/> en Centros y Empresas.
     /// </summary>
     bool SinDatos = false,
-    /// <summary>Documentos de Trabajador sin vigencia confirmada: cuentan en el denominador de la tasa y no en el numerador.</summary>
+    /// <summary>Documentos de Trabajador sin vigencia confirmada.</summary>
     int DocumentosSinConfirmar = 0,
-    /// <summary>Documentos de Trabajador confirmados como que no caducan: cuentan en el numerador y en el denominador de la tasa.</summary>
+    /// <summary>Documentos de Trabajador confirmados como que no caducan.</summary>
     int DocumentosSinCaducidad = 0,
     /// <summary>
     /// Trabajadores distintos, del alcance, bloqueados en al menos un Centro por un documento bloqueante ausente o que ya no vale
@@ -83,12 +77,10 @@ public record KpisDashboardDto(
     /// </summary>
     int TrabajadoresBloqueados = 0,
     /// <summary>
-    /// Pares Trabajador × Tipo de documento que exigen los Centros de Trabajo del alcance (contexto
-    /// <see cref="ContextoCumplimiento.Centro"/>) cuando en él no hay ningún Documento de Trabajador: todos faltan y son el
-    /// «de cuántos» del 0 de <see cref="TasaCumplimientoDocumental"/>. Vale 0 en cuanto existe algún documento — la tasa
-    /// sale entonces de <see cref="Fraccion"/> y esos pares no se consultan.
+    /// La fracción de los pares exigidos por los Centros visibles (<see cref="CumplimientoExigidoDelAmbito"/>).
+    /// Null equivale a <see cref="FraccionCumplimiento.SinRequisitos"/>.
     /// </summary>
-    int ParesExigidosSinDocumento = 0,
+    FraccionCumplimiento? CumplimientoExigido = null,
     /// <summary>
     /// Hay trabajo documental que la tasa no ve: un Documento de Empresa vencido o urgente, o un Centro de Trabajo del alcance
     /// que no está al día (Urgente, Vencido, Faltante, Pendiente en plataforma o Bloqueado). Con él, Inicio no pinta el 100 %
@@ -96,7 +88,7 @@ public record KpisDashboardDto(
     /// cuentan: son el umbral «todavía no urgente» que la cola de trabajo deja fuera, y el anillo los cuenta como al día.
     /// </summary>
     bool TienePendientesDocumentales = false,
-    /// <summary>Documentos de Empresa vencidos, con la selección de Alertas. Fuera de la tasa, que mide Documentos de Trabajador.</summary>
+    /// <summary>Documentos de Empresa vencidos según Alertas. La tasa cuenta los requisitos exigidos en cada Centro de Trabajo.</summary>
     int DocumentosEmpresaVencidos = 0,
     /// <summary>Documentos de Empresa en estado Urgente, con la selección de Alertas.</summary>
     int DocumentosEmpresaUrgentes = 0,
@@ -104,7 +96,7 @@ public record KpisDashboardDto(
     int DocumentosEmpresaProximos = 0,
     /// <summary>Clientes empresariales del alcance. Inicio ofrece «Desglosar por Cliente» solo con más de uno.</summary>
     int ClientesEmpresarialesEnAlcance = 0,
-    /// <summary>Documentos de Empresa vigentes, con la selección de Alertas sin cota de fecha. Fuera de la tasa.</summary>
+    /// <summary>Documentos de Empresa vigentes, con la selección de Alertas sin cota de fecha.</summary>
     int DocumentosEmpresaVigentes = 0,
     /// <summary>
     /// De los <see cref="DocumentosSinConfirmar"/>, los que algún Centro de Trabajo da por urgentes con su periodicidad: Alertas los
@@ -121,7 +113,7 @@ public record KpisDashboardDto(
 {
     /// <summary>
     /// Vencidos de la Empresa gestionada tal como los cuentan Alertas y Mi trabajo: de Trabajador y de Empresa. Es la cifra
-    /// por Tenant de Inicio y de Visión de cartera; <see cref="DocumentosVencidos"/> solo es la parte que entra en la tasa.
+    /// por Tenant de Inicio y de Visión de cartera; <see cref="DocumentosVencidos"/> solo cuenta los de Trabajador.
     /// </summary>
     public int VencidosComoEnAlertas => DocumentosVencidos + DocumentosEmpresaVencidos;
 
@@ -131,37 +123,28 @@ public record KpisDashboardDto(
     /// <summary>Próximos de Trabajador y de Empresa, como en Alertas.</summary>
     public int ProximosComoEnAlertas => DocumentosProximos + DocumentosEmpresaProximos + DocumentosSinConfirmarProximosEnUnCentro;
 
-    /// <summary>La fracción de la tasa, por la única definición de <see cref="CumplimientoDocumental"/>.</summary>
-    public FraccionCumplimiento Fraccion => FraccionDe(
-        DocumentosVigentes, DocumentosProximos, DocumentosUrgentes, DocumentosVencidos, DocumentosSinConfirmar, DocumentosSinCaducidad);
+    /// <summary>La fracción de la tasa (<see cref="CumplimientoExigido"/>).</summary>
+    public FraccionCumplimiento Fraccion => CumplimientoExigido ?? FraccionCumplimiento.SinRequisitos;
 
-    /// <summary>
-    /// El «de cuántos» de <see cref="TasaCumplimientoDocumental"/>: los Documentos de Trabajador medidos o, sin ninguno, los
-    /// pares que exigen los Centros (<see cref="ParesExigidosSinDocumento"/>). Es lo que pesa esta organización en la media
-    /// de Visión de cartera: una tasa que se pinta pesa por su propio denominador.
-    /// </summary>
-    public int DenominadorDeLaTasa => Fraccion.Requeridos + ParesExigidosSinDocumento;
+    /// <summary>Requisitos de Trabajador y Empresa del ámbito efectivo. Nulo si no se ha medido.</summary>
+    public FraccionCumplimiento? ExigiblesDeInicio { get; init; }
 
-    /// <summary>La misma fracción desde los recuentos por estado: el Dashboard Ejecutivo la usa con los recuentos sumados de varios Tenants.</summary>
-    public static FraccionCumplimiento FraccionDe(
-        int vigentes, int proximos, int urgentes, int vencidos, int sinConfirmar, int sinCaducidad) =>
-        CumplimientoDocumental.Evaluar(
+    /// <summary>En cartera parcial el listado ejecutivo solo puede usar estos pares ya filtrados.</summary>
+    internal IReadOnlyDictionary<Guid, FraccionCumplimiento>? ExigiblesPorCentro { get; init; }
+
+    public int ParesExigidosSinDocumento { get; init; }
+
+    /// <summary>Desglose de los documentos recibidos, incluidos los voluntarios y el histórico.</summary>
+    public FraccionCumplimiento Recibidos => CumplimientoDocumental.Evaluar(
         [
-            (EstadoDocumento.Vigente, vigentes), (EstadoDocumento.Proximo, proximos),
-            (EstadoDocumento.Urgente, urgentes), (EstadoDocumento.Vencido, vencidos),
-            (EstadoDocumento.SinConfirmar, sinConfirmar), (EstadoDocumento.SinCaducidad, sinCaducidad)
+            (EstadoDocumento.Vigente, DocumentosVigentes), (EstadoDocumento.Proximo, DocumentosProximos),
+            (EstadoDocumento.Urgente, DocumentosUrgentes), (EstadoDocumento.Vencido, DocumentosVencidos),
+            (EstadoDocumento.SinConfirmar, DocumentosSinConfirmar), (EstadoDocumento.SinCaducidad, DocumentosSinCaducidad)
         ]);
 
-    /// <summary>
-    /// La tasa y <see cref="SinDatos"/> cuando el alcance no tiene ningún Documento de Trabajador
-    /// (<paramref name="fraccion"/> sin requeridos). Con documentos, la tasa es la de la fracción y esto no decide nada.
-    /// </summary>
-    /// <param name="fraccion">La fracción de los Documentos de Trabajador del alcance.</param>
-    /// <param name="paresExigidos">Pares que exigen los Centros del alcance; solo se consulta sin documentos.</param>
-    public static (int Tasa, bool SinDatos) SinDocumentos(FraccionCumplimiento fraccion, int paresExigidos) =>
-        fraccion.Porcentaje is { } porcentaje ? (porcentaje, false)
-        : paresExigidos > 0 ? (0, false)
-        : (100, true);
+    /// <summary>Documentos de Trabajador medidos por estado, histórico incluido. No es el denominador de la tasa.</summary>
+    public int DocumentosDeTrabajador => DocumentosVigentes + DocumentosProximos + DocumentosUrgentes
+        + DocumentosVencidos + DocumentosSinConfirmar + DocumentosSinCaducidad;
 }
 
 /// <summary>
@@ -169,13 +152,13 @@ public record KpisDashboardDto(
 /// original). El semáforo de cada documento se calcula en memoria con
 /// CalculadoraEstadoDocumento, la misma función que usan las tablas de
 /// Documentos sobre la fecha propia; aquí cuenta además la fecha que adelanta un
-/// Centro de Trabajo, así que las dos cifras pueden no coincidir. Los 4 contadores de documentos y la tasa solo cuentan
+/// Centro de Trabajo, así que las dos cifras pueden no coincidir. Los 4 contadores de documentos solo cuentan
 /// Documentos de Trabajador, con la misma selección que Alertas
 /// (<see cref="DocumentosConAlertaDeVigencia.DeTrabajador"/>); los vencimientos de
 /// Empresa van aparte (<c>DocumentosEmpresa*</c>) y se suman en la cifra por Tenant
 /// (<see cref="KpisDashboardDto.VencidosComoEnAlertas"/>), que así es la de Alertas y Mi trabajo.
 /// Un documento que un Centro de Trabajo visible da por vencido antes que su propia fecha cuenta con la del Centro, como en
-/// Alertas y como en el acceso (<see cref="VencimientosEnCentros"/>); también en la tasa.
+/// Alertas y como en el acceso (<see cref="VencimientosEnCentros"/>). La tasa no sale de estos recuentos, sino de lo que exigen los Centros.
 ///
 /// <para>
 /// El porcentaje es documental y no decide si el Tenant está al día: los
@@ -186,7 +169,7 @@ public record KpisDashboardDto(
 /// Centros (<c>KpisCentrosBloqueadosBajoRlsTests</c>).
 /// </para>
 /// </summary>
-public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, IAsignacionesQueryContext asignacionesContext, ILectorEstadoCentros? lectorEstadoCentros = null, MemoParametrosSistema? memoParametros = null)
+public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, IAsignacionesQueryContext asignacionesContext, ILectorEstadoCentros? lectorEstadoCentros = null, MemoParametrosSistema? memoParametros = null, ISender? consultas = null)
     : IRequestHandler<ObtenerKpisDashboardQuery, KpisDashboardDto>
 {
     /// <summary>
@@ -220,34 +203,59 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         visitasActivas.GroupBy(_ => 1).Select(g => new RecuentoVisitas(g.Count(), g.Count(v => v.FechaInicio <= limiteAvisoVisita)));
 
     /// <summary>
-    /// El estado de cada Centro del alcance: el guardado en <c>EstadosEntidad</c> cuando el Tenant está completo y la fila es
-    /// fiable (<see cref="ILectorEstadoCentros"/>, la misma lectura y las mismas guardas que el listado de Centros), y el cálculo
-    /// de siempre para los demás. Los KPI solo cuentan estados, así que el detalle de las causas no hace falta.
+    /// Una sola medición para Inicio, Visión de cartera y la tasa de Outbound. El agregado materializado
+    /// requiere cobertura completa. En otro caso se comparten las lecturas con el estado de los Centros.
     /// </summary>
-    private async Task<IReadOnlyList<EstadoCentro>> EstadosDeCentrosAsync(List<Guid> centroIds, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<EstadoCentro> Estados, MedicionExigible Medicion,
+        IReadOnlyDictionary<Guid, FraccionCumplimiento>? PorCentro)> EstadosDeCentrosAsync(
+        Dictionary<Guid, Guid> clientePorCentro, Dictionary<Guid, Guid> empresaPorCentro,
+        IReadOnlyList<Guid>? trabajadores, IReadOnlyList<Guid>? empresas, CancellationToken cancellationToken)
     {
-        if (centroIds.Count == 0)
-            return [];
+        if (clientePorCentro.Count == 0)
+            return ([], new MedicionExigible(FraccionCumplimiento.SinRequisitos, 0), null);
 
         var leidos = lectorEstadoCentros is null
             ? new Dictionary<Guid, EstadoCentroLeido>()
-            : await lectorEstadoCentros.LeerAsync(centroIds, cancellationToken);
-        var estados = leidos.Values.Select(l => l.Estado).ToList();
+            : await lectorEstadoCentros.LeerAsync(clientePorCentro.Keys, cancellationToken);
 
-        var sinFilaFiable = centroIds.Where(id => !leidos.ContainsKey(id)).ToList();
-        if (sinFilaFiable.Count > 0)
-            estados.AddRange((await calculoEstadoCentro.CalcularAsync(sinFilaFiable, cancellationToken)).Values.Select(r => r.Estado));
-        return estados;
+        if (leidos.Count == clientePorCentro.Count && consultas is not null
+            && await consultas.Send(new ObtenerCumplimientoExigidoTenantQuery(clientePorCentro.Keys.ToHashSet()), cancellationToken) is { } guardada)
+            return (leidos.Values.Select(l => l.Estado).ToList(), guardada, null);
+
+        var lote = await calculoEstadoCentro.CalcularConParesAsync(clientePorCentro, cancellationToken, empresaPorCentro);
+        var estados = clientePorCentro.Keys.Select(id => leidos.TryGetValue(id, out var fila)
+            ? fila.Estado : lote.Estados[id].Estado).ToList();
+        var personasVisibles = trabajadores?.ToHashSet();
+        var empresasVisibles = empresas?.ToHashSet();
+        var pares = lote.Pares.Where(p => clientePorCentro.ContainsKey(p.CentroId)
+            && (personasVisibles is null || personasVisibles.Contains(p.TrabajadorId))).ToList();
+        var coberturaCompleta = await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken);
+        var subcontratas = !coberturaCompleta && lote.Vinculos.Any(v => v.PorSubcontrata)
+            ? (await alcanceDatos.ObtenerSubcontrataIdsVisiblesAsync(cancellationToken))?.ToHashSet()
+            : null;
+        // Como Centro 360, cada vínculo tiene su propia puerta. La Empresa del Centro también puede
+        // aportar un pendiente sin Trabajadores. Una Empresa visible por dos vías solo aporta un par.
+        bool EmpresaVisible(ParDocumentalDeEmpresaExigido par)
+        {
+            if (!empresaPorCentro.TryGetValue(par.CentroId, out var principal)) return false;
+            var directa = empresasVisibles is null || empresasVisibles.Contains(par.EmpresaId);
+            if (coberturaCompleta) return directa;
+            if (directa && (principal == par.EmpresaId || lote.Vinculos.Contains((par.CentroId, par.EmpresaId, false))))
+                return true;
+            return subcontratas?.Contains(par.EmpresaId) == true && lote.Vinculos.Contains((par.CentroId, par.EmpresaId, true));
+        }
+
+        var porCentro = CumplimientoDocumental.PorCentro(pares, lote.Empresas.Where(EmpresaVisible));
+        return (estados, new MedicionExigible(FraccionCumplimiento.Sumar(porCentro.Values), pares.Count),
+            coberturaCompleta ? null : porCentro);
     }
 
     public async Task<KpisDashboardDto> Handle(ObtenerKpisDashboardQuery request, CancellationToken cancellationToken)
     {
-        // Un rol restringido (GestorCae/CoordinadorCae/Cliente) sin ningún
-        // Cliente asignado en la cartera actual devuelve lista vacía (nunca
-        // null, ver IAlcanceDatosService) — hay que distinguirlo del "todo
-        // vigente" para no mostrar SLA 100% en verde sobre un alcance vacío.
+        // La cartera universal puede abarcar Centros propios sin ningún Cliente empresarial.
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
-        var sinCarteraAsignada = clienteIdsVisibles is { Count: 0 };
+        var sinCarteraAsignada = clienteIdsVisibles is { Count: 0 }
+            && !await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken);
 
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
@@ -265,7 +273,12 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
 
         var centrosQuery = centrosContext.Centros.TagWith(EtiquetaRecuentoCentros);
         if (centroIdsVisibles is not null) centrosQuery = centrosQuery.Where(c => centroIdsVisibles.Contains(c.Id));
-        var centrosDelAlcance = await centrosQuery.Select(c => new { c.Id, ClienteEmpresarial = c.ClienteId }).ToListAsync(cancellationToken);
+        var centrosDelAlcance = await centrosQuery.Select(c => new
+        {
+            c.Id,
+            ClienteEmpresarial = c.ClienteId,
+            c.EmpresaId
+        }).ToListAsync(cancellationToken);
         var centroIds = centrosDelAlcance.Select(c => c.Id).ToList();
         var centros = centroIds.Count;
 
@@ -278,7 +291,12 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         // D-7: una acreditación Rechazada aplicable (y cualquier otra causa
         // bloqueante) pone el Centro en Bloqueado. Mismo servicio, sin copiar
         // la lista de causas, y solo sobre los Centros del alcance ya filtrado.
-        var estadosCentro = await EstadosDeCentrosAsync(centroIds, cancellationToken);
+        var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        var (estadosCentro, medicion, porCentro) = await EstadosDeCentrosAsync(
+            centrosDelAlcance.ToDictionary(c => c.Id, c => c.ClienteEmpresarial),
+            centrosDelAlcance.ToDictionary(c => c.Id, c => c.EmpresaId),
+            trabajadorIdsVisibles, empresaIdsVisibles, cancellationToken);
+        var exigido = medicion.Total;
         var centrosBloqueados = estadosCentro.Count(e => e == EstadoCentro.Bloqueado);
 
         // Trabajadores bloqueados: la regla única por Centro, sobre los Centros del alcance. Un Trabajador bloqueado en dos
@@ -328,12 +346,17 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         // ConsultasKpiAcotadasBajoRlsTests). El estado de cada par lo sigue
         // decidiendo CalculadoraEstadoDocumento, así que la clasificación es la
         // misma por construcción.
+        // Los dos recuentos viajan en la misma sentencia. Se conserva la selección propia de cada uno.
+        var deEmpresa = DocumentosConAlertaDeVigencia.DeEmpresa(
+            documentosContext, empresasContext, tiposDocumentoContext, empresaIdsVisibles);
         var vigencias = await documentosQuery
-            .GroupBy(d => new { d.EstadoVigencia, d.FechaVencimiento })
-            .Select(g => new { g.Key.EstadoVigencia, g.Key.FechaVencimiento, Cantidad = g.Count() })
+            .Select(d => new { DeEmpresa = false, d.EstadoVigencia, d.FechaVencimiento })
+            .Concat(deEmpresa.Select(d => new { DeEmpresa = true, d.EstadoVigencia, d.FechaVencimiento }))
+            .GroupBy(d => new { d.DeEmpresa, d.EstadoVigencia, d.FechaVencimiento })
+            .Select(g => new { g.Key.DeEmpresa, g.Key.EstadoVigencia, g.Key.FechaVencimiento, Cantidad = g.Count() })
             .ToListAsync(cancellationToken);
 
-        var documentosPorEstado = vigencias
+        var documentosPorEstado = vigencias.Where(v => !v.DeEmpresa)
             .GroupBy(v => CalculadoraEstadoDocumento.Calcular(
                 v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
@@ -343,7 +366,6 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
 
         // Los que un Centro visible adelanta hasta dentro del aviso, con la misma lectura que Alertas: cada uno se mueve del estado de
         // su fecha propia al de la fecha del Centro. Más allá del umbral ámbar los dos son Vigente y no hay nada que mover.
-        var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         var adelantados = await VencimientosEnCentros.LeerAdelantadosAsync(
             documentosQuery,
             DocumentosConAlertaDeVigencia.DeEmpresaConCualquierVigencia(
@@ -376,24 +398,11 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         var sinConfirmar = documentosPorEstado.GetValueOrDefault(EstadoDocumento.SinConfirmar);
         var sinCaducidad = documentosPorEstado.GetValueOrDefault(EstadoDocumento.SinCaducidad);
 
-        // Qué cuenta como al día lo decide CumplimientoDocumental (Próximo y Urgente sí; Sin confirmar no, y entra en
-        // el denominador; Sin caducidad en los dos lados). Esta tasa no tiene fórmula propia.
-        var fraccion = KpisDashboardDto.FraccionDe(vigentes, proximos, urgentes, vencidos, sinConfirmar, sinCaducidad);
+        // El aviso de falta de documentos de Trabajador solo cuenta los pares de ese colectivo.
+        var paresExigidosSinDocumento = vigentes + proximos + urgentes + vencidos + sinConfirmar + sinCaducidad == 0
+            && !sinCarteraAsignada ? medicion.ParesTrabajador : 0;
 
-        // Sin ningún Documento de Trabajador la fracción no dice nada: lo que falta lo dicen los pares que exigen los
-        // Centros del alcance, incluida la herencia global. No es el porcentaje del Centro (que cuenta solo
-        // inclusiones explícitas): esta lectura detecta documentos faltantes. Solo se consulta en ese caso.
-        var paresExigidosSinDocumento = fraccion.Requeridos == 0 && centroIds.Count > 0
-            ? (await calculoEstadoCentro.ObtenerParesExigidosAsync(centroIds, cancellationToken)).Count
-            : 0;
-        var (tasa, sinDatos) = KpisDashboardDto.SinDocumentos(fraccion, paresExigidosSinDocumento);
-        // Los documentos de Empresa, con la misma selección que Alertas sin cota de fecha: no entran en la tasa (que mide
-        // Documentos de Trabajador), pero sí en todos los segmentos del semáforo ejecutivo.
-        var vencimientosEmpresa = await DocumentosConAlertaDeVigencia.DeEmpresa(
-                documentosContext, empresasContext, tiposDocumentoContext, empresaIdsVisibles)
-            .GroupBy(d => d.FechaVencimiento)
-            .Select(g => new { FechaVencimiento = g.Key, Cantidad = g.Count() })
-            .ToListAsync(cancellationToken);
+        var vencimientosEmpresa = vigencias.Where(v => v.DeEmpresa);
         var empresaPorEstado = vencimientosEmpresa
             .GroupBy(v => CalculadoraEstadoDocumento.Calcular(
                 VigenciaDocumento.VenceEl(v.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
@@ -419,16 +428,16 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             DocumentosProximos: proximos,
             DocumentosVigentes: vigentes,
             VisitasProgramadas: visitasProgramadas,
-            TasaCumplimientoDocumental: tasa,
+            TasaCumplimientoDocumental: exigido.Porcentaje ?? 100,
             VisitasUrgentes: visitasUrgentes,
             SinCarteraAsignada: sinCarteraAsignada,
             TrabajadoresNuevosEsteMes: trabajadoresNuevosEsteMes,
             CentrosBloqueados: centrosBloqueados,
-            SinDatos: sinDatos,
+            SinDatos: exigido.Porcentaje is null,
             DocumentosSinConfirmar: sinConfirmar,
             DocumentosSinCaducidad: sinCaducidad,
             TrabajadoresBloqueados: trabajadoresBloqueados,
-            ParesExigidosSinDocumento: paresExigidosSinDocumento,
+            CumplimientoExigido: exigido,
             TienePendientesDocumentales: empresasConAlertas
                 || estadosCentro.Any(e => e is not (EstadoCentro.Vigente or EstadoCentro.Proximo or EstadoCentro.SinGestionCae)),
             DocumentosEmpresaVencidos: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vencido),
@@ -438,7 +447,12 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             DocumentosEmpresaVigentes: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vigente),
             DocumentosSinConfirmarUrgentesEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Urgente),
             DocumentosSinConfirmarProximosEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Proximo),
-            DocumentosVencidosPorFechaPropia: vencidosPorFechaPropia);
+            DocumentosVencidosPorFechaPropia: vencidosPorFechaPropia)
+        {
+            ExigiblesDeInicio = request.IncluirExigiblesDeInicio && !sinCarteraAsignada ? exigido : null,
+            ExigiblesPorCentro = sinCarteraAsignada ? null : porCentro,
+            ParesExigidosSinDocumento = paresExigidosSinDocumento
+        };
     }
 
     // Sin bajar de cero: los recuentos y los adelantos son dos sentencias, y un documento guardado entre ellas solo está en la segunda.

@@ -51,6 +51,8 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
         {
             AlTomarlo = () =>
             {
+                _escenario.CentroRepositorio.Centros.Should().BeEmpty(
+                    "el alta debe fecharse bajo el mismo candado que toma el cierre mensual");
                 if (seCierra) relacion.Cerrar(DateTime.UtcNow);
             },
         };

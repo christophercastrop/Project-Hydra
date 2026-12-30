@@ -222,7 +222,8 @@
             <div class="@ClaseRejilla("cabecera-columnas-trabajadores")">
                 @if (_seleccionMultiple)
                 {
-                    <span class="seleccion-trabajador"><input type="checkbox" aria-label="@Textos["AriaSeleccionarPagina"]" checked="@TodosSeleccionados" @onchange="e => AlternarSeleccionTodos((bool)e.Value!)" /></span>
+                    var clavesDeCabecera = new ClavesDeHermanos();
+                    <span class="seleccion-trabajador"><input @key="clavesDeCabecera.De(_elementosPagina)" type="checkbox" aria-label="@Textos["AriaSeleccionarPagina"]" disabled="@_cargando" checked="@TodosSeleccionados" @onchange="CambioSeleccion(null)" /></span>
                 }
                 <span class="hueco-cabecera-trabajador"></span>
                 @(CabeceraOrdenable(nameof(TrabajadorListaDto.Apellidos), Textos["ListaColumnaTrabajador"]))
@@ -260,7 +261,8 @@
                              @onclick="() => AbrirVistaRapidaAsync(context.Id)">
                             @if (_seleccionMultiple)
                             {
-                                <span class="seleccion-trabajador"><input type="checkbox" aria-label="@(Textos["AriaSeleccionarTrabajador", NombreCompleto(context)])" checked="@_seleccionados.Contains(context.Id)" @onchange="e => AlternarSeleccion(context.Id, (bool)e.Value!)" @onclick:stopPropagation="true" /></span>
+                                var clavesDeFila = new ClavesDeHermanos();
+                                <span class="seleccion-trabajador"><input @key="clavesDeFila.De(_elementosPagina)" type="checkbox" aria-label="@(Textos["AriaSeleccionarTrabajador", NombreCompleto(context)])" disabled="@_cargando" checked="@_seleccionados.Contains(context.Id)" @onchange="CambioSeleccion(context.Id)" @onclick:stopPropagation="true" /></span>
                             }
                             @if (context.Incidencias.Count > 0)
                             {

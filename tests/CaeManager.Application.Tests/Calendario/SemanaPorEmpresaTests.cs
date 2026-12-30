@@ -391,6 +391,7 @@ public class SemanaPorEmpresaTests
     private sealed class Historial : IReclamacionesQueryContext
     {
         public List<ReclamacionDocumental> Envios { get; } = [];
+        public IQueryable<Guid> IdsReclamacionesPorSmtp => new TestAsyncQueryable<Guid>(Array.Empty<Guid>().AsQueryable());
         public IQueryable<ReclamacionDocumental> ReclamacionesDocumentales => new TestAsyncQueryable<ReclamacionDocumental>(Envios.AsQueryable());
         public IQueryable<ReclamacionDocumentalDocumento> ReclamacionesDocumentalesDocumento =>
             new TestAsyncQueryable<ReclamacionDocumentalDocumento>(Envios.SelectMany(e => e.Documentos).AsQueryable());

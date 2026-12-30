@@ -102,16 +102,36 @@ public class ProyectoTecnicoTests
         proyectoTecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.CierreDelProyecto);
     }
 
+    [Theory]
+    [InlineData(2026, 12, 20, 1, true)]
+    [InlineData(2027, 1, 20, 2, false)]
+    [InlineData(2027, 1, 1, 2, false)]
+    public void FacturableEnMes_excluye_desde_enero_el_alta_y_la_baja_por_cierre_del_mismo_dia(
+        int anyo, int mes, int dia, int primeraBajaQueCuenta, bool esperado)
+    {
+        var inicio = new DateOnly(anyo, mes, 1);
+        var cierre = new DateOnly(anyo, mes, dia);
+        var tecnico = new ProyectoTecnico(ProyectoIdValido, TrabajadorIdValido, cierre);
+        tecnico.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+
+        var facturable = ProyectoTecnico.FacturableEnMes(
+            inicio, inicio.AddMonths(1).AddDays(-1), new DateOnly(anyo, mes, primeraBajaQueCuenta)).Compile();
+
+        facturable(tecnico).Should().Be(esperado);
+    }
+
     /// <summary>
     /// La baja del cierre lleva el último día que se estuvo y la de una desasignación el primero que ya no: al cambiar de motivo
-    /// pasa al día siguiente. Los cierres anteriores al 31 de diciembre de 2026, y quien entró después del cierre, no se mueven.
+    /// pasa al día siguiente salvo en los cierres anteriores al 31 de diciembre de 2026 y en las altas sin días facturables.
     /// </summary>
     [Theory]
     [InlineData("2026-11-05", "2026-11-30", "2026-11-30")]
     [InlineData("2026-11-05", "2026-12-30", "2026-12-30")]
     [InlineData("2026-11-05", "2026-12-31", "2027-01-01")]
+    [InlineData("2026-12-31", "2026-12-31", "2027-01-01")]
     [InlineData("2026-11-05", "2027-02-01", "2027-02-02")]
-    [InlineData("2027-02-01", "2027-02-01", "2027-02-02")]
+    [InlineData("2027-01-31", "2027-02-01", "2027-02-02")]
+    [InlineData("2027-02-01", "2027-02-01", "2027-02-01")]
     [InlineData("2027-03-01", "2027-02-20", "2027-03-01")]
     public void DeshacerBajaPorCierre_de_quien_no_puede_volver_pasa_al_primer_dia_que_ya_no_estuvo(string alta, string cierre, string esperada)
     {

@@ -24,6 +24,9 @@ public static class CorteDeMesDeNegocio
     /// </summary>
     public static readonly DateOnly PrimerMesSinLaBajaDelDiaUno = new(2027, 1, 1);
 
+    /// <summary>Primer mes nuevo tras la decisión de 29/12/2026 sobre altas y bajas sin actividad.</summary>
+    public static readonly DateTime InicioAltasConActividadUtc = InicioEnUtc(2027, 1);
+
     private static readonly DateTime InstanteDeCambio = DiaDeNegocio.InicioEnUtc(PrimerMesEnMadrid);
 
     /// <summary>Inicio (UTC) de la medianoche de <paramref name="dia"/>: de Madrid desde el primer mes de negocio, UTC antes.</summary>

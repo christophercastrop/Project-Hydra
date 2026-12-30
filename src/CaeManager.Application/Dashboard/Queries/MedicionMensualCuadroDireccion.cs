@@ -19,10 +19,24 @@ public class MedicionMensualCuadroDireccion(
     CaeManager.Application.Gestiones.IGestionesQueryContext? gestionesContext = null,
     CaeManager.Application.Proyectos.IProyectosQueryContext? proyectosContext = null,
     CaeManager.Application.Empresas.IEmpresasQueryContext? empresasContext = null,
-    CaeManager.Application.Visitas.IVisitasQueryContext? visitasContext = null)
+    CaeManager.Application.Visitas.IVisitasQueryContext? visitasContext = null,
+    Auditoria.IAuditoriaQueryContext? auditoria = null, IHistorialAltasCentro? historialAltas = null) : IAltasCentroEnVivo
 {
+    public async Task<IReadOnlyList<AltaCentroDelMes>> MedirAltasAsync(DateTime inicio, DateTime corte,
+        IReadOnlyList<Guid> clientesVisibles, CancellationToken ct)
+    {
+        var dia = DiaDeNegocio.De(inicio);
+        var mes = new MesAMedir(new MesCuadroDireccion(dia.Year, dia.Month), corte) { SoloAltasDe = clientesVisibles };
+        var medida = (await MedirMesesAsync([mes], ct, medirDocumental: false))[0];
+        return medida.AltasParaCobro ?? throw new InvalidOperationException("El mes no tiene desglose de altas.");
+    }
+
     /// <summary>Un mes con su instante de corte: la medición de <see cref="MedirAsync"/>, para cada mes de la serie.</summary>
     public virtual async Task<MedicionCuadroDireccion> MedirAsync(MesCuadroDireccion mes, DateTime corteUtc, CancellationToken cancellationToken, bool medirDocumental = true) =>
+        (await MedirConAltasAsync(mes, corteUtc, cancellationToken, medirDocumental)).Medida;
+
+    public async Task<(MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro)> MedirConAltasAsync(
+        MesCuadroDireccion mes, DateTime corteUtc, CancellationToken cancellationToken, bool medirDocumental = true) =>
         (await MedirMesesAsync([new MesAMedir(mes, corteUtc)], cancellationToken, medirDocumental))[0];
 
     /// <summary>
@@ -32,7 +46,7 @@ public class MedicionMensualCuadroDireccion(
     /// serie de 36 meses del Cuadro de dirección hacía antes 36 veces cada consulta por Tenant beneficiario. Devuelve
     /// una medición por mes, en el orden pedido.
     /// </summary>
-    public virtual async Task<IReadOnlyList<MedicionCuadroDireccion>> MedirMesesAsync(
+    public virtual async Task<IReadOnlyList<(MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro)>> MedirMesesAsync(
         IReadOnlyList<MesAMedir> meses, CancellationToken cancellationToken, bool medirDocumental = true)
     {
         if (meses.Count == 0)
@@ -44,16 +58,33 @@ public class MedicionMensualCuadroDireccion(
         var desde = meses.Min(m => m.Mes.InicioUtc);
         var hasta = meses.Max(m => m.Mes.FinUtc);
 
-        // Toda la vida de los Trabajadores y Centros del Tenant: los activos al corte dependen de altas anteriores a la
-        // ventana. Trabajadores extranjeros: los activos en el corte con documento de extranjero (NIE, TIE u otro que no
-        // sea DNI), con la regla única de ValidadorIdentificacion. Es un recuento de personas, no las visitas facturables.
+        // El resumen por Cliente empresarial pide solo las altas. Aplicar su cartera antes de
+        // materializar y salir antes de leer Trabajadores, Documentos y el resto de indicadores del Tenant.
+        var clientes = meses.SingleOrDefault(m => m.SoloAltasDe is not null).SoloAltasDe;
+        var consulta = CentrosDelTenant(tenantId)
+            .Select(c => new { c.Id, ClienteEmpresarialId = c.ClienteId, c.Nombre, c.CreadoEnUtc, c.EstaEliminado, c.EliminadoEnUtc });
+        if (clientes is not null)
+            consulta = consulta.Where(c => clientes.Contains(c.ClienteEmpresarialId)
+                && c.CreadoEnUtc >= CorteDeMesDeNegocio.InicioAltasConActividadUtc && c.CreadoEnUtc < hasta);
+        var centros = await consulta.Select(c => new CentroMedido(c.Id, c.ClienteEmpresarialId, c.Nombre, new VidaDeRegistro
+        {
+            CreadoEnUtc = c.CreadoEnUtc,
+            EstaEliminado = c.EstaEliminado,
+            EliminadoEnUtc = c.EliminadoEnUtc,
+        })).ToListAsync(cancellationToken);
+        var actividad = await AltasDeCentro.LeerActividadAsync(auditoria, reclamacionesContext, tenantId, centros,
+            desde, hasta, historialAltas, cancellationToken);
+        var sinDocumental = new KpisDashboardDto(0, 0, 0, 0, 0, 0, 0, 0);
+        if (clientes is not null)
+        {
+            var altas = AltasDeCentro.Resolver(meses.Single(), centros, actividad);
+            var nuevas = centros.Count(c => c.Vida.CreadoEnUtc >= desde);
+            return [(new MedicionCuadroDireccion(0, 0, 0, 0, nuevas, 0, 0, [], sinDocumental), altas)];
+        }
+
+        // Los activos al corte dependen también de las altas anteriores a la ventana.
         var trabajadores = (await VidasTrabajadores(tenantId).ToListAsync(cancellationToken))
             .Select(v => (Vida: v, Extranjero: ValidadorIdentificacion.EsDocumentoDeExtranjero(v.Documento)))
-            .ToList();
-        var centros = (await CentrosDelTenant(tenantId)
-                .Select(c => new { c.CreadoEnUtc, c.EstaEliminado, c.EliminadoEnUtc, Cliente = c.ClienteId })
-                .ToListAsync(cancellationToken))
-            .Select(c => (Vida: new VidaDeRegistro { CreadoEnUtc = c.CreadoEnUtc, EstaEliminado = c.EstaEliminado, EliminadoEnUtc = c.EliminadoEnUtc }, c.Cliente))
             .ToList();
 
         // Actividad, no estado: una versión que después se sustituyó, o un Documento que después se eliminó,
@@ -81,7 +112,7 @@ public class MedicionMensualCuadroDireccion(
         // todos los meses, así que se pide una vez.
         var documental = medirDocumental
             ? await mediator.Send(new ObtenerKpisDashboardQuery(), cancellationToken)
-            : new KpisDashboardDto(0, 0, 0, 0, 0, 0, 0, 0);
+            : sinDocumental;
         var gestiones = gestionesContext is null ? null : await gestionesContext.Gestiones
             .Where(g => g.CompletadaEnUtc >= desde && g.CompletadaEnUtc < hasta)
             .Select(g => g.CompletadaEnUtc)
@@ -99,7 +130,7 @@ public class MedicionMensualCuadroDireccion(
         Dictionary<Guid, string>? nombres = null;
         if (empresasContext is not null)
         {
-            var ids = centros.Where(c => c.Vida.CreadoEnUtc >= desde && c.Vida.CreadoEnUtc < hasta).Select(c => c.Cliente).Distinct().ToList();
+            var ids = centros.Where(c => c.Vida.CreadoEnUtc >= desde && c.Vida.CreadoEnUtc < hasta).Select(c => c.ClienteEmpresarialId).Distinct().ToList();
             nombres = await empresasContext.Empresas
                 .Where(e => ids.Contains(e.Id))
                 .Select(e => new { e.Id, e.RazonSocial })
@@ -113,7 +144,7 @@ public class MedicionMensualCuadroDireccion(
 
         return meses.Select(m => Repartir(m)).ToList();
 
-        MedicionCuadroDireccion Repartir(MesAMedir aMedir)
+        (MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro) Repartir(MesAMedir aMedir)
         {
             var (mes, corteUtc) = (aMedir.Mes, aMedir.CorteUtc);
             var (inicio, fin) = (mes.InicioUtc, mes.FinUtc);
@@ -129,11 +160,11 @@ public class MedicionMensualCuadroDireccion(
             IReadOnlyList<CentrosNuevosPorClienteDto>? porCliente = nombres is null
                 ? null
                 : ObtenerCuadroDireccionQueryHandler.SumarCentrosNuevosPorCliente(altasDeCentros
-                    .GroupBy(c => c.Cliente)
+                    .GroupBy(c => c.ClienteEmpresarialId)
                     .Select(g => new CentrosNuevosPorClienteDto(tenantId, g.Key, nombres.GetValueOrDefault(g.Key) ?? string.Empty, g.Count())));
 
             var primerDia = new DateOnly(mes.Anyo, mes.Mes, 1);
-            return new MedicionCuadroDireccion(
+            var medida = new MedicionCuadroDireccion(
                 activos.Count,
                 trabajadores.Count(t => alta(t.Vida)),
                 trabajadores.Count(t => baja(t.Vida)),
@@ -149,6 +180,8 @@ public class MedicionMensualCuadroDireccion(
                 CentrosNuevosPorCliente: porCliente,
                 VisitasTrabajadorExtranjero: visitas?.Count(v => v.Extranjero && v.CreadoEnUtc <= corteUtc
                     && v.FechaInicio >= primerDia && v.FechaInicio < primerDia.AddMonths(1)));
+            // Una restauración puede devengar el alta, pero no incrementa el indicador de Centros nuevos.
+            return (medida, AltasDeCentro.Resolver(aMedir, centros, actividad));
         }
     }
 
@@ -164,9 +197,10 @@ public class MedicionMensualCuadroDireccion(
             .Where(d => d.TenantId == tenantId);
 
     /// <summary>
-    /// Las unidades que valora el Operador CAE externo (altas de Centros, Obras nuevas y visitas de Trabajador
-    /// extranjero) contadas solo dentro de <paramref name="tramos"/>: los trozos del mes en que su Asignación de
-    /// Operación estuvo en vigor (<see cref="ValoracionOperadorCae.TramosEnElMes"/>). Con las mismas definiciones que
+    /// Las altas brutas de Centros, Obras nuevas y visitas de Trabajador
+    /// extranjero contadas solo dentro de <paramref name="tramos"/>: los trozos del mes en que su Asignación de
+    /// Operación estuvo en vigor (<see cref="ValoracionOperadorCae.TramosEnElMes"/>). Cuando hay desglose de altas,
+    /// la valoración usa las cobrables de la foto o la medición del mes. Con las mismas definiciones que
     /// <see cref="MedirAsync"/>; las altas por instante y las Visitas por su día de inicio, que cuenta si el tramo
     /// empieza ese día o antes y termina después de él. Borde asimétrico: la Visita del día en que empieza la
     /// Asignación cuenta y la del día en que se cierra queda fuera. Se cuenta en vivo aunque el mes esté cerrado (la
@@ -241,5 +275,8 @@ public class MedicionMensualCuadroDireccion(
 }
 
 /// <summary>Un mes del Cuadro de dirección y el instante hasta el que se miden sus cifras «a fecha».</summary>
-public readonly record struct MesAMedir(MesCuadroDireccion Mes, DateTime CorteUtc);
+public readonly record struct MesAMedir(MesCuadroDireccion Mes, DateTime CorteUtc)
+{
+    internal IReadOnlyList<Guid>? SoloAltasDe { get; init; }
+}
 

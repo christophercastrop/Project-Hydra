@@ -464,7 +464,7 @@ public partial class EmpresasListaGen2Tests : BunitContext
         conDetecciones.QuerySelector(".celda-detecciones-vacia").Should().BeNull();
         conDetecciones.QuerySelector(".celda-detecciones-empresa .badge-deteccion").Should().NotBeNull();
         conDetecciones.QuerySelector(".celda-detecciones-empresa .rotulo-celda-empresa")!.TextContent.Trim().Should().Be("Detecciones");
-        Tarjeta(cut, "Montajes Norte S.L.").QuerySelector(".celda-cumplimiento-empresa .rotulo-celda-empresa")!.TextContent.Trim().Should().Be("Cumplimiento");
+        Tarjeta(cut, "Montajes Norte S.L.").QuerySelector(".celda-cumplimiento-empresa .rotulo-celda-empresa")!.TextContent.Trim().Should().Be("Cumplimiento de sus Trabajadores");
     }
 
     // ------------------------------------------------------------------ Cabecera

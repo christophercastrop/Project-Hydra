@@ -1,0 +1,240 @@
+using System.Text.Json;
+using CaeManager.Application.Auditoria;
+using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
+using CaeManager.Application.Dashboard;
+using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Facturacion;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Dashboard;
+using FluentAssertions;
+
+namespace CaeManager.Application.Tests.Dashboard;
+
+public class RecierreAltasCentroTests
+{
+    [Fact]
+    public Task Recerrar_la_creacion_exenta_conserva_el_cobro_de_febrero() =>
+        RecerrarExencionAsync(2);
+
+    [Fact]
+    public Task Recerrar_la_restauracion_exenta_conserva_el_cobro_de_marzo() =>
+        RecerrarExencionAsync(3);
+
+    private static async Task RecerrarExencionAsync(int mesDeCobro)
+    {
+        var historia = new Historia();
+        var centro = historia.Crear(1, Inicio(1));
+        historia.Eliminar(centro, Inicio(1).AddDays(1));
+        await historia.CerrarAsync(1);
+        for (var mes = 2; mes <= mesDeCobro; mes++)
+        {
+            historia.Restaurar(centro, Inicio(mes));
+            if (mes < mesDeCobro)
+                historia.Eliminar(centro, Inicio(mes).AddDays(1));
+            else
+                historia.Usar(centro, Inicio(mes).AddDays(1));
+            await historia.CerrarAsync(mes);
+        }
+
+        var exento = mesDeCobro - 1;
+        var original = historia.Altas(exento).Single();
+        original.Cobrable.Should().BeFalse();
+        original.AltaUtc.Should().Be(Inicio(exento));
+        var cobrada = historia.Altas(mesDeCobro).Single();
+        cobrada.Cobrable.Should().BeTrue();
+
+        historia.Reabrir(exento);
+        await historia.CerrarAsync(exento);
+        historia.Reabrir(mesDeCobro);
+        await historia.CerrarAsync(mesDeCobro);
+
+        historia.Altas(mesDeCobro).Should().Equal(cobrada);
+        historia.Altas(exento).Should().Equal(original);
+    }
+
+    [Theory]
+    [InlineData(194)]
+    [InlineData(161)]
+    [InlineData(162)]
+    [InlineData(20271231)]
+    public async Task Cada_Centro_paga_una_sola_alta_si_procede_y_el_recierre_sin_cambios_conserva_la_foto(int semilla)
+    {
+        var azar = new Random(semilla);
+        var historia = new Historia();
+        var meses = Enumerable.Range(1, 8).ToArray();
+        var esperado = new Dictionary<Guid, int>();
+        var altas = Enumerable.Range(1, 40).ToLookup(_ => azar.Next(1, 5));
+        var centros = new Dictionary<int, Guid>();
+        var pendientes = new List<int>();
+        var originales = new Dictionary<int, string>();
+        foreach (var mes in meses)
+        {
+            foreach (var numero in altas[mes])
+                centros.Add(numero, historia.Crear(numero, Inicio(mes)));
+            foreach (var (n, centro) in centros)
+            {
+                var vivo = historia.Vivo(centro);
+                var pasos = azar.Next(8);
+                for (var paso = 1; paso <= pasos; paso++)
+                {
+                    var fecha = Inicio(mes).AddDays(paso);
+                    if (!vivo)
+                    {
+                        historia.Restaurar(centro, fecha);
+                        vivo = true;
+                    }
+                    else if (n % 4 != 0 && azar.Next(3) == 0)
+                    {
+                        historia.Usar(centro, fecha);
+                        esperado.TryAdd(centro, mes);
+                    }
+                    else
+                    {
+                        historia.Eliminar(centro, fecha);
+                        vivo = false;
+                    }
+                }
+
+                // Un Centro de Trabajo aún de alta al acabar el mes devenga el alta ordinaria.
+                // Reservar también historias completas con bajas sin uso en todos los meses.
+                if (vivo && n % 4 == 0)
+                {
+                    historia.Eliminar(centro, Inicio(mes).AddDays(10));
+                    vivo = false;
+                }
+                if (vivo) esperado.TryAdd(centro, mes);
+            }
+
+            // Alternar cierres con nuevas bajas y restauraciones en meses posteriores.
+            pendientes.Add(mes);
+            if (azar.Next(2) == 0)
+            {
+                var pendiente = pendientes[azar.Next(pendientes.Count)];
+                await historia.CerrarAsync(pendiente);
+                originales.Add(pendiente, historia.Foto(pendiente));
+                pendientes.Remove(pendiente);
+            }
+        }
+
+        foreach (var mes in pendientes.OrderBy(_ => azar.Next()))
+        {
+            await historia.CerrarAsync(mes);
+            originales.Add(mes, historia.Foto(mes));
+        }
+        ComprobarCobros();
+
+        // Puede haber varios meses reabiertos a la vez. El orden de recierre es independiente.
+        for (var ronda = 0; ronda < 5; ronda++)
+        {
+            azar.Shuffle(meses);
+            var abiertos = meses.Take(ronda == 0 ? meses.Length : azar.Next(1, meses.Length + 1)).ToArray();
+            foreach (var mes in abiertos)
+                historia.Reabrir(mes);
+            azar.Shuffle(abiertos);
+            foreach (var mes in abiertos)
+            {
+                await historia.CerrarAsync(mes);
+                historia.Foto(mes).Should().Be(originales[mes], "semilla {0}, ronda {1}, mes {2}", semilla, ronda, mes);
+            }
+            ComprobarCobros();
+        }
+
+        void ComprobarCobros()
+        {
+            var cobros = meses.SelectMany(m => historia.Altas(m).Where(a => a.Cobrable)
+                .Select(a => (Centro: a.CentroId, Mes: m)));
+            cobros.OrderBy(c => c.Centro).Should().Equal(
+                esperado.OrderBy(p => p.Key).Select(p => (Centro: (Guid?)p.Key, Mes: p.Value)), "semilla {0}", semilla);
+        }
+    }
+
+    private static DateTime Inicio(int mes) => new MesCuadroDireccion(2027, mes).InicioUtc;
+
+    // Solo se sustituyen los almacenes. La lectura de auditoría e historial, las decisiones,
+    // la foto JSON y el ciclo de vida del cierre son los de producción.
+    private sealed class Historia : IAuditoriaQueryContext, ICierresCuadroDireccion, ITenantActual
+    {
+        private readonly List<RegistroAuditoria> registros = [];
+        private readonly Dictionary<Guid, CentroMedido> centros = [];
+        private readonly Dictionary<int, CierreMensualTenantBeneficiario> cierres = [];
+        private static readonly Guid Tenant = new(1, 1, 0, new byte[8]);
+        private static readonly Guid ClienteEmpresarial = new(2, 1, 0, new byte[8]);
+        private DateTime ahora = Inicio(9);
+
+        public Guid? TenantId => Tenant;
+        public IQueryable<RegistroAuditoria> RegistrosAuditoria => new TestAsyncQueryable<RegistroAuditoria>(registros.AsQueryable());
+        public IQueryable<RegistroAccesoDocumentoSensible> RegistrosAccesoDocumentoSensible => throw new NotSupportedException();
+        public IQueryable<CierreMensualTenantBeneficiario> CierresMensuales =>
+            new TestAsyncQueryable<CierreMensualTenantBeneficiario>(cierres.Values.AsQueryable());
+
+        public void Agregar(CierreMensualTenantBeneficiario cierre)
+        {
+            Sellar(cierre);
+            cierres.Add(cierre.Mes, cierre);
+        }
+
+        private static void Sellar(EntidadConTenant entidad) =>
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, Tenant);
+
+        private void Registrar(string tipo, Guid id, DateTime fecha, object datos, bool cambio = false)
+        {
+            var registro = new RegistroAuditoria(tipo, id, cambio ? "Modificado" : "Creado", cambio ? "{}" : null,
+                JsonSerializer.Serialize(datos), null, TipoActorAuditoria.Sistema);
+            Sellar(registro);
+            typeof(RegistroAuditoria).GetProperty(nameof(RegistroAuditoria.FechaUtc))!.SetValue(registro, fecha);
+            registros.Add(registro);
+        }
+
+        public Guid Crear(int numero, DateTime fecha)
+        {
+            var id = new Guid(numero, 0, 0, new byte[8]);
+            centros.Add(id, new CentroMedido(id, ClienteEmpresarial, "Norte", new VidaDeRegistro { CreadoEnUtc = fecha }));
+            Registrar("Centro", id, fecha, new { CreadoEnUtc = fecha });
+            return id;
+        }
+
+        public bool Vivo(Guid id) => !centros[id].Vida.EstaEliminado;
+        public void Eliminar(Guid id, DateTime fecha) => Cambiar(id, fecha, fecha);
+        public void Restaurar(Guid id, DateTime fecha) => Cambiar(id, fecha, null);
+        public void Usar(Guid id, DateTime fecha) =>
+            Registrar("Visita", new Guid(registros.Count, 2, 0, new byte[8]), fecha, new { CentroId = id });
+
+        private void Cambiar(Guid id, DateTime fecha, DateTime? baja)
+        {
+            var vida = new VidaDeRegistro
+            {
+                CreadoEnUtc = centros[id].Vida.CreadoEnUtc,
+                EstaEliminado = baja.HasValue,
+                EliminadoEnUtc = baja,
+            };
+            centros[id] = centros[id] with { Vida = vida };
+            Registrar("Centro", id, fecha, new { vida.EstaEliminado, vida.EliminadoEnUtc }, cambio: true);
+        }
+
+        public string Foto(int mes) => cierres[mes].FotoJson;
+        public IReadOnlyList<AltaCentroDelMes> Altas(int mes) => FotoCierreMensual.Leer(Foto(mes)).AltasParaCobro!;
+        public void Reabrir(int mes)
+        {
+            ahora = ahora.AddDays(1);
+            cierres[mes].Reabrir("Revisar el alta", ahora);
+        }
+
+        public async Task CerrarAsync(int numero)
+        {
+            var mes = new MesCuadroDireccion(2027, numero);
+            var actividad = await AltasDeCentro.LeerActividadAsync(this, null!, Tenant, centros.Values,
+                mes.InicioUtc, mes.FinUtc, new HistorialAltasCentro(this, this), default);
+            var altas = AltasDeCentro.Resolver(new MesAMedir(mes, mes.FinUtc), centros.Values, actividad);
+            var medida = new MedicionCuadroDireccion(0, 0, 0, 0, 0, 0, 0, [], new(0, 0, 0, 0, 0, 0, 0, 0));
+            var foto = new FotoCierreMensual(medida, []) { AltasParaCobro = altas }.Serializar();
+            ahora = ahora.AddMonths(1);
+            if (cierres.TryGetValue(numero, out var cierre))
+                cierre.Recerrar(foto, ahora);
+            else
+                Agregar(CierreMensualTenantBeneficiario.Crear(2027, numero, foto, false, ahora));
+        }
+    }
+}

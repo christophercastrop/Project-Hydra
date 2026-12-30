@@ -139,15 +139,17 @@ public class ConsultasKpiAcotadasBajoRlsTests : IAsyncLifetime
         kpis.DocumentosProximos.Should().Be(referencia.GetValueOrDefault(EstadoDocumento.Proximo)).And.Be(1);
         kpis.DocumentosVigentes.Should().Be(referencia.GetValueOrDefault(EstadoDocumento.Vigente)).And.Be(5);
 
-        // Decisión del propietario (2026-10-03): el porcentaje cuenta TODO lo requerido. Al día = Vigente, Próximo,
-        // Urgente y «No caduca»; el Sin confirmar entra en el denominador como no conforme.
+        // Los contadores por estado siguen clasificando los diez documentos opcionales.
         var requeridos = referencia.Sum(p => p.Value);
         requeridos.Should().Be(10, "control de la siembra: 1 vencido + 1 urgente + 1 próximo + 5 vigentes + 1 sin confirmar + 1 «no caduca»");
         var alDia = referencia.GetValueOrDefault(EstadoDocumento.Vigente) + referencia.GetValueOrDefault(EstadoDocumento.Proximo)
             + referencia.GetValueOrDefault(EstadoDocumento.Urgente) + referencia.GetValueOrDefault(EstadoDocumento.SinCaducidad);
         alDia.Should().Be(8);
-        kpis.TasaCumplimientoDocumental.Should().Be(80, "8 de 10; mismo cálculo que CumplimientoDocumental, no una fórmula propia de Inicio");
-        kpis.SinDatos.Should().BeFalse();
+        kpis.DocumentosDeTrabajador.Should().Be(requeridos);
+        (kpis.DocumentosVigentes + kpis.DocumentosUrgentes + kpis.DocumentosProximos + kpis.DocumentosSinCaducidad)
+            .Should().Be(alDia);
+        kpis.Fraccion.Should().Be(FraccionCumplimiento.SinRequisitos, "los seis tipos son opcionales y no hay inclusiones");
+        kpis.SinDatos.Should().BeTrue();
     }
 
     [Fact]

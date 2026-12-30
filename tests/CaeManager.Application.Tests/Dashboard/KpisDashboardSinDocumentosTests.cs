@@ -1,41 +1,58 @@
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Documentos;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Dashboard;
 
-/// <summary>
-/// Decisión del propietario, 2026-10-09: «que no dé 100 %». Sin ningún Documento de Trabajador en el alcance, la tasa
-/// de Inicio no puede ser el 100 de «nada que contar» cuando los Centros de Trabajo sí exigen documentación: enseña lo
-/// mismo que Centros y Empresas para esos datos (0 % con pares exigidos; «sin datos» sin ninguno, que es el
-/// <c>null</c> de <see cref="FraccionCumplimiento.Porcentaje"/>).
-/// </summary>
 public class KpisDashboardSinDocumentosTests
 {
-    [Fact]
-    public void Sin_documentos_y_con_pares_exigidos_la_tasa_es_cero_y_hay_datos_que_medir()
-    {
-        KpisDashboardDto.SinDocumentos(FraccionCumplimiento.SinRequisitos, paresExigidos: 19)
-            .Should().Be((0, false), "diecinueve pares exigidos y ninguno cumplido es 0 %, como en Centros y Empresas");
-    }
-
-    [Fact]
-    public void Sin_documentos_y_sin_pares_exigidos_no_hay_nada_que_medir()
-    {
-        KpisDashboardDto.SinDocumentos(FraccionCumplimiento.SinRequisitos, paresExigidos: 0)
-            .Should().Be((100, true), "sin requisitos no hay porcentaje: el 100 es un valor neutro que SinDatos impide pintar");
-    }
-
-    /// <summary>Control: con algún documento la tasa es la de la fracción, exija lo que exija el Centro.</summary>
     [Theory]
-    [InlineData(8, 10, 0, 80)]
-    [InlineData(8, 10, 19, 80)]
-    [InlineData(0, 3, 19, 0)]
-    [InlineData(3, 3, 0, 100)]
-    public void Con_documentos_la_tasa_sigue_siendo_la_de_la_fraccion(int alDia, int requeridos, int paresExigidos, int tasaEsperada)
+    [InlineData(true, false, 0, false)]
+    [InlineData(false, false, 100, true)]
+    [InlineData(false, true, 100, true)]
+    [InlineData(true, true, 100, false)]
+    public async Task Solo_los_requisitos_del_Centro_determinan_si_hay_algo_que_medir(
+        bool exigido, bool subido, int tasa, bool sinDatos)
     {
-        KpisDashboardDto.SinDocumentos(new FraccionCumplimiento(alDia, requeridos), paresExigidos)
-            .Should().Be((tasaEsperada, false));
+        var mundo = new MundoAcreditaciones();
+        var trabajador = mundo.Trabajador();
+        mundo.Asignacion(trabajador, mundo.Centro());
+        var tipo = mundo.Tipo(exigido ? RequisitoDocumental.Si : RequisitoDocumental.No);
+        if (subido)
+            mundo.DocumentoDe(trabajador, tipo);
+
+        var kpis = await KpisDashboardConPendientesTests.Handler(mundo, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosDeTrabajador.Should().Be(subido ? 1 : 0);
+        kpis.Fraccion.Should().Be(new FraccionCumplimiento(exigido && subido ? 1 : 0, exigido ? 1 : 0));
+        (kpis.TasaCumplimientoDocumental, kpis.SinDatos).Should().Be((tasa, sinDatos));
+    }
+
+    [Fact]
+    public async Task El_mismo_Trabajador_en_dos_Centros_solo_aporta_los_pares_del_visible()
+    {
+        var mundo = new MundoAcreditaciones();
+        var visible = mundo.Centro();
+        var ajeno = mundo.Centro("Fuera de la cartera");
+        var trabajador = mundo.Trabajador();
+        mundo.Asignacion(trabajador, visible);
+        mundo.Asignacion(trabajador, ajeno);
+        mundo.DocumentoDe(trabajador, mundo.Tipo(RequisitoDocumental.Si));
+        var extra = mundo.Tipo(RequisitoDocumental.No, nombre: "Solo en el otro Centro");
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(extra.Id, ajeno.Id, incluido: true));
+
+        var parcial = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.ClienteId],
+            trabajadorIdsVisibles: [trabajador.Id], centroIdsVisibles: [visible.Id]);
+        var acotado = await KpisDashboardConPendientesTests.Handler(mundo, parcial)
+            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+        var entero = await KpisDashboardConPendientesTests.Handler(mundo, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        acotado.Fraccion.Should().Be(new FraccionCumplimiento(1, 1));
+        entero.Fraccion.Should().Be(new FraccionCumplimiento(2, 3));
     }
 }

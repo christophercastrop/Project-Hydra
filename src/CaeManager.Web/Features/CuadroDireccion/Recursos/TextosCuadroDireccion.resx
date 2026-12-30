@@ -34,7 +34,7 @@
     <value>Estimado: el mes terminó y sus cifras se han reconstruido con los datos de hoy, porque no tiene cierre mensual. El primer cierre real en TALVEG es octubre de 2026, el 1 de noviembre a las 00:00, hora de Madrid.</value>
   </data>
   <data name="EstadoCerradoTitulo" xml:space="preserve">
-    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes, salvo, entre otras, el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo. Si la gestión de una Empresa empezó o terminó dentro del mes, su cuota se recuenta en vivo.</value>
+    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes, salvo, entre otras, el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo. Si la gestión de una Empresa empezó o terminó dentro del mes, se conserva la tarifa y se recuentan en vivo las Obras y los extranjeros. Desde enero de 2027, los cierres con desglose conservan también las altas de Centros de ese tramo. Sin desglose, se recuentan en vivo.</value>
   </data>
   <data name="EtiquetaMomento" xml:space="preserve">
     <value>Mes del cuadro</value>
@@ -124,7 +124,7 @@
     <value>{0} altas este mes</value>
   </data>
   <data name="KpiCumplimiento" xml:space="preserve">
-    <value>Documentos de Trabajador al día</value>
+    <value>Documentos exigidos al día</value>
   </data>
   <data name="KpiCumplimientoSub" xml:space="preserve">
     <value>foto de hoy, no se reconstruye en meses pasados</value>
@@ -892,10 +892,10 @@
     <value>Filas Trabajador × Visita</value>
   </data>
   <data name="FactKpiCentros" xml:space="preserve">
-    <value>Centros nuevos</value>
+    <value>Altas de Centros para la cuota</value>
   </data>
   <data name="FactKpiCentrosAyuda" xml:space="preserve">
-    <value>Centros dados de alta en el mes. Se cobran solo si la tarifa de la Empresa lo tiene activo.</value>
+    <value>Altas que entran en el cálculo de la cuota según el periodo de gestión. Solo se cobran si la tarifa está activa. Desde enero de 2027 se excluyen las altas con baja ese mismo mes cuando el historial completo confirma que no hubo actividad.</value>
   </data>
   <data name="FactKpiCentrosSub" xml:space="preserve">
     <value>{0} se cobran · el número se muestra siempre</value>
@@ -937,7 +937,7 @@
     <value>Extranjeros</value>
   </data>
   <data name="FactColCentros" xml:space="preserve">
-    <value>Centros nuevos</value>
+    <value>Altas de Centros para la cuota</value>
   </data>
   <data name="FactColObras" xml:space="preserve">
     <value>Obras nuevas</value>
@@ -1054,7 +1054,7 @@
     <value>Extranjeros gestionados</value>
   </data>
   <data name="FactConceptoCentros" xml:space="preserve">
-    <value>Centros nuevos</value>
+    <value>Altas de Centros para la cuota</value>
   </data>
   <data name="FactConceptoObras" xml:space="preserve">
     <value>Obras nuevas</value>
@@ -1086,8 +1086,8 @@
   <data name="FactIngresoRelacionDef" xml:space="preserve">
     <value>Costo × extranjero ÷ costo × gestión</value>
   </data>
-  <data name="FactCentrosSeCobran" xml:space="preserve">
-    <value>Se cobran según la tarifa</value>
+  <data name="FactCentrosCrecimiento" xml:space="preserve">
+    <value>Este desglose incluye todas las altas del mes, también las que quedan fuera de la cuota.</value>
   </data>
   <data name="FactCentrosNoSeCobran" xml:space="preserve">
     <value>No se cobran con su tarifa actual; el número se muestra igual</value>
@@ -1210,9 +1210,9 @@
     <value>No hay cambios que guardar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Los cambios valen desde ahora: los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor. Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras; si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo. La pestaña Facturación cuenta los extranjeros en vivo. El Cliente nuevo no se cobra.</value>
+    <value>Los cambios valen desde ahora: los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor. Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras. Si la gestión de una Empresa empezó o terminó dentro del mes, se conserva la tarifa y se recuentan en vivo las Obras y los extranjeros. Desde enero de 2027, los cierres con desglose conservan también las altas de Centros de ese tramo. Sin desglose, se recuentan en vivo. La pestaña Facturación cuenta los extranjeros en vivo. El Cliente nuevo no se cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
-    <value>Documentos exigidos a sus Trabajadores en sus Centros que están al día; los que faltan cuentan en contra (lo mismo que el listado de Empresas)</value>
+    <value>Porcentaje de requisitos documentales de Empresa y de Trabajador al día en los Centros de Trabajo visibles. Los documentos que faltan cuentan en contra.</value>
   </data>
 </root>

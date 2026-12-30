@@ -67,7 +67,8 @@ public static class PilotoOutboundAutoverificacion
         string Clave, string Nombre,
         bool MiTrabajoPresente, bool MiTrabajoNoConsultado, bool MiTrabajoAlcanceCero,
         int MiTrabajoBloqueos, int MiTrabajoActuaciones, int MiTrabajoProximos, int MiTrabajoSeguimiento,
-        int InicioCumplimiento, int InicioVencidos, int InicioUrgentes, int InicioProximos, int InicioSinConfirmar,
+        int InicioCumplimiento, FraccionCumplimiento InicioExigido, FraccionCumplimiento ReferenciaExigida,
+        int? PorcentajeDocumentosSubidos, int InicioVencidos, int InicioUrgentes, int InicioProximos, int InicioSinConfirmar,
         int InicioCentrosBloqueados, int InicioTrabajadoresBloqueados, int InicioVisitasUrgentes,
         bool VisionCarteraPresente, int? VisionCarteraCumplimiento, bool VisionCarteraSinCartera, bool VisionCarteraSinDatos,
         IReadOnlyList<MedicionCentro> Centros, int? EmpresaCumplimiento,
@@ -304,7 +305,12 @@ public static class PilotoOutboundAutoverificacion
                 if (!intervalo.Contiene(medido)) Discrepa(contador, Texto(medido), intervalo.ToString());
             }
 
-            Dentro("Inicio · % de cumplimiento", m.InicioCumplimiento, esperado.CumplimientoInicio);
+            // El intervalo histórico vigila los documentos sembrados. La tasa se contrasta exactamente con los pares
+            // del cálculo directo, también cuando Inicio los obtuvo de las tablas del estado materializado.
+            Dentro("Inicio · documentos subidos al día", m.PorcentajeDocumentosSubidos, esperado.CumplimientoInicio);
+            Exige("Inicio · pares exigidos", m.InicioExigido, m.ReferenciaExigida);
+            Exige<int?>("Inicio · % de cumplimiento", m.InicioCumplimiento, m.ReferenciaExigida.Porcentaje);
+            Exige("Visión de cartera · % de cumplimiento", m.VisionCarteraCumplimiento, m.ReferenciaExigida.Porcentaje);
             Dentro("Empresas · % de cumplimiento de la Empresa propia", m.EmpresaCumplimiento, esperado.CumplimientoEmpresa);
             Exige("Centros · número de Centros", m.Centros.Count, tenant.Centros.Count);
             Exige(
@@ -625,7 +631,19 @@ public static class PilotoOutboundAutoverificacion
                 var centros = (await sender.Send(new ObtenerCentrosQuery(null, null, TamanoPagina: 1000), cancellationToken)).Elementos;
                 var empresas = (await sender.Send(new ObtenerEmpresasQuery(null, TamanoPagina: 1000), cancellationToken)).Elementos;
                 var clientes = (await sender.Send(new ObtenerClientesQuery(null, null, TamanoPagina: 1000), cancellationToken)).Elementos;
-                var pares = await calculo.ObtenerParesExigidosAsync([.. centros.Select(c => c.Id)], cancellationToken);
+                var idsCentros = centros.Select(c => c.Id).ToList();
+                var pares = await calculo.ObtenerParesExigidosAsync(idsCentros, cancellationToken);
+                var paresDeEmpresa = await calculo.ObtenerParesDeEmpresaExigidosAsync(idsCentros, cancellationToken);
+                // La lectura directa de Trabajadores no marca los pendientes bloqueantes de la plataforma.
+                // Conservar los pares originales para los recuentos de Trabajadores del piloto.
+                var conGestionCae = centros.Where(c => c.Estado != EstadoCentro.SinGestionCae).Select(c => c.Id).ToList();
+                var pendientes = (await calculo.PendientesEnLaPlataformaAsync(conGestionCae, hoy, cancellationToken))
+                    .Where(p => p.BloqueaAcceso && p.TrabajadorId.HasValue)
+                    .Select(p => (p.CentroId, p.TrabajadorId!.Value, p.TipoDocumentoId)).ToHashSet();
+                var referencia = CumplimientoDocumental.PorCentro(pares.Select(p => p with
+                {
+                    PendienteEnPlataforma = pendientes.Contains((p.CentroId, p.TrabajadorId, p.TipoDocumentoId)),
+                }), paresDeEmpresa);
 
                 var documentos = await dbContext.Documentos.AsNoTracking()
                     .Select(d => new { d.ArchivoUrl, d.TipoDocumentoId, d.FechaEmision, d.FechaVencimiento }).ToListAsync(cancellationToken);
@@ -656,6 +674,14 @@ public static class PilotoOutboundAutoverificacion
                     MiTrabajoProximos: cola?.Resumen.Proximos ?? 0,
                     MiTrabajoSeguimiento: cola?.Resumen.Seguimiento ?? 0,
                     InicioCumplimiento: kpis.TasaCumplimientoDocumental,
+                    InicioExigido: kpis.Fraccion,
+                    ReferenciaExigida: FraccionCumplimiento.Sumar(referencia.Values),
+                    PorcentajeDocumentosSubidos: CumplimientoDocumental.Evaluar(
+                    [
+                        (EstadoDocumento.Vigente, kpis.DocumentosVigentes), (EstadoDocumento.Proximo, kpis.DocumentosProximos),
+                        (EstadoDocumento.Urgente, kpis.DocumentosUrgentes), (EstadoDocumento.Vencido, kpis.DocumentosVencidos),
+                        (EstadoDocumento.SinConfirmar, kpis.DocumentosSinConfirmar), (EstadoDocumento.SinCaducidad, kpis.DocumentosSinCaducidad)
+                    ]).Porcentaje,
                     InicioVencidos: kpis.DocumentosVencidos,
                     InicioUrgentes: kpis.DocumentosUrgentes,
                     InicioProximos: kpis.DocumentosProximos,

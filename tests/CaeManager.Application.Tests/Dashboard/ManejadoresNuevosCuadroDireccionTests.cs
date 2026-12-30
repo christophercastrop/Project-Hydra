@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
@@ -146,12 +147,12 @@ public class ManejadoresNuevosCuadroDireccionTests
     {
         public List<IReadOnlyList<MesAMedir>> Pasadas { get; } = [];
 
-        public override Task<IReadOnlyList<MedicionCuadroDireccion>> MedirMesesAsync(
+        public override Task<IReadOnlyList<(MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro)>> MedirMesesAsync(
             IReadOnlyList<MesAMedir> meses, CancellationToken cancellationToken, bool medirDocumental = true)
         {
             Pasadas.Add(meses);
-            return Task.FromResult<IReadOnlyList<MedicionCuadroDireccion>>(meses
-                .Select(_ => new MedicionCuadroDireccion(10, 1, 0, 2, 0, 0, 0, [], new KpisDashboardDto(0, 0, 0, 0, 0, 0, 0, 0), 5, null))
+            return Task.FromResult<IReadOnlyList<(MedicionCuadroDireccion Medida, IReadOnlyList<AltaCentroDelMes>? AltasParaCobro)>>(meses
+                .Select(_ => (new MedicionCuadroDireccion(10, 1, 0, 2, 0, 0, 0, [], new KpisDashboardDto(0, 0, 0, 0, 0, 0, 0, 0), 5, null), (IReadOnlyList<AltaCentroDelMes>?)null))
                 .ToList());
         }
     }

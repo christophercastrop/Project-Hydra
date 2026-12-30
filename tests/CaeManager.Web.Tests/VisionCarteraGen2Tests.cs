@@ -5,6 +5,7 @@ using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
+using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using FluentAssertions;
 using MediatR;
@@ -63,22 +64,23 @@ public class VisionCarteraGen2Tests : BunitContext
 
     // ---------------------------------------------------------------- dobles
 
-    /// <summary>Documentos por estado y actividad; la tasa se calcula como <c>ObtenerKpisDashboardQueryHandler</c>.</summary>
-    private sealed record Datos(int Vencidos, int Urgentes, int Proximos, int Vigentes, int Trabajadores, int Centros, int Bloqueados = 0, int TrabajadoresBloqueados = 0)
+    /// <summary>Los pares exigidos y los documentos guardados tienen recuentos independientes.</summary>
+    private sealed record Datos(int Vencidos, int Urgentes, int Proximos, int Vigentes, int Trabajadores, int Centros, int Bloqueados = 0, int TrabajadoresBloqueados = 0, FraccionCumplimiento? Exigido = null)
     {
         public static readonly Datos Nada = new(0, 0, 0, 0, 0, 0);
 
-        private int ConVigencia => Vigentes + Proximos + Urgentes + Vencidos;
+        private FraccionCumplimiento Pares => Exigido ?? new(Vigentes, Vigentes + Proximos + Urgentes + Vencidos);
 
         public KpisDashboardDto Kpis(bool sinCartera) => new(
             TrabajadoresActivos: Trabajadores, Centros: Centros,
             DocumentosVencidos: Vencidos, DocumentosUrgentes: Urgentes, DocumentosProximos: Proximos, DocumentosVigentes: Vigentes,
             VisitasProgramadas: 0,
-            TasaCumplimientoDocumental: ConVigencia == 0 ? 100 : Vigentes * 100 / ConVigencia,
+            TasaCumplimientoDocumental: Pares.Porcentaje ?? 100,
             SinCarteraAsignada: sinCartera,
+            CumplimientoExigido: Pares,
             CentrosBloqueados: Bloqueados,
             TrabajadoresBloqueados: TrabajadoresBloqueados,
-            SinDatos: Centros == 0 && ConVigencia == 0);
+            SinDatos: Pares.Requeridos == 0);
     }
 
     /// <param name="Rol">Rol efectivo del usuario EN esta organización (el que resuelve CurrentUserService dentro del ámbito).</param>
@@ -104,11 +106,11 @@ public class VisionCarteraGen2Tests : BunitContext
         public List<Organizacion> Organizaciones { get; } =
         [
             new(TenantPropio, NombrePropio, true, Roles.Administrador,
-                Completa: new(0, 0, 2, 62, 74, 6), Cartera: null),
+                Completa: new(0, 0, 2, 62, 74, 6, Exigido: new(48, 50)), Cartera: null),
             new(TenantB, NombreB, false, Roles.GestorCae,
-                Completa: new(90, 1, 1, 8, 400, 30), Cartera: new(9, 4, 6, 11, 61, 5)),
+                Completa: new(90, 1, 1, 8, 400, 30), Cartera: new(9, 4, 6, 11, 61, 5, Exigido: new(9, 25))),
             new(TenantA, NombreA, false, Roles.GestorCae,
-                Completa: new(40, 20, 30, 10, 300, 20), Cartera: new(12, 5, 9, 74, 84, 7)),
+                Completa: new(40, 20, 30, 10, 300, 20), Cartera: new(12, 5, 9, 74, 84, 7, Exigido: new(74, 100))),
         ];
 
         public Organizacion this[Guid tenantId] => Organizaciones.Single(o => o.TenantId == tenantId);
@@ -260,7 +262,7 @@ public class VisionCarteraGen2Tests : BunitContext
         LineasAmbito(cut)[1].Should().Be("Cada organización cuenta solo lo que tu rol alcanza en ella; en 1 no tienes ninguna empresa asignada");
         Texto(cut.Find(".aviso-sin-cartera")).Should().Be(
             $"En {NombreB} no tienes ninguna empresa asignada: no cuentas ningún documento suyo y su tasa no entra en la media.");
-        MetricaMedia(cut).Valor.Should().Be("82%", "(96×64 + 74×100) / 164: Montajes Ebro no pesa en la media");
+        MetricaMedia(cut).Valor.Should().Be("81%", "122 de 150 exigidos, sin Montajes Ebro");
         cut.Find(".pulso-en-verde").GetAttribute("aria-label").Should().Be(
             $"1 de 2 organizaciones con cartera con el cumplimiento documental en el 90% o más y sin bloqueos: {NombrePropio} 96%. "
             + $"No entra {NombreB}: no tienes empresas asignadas en ella.");
@@ -324,8 +326,8 @@ public class VisionCarteraGen2Tests : BunitContext
             ("Documentos vencidos", "21", "En 2 de 3 organizaciones"),
             ("Por vencer (urgente)", "9", "Según el aviso urgente de cada organización"),
             ("Por vencer", "17", "Según el aviso de «Por vencer» de cada organización"),
-            // (96×64 + 74×100 + 36×30) / 194 = 75; la media simple de 96, 74 y 36 sería 68.
-            ("Cumplimiento documental promedio", "75%", "Ponderada por volumen de documentos"),
+            // 131 de 175 exigidos, el 75 % tras redondear. La media simple de 96, 74 y 36 sería 69.
+            ("Cumplimiento documental promedio", "75%", "Ponderada por documentos exigidos"),
             ("Trabajadores bloqueados", "0", "En ninguna organización"));
 
         // Los umbrales son ParametroSistema de cada organización, configurables:
@@ -431,8 +433,8 @@ public class VisionCarteraGen2Tests : BunitContext
         ventana.GetAttribute("tabindex").Should().Be("0", "se abre con teclado, no solo con el puntero");
         ventana.GetAttribute("role").Should().Be("note");
         var etiqueta = ventana.GetAttribute("aria-label")!;
-        etiqueta.Should().StartWith("Media ponderada por el volumen de documentos con vencimiento de cada una de las organizaciones que la forman (3).");
-        etiqueta.Should().Contain("Tasa de cada organización:").And.Contain("se cuentan aparte")
+        etiqueta.Should().StartWith("Media ponderada por el volumen de documentos exigidos de cada una de las organizaciones que la forman (3).");
+        etiqueta.Should().Contain("Tasa de cada organización:").And.Contain("requisitos de Empresa y de Trabajador").And.Contain("se cuentan aparte")
             .And.Contain("por vencer —válidos hoy—", "un documento por vencer cuenta como al día (CumplimientoDocumental.EsConforme)");
         ventana.QuerySelector(".ventana-contexto-panel")!.TextContent.Should().Contain("Media ponderada").And.Contain("Tasa de cada organización:");
         ventana.QuerySelector(".ventana-contexto-titulo")!.TextContent.Should().Be("Cómo se calcula");
@@ -540,12 +542,12 @@ public class VisionCarteraGen2Tests : BunitContext
         verde.TextContent.Should().StartWith("0", "su 100% es «nada que medir», no «al día»");
         verde.GetAttribute("aria-label").Should().EndWith($"No entra {NombrePropio}: sin datos.");
 
-        // (74×100 + 36×30) / 130 = 65: la organización sin datos no pesa.
-        MetricaMedia(cut).Valor.Should().Be("65%");
+        // 83 de 125 exigidos. La organización sin datos no pesa.
+        MetricaMedia(cut).Valor.Should().Be("66%");
         // El «no entra» ya no se pinta bajo el anillo: va en la ventana del cálculo.
         cut.FindAll(".dashboard-resumen-tarjeta-anillo .detalle-media-cartera").Should().BeEmpty();
         cut.Find(".dashboard-resumen-tarjeta-anillo .anillo-cartera-calculo").GetAttribute("aria-label").Should().StartWith(
-            "Media ponderada por el volumen de documentos con vencimiento de cada una de las organizaciones que la forman (2). "
+            "Media ponderada por el volumen de documentos exigidos de cada una de las organizaciones que la forman (2). "
             + $"No entra {NombrePropio}: sin datos.");
         TablaDelGrafico(cut).Should().Contain(r => r.Organizacion == $"{NombrePropio}, sin datos");
     }
@@ -560,10 +562,10 @@ public class VisionCarteraGen2Tests : BunitContext
 
         var cut = Renderizar(escenario).Cut;
 
-        MetricaMedia(cut).Should().Be(("Cumplimiento documental promedio", "—", "Sin documentos con vencimiento que medir"));
+        MetricaMedia(cut).Should().Be(("Cumplimiento documental promedio", "—", "Sin documentación exigida que medir"));
         Texto(cut.Find(".dashboard-resumen-anillo-titulo")).Should().Be("Sin cumplimiento que medir");
         Texto(cut.Find(".detalle-media-cartera")).Should().Be(
-            "Las organizaciones en las que tienes empresas asignadas no tienen ningún documento con fecha de vencimiento que evaluar.");
+            "Los Centros de Trabajo de tu cartera no exigen documentación de Empresa ni de Trabajador.");
         cut.FindAll(".dashboard-resumen-tarjeta-anillo svg").Should().BeEmpty("un anillo al 100% afirmaría «al día»");
         cut.Find(".pulso-en-verde").TextContent.Should().StartWith("0");
     }

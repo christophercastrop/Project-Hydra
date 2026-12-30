@@ -590,6 +590,11 @@ public partial class CaeManagerDbContext(
     IQueryable<ReclamacionDocumental> IReclamacionesQueryContext.ReclamacionesDocumentales => ReclamacionesDocumentales;
     public DbSet<ReclamacionDocumentalDocumento> ReclamacionesDocumentalesDocumento => Set<ReclamacionDocumentalDocumento>();
     public DbSet<EnvioReclamacion> EnviosReclamacion => Set<EnvioReclamacion>();
+    // El buzón conectado guarda Guid.Empty incluso si no pudo registrar el hilo.
+    // Solo SMTP completa el envío con ConversacionId nulo.
+    IQueryable<Guid> IReclamacionesQueryContext.IdsReclamacionesPorSmtp => EnviosReclamacion
+        .Where(e => e.ReclamacionDocumentalId != null && e.ConversacionId == null)
+        .Select(e => e.ReclamacionDocumentalId!.Value);
     public DbSet<ContactoSeguridadTenant> ContactosSeguridadTenant => Set<ContactoSeguridadTenant>();
     public DbSet<ConcesionCapacidadTenant> ConcesionesCapacidadTenant => Set<ConcesionCapacidadTenant>();
     public DbSet<CaeManager.Domain.DerechosInteresado.SolicitudDerechoInteresado> SolicitudesDerechoInteresado =>

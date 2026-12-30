@@ -18,7 +18,7 @@ public class AgregadosCuadroTests
         return new CifrasCuadroDireccionDto(
             c(trabajadores), c(1), c(0), c(2), c(1), c(5), c(3),
             new SolicitudesDelMesDto(c(4), [new FranjaSolicitudesDto(DayOfWeek.Monday, 9, 2)]),
-            new CumplimientoActualDto(vigentes, 0, 0, vencidos, 0, 0, 0, 0, false, Ahora),
+            new CumplimientoActualDto(vigentes, 0, 0, vencidos, 0, 0, new(vigentes, vigentes + vencidos), 0, false, Ahora),
             gestiones is { } g ? c(g) : null);
     }
 

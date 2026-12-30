@@ -19,6 +19,10 @@ internal static class CandadoDeTenantConTope
 {
     private static readonly TimeSpan TopeDeEspera = TimeSpan.FromSeconds(20);
 
+    // Misma clave en las altas con acreditación, las bajas de Centros de Trabajo y el cierre mensual.
+    internal static Task<bool> TomarAsignacionesAsync(CaeManagerDbContext dbContext, Guid tenantId, CancellationToken ct) =>
+        TomarAsync(dbContext, "app.altas_acreditacion_empresa:" + tenantId, ct);
+
     /// <returns><c>false</c> si otra operación lo retuvo más que el tope.</returns>
     internal static Task<bool> TomarAsync(CaeManagerDbContext dbContext, string clave, CancellationToken cancellationToken) =>
         TomarAsync(dbContext, clave, TimeSpan.Zero, cancellationToken);

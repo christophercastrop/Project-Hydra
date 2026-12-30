@@ -206,8 +206,8 @@ public class EmpresasVacioPorFiltroTests : BunitContext
         // Orden de la maqueta aprobada de listados (cierre I): las detecciones antes que el cumplimiento, y el
         // estado, rotulado «Estado documental», al final.
         cabecera.Children.Select(c => c.TextContent.Trim()).Should().Equal(
-            [string.Empty, "Empresa", "Detecciones", "Cumplimiento", "Estado documental", string.Empty],
-            "chevron · Empresa · Detecciones · Cumplimiento · Estado documental · acciones");
+            [string.Empty, "Empresa", "Detecciones", "Cumplimiento de sus Trabajadores", "Estado documental", string.Empty],
+            "chevron · Empresa · Detecciones · Cumplimiento de sus Trabajadores · Estado documental · acciones");
 
         var fila = cut.Find(".tarjeta-fila-acordeon-cabecera");
         fila.QuerySelector(".celda-identidad-empresa")!.TextContent.Should().Contain("Montajes Ebro S.L.").And.Contain("B-48.220.917",

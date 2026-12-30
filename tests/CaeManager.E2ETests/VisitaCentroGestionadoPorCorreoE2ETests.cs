@@ -93,16 +93,8 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         await CrearTrabajadorAsync(nombreSegundo, apellidosSegundo, 88_100_972);
         await CrearTrabajadorAsync(nombreTrabajador, apellidosTrabajador, 88_100_971);
 
-        await page.GetByPlaceholder("Filtrar esta pantalla: nombre, DNI o alias").FillAsync(apellidosTrabajador);
         var filaTrabajador = page.Locator(".marco-lista-trabajadores .tarjeta-fila-acordeon", new PageLocatorOptions { HasText = apellidosTrabajador });
-        await filaTrabajador.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
-        // La fila ya estaba en la lista sin filtrar, así que verla no dice que el filtro haya llegado, y la recarga del
-        // filtro limpia la selección y rehace la barra de lote. La barrera es la lista filtrada: queda solo esa fila.
-        await Expect(page.Locator(".marco-lista-trabajadores .fila-pulsable")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
-        // El ☑ de la cabecera de la lista (rediseño de listados, fase 1): un icono con nombre accesible, sin texto visible.
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Selección múltiple", Exact = true }).ClickAsync();
-        await filaTrabajador.Locator("input[type=\"checkbox\"]").CheckAsync();
-        await page.Locator(".barra-acciones-lote").GetByRole(AriaRole.Button, new() { Name = "Asignar a un centro", Exact = true }).ClickAsync();
+        await Ayudas.AbrirAsignacionACentroAsync(page, filaTrabajador, nombreTrabajador, apellidosTrabajador);
         await Ayudas.ElegirOpcionEnSelectorAvanzadoPorTextoAsync(page,
             page.Locator(".modal-cuerpo").GetByLabel("Centro", new LocatorGetByLabelOptions { Exact = true }),
             $"{nombreCentro} ({razonSocialCliente})");

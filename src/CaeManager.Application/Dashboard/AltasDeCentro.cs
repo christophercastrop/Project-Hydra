@@ -1,0 +1,161 @@
+using CaeManager.Application.Auditoria;
+using CaeManager.Application.Centros;
+using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Reclamaciones;
+using CaeManager.Domain.Auditoria;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Application.Dashboard;
+
+internal sealed record CentroMedido(Guid Id, Guid ClienteEmpresarialId, string Nombre, VidaDeRegistro Vida);
+
+internal static class AltasDeCentro
+{
+    internal static async Task<ActividadDeCentros> LeerActividadAsync(
+        IAuditoriaQueryContext? auditoria, IReclamacionesQueryContext reclamaciones, Guid tenantId, IEnumerable<CentroMedido> centros,
+        DateTime desde, DateTime hasta, IHistorialAltasCentro? historialAltas, CancellationToken ct)
+    {
+        var inicio = desde < CorteDeMesDeNegocio.InicioAltasConActividadUtc
+            ? CorteDeMesDeNegocio.InicioAltasConActividadUtc : desde;
+        if (auditoria is null || inicio >= hasta)
+            return new ActividadDeCentros([]);
+
+        var elegibles = centros.Where(c => c.Vida.CreadoEnUtc >= CorteDeMesDeNegocio.InicioAltasConActividadUtc
+            && c.Vida.CreadoEnUtc < hasta).ToList();
+        var ultimoMes = CorteDeMesDeNegocio.MesDe(hasta.AddTicks(-1));
+        var inicioUltimo = CorteDeMesDeNegocio.InicioEnUtc(ultimoMes.Anyo, ultimoMes.Mes);
+        var anteriores = elegibles.Where(c => c.Vida.CreadoEnUtc < inicioUltimo).Select(c => c.Id).ToArray();
+        var restaurados = new HashSet<Guid>();
+        if (anteriores.Length > 0)
+        {
+            // Una baja también modifica EstaEliminado. Distinguir las restauraciones antes de leer fotos.
+            var cambios = auditoria.RegistrosAuditoria
+                .Where(r => r.TenantId == tenantId && r.EntidadTipo == "Centro" && anteriores.Contains(r.EntidadId)
+                    && r.FechaUtc >= inicio && r.FechaUtc < hasta && r.DatosAntes != null
+                    && r.DatosDespues != null && r.DatosDespues.Contains("EstaEliminado"))
+                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, false, r.DatosDespues, null));
+            await foreach (var cambio in cambios.AsAsyncEnumerable().WithCancellation(ct))
+                if (ActividadDeCentros.Extraer(cambio).Tipo == "Restauracion")
+                    restaurados.Add(cambio.Id);
+        }
+        var candidatos = elegibles.Where(c => c.Vida.CreadoEnUtc >= inicio || restaurados.Contains(c.Id)).ToList();
+        if (candidatos.Count == 0)
+            return new ActividadDeCentros([]);
+
+        // Al reabrir el mes de creación también puede haber un cobro posterior por restauración.
+        // La foto de ese mes sigue cerrada y manda aunque ahora haya más actividad o se haya purgado.
+        var primero = CorteDeMesDeNegocio.MesDe(candidatos.Min(c => c.Vida.CreadoEnUtc));
+        var cierres = historialAltas is null ? new CierresDeAltas()
+            : new CierresDeAltas(await historialAltas.LeerAsync(primero,
+                candidatos.Select(c => c.ClienteEmpresarialId).ToHashSet(), ct));
+        if (restaurados.Count != 0)
+        {
+            // Si el cierre está pendiente o reabierto, reconstruir también esos meses en la misma lectura.
+            var mes = new DateOnly(primero.Anyo, primero.Mes, 1);
+            while (CorteDeMesDeNegocio.InicioEnUtc(mes.Year, mes.Month) < inicio && cierres.Cerrado(mes.Year, mes.Month))
+                mes = mes.AddMonths(1);
+            var pendiente = CorteDeMesDeNegocio.InicioEnUtc(mes.Year, mes.Month);
+            if (pendiente < inicio) inicio = pendiente;
+        }
+
+        // En el caso habitual no hay bajas. Buscar también la baja de una ficha restaurada después del
+        // corte antes de descartar la ventana. Solo si hay alguna se necesita el historial de actividad.
+        var ids = candidatos.Select(c => c.Id).ToArray();
+        // En una baja por lote, EliminadoEnUtc puede ser del mes anterior al guardado.
+        // Fuera de la ventana solo interesan las bajas de estos Centros de Trabajo.
+        var registros = auditoria.RegistrosAuditoria
+            .Where(r => r.TenantId == tenantId && r.FechaUtc >= inicio
+                && (r.FechaUtc < hasta || (r.EntidadTipo == "Centro" && ids.Contains(r.EntidadId)
+                    && r.DatosAntes != null && r.DatosDespues != null && r.DatosDespues.Contains("EliminadoEnUtc"))));
+        if (restaurados.Count == 0 && !candidatos.Any(c => c.Vida.EstaEliminado || c.Vida.EliminadoEnUtc.HasValue)
+            && !await registros.AnyAsync(r => r.EntidadTipo == "Centro" && ids.Contains(r.EntidadId)
+                && r.DatosAntes != null && r.DatosDespues != null && r.DatosDespues.Contains("EliminadoEnUtc"), ct))
+            return new ActividadDeCentros([], cierres: cierres);
+
+        // La actividad se limita a la ventana. Las cabeceras que la identifican pueden ser anteriores.
+        var tipos = ActividadDeCentros.Tipos;
+        var filas = registros
+            .Where(r => tipos.Contains(r.EntidadTipo)
+                && (r.EntidadTipo != "Centro" || ids.Contains(r.EntidadId))
+                && (r.EntidadTipo == "Mensaje" ? r.Accion == RegistroAuditoria.AccionExportacion
+                    : r.Accion == "Creado"
+                        || (r.EntidadTipo == "RegistroAcceso" && (r.Accion == RegistroAuditoria.AccionEntradaRegistrada
+                            || r.Accion == RegistroAuditoria.AccionSalidaRegistrada))
+                        || (r.DatosAntes != null && r.DatosDespues != null && (r.EntidadTipo == "Centro"
+                            || r.EntidadTipo == "AcreditacionDocumentoPlataforma" || r.EntidadTipo == "Documento"))))
+            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, r.DatosAntes == null, r.DatosDespues, r.UsuarioId));
+        var actos = new List<ActoCentro>();
+        await foreach (var fila in filas.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var acto = ActividadDeCentros.Extraer(fila);
+            if (acto.Tipo != "Ignorar")
+                actos.Add(acto);
+        }
+        await CompletarReferenciasAsync(auditoria, tenantId, inicio, actos, ct);
+        var idsReclamaciones = actos.Where(a => a.Tipo == "Reclamacion").Select(a => a.Id).ToArray();
+        if (idsReclamaciones.Length == 0 || !actos.Any(a => a.Tipo == "ReclamacionEnviada"))
+            return new ActividadDeCentros(actos, cierres: cierres);
+
+        var porSmtp = await reclamaciones.IdsReclamacionesPorSmtp
+            .Where(id => idsReclamaciones.Contains(id)).ToHashSetAsync(ct);
+        return new ActividadDeCentros(actos, porSmtp, cierres);
+    }
+
+    private static async Task CompletarReferenciasAsync(
+        IAuditoriaQueryContext auditoria, Guid tenantId, DateTime inicio, List<ActoCentro> actos, CancellationToken ct)
+    {
+        var anteriores = auditoria.RegistrosAuditoria
+            .Where(r => r.TenantId == tenantId && r.FechaUtc < inicio && r.Accion == "Creado");
+        var gestiones = actos.Where(a => a.Tipo == "GestionDeCanal").ToList();
+        var pendientes = gestiones.Where(a => a.Referencia is null).Select(a => a.Id)
+            .Except(actos.Where(a => a.Tipo == "CanalDeAcreditacion").Select(a => a.Id)).ToArray();
+        if (pendientes.Length > 0)
+        {
+            var altas = await anteriores
+                .Where(r => r.EntidadTipo == "AcreditacionDocumentoPlataforma" && pendientes.Contains(r.EntidadId))
+                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues, null))
+                .ToListAsync(ct);
+            foreach (var alta in altas)
+            {
+                var acto = ActividadDeCentros.Extraer(alta);
+                if (acto.Referencia.HasValue)
+                    actos.Add(acto with { Tipo = "CanalDeAcreditacion" });
+            }
+        }
+
+        Guid[] SinCabecera(IEnumerable<ActoCentro> referencias, string tipo) =>
+            referencias.Where(a => a.Referencia.HasValue).Select(a => a.Referencia!.Value)
+                .Except(actos.Where(a => a.Tipo == tipo).Select(a => a.Id)).ToArray();
+
+        var proyectos = SinCabecera(actos.Where(a => a.Tipo == "EnProyecto"), "Proyecto");
+        var canales = SinCabecera(actos.Where(a => a.Tipo is "CanalDeAcreditacion" or "GestionDeCanal"), "CanalGestionDocumental");
+        if (proyectos.Length == 0 && canales.Length == 0) return;
+
+        var cabeceras = await anteriores
+            .Where(r => (r.EntidadTipo == "Proyecto" && proyectos.Contains(r.EntidadId))
+                || (r.EntidadTipo == "CanalGestionDocumental" && canales.Contains(r.EntidadId)))
+            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues, null))
+            .ToListAsync(ct);
+        actos.AddRange(cabeceras.Select(ActividadDeCentros.Extraer));
+    }
+
+    internal static IReadOnlyList<AltaCentroDelMes>? Resolver(
+        MesAMedir periodo, IEnumerable<CentroMedido> centros, ActividadDeCentros actividad)
+    {
+        var inicio = periodo.Mes.InicioUtc;
+        var fin = periodo.Mes.FinUtc;
+        if (inicio < CorteDeMesDeNegocio.InicioAltasConActividadUtc)
+            return null;
+
+        var altas = new List<AltaCentroDelMes>();
+        foreach (var centro in centros)
+        {
+            if (actividad.AltaDelMes(centro, inicio, fin, periodo.CorteUtc) is not { } alta)
+                continue;
+            var motivo = actividad.Motivo(centro, periodo.CorteUtc, fin, alta);
+            altas.Add(new AltaCentroDelMes(centro.ClienteEmpresarialId, centro.Nombre, alta, motivo) { CentroId = centro.Id });
+        }
+
+        return altas;
+    }
+}

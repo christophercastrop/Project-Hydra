@@ -34,6 +34,8 @@ public record ResumenFacturacionDto(
     IReadOnlyList<TotalPorMonedaDto> TotalesPorMoneda,
     IList<LineaFacturacionDto> Lineas)
 {
+    public IReadOnlyList<AltaCentroDelMes>? AltasParaCobro { get; init; }
+
     /// <summary>
     /// Un total por cada moneda presente en <paramref name="lineas"/>, en el
     /// orden en que aparece cada moneda por primera vez. Nunca suma subtotales
@@ -69,7 +71,7 @@ public record LineaFacturacionDto(
 /// tres conceptos de Proyecto (técnicos, gestiones y días abiertos) solo cuentan obras. Los conceptos de Centro no
 /// cambian: los participantes de un evento son <c>ProyectoTecnico</c>, no Asignaciones al Centro.
 /// </summary>
-public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asignacionesContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext, IFacturacionQueryContext facturacionContext, IProyectosQueryContext proyectosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos)
+public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asignacionesContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext, IFacturacionQueryContext facturacionContext, IProyectosQueryContext proyectosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, IAltasCentro? altasCentro = null)
     : IRequestHandler<ObtenerResumenFacturacionQuery, ResumenFacturacionDto?>
 {
     public async Task<ResumenFacturacionDto?> Handle(ObtenerResumenFacturacionQuery request, CancellationToken cancellationToken)
@@ -109,6 +111,12 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
             .ToListAsync(cancellationToken);
 
         var lineas = new List<LineaFacturacionDto>();
+        var clienteEmpresarialId = request.ClienteId;
+        var altas = periodoInicio >= CorteDeMesDeNegocio.InicioAltasConActividadUtc
+            && tarifas.Any(t => t.Concepto == ConceptoFacturable.AltaCentro)
+            ? await (altasCentro ?? throw new InvalidOperationException("Falta la medición de altas."))
+                .LeerAsync(periodoInicio, corte, [clienteEmpresarialId], cancellationToken)
+            : null;
 
         foreach (var tarifa in tarifas)
         {
@@ -117,7 +125,7 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
                 ConceptoFacturable.TrabajadorActivo =>
                     await ContarTrabajadoresActivosAsync(centroIds, periodoInicioFecha, periodoFinFecha, corte, cancellationToken),
                 ConceptoFacturable.AltaCentro =>
-                    await ContarAltasCentroAsync(request.ClienteId, periodoInicio, periodoFin, corte, cancellationToken),
+                    altas?.Count(a => a.Cobrable) ?? await ContarAltasCentroAsync(clienteEmpresarialId, periodoInicio, periodoFin, corte, cancellationToken),
                 ConceptoFacturable.VisitaTrabajadorExtranjero =>
                     await ContarVisitasExtranjeroAsync(centroIds, periodoInicioFecha, periodoFinFecha, corte, cancellationToken),
                 ConceptoFacturable.DocumentoGestionado =>
@@ -140,7 +148,10 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
                 unidades * tarifa.PrecioUnitario));
         }
 
-        return new ResumenFacturacionDto(clienteNombre, ResumenFacturacionDto.CalcularTotalesPorMoneda(lineas), lineas);
+        return new ResumenFacturacionDto(clienteNombre, ResumenFacturacionDto.CalcularTotalesPorMoneda(lineas), lineas)
+        {
+            AltasParaCobro = altas,
+        };
     }
 
     private async Task<int> ContarTrabajadoresActivosAsync(

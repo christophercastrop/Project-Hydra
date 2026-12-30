@@ -44,6 +44,8 @@ public record PuntoSerieCuadroDto(
     int Anyo, int Mes, EstadoCifraMensual Estado, CifrasCuadroDireccionDto Cifras,
     IReadOnlyList<LineaFacturacionCuadroDto>? Facturacion)
 {
+    public IReadOnlyList<Centros.AltaCentroDelMes>? AltasParaCobro { get; init; }
+
     /// <summary>Importe estimado total del mes en una moneda; null si la serie no lleva facturación.</summary>
     public decimal? ImporteEn(string monedaIso) => Facturacion?
         .Where(l => string.Equals(l.MonedaIso, monedaIso, StringComparison.OrdinalIgnoreCase))
@@ -59,7 +61,10 @@ public record SerieCuadroDireccionDto(
     IReadOnlyList<PuntoSerieCuadroDto> Total, IReadOnlyList<SerieTenantCuadroDto> Tenants, int TenantsSinAlcanceCompleto);
 
 /// <summary>Lo medido en un Tenant beneficiario un mes de la serie.</summary>
-public record MesMedidoCuadro(MedicionCuadroDireccion Medicion, IReadOnlyList<LineaFacturacionCuadroDto>? Facturacion);
+public record MesMedidoCuadro(MedicionCuadroDireccion Medicion, IReadOnlyList<LineaFacturacionCuadroDto>? Facturacion)
+{
+    public IReadOnlyList<Centros.AltaCentroDelMes>? AltasParaCobro { get; init; }
+}
 
 /// <summary>
 /// Misma disciplina que <see cref="ObtenerCuadroDireccionQueryHandler"/>: por cada Tenant beneficiario autorizado,
@@ -147,18 +152,21 @@ public class ObtenerSerieCuadroDireccionQueryHandler(
                 {
                     var corteUtc = mes.CorteA(ahoraUtc);
                     var cierre = CierreDe(mes);
-                    var medida = cierre is null
-                        ? medidaEnVivo[mes]
-                        : FotoCierreMensual.Leer(cierre.FotoJson).Medicion with
-                        {
-                            EstadoPersistido = cierre.Estimado ? EstadoCifraMensual.Estimado : EstadoCifraMensual.Existe,
-                        };
+                    var foto = cierre is null ? null : FotoCierreMensual.Leer(cierre.FotoJson);
+                    var medida = foto is null ? medidaEnVivo[mes].Medida : foto.Medicion with
+                    {
+                        EstadoPersistido = cierre!.Estimado ? EstadoCifraMensual.Estimado : EstadoCifraMensual.Existe,
+                    };
+                    var altas = foto is null ? medidaEnVivo[mes].AltasParaCobro : foto.AltasParaCobro;
 
                     var facturacion = tarifas is null
                         ? null
-                        : await ValorarEnVigenciaAsync(medida, mes, corteUtc, cliente.TenantId, tarifas, vigencias[cliente.TenantId], cierre?.CerradoEnUtc ?? ahoraUtc, cancellationToken);
+                        : await ValorarEnVigenciaAsync(medida, altas, mes, corteUtc, cliente.TenantId, tarifas, vigencias[cliente.TenantId], cierre?.CerradoEnUtc ?? ahoraUtc, cancellationToken);
 
-                    medidos.Add(new MesMedidoCuadro(medida, facturacion));
+                    medidos.Add(new MesMedidoCuadro(medida, facturacion)
+                    {
+                        AltasParaCobro = request.ConFacturacion ? altas : null,
+                    });
                 }
 
                 porTenant.Add((cliente, medidos));
@@ -171,11 +179,12 @@ public class ObtenerSerieCuadroDireccionQueryHandler(
     /// <summary>
     /// La valoración del Operador CAE acotada a la vigencia de su Asignación de Operación en el mes: sin vigencia en
     /// el mes no hay importe (lista vacía); con el mes entero cubierto vale la medición del mes (la foto si está
-    /// cerrado); si la Asignación empieza o termina dentro del mes, solo cuentan las unidades dentro de su vigencia,
-    /// recontadas en vivo aunque el mes esté cerrado (la foto guarda el mes entero, no los trozos).
+    /// cerrado); si la Asignación empieza o termina dentro del mes, solo cuentan las unidades dentro de su vigencia.
+    /// Las altas de Centro desde enero de 2027 salen de la foto por fecha de alta, también en tramos parciales.
+    /// Las Obras, Visitas y los meses sin desglose mantienen el recuento anterior.
     /// </summary>
     private async Task<IReadOnlyList<LineaFacturacionCuadroDto>> ValorarEnVigenciaAsync(
-        MedicionCuadroDireccion medida, MesCuadroDireccion mes, DateTime corteUtc, Guid tenantBeneficiarioId,
+        MedicionCuadroDireccion medida, IReadOnlyList<Centros.AltaCentroDelMes>? altas, MesCuadroDireccion mes, DateTime corteUtc, Guid tenantBeneficiarioId,
         IReadOnlyList<TarifaOperadorCaeDto> tarifas, IEnumerable<VigenciaAsignacionOperacion> vigencias, DateTime instanteUtc,
         CancellationToken cancellationToken)
     {
@@ -186,7 +195,8 @@ public class ObtenerSerieCuadroDireccionQueryHandler(
         var valorada = ValoracionOperadorCae.CubreElMes(tramos, mes.InicioUtc, mes.FinUtc)
             ? medida
             : ValoracionOperadorCae.AcotadaA(medida, await medicion.MedirUnidadesOperadorAsync(tramos, corteUtc, cancellationToken));
-        return ValoracionOperadorCae.Valorar(valorada, tenantBeneficiarioId, tarifas, instanteUtc);
+        return ValoracionOperadorCae.Valorar(valorada, tenantBeneficiarioId, tarifas, instanteUtc,
+            ValoracionOperadorCae.EnTramos(altas, tramos));
     }
 
     /// <summary>
@@ -258,6 +268,9 @@ public class ObtenerSerieCuadroDireccionQueryHandler(
         return new PuntoSerieCuadroDto(
             mes.Anyo, mes.Mes, estado,
             ObtenerCuadroDireccionQueryHandler.Cifras(medidos.Select(m => m.Medicion).ToList(), estado, ahoraUtc),
-            facturacion);
+            facturacion)
+        {
+            AltasParaCobro = medidos.Count == 1 ? medidos[0].AltasParaCobro : null,
+        };
     }
 }

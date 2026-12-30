@@ -424,9 +424,7 @@ src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: M
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaCentrosBloqueados = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaCentrosBloqueadosNinguno = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaMediaConBloqueos = 1
-src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaMediaPonderada = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaMediaSinCartera = 1
-src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaMediaSinDatos = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaVencidos = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PistaVencidosNinguna = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: PulsoEtiquetaEnRiesgo = 1
@@ -438,12 +436,10 @@ src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: S
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: SeccionMasRiesgo = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: SeccionRiesgoDocumental = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: SinCumplimientoDetalle = 1
-src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: SinCumplimientoDetalleSinDatos = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: SinCumplimientoTitulo = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloCabecera = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloCumplimiento = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloCumplimientoSinCartera = 1
-src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloCumplimientoSinDatos = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloPagina = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloVencidosNinguno = 1
 src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: TituloVencidosUno = 1

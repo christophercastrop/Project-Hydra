@@ -1,5 +1,8 @@
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Incidencias;
 using FluentAssertions;
 using Xunit;
@@ -76,7 +79,9 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
             Documental: new KpisDashboardDto(trabajadoresActivos, centros, vencidos, urgentes, proximos, vigentes, visitas, 0,
                 DocumentosSinConfirmar: sinConfirmar, DocumentosSinCaducidad: sinCaducidad,
                 DocumentosEmpresaVencidos: empresaVencidos, DocumentosEmpresaUrgentes: empresaUrgentes,
-                DocumentosEmpresaProximos: empresaProximos, DocumentosEmpresaVigentes: empresaVigentes),
+                DocumentosEmpresaProximos: empresaProximos, DocumentosEmpresaVigentes: empresaVigentes,
+                CumplimientoExigido: new(vigentes + proximos + urgentes + sinCaducidad,
+                    vigentes + proximos + urgentes + vencidos + sinConfirmar + sinCaducidad)),
             TotalDocumentosConVigencia: vigentes + proximos + urgentes + vencidos + sinConfirmar + sinCaducidad,
             PorcentajeCumplimientoDocumental: porcentajeCumplimientoDocumental,
             TotalRequeridosCumplimiento: totalRequeridosCumplimiento,
@@ -133,6 +138,93 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
         resultado.CosteIaMesActual.Should().Be(17.5m);
     }
 
+    [Theory]
+    [InlineData(false, 1, 50)]
+    [InlineData(true, 2, 100)]
+    public async Task Inicio_Vision_de_cartera_y_la_tasa_de_Outbound_miden_los_mismos_requisitos_de_Empresa_y_Trabajador(
+        bool cubierto, int alDia, int porcentaje)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro(empresaId: mundo.EmpresaId);
+        var persona = mundo.Trabajador();
+        mundo.Asignacion(persona, centro);
+        mundo.DocumentoDe(persona, mundo.Tipo(RequisitoDocumental.Si));
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "De Empresa");
+        if (cubierto) mundo.DocumentoDeEmpresa(tipo);
+
+        var tenant = Cliente("A");
+        var handler = KpisDashboardConPendientesTests.Handler(mundo, new AlcanceDatosServiceFalso());
+        var inicio = await handler.Handle(new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, CancellationToken.None);
+        var kpis = await handler.Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+        var vision = ObtenerKpisGlobalesQueryHandler.Fusionar([(tenant, kpis)]);
+        var ejecutivo = ObtenerDashboardEjecutivoQueryHandler.Fusionar([(tenant, Valores() with { Documental = kpis })]);
+
+        inicio.Recibidos.Should().Be(new FraccionCumplimiento(1, 1));
+        inicio.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(alDia, 2));
+        inicio.ExigiblesDeInicio!.Porcentaje.Should().Be(porcentaje);
+        kpis.Fraccion.Should().Be(inicio.ExigiblesDeInicio);
+        kpis.TasaCumplimientoDocumental.Should().Be(porcentaje);
+        vision.ClientesConMasRiesgo.Single().TasaCumplimientoDocumental.Should().Be(porcentaje);
+        vision.TasaCumplimientoDocumentalPromedio.Should().Be(porcentaje);
+        ejecutivo.TasaCumplimiento.Should().Be(porcentaje);
+        ejecutivo.PorcentajeCumplimientoDocumental.Should().Be(porcentaje);
+    }
+
+    [Fact]
+    public async Task La_cartera_universal_sin_Clientes_empresariales_incluye_los_requisitos_del_Centro_propio()
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro(empresaId: mundo.EmpresaId);
+        var persona = mundo.Trabajador();
+        mundo.Asignacion(persona, centro);
+        mundo.DocumentoDe(persona, mundo.Tipo(RequisitoDocumental.Si));
+        mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "De Empresa");
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [],
+            centroIdsVisibles: [centro.Id], empresaIdsVisibles: [mundo.EmpresaId], trabajadorIdsVisibles: [persona.Id],
+            alcanzaElTenantEntero: true);
+        var kpis = await KpisDashboardConPendientesTests.Handler(mundo, cartera).Handle(
+            new ObtenerKpisDashboardQuery { IncluirExigiblesDeInicio = true }, CancellationToken.None);
+        var tenant = Cliente("A");
+        var vision = ObtenerKpisGlobalesQueryHandler.Fusionar([(tenant, kpis)]);
+        var ejecutivo = ObtenerDashboardEjecutivoQueryHandler.Fusionar([(tenant, Valores() with { Documental = kpis })]);
+
+        kpis.SinCarteraAsignada.Should().BeFalse();
+        kpis.ExigiblesDeInicio.Should().Be(new FraccionCumplimiento(1, 2));
+        vision.HayCumplimientoDocumentalQueMedir.Should().BeTrue();
+        vision.TasaCumplimientoDocumentalPromedio.Should().Be(50);
+        ejecutivo.TasaCumplimiento.Should().Be(50);
+        ejecutivo.PorcentajeCumplimientoDocumental.Should().Be(50);
+    }
+
+    [Fact]
+    public void La_tasa_ejecutiva_y_la_media_de_cartera_excluyen_al_Tenant_beneficiario_sin_cartera_asignada()
+    {
+        var visible = Valores(vigentes: 1, vencidos: 1);
+        var otro = Valores(vigentes: 9);
+        var sinCartera = otro with { Documental = otro.Documental with { SinCarteraAsignada = true } };
+        var a = Cliente("A");
+        var b = Cliente("B");
+
+        var vision = ObtenerKpisGlobalesQueryHandler.Fusionar([(a, visible.Documental), (b, sinCartera.Documental)]);
+        var ejecutivo = ObtenerDashboardEjecutivoQueryHandler.Fusionar([(a, visible), (b, sinCartera)]);
+
+        vision.TasaCumplimientoDocumentalPromedio.Should().Be(50);
+        ejecutivo.TasaCumplimiento.Should().Be(vision.TasaCumplimientoDocumentalPromedio);
+        ejecutivo.PorcentajeCumplimientoDocumental.Should().Be(50);
+    }
+
+    [Fact]
+    public void El_Dashboard_cuenta_los_requisitos_que_faltan_aunque_el_unico_documento_este_vigente()
+    {
+        var datos = Valores(vigentes: 1);
+        var conFaltantes = datos with { Documental = datos.Documental with { CumplimientoExigido = new(1, 3) } };
+
+        var resultado = ObtenerDashboardEjecutivoQueryHandler.Fusionar([(Cliente("A"), conFaltantes)]);
+
+        resultado.TasaCumplimiento.Should().Be(33);
+        resultado.DocumentosVigentes.Should().Be(1);
+    }
+
     [Fact]
     public void La_tasa_de_cumplimiento_se_recalcula_sobre_los_totales_fusionados_no_como_promedio_de_porcentajes()
     {
@@ -153,10 +245,10 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
     }
 
     [Fact]
-    public void Vencidos_urgentes_y_proximos_suman_los_de_Empresa_como_en_Alertas_pero_la_tasa_solo_mide_los_de_Trabajador()
+    public void Los_avisos_de_Empresa_suman_como_en_Alertas_sin_alterar_los_pares_exigidos()
     {
         // Mismo criterio que Inicio y Visión de cartera (KpisDashboardDto.*ComoEnAlertas): el recuento de un Tenant
-        // beneficiario incluye los Documentos de Empresa que avisan; la tasa sigue sobre los de Trabajador.
+        // beneficiario incluye los Documentos de Empresa que avisan, aunque aquí solo se exijan los de Trabajador.
         var porTenant = new List<(ClienteAutorizadoDto, CatalogoKpisValoresDto)>
         {
             (Cliente("Ibertec"), Valores(vigentes: 8, vencidos: 2, empresaVencidos: 3, empresaUrgentes: 1, empresaProximos: 4)),
@@ -169,7 +261,7 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
         resultado.DocumentosUrgentes.Should().Be(1 + 1);
         resultado.DocumentosProximos.Should().Be(4);
         resultado.DocumentosVigentes.Should().Be(18);
-        // Al día de Trabajador: 8 + 10 + 1 (el urgente) = 19 de 21; los de Empresa no entran ni en el numerador ni en el denominador.
+        // En este caso hay 19 de 21 pares al día. Los documentos de Empresa son voluntarios.
         resultado.TasaCumplimiento.Should().Be((int)Math.Round(19 * 100m / 21m));
     }
 
@@ -245,14 +337,15 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
         // Promedio simple: (100+0)/2 = 50. Promedio ponderado por volumen: casi 0.
         var porTenant = new List<(ClienteAutorizadoDto, CatalogoKpisValoresDto)>
         {
-            (Cliente("TenantPequeño"), Valores(porcentajeCumplimientoDocumental: 100, totalRequeridosCumplimiento: 1)),
-            (Cliente("TenantGrande"), Valores(porcentajeCumplimientoDocumental: 0, totalRequeridosCumplimiento: 99)),
+            (Cliente("TenantPequeño"), Valores(vigentes: 1, porcentajeCumplimientoDocumental: 100, totalRequeridosCumplimiento: 1)),
+            (Cliente("TenantGrande"), Valores(vencidos: 99, porcentajeCumplimientoDocumental: 0, totalRequeridosCumplimiento: 99)),
         };
 
         var resultado = ObtenerDashboardEjecutivoQueryHandler.Fusionar(porTenant);
 
         resultado.PorcentajeCumplimientoDocumental.Should().NotBeNull();
         resultado.PorcentajeCumplimientoDocumental!.Value.Should().BeApproximately(1.0, 0.1);
+        resultado.TasaCumplimiento.Should().Be(1);
     }
 
     /// <summary>Un listado de personal da tiempo pero no confianza: cada media pesa por las lecturas que entran en ella.</summary>

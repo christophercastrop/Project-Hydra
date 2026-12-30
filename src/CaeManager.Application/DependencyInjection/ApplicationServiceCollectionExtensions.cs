@@ -74,6 +74,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Integraciones.ConectoresPlataformaCae.IOperacionesConectorPlataformaCae,
             CaeManager.Application.Integraciones.ConectoresPlataformaCae.OperacionesConectorPlataformaCae>();
         services.AddScoped<CaeManager.Application.Dashboard.Queries.MedicionMensualCuadroDireccion>();
+        services.AddScoped<CaeManager.Application.Centros.IAltasCentroEnVivo>(sp =>
+            sp.GetRequiredService<CaeManager.Application.Dashboard.Queries.MedicionMensualCuadroDireccion>());
+        services.AddScoped<CaeManager.Application.Centros.IAltasCentro, CaeManager.Application.Facturacion.AltasCentroConCierre>();
+        services.AddScoped<CaeManager.Application.Centros.IHistorialAltasCentro, CaeManager.Application.Facturacion.HistorialAltasCentro>();
         // Puerto del Núcleo por el que Facturación lee la liquidación del Operador CAE sin depender de Outbound (D-F2).
         services.AddScoped<CaeManager.Application.Common.IFuenteLiquidacionOperadorCae,
             CaeManager.Application.Dashboard.TarifasOperadorCae.FuenteLiquidacionOperadorCae>();

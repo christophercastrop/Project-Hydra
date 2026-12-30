@@ -54,8 +54,7 @@ public record ClienteRiesgoDto(
 /// <param name="CentrosBloqueados">Suma de <see cref="ClienteRiesgoDto.CentrosBloqueados"/> de todas las organizaciones.</param>
 /// <param name="TrabajadoresBloqueados">Suma de <see cref="ClienteRiesgoDto.TrabajadoresBloqueados"/> de todas las organizaciones.</param>
 /// <param name="HayCumplimientoDocumentalQueMedir">
-/// Alguna organización con Asignación de Cartera tiene documentos con fecha de
-/// vencimiento, es decir, pesa en la media. Si ninguna, la media no existe.
+/// Algún Centro visible exige documentación de Trabajador o de Empresa. Sin requisitos no hay porcentaje.
 /// </param>
 public record KpisGlobalesDto(
     int TotalClientes,
@@ -108,19 +107,8 @@ public class ObtenerKpisGlobalesQueryHandler(IMediator mediator)
     /// motivo y mismo patrón que <c>ObtenerDashboardEjecutivoQueryHandler.Fusionar</c>.
     ///
     /// <para>
-    /// La media de SLA documental pondera cada Cliente Delegante por su
-    /// volumen de documentos medidos (<see cref="KpisDashboardDto.DenominadorDeLaTasa"/>: el denominador de
-    /// <see cref="KpisDashboardDto.Fraccion"/>, todos los estados, «Sin confirmar» y «Sin caducidad» incluidos; o, sin
-    /// ningún documento, los pares que exigen sus Centros, cuya tasa es 0) y excluye a los que no tienen ninguna cartera
-    /// asignada: su 100% es "no hay nada que evaluar para este usuario", no
-    /// "está al día", y promediarlo igual que un Cliente con cartera completa
-    /// inflaba el SLA agregado con alcance que en realidad no existe (defecto
-    /// de fuga de alcance, hallazgo Codex 2026-09-11). Un Cliente CON cartera
-    /// pero sin ningún documento ni par exigido (volumen cero, «sin datos») queda excluido
-    /// por el mismo mecanismo de ponderación, sin necesitar una regla aparte:
-    /// pesa cero en la suma igual que si no estuviera. Si nadie pesa, no hay
-    /// media: <c>HayCumplimientoDocumentalQueMedir</c> sale false y el 100 que
-    /// queda en la tasa no se presenta.
+    /// Se suman los pares al día y los exigidos de cada Tenant beneficiario con cartera y se redondea una vez.
+    /// Sin requisitos el 100 es neutro y no se presenta.
     /// </para>
     ///
     /// <para>
@@ -140,12 +128,8 @@ public class ObtenerKpisGlobalesQueryHandler(IMediator mediator)
         var trabajadores = porCliente.Sum(p => p.Kpis.TrabajadoresActivos);
         var centros = porCliente.Sum(p => p.Kpis.Centros);
 
-        var conPeso = porCliente
-            .Where(p => !p.Kpis.SinCarteraAsignada)
-            .Select(p => (Tasa: p.Kpis.TasaCumplimientoDocumental, Peso: (double)p.Kpis.DenominadorDeLaTasa))
-            .Where(p => p.Peso > 0)
-            .ToList();
-        var tasaPromedio = conPeso.Count == 0 ? 100 : (int)(conPeso.Sum(p => p.Tasa * p.Peso) / conPeso.Sum(p => p.Peso));
+        var total = CumplimientoExigidoDelAmbito.DeCartera(porCliente.Select(p => p.Kpis));
+        var tasaPromedio = total.Porcentaje ?? 100;
 
         var clientesConMasRiesgo = porCliente
             .Select(p => new ClienteRiesgoDto(
@@ -168,7 +152,7 @@ public class ObtenerKpisGlobalesQueryHandler(IMediator mediator)
             TasaCumplimientoDocumentalPromedio: tasaPromedio,
             ClientesConMasRiesgo: clientesConMasRiesgo,
             CentrosBloqueados: porCliente.Sum(p => p.Kpis.CentrosBloqueados),
-            HayCumplimientoDocumentalQueMedir: conPeso.Count > 0,
+            HayCumplimientoDocumentalQueMedir: total.Requeridos > 0,
             TrabajadoresBloqueados: porCliente.Sum(p => p.Kpis.TrabajadoresBloqueados));
     }
 }

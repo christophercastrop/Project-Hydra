@@ -8,6 +8,7 @@ namespace CaeManager.Application.Tests.Reclamaciones;
 public sealed class ReclamacionesQueryContextFalso : IReclamacionesQueryContext
 {
     public List<ReclamacionDocumental> Lista { get; } = [];
+    public IQueryable<Guid> IdsReclamacionesPorSmtp => new TestAsyncQueryable<Guid>(Array.Empty<Guid>().AsQueryable());
 
     public IQueryable<ReclamacionDocumental> ReclamacionesDocumentales =>
         new TestAsyncQueryable<ReclamacionDocumental>(Lista.AsQueryable());

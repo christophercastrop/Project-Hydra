@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Dashboard;
 
@@ -85,6 +86,10 @@ public static class ValoracionOperadorCae
     public static bool CubreElMes(IReadOnlyList<TramoDeVigencia> tramos, DateTime inicioMesUtc, DateTime finMesUtc) =>
         tramos.Count == 1 && tramos[0].DesdeUtc <= inicioMesUtc && tramos[0].HastaUtc >= finMesUtc;
 
+    public static IReadOnlyList<AltaCentroDelMes>? EnTramos(
+        IReadOnlyList<AltaCentroDelMes>? altas, IReadOnlyList<TramoDeVigencia> tramos) =>
+        altas?.Where(a => tramos.Any(t => t.DesdeUtc <= a.AltaUtc && a.AltaUtc < t.HastaUtc)).ToList();
+
     /// <summary>La medición con las unidades del Operador sustituidas por las contadas dentro de su vigencia.</summary>
     public static MedicionCuadroDireccion AcotadaA(MedicionCuadroDireccion medicion, UnidadesOperadorCae unidades) =>
         medicion with
@@ -108,8 +113,11 @@ public static class ValoracionOperadorCae
     /// unidades en la foto no aparece.
     /// </summary>
     public static IReadOnlyList<LineaFacturacionCuadroDto> Valorar(
-        MedicionCuadroDireccion medicion, Guid propietarioTenantId, IEnumerable<TarifaOperadorCaeDto> versiones, DateTime instanteUtc)
+        MedicionCuadroDireccion medicion, Guid propietarioTenantId, IEnumerable<TarifaOperadorCaeDto> versiones, DateTime instanteUtc,
+        IReadOnlyList<AltaCentroDelMes>? altasParaCobro = null)
     {
+        if (altasParaCobro is not null)
+            medicion = medicion with { AltasCentros = altasParaCobro.Count(a => a.Cobrable) };
         var lista = versiones as IReadOnlyCollection<TarifaOperadorCaeDto> ?? versiones.ToList();
         var lineas = new List<LineaFacturacionCuadroDto>();
         foreach (var concepto in Conceptos)

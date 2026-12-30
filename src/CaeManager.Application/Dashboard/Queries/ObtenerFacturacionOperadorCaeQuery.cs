@@ -47,6 +47,7 @@ public record FilaFacturacionOperadorCaeDto(
     IReadOnlyList<CentrosNuevosPorClienteDto> CentrosPorCliente,
     IReadOnlyList<TarifaVigenteOperadorCaeDto> TarifaVigente)
 {
+    public IReadOnlyList<Centros.AltaCentroDelMes>? AltasParaCobro { get; init; }
     public int? GestionesNormales => Gestiones is { } g ? Math.Max(0, g - GestionesDeExtranjeros) : null;
 }
 
@@ -195,6 +196,7 @@ public class ObtenerFacturacionOperadorCaeQueryHandler(
             {
                 var punto = t.Meses.LastOrDefault(p => p.Anyo == request.Anyo && p.Mes == request.Mes);
                 var cifras = punto?.Cifras;
+                var altas = ValoracionOperadorCae.EnTramos(punto?.AltasParaCobro, tramos[t.TenantId]);
                 var vigentes = tarifas is null
                     ? []
                     : ValoracionOperadorCae.Conceptos
@@ -205,10 +207,11 @@ public class ObtenerFacturacionOperadorCaeQueryHandler(
                 return CalculosFacturacionOperadorCae.Fila(
                     t.TenantId, t.TenantNombre,
                     extranjeros.PorTenant.FirstOrDefault(e => e.TenantId == t.TenantId)?.Asignaciones ?? 0,
-                    cifras?.AltasCentros.Valor ?? 0, cifras?.ObrasNuevas?.Valor ?? 0, cifras?.Gestiones?.Valor,
+                    altas?.Count(a => a.Cobrable) ?? cifras?.AltasCentros.Valor ?? 0, cifras?.ObrasNuevas?.Valor ?? 0, cifras?.Gestiones?.Valor,
                     // Defensa en profundidad: sin permiso sobre las tarifas (tarifas es null) no sale ninguna línea valorada, aunque
                     // la serie la trajera: ni cuota ni importes ni precios viajan en el DTO.
-                    cifras?.CentrosNuevosPorCliente ?? [], tarifas is null ? null : punto?.Facturacion, vigentes);
+                    cifras?.CentrosNuevosPorCliente ?? [], tarifas is null ? null : punto?.Facturacion, vigentes) with
+                { AltasParaCobro = altas };
             })
             .ToList();
 

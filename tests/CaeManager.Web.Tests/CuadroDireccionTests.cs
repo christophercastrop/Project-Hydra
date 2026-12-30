@@ -173,7 +173,7 @@ public partial class CuadroDireccionTests : BunitContext
             Solicitudes: new SolicitudesDelMesDto(
                 c(solicitudes),
                 franjas ?? [new FranjaSolicitudesDto(DayOfWeek.Monday, 9, 30), new FranjaSolicitudesDto(DayOfWeek.Tuesday, 10, 90)]),
-            Cumplimiento: new CumplimientoActualDto(90, 5, 3, 2, 0, 0, 0, 92, false, DateTime.UtcNow, Exigido: new(92, 100)),
+            Cumplimiento: new CumplimientoActualDto(90, 5, 3, 2, 0, 0, new(0, 0), 92, false, DateTime.UtcNow, Exigido: new(92, 100)),
             Gestiones: c(42),
             Extranjeros: c(7));
     }
@@ -369,7 +369,8 @@ public partial class CuadroDireccionTests : BunitContext
         cut.Find(".cuadro-mes .cuadro-estado").GetAttribute("title").Should()
             .Contain("se congelaron al cierre del mes")
             .And.Contain("el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo")
-            .And.Contain("Si la gestión de una Empresa empezó o terminó dentro del mes, su cuota se recuenta en vivo");
+            .And.Contain("Si la gestión de una Empresa empezó o terminó dentro del mes, se conserva la tarifa y se recuentan en vivo las Obras y los extranjeros.")
+            .And.Contain("Desde enero de 2027, los cierres con desglose conservan también las altas de Centros de ese tramo. Sin desglose, se recuentan en vivo.");
     }
 
     [Fact]
@@ -527,6 +528,17 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
+    public void La_columna_de_cumplimiento_explica_los_dos_tipos_de_requisitos()
+    {
+        var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
+        IrA(cut, "Empresas");
+
+        var columna = cut.FindAll("[data-tabla=empresas] thead th").Single(th => th.TextContent.Trim() == "Cumpl.");
+        columna.GetAttribute("title").Should().Contain("de Empresa y de Trabajador")
+            .And.Contain("Los documentos que faltan cuentan en contra");
+    }
+
+    [Fact]
     public void Los_momentos_Mes_1_Mes_6_y_Año_3_estan_en_la_barra_y_el_futuro_se_desactiva()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
@@ -545,7 +557,7 @@ public partial class CuadroDireccionTests : BunitContext
     public void El_contador_de_alertas_concuerda_en_singular_y_plural(int empresasEnAlerta, string glosa)
     {
         var baseCuadro = Cuadro(EstadoCifraMensual.Parcial);
-        var bajo = baseCuadro.Tenants[0].Cifras with { Cumplimiento = new CumplimientoActualDto(60, 5, 3, 2, 0, 0, 0, 60, false, DateTime.UtcNow, Exigido: new(60, 100)) };
+        var bajo = baseCuadro.Tenants[0].Cifras with { Cumplimiento = new CumplimientoActualDto(60, 5, 3, 2, 0, 0, new(0, 0), 60, false, DateTime.UtcNow, Exigido: new(60, 100)) };
         var cuadro = baseCuadro with
         {
             Tenants =

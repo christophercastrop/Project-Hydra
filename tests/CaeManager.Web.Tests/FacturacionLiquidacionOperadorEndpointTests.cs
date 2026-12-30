@@ -316,7 +316,7 @@ public class FacturacionLiquidacionOperadorEndpointTests
             static CifraMensual C(int valor) => new(valor, EstadoCifraMensual.Existe);
             var cifras = new CifrasCuadroDireccionDto(
                 C(0), C(0), C(0), C(0), C(2), C(0), C(0), new SolicitudesDelMesDto(C(0), []),
-                new CumplimientoActualDto(0, 0, 0, 0, 0, 0, 0, 0, true, Ahora), Gestiones: C(212), ObrasNuevas: C(1));
+                new CumplimientoActualDto(0, 0, 0, 0, 0, 0, new(0, 0), 0, true, Ahora), Gestiones: C(212), ObrasNuevas: C(1));
             IReadOnlyList<LineaFacturacionCuadroDto>? lineas = escenario.Tarifas is null
                 ? null
                 :

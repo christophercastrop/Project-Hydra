@@ -95,7 +95,7 @@ public class ObtenerCatalogoKpisQueryHandler(
     IAsignacionesQueryContext asignacionesContext, IDocumentosQueryContext documentosContext,
     IProyectosQueryContext proyectosContext, ITrabajadoresQueryContext trabajadoresContext,
     IVisitasQueryContext visitasContext, IConfiguracionQueryContext configuracionContext,
-    ILectorCumplimientoDeDireccion? lectorEstado = null)
+    ILectorCumplimientoDeDireccion? lectorEstado = null, IAltasCentro? altasCentro = null)
     : IRequestHandler<ObtenerCatalogoKpisQuery, CatalogoKpisValoresDto>
 {
     private readonly ILectorCumplimientoDeDireccion lector = lectorEstado ?? SinLectorDeCumplimientoDeDireccion.Instancia;
@@ -103,12 +103,13 @@ public class ObtenerCatalogoKpisQueryHandler(
     public async Task<CatalogoKpisValoresDto> Handle(ObtenerCatalogoKpisQuery request, CancellationToken cancellationToken)
     {
         var documental = await mediator.Send(new ObtenerKpisDashboardQuery(), cancellationToken);
-        var totalConVigencia = documental.Fraccion.Requeridos;
+        var totalConVigencia = documental.DocumentosDeTrabajador;
 
         var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
 
-        var (porcentajeCumplimiento, totalRequeridos, centrosConMenorCumplimiento) =
-            await CalcularCumplimientoAsync(centroIdsVisibles, cancellationToken);
+        var exigido = documental.SinCarteraAsignada ? FraccionCumplimiento.SinRequisitos : documental.Fraccion;
+        var (_, _, centrosConMenorCumplimiento) =
+            await CalcularCumplimientoAsync(centroIdsVisibles, cancellationToken, documental);
 
         var (incidenciasAbiertas, incidenciasPorGravedad, tiempoMedioResolucionDias, totalIncidenciasResueltas) =
             await CalcularIncidenciasAsync(centroIdsVisibles, cancellationToken);
@@ -127,8 +128,8 @@ public class ObtenerCatalogoKpisQueryHandler(
         return new CatalogoKpisValoresDto(
             Documental: documental,
             TotalDocumentosConVigencia: totalConVigencia,
-            PorcentajeCumplimientoDocumental: porcentajeCumplimiento,
-            TotalRequeridosCumplimiento: totalRequeridos,
+            PorcentajeCumplimientoDocumental: exigido.Porcentaje,
+            TotalRequeridosCumplimiento: exigido.Requeridos,
             CentrosConMenorCumplimiento: centrosConMenorCumplimiento,
             IncidenciasAbiertas: incidenciasAbiertas,
             IncidenciasPorGravedad: incidenciasPorGravedad,
@@ -146,16 +147,14 @@ public class ObtenerCatalogoKpisQueryHandler(
     }
 
     /// <summary>
-    /// Lee de las tablas del estado materializado (<see cref="ILectorCumplimientoDeDireccion"/>) los Centros que están al día
-    /// y calcula el resto con <see cref="ICalculoEstadoCentroService.CalcularCumplimientoAsync"/>
-    /// (Centro 360, Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.5) — sustituye al antiguo KPI de
-    /// Evaluaciones (retirado). <c>TotalRequeridosCumplimiento</c> es el
-    /// denominador que <see cref="ObtenerDashboardEjecutivoQuery"/> necesita
-    /// para ponderar el % al fusionar varios tenants.
+    /// Para el listado por Centro solo se admite el estado completo con cobertura del Tenant propietario.
+    /// En cartera parcial, la ausencia de pares visibles nunca se rellena con el agregado de Centro 360.
     /// </summary>
     internal async Task<(double? Porcentaje, int TotalRequeridos, IReadOnlyList<CentroCumplimientoDto> CentrosConMenorCumplimiento)>
-        CalcularCumplimientoAsync(IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
+        CalcularCumplimientoAsync(IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken,
+            KpisDashboardDto documental)
     {
+        if (documental.SinCarteraAsignada) return (null, 0, []);
         var centrosQuery = centrosContext.Centros.AsQueryable();
         if (centroIdsVisibles is not null)
             centrosQuery = centrosQuery.Where(c => centroIdsVisibles.Contains(c.Id));
@@ -164,15 +163,23 @@ public class ObtenerCatalogoKpisQueryHandler(
         if (centros.Count == 0)
             return (null, 0, []);
 
-        // Del estado materializado los Centros con fila fiable en un Tenant completo (PR 10 del plan; el lector ya aplica esas
-        // guardas y no mira el alcance: los Centros son los que el usuario ya alcanza), y el cálculo de siempre para el resto.
         var ids = centros.Select(c => c.Id).ToList();
-        var cumplimientoPorCentro = new Dictionary<Guid, FraccionCumplimiento>(
-            await lector.CumplimientoDeCentrosAsync(ids, cancellationToken));
-        var sinLeer = ids.Where(id => !cumplimientoPorCentro.ContainsKey(id)).ToList();
-        if (sinLeer.Count > 0)
-            foreach (var (id, fraccion) in await calculoEstadoCentro.CalcularCumplimientoAsync(sinLeer, cancellationToken))
+        var cumplimientoPorCentro = new Dictionary<Guid, FraccionCumplimiento>();
+        if (await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken))
+        {
+            foreach (var (id, fraccion) in await lector.CumplimientoDeCentrosAsync(ids, cancellationToken))
                 cumplimientoPorCentro[id] = fraccion;
+            var sinLeer = ids.Where(id => !cumplimientoPorCentro.ContainsKey(id)).ToList();
+            if (sinLeer.Count > 0)
+                foreach (var (id, fraccion) in await calculoEstadoCentro.CalcularCumplimientoAsync(sinLeer, cancellationToken))
+                    cumplimientoPorCentro[id] = fraccion;
+        }
+        else if (documental.ExigiblesPorCentro is { } visibles)
+        {
+            foreach (var id in ids)
+                if (visibles.TryGetValue(id, out var fraccion))
+                    cumplimientoPorCentro[id] = fraccion;
+        }
 
         var totalAlDia = cumplimientoPorCentro.Values.Sum(f => f.AlDia);
         var totalRequeridos = cumplimientoPorCentro.Values.Sum(f => f.Requeridos);
@@ -283,7 +290,8 @@ public class ObtenerCatalogoKpisQueryHandler(
     /// facturables, disparaba cientos de idas y vueltas a la base de datos en una sola
     /// carga de página (Horizonte 2.7, revisión de N+1 en las vistas de la ventana
     /// 73-93). Aquí se recalculan las mismas 7 fórmulas de <c>ConceptoFacturable</c> que
-    /// esa Query, pero agrupadas por cliente en una sola consulta por concepto y mes —
+    /// esa Query, pero agrupadas por Cliente empresarial y mes. Las altas se leen en bloque
+    /// con el mismo cierre e historial de actividad que en el resumen mensual —
     /// igual "para toda la página en vez de una consulta por fila" que
     /// <c>ObtenerEmpresasQuery.CalcularCumplimientoPorEmpresaAsync</c> — en vez de una
     /// consulta por cliente. El cálculo por cliente individual (pantalla de Facturación)
@@ -380,13 +388,25 @@ public class ObtenerCatalogoKpisQueryHandler(
     }
 
     private async Task<Dictionary<Guid, int>> ContarAltasCentroPorClienteAsync(
-        IReadOnlyList<Guid> clienteIds, DateTime inicio, DateTime fin, CancellationToken cancellationToken) =>
-        (await centrosContext.Centros
-            .Where(c => clienteIds.Contains(c.ClienteId) && c.CreadoEnUtc >= inicio && c.CreadoEnUtc < fin)
+        IReadOnlyList<Guid> clienteEmpresarialIds, DateTime inicio, DateTime fin, CancellationToken cancellationToken)
+    {
+        if (inicio >= CorteDeMesDeNegocio.InicioAltasConActividadUtc)
+        {
+            var altas = await (altasCentro ?? throw new InvalidOperationException("Falta la medición de altas."))
+                .LeerAsync(inicio, fin, clienteEmpresarialIds, cancellationToken);
+            if (altas is not null)
+                return altas.Where(a => a.Cobrable).GroupBy(a => a.ClienteEmpresarialId)
+                    .ToDictionary(g => g.Key, g => g.Count());
+        }
+
+        // Mes anterior a la regla o cierre histórico sin desglose de altas.
+        return (await centrosContext.Centros
+            .Where(c => clienteEmpresarialIds.Contains(c.ClienteId) && c.CreadoEnUtc >= inicio && c.CreadoEnUtc < fin)
             .GroupBy(c => c.ClienteId)
             .Select(g => new { ClienteId = g.Key, Cantidad = g.Count() })
             .ToListAsync(cancellationToken))
             .ToDictionary(x => x.ClienteId, x => x.Cantidad);
+    }
 
     private async Task<Dictionary<Guid, int>> ContarVisitasExtranjeroPorClienteAsync(
         IReadOnlyList<Guid> centroIds, IReadOnlyDictionary<Guid, Guid> clientePorCentro,

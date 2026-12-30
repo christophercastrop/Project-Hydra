@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Dashboard;
@@ -58,6 +59,8 @@ public sealed record EmpresaFacturada(
     int? Gestiones, int? GestionesExtranjero, double? IngresoPorGestion, double? CostoPorGestion, double? CostoPorExtranjero, double? Relacion,
     int ExtranjerosEnExcel)
 {
+    public IReadOnlyList<AltaCentroDelMes>? AltasParaCobro { get; init; }
+
     public ConceptoFacturado Concepto(ConceptoTarifaOperadorCae concepto) => Conceptos.Single(c => c.Concepto == concepto);
 
     /// <summary>La clave de <c>TextosFacturacion</c> del estado de la cifra del mes, para lectores sin el enum de Dashboard (D-F2).</summary>
@@ -112,7 +115,8 @@ public static class FacturacionOperadorModelo
 
     public static ModeloFacturacion Construir(
         int anyo, int mes, SerieCuadroDireccionDto serie, ConteoExtranjerosCobrablesDelMesDto extranjeros,
-        IReadOnlyList<TarifaOperadorCaeDto>? tarifas, IReadOnlyCollection<Guid> empresasOperadas, DateTime ahoraUtc)
+        IReadOnlyList<TarifaOperadorCaeDto>? tarifas, IReadOnlyCollection<Guid> empresasOperadas, DateTime ahoraUtc,
+        IReadOnlyDictionary<Guid, IReadOnlyList<TramoDeVigencia>>? tramos = null)
     {
         var empresas = new List<EmpresaFacturada>();
         if (MesCuadroDireccion.EsValido(anyo, mes))
@@ -123,6 +127,8 @@ public static class FacturacionOperadorModelo
                     continue;
 
                 var asignaciones = extranjeros.PorTenant.FirstOrDefault(t => t.TenantId == tenant.TenantId)?.Asignaciones ?? 0;
+                if (tramos is not null)
+                    punto = punto with { AltasParaCobro = ValoracionOperadorCae.EnTramos(punto.AltasParaCobro, tramos[tenant.TenantId]) };
                 empresas.Add(Empresa(tenant, punto, asignaciones, tarifas, ahoraUtc));
             }
         }
@@ -179,14 +185,17 @@ public static class FacturacionOperadorModelo
         return new EmpresaFacturada(
             tenant.TenantId, tenant.TenantNombre, punto.Estado, conceptos, sinTarifa, sinTarifaEnElMes, importesOcultos,
             Congelada: punto.Estado == EstadoCifraMensual.Existe, cuota, gestiones, extranjeros,
-            ingreso, costoGestion, costoExtranjero, relacion, extranjerosEnExcel);
+            ingreso, costoGestion, costoExtranjero, relacion, extranjerosEnExcel)
+        {
+            AltasParaCobro = punto.AltasParaCobro,
+        };
     }
 
     /// <summary>Las unidades a mostrar cuando el concepto no tiene línea: las del Excel de extranjeros o las del Cuadro.</summary>
     private static int? SinLinea(ConceptoTarifaOperadorCae concepto, PuntoSerieCuadroDto punto, int extranjerosEnExcel) => concepto switch
     {
         ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero => extranjerosEnExcel,
-        ConceptoTarifaOperadorCae.CentroNuevo => punto.Cifras.AltasCentros.Valor,
+        ConceptoTarifaOperadorCae.CentroNuevo => punto.AltasParaCobro?.Count(a => a.Cobrable) ?? punto.Cifras.AltasCentros.Valor,
         ConceptoTarifaOperadorCae.ObraNueva => punto.Cifras.ObrasNuevas?.Valor,
         _ => null,
     };

@@ -1,3 +1,8 @@
+using System.Text.Json;
+using CaeManager.Application.Centros;
+using CaeManager.Application.Facturacion;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Dashboard;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
@@ -7,6 +12,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Facturacion;
 using CaeManager.Domain.Proyectos;
+using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -77,6 +83,335 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         await _contexto.SaveChangesAsync();
     }
 
+    [Fact]
+    public async Task Una_reclamacion_por_smtp_no_desajusta_ni_justifica_las_salidas_del_buzon_conectado()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var medicion = new MedicionMensualCuadroDireccion(new TenantActualPorAmbito(), _contexto, _contexto, _contexto,
+            _contexto, _contexto, null!, auditoria: _contexto);
+        var mes = new MesCuadroDireccion(2027, 1);
+        var alta = mes.InicioUtc;
+        var usuario = Guid.NewGuid();
+        var otroClienteEmpresarial = Guid.NewGuid();
+        var centro = new Centro(_cliente, (await _contexto.Centros.SingleAsync()).EmpresaId, "Sin actividad");
+        centro.MarcarComoEliminado(usuario);
+        _contexto.Entry(centro).Property(c => c.CreadoEnUtc).CurrentValue = alta;
+        _contexto.Entry(centro).Property(c => c.EliminadoEnUtc).CurrentValue = alta.AddDays(1);
+        _contexto.Centros.Add(centro);
+
+        void Registrar(string tipo, Guid id, string accion, int hora, object datos)
+        {
+            var registro = new RegistroAuditoria(tipo, id, accion, accion == "Modificado" ? "{}" : null,
+                JsonSerializer.Serialize(datos), usuario, TipoActorAuditoria.Persona, actorRealUsuarioId: usuario);
+            _contexto.Entry(registro).Property(r => r.FechaUtc).CurrentValue = alta.AddHours(hora);
+            _contexto.RegistrosAuditoria.Add(registro);
+        }
+
+        void Anotar(bool smtp, int hora)
+        {
+            var envio = EnvioReclamacion.Iniciar(usuario, new string(smtp ? 'a' : 'b', EnvioReclamacion.LongitudHuella), alta);
+            if (smtp)
+                envio.RegistrarEntrega("prueba@example.invalid", false);
+            else
+                envio.RegistrarConversacion(Guid.Empty); // Buzón conectado sin hilo persistido.
+            var id = Guid.NewGuid();
+            envio.MarcarRegistrado(id);
+            _contexto.EnviosReclamacion.Add(envio);
+            Registrar("ReclamacionDocumental", id, "Creado", hora, new { ClienteId = otroClienteEmpresarial });
+        }
+
+        async Task<MotivoAltaCentro> MotivoAsync()
+        {
+            await _contexto.SaveChangesAsync();
+            var altas = await medicion.MedirAltasAsync(alta, mes.FinUtc, [_cliente], default);
+            return altas.Single(a => a.Nombre == centro.Nombre).Motivo;
+        }
+
+        Registrar("Centro", centro.Id, "Creado", 0, new { centro.CreadoEnUtc });
+        Registrar("Centro", centro.Id, "Modificado", 24, new { centro.EliminadoEnUtc });
+        var salida = new { criterios = new { origen = "Reclamacion" } };
+        Registrar("Mensaje", Guid.Empty, RegistroAuditoria.AccionExportacion, 1, salida);
+        Anotar(smtp: true, 4);
+        (await MotivoAsync()).Should().Be(MotivoAltaCentro.ActividadDesconocida,
+            "la anotación SMTP no acredita la salida pendiente del buzón conectado");
+
+        Anotar(smtp: false, 2);
+        (await MotivoAsync()).Should().Be(MotivoAltaCentro.SinActividad,
+            "las dos reclamaciones corresponden a otro Cliente empresarial y solo una usó el buzón");
+    }
+
+    [Fact]
+    public async Task Una_baja_de_enero_guardada_en_febrero_se_recupera_incluso_tras_restaurar()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var medicion = new MedicionMensualCuadroDireccion(new TenantActualPorAmbito(), _contexto, _contexto,
+            _contexto, _contexto, _contexto, null!, auditoria: _contexto);
+        var mes = new MesCuadroDireccion(2027, 1);
+        var centro = await _contexto.Centros.SingleAsync();
+        var alta = mes.InicioUtc.AddDays(1);
+        var baja = mes.FinUtc.AddSeconds(-2);
+        var guardado = mes.FinUtc.AddSeconds(2);
+        _contexto.Entry(centro).Property(c => c.CreadoEnUtc).CurrentValue = alta;
+        centro.MarcarComoEliminado(Guid.NewGuid());
+        _contexto.Entry(centro).Property(c => c.EliminadoEnUtc).CurrentValue = baja;
+
+        void Registrar(DateTime fecha, object datos, string? antes = null)
+        {
+            var registro = new RegistroAuditoria("Centro", centro.Id, antes is null ? "Creado" : "Modificado",
+                antes, JsonSerializer.Serialize(datos), null, TipoActorAuditoria.Sistema);
+            _contexto.Entry(registro).Property(r => r.FechaUtc).CurrentValue = fecha;
+            _contexto.RegistrosAuditoria.Add(registro);
+        }
+
+        Registrar(alta, new { CreadoEnUtc = alta });
+        Registrar(guardado, new { EliminadoEnUtc = baja }, "{}");
+        await _contexto.SaveChangesAsync();
+        var enero = await medicion.MedirAltasAsync(mes.InicioUtc, mes.FinUtc, [_cliente], default);
+        enero.Single().Motivo.Should().Be(MotivoAltaCentro.SinActividad);
+
+        centro.Restaurar();
+        Registrar(guardado.AddDays(1), new { EstaEliminado = false, EliminadoEnUtc = (DateTime?)null }, "{}");
+        await _contexto.SaveChangesAsync();
+        var repetida = await medicion.MedirAltasAsync(mes.InicioUtc, mes.FinUtc, [_cliente], default);
+        repetida.Should().BeEquivalentTo(enero);
+        var febrero = new MesCuadroDireccion(2027, 2);
+        var pendiente = await medicion.MedirAltasAsync(febrero.InicioUtc, febrero.FinUtc, [_cliente], default);
+        pendiente.Single().AltaUtc.Should().Be(guardado.AddDays(1));
+        pendiente.Single().Cobrable.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 2)]
+    [InlineData(false, true, 3)]
+    public async Task Solo_se_liquida_la_primera_alta_no_exenta_en_ambas_facturaciones(
+        bool visitaEnEnero, bool segundaBajaSinActividad, int mesDeCobro)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var actual = new TenantActualPorAmbito();
+        var medicion = new MedicionMensualCuadroDireccion(actual, _contexto, _contexto, _contexto, _contexto,
+            _contexto, null!, auditoria: _contexto, historialAltas: new HistorialAltasCentro(actual, _contexto));
+        var lectura = new AltasCentroConCierre(actual, _contexto, medicion);
+        var resumen = new ObtenerResumenFacturacionQueryHandler(_contexto, _contexto, _contexto, _contexto,
+            _contexto, _contexto, _contexto, _contexto, new AlcanceDatosServiceFalso(), lectura);
+        var centro = await _contexto.Centros.SingleAsync();
+        var enero = new MesCuadroDireccion(2027, 1);
+        var alta = enero.InicioUtc.AddDays(19);
+        var tarifa = new TarifaOperadorCaeDto(_tenant, ConceptoTarifaOperadorCae.CentroNuevo, 25m, "EUR", true, alta);
+        _contexto.TarifasCliente.Add(TarifaCliente.Crear(_cliente, ConceptoFacturable.AltaCentro, 25m, "EUR"));
+
+        void Registrar(DateTime fecha, object datos, bool visita = false, bool cambio = false)
+        {
+            var registro = new RegistroAuditoria(visita ? "Visita" : "Centro", visita ? Guid.NewGuid() : centro.Id,
+                cambio ? "Modificado" : "Creado", cambio ? "{}" : null, JsonSerializer.Serialize(datos), null, TipoActorAuditoria.Sistema);
+            _contexto.Entry(registro).Property(r => r.FechaUtc).CurrentValue = fecha;
+            _contexto.RegistrosAuditoria.Add(registro);
+        }
+
+        void Eliminar(DateTime fecha)
+        {
+            centro.MarcarComoEliminado(Guid.NewGuid());
+            _contexto.Entry(centro).Property(c => c.EliminadoEnUtc).CurrentValue = fecha;
+            Registrar(fecha, new { centro.EliminadoEnUtc, centro.EstaEliminado }, cambio: true);
+        }
+
+        void Restaurar(DateTime fecha)
+        {
+            centro.Restaurar();
+            Registrar(fecha, new { centro.EliminadoEnUtc, centro.EstaEliminado }, cambio: true);
+        }
+
+        async Task<FotoCierreMensual> ComprobarAsync(int numero, DateTime instante, bool cerrar)
+        {
+            var mes = new MesCuadroDireccion(2027, numero);
+            var esperado = numero == mesDeCobro ? 25m : 0m;
+            var (medida, altas) = await medicion.MedirConAltasAsync(mes, mes.FinUtc, default, medirDocumental: false);
+            medida.AltasCentros.Should().Be(numero == 1 ? 1 : 0);
+            var consulta = new ObtenerResumenFacturacionQuery(_cliente, 2027, numero);
+            var resultado = (await resumen.Handle(consulta, default))!;
+            resultado.AltasParaCobro.Should().BeEquivalentTo(altas);
+            resultado.Lineas.Single(l => l.Concepto == ConceptoFacturable.AltaCentro).Subtotal.Should().Be(esperado);
+            var json = new FotoCierreMensual(medida, []) { AltasParaCobro = altas }.Serializar();
+            if (cerrar)
+            {
+                _contexto.CierresMensualesTenantBeneficiario.Add(CierreMensualTenantBeneficiario.Crear(
+                    2027, numero, json, false, mes.FinUtc.AddHours(1)));
+                await _contexto.SaveChangesAsync();
+                (await resumen.Handle(consulta, default))!.AltasParaCobro.Should().BeEquivalentTo(altas);
+            }
+
+            var foto = FotoCierreMensual.Leer(json);
+            decimal Importe(IReadOnlyList<AltaCentroDelMes>? decisiones) =>
+                ValoracionOperadorCae.Valorar(foto.Medicion, _tenant, [tarifa], mes.FinUtc, decisiones).Single().Importe;
+            Importe(foto.AltasParaCobro).Should().Be(esperado);
+            Importe(ValoracionOperadorCae.EnTramos(foto.AltasParaCobro, [new(mes.InicioUtc, instante)])).Should().Be(0);
+            Importe(ValoracionOperadorCae.EnTramos(foto.AltasParaCobro, [new(instante, instante.AddMinutes(1))])).Should().Be(esperado);
+            return foto;
+        }
+
+        _contexto.Entry(centro).Property(c => c.CreadoEnUtc).CurrentValue = alta;
+        Registrar(alta, new { centro.CreadoEnUtc });
+        if (visitaEnEnero) Registrar(alta.AddDays(1), new { CentroId = centro.Id }, visita: true);
+        Eliminar(alta.AddDays(3));
+        await _contexto.SaveChangesAsync();
+        var cerrada = await ComprobarAsync(1, alta, cerrar: true);
+
+        // Una Visita registrada fuera de plazo no puede cambiar la decisión guardada.
+        if (!visitaEnEnero) Registrar(alta.AddDays(1), new { CentroId = centro.Id }, visita: true);
+        var febrero = enero.FinUtc.AddDays(2);
+        Restaurar(febrero);
+        if (segundaBajaSinActividad)
+            Eliminar(febrero.AddDays(2));
+        else
+            Registrar(febrero.AddDays(1), new { CentroId = centro.Id }, visita: true);
+        await _contexto.SaveChangesAsync();
+        (await lectura.LeerAsync(enero.InicioUtc, enero.FinUtc, [_cliente], default)).Should().BeEquivalentTo(cerrada.AltasParaCobro);
+        (await lectura.LeerAsync(enero.FinUtc, febrero.AddSeconds(-1), [_cliente], default)).Should().BeEmpty();
+        var segunda = await ComprobarAsync(2, febrero, cerrar: true);
+        if (segundaBajaSinActividad)
+            segunda.AltasParaCobro!.Single().Motivo.Should().Be(MotivoAltaCentro.SinActividad);
+
+        var marzo = new MesCuadroDireccion(2027, 3).InicioUtc.AddDays(3);
+        if (!segundaBajaSinActividad) Eliminar(marzo.AddDays(-1));
+        Restaurar(marzo);
+        await _contexto.SaveChangesAsync();
+        var tercera = await ComprobarAsync(3, marzo, cerrar: false);
+        await ComprobarAsync(4, marzo.AddMonths(1), cerrar: false);
+        var serie = await medicion.MedirMesesAsync([
+            new MesAMedir(new MesCuadroDireccion(2027, 2), new MesCuadroDireccion(2027, 2).FinUtc),
+            new MesAMedir(new MesCuadroDireccion(2027, 3), new MesCuadroDireccion(2027, 3).FinUtc),
+        ], default, medirDocumental: false);
+        serie[0].AltasParaCobro.Should().BeEquivalentTo(segunda.AltasParaCobro);
+        serie[1].AltasParaCobro.Should().BeEquivalentTo(tercera.AltasParaCobro);
+
+        if (mesDeCobro == 2)
+        {
+            // Ahora enero contiene la Visita tardía. Ni la reapertura ni el recierre pueden
+            // duplicar el alta ya liquidada en febrero, cuya foto permanece intacta.
+            var eneroGuardado = await _contexto.CierresMensualesTenantBeneficiario.SingleAsync(c => c.Mes == 1);
+            var febreroGuardado = await _contexto.CierresMensualesTenantBeneficiario.SingleAsync(c => c.Mes == 2);
+            // PostgreSQL reordena el JSON al guardarlo: comparar siempre lo leído de la tabla.
+            await _contexto.Entry(febreroGuardado).ReloadAsync();
+            var fotoFebrero = febreroGuardado.FotoJson;
+            eneroGuardado.Reabrir("Revisar la Visita tardía", marzo);
+            await _contexto.SaveChangesAsync();
+            var revision = await ComprobarAsync(1, alta, cerrar: false);
+            eneroGuardado.Recerrar(revision.Serializar(), marzo.AddMonths(1));
+            await _contexto.SaveChangesAsync();
+            (await lectura.LeerAsync(enero.InicioUtc, enero.FinUtc, [_cliente], default))!
+                .Count(a => a.Cobrable).Should().Be(0);
+            await _contexto.Entry(febreroGuardado).ReloadAsync();
+            febreroGuardado.FotoJson.Should().Be(fotoFebrero);
+            (await lectura.LeerAsync(enero.FinUtc, marzo, [_cliente], default))!.Single().Cobrable.Should().BeTrue();
+
+            febreroGuardado.Reabrir("Revisar el alta tras recerrar enero", marzo.AddMonths(1));
+            await _contexto.SaveChangesAsync();
+            var revisionFebrero = await ComprobarAsync(2, febrero, cerrar: false);
+            febreroGuardado.Recerrar(revisionFebrero.Serializar(), marzo.AddMonths(2));
+            await _contexto.SaveChangesAsync();
+            revision.AltasParaCobro.Should().Equal(cerrada.AltasParaCobro!);
+            (await lectura.LeerAsync(enero.FinUtc, marzo, [_cliente], default)).Should().Equal(segunda.AltasParaCobro!);
+        }
+    }
+
+    [Fact]
+    public async Task El_resumen_y_el_cierre_comparten_las_altas_sin_mezclar_Tenants()
+    {
+        var otro = new Tenant("Otro Tenant propietario");
+        _contexto.Tenants.Add(otro);
+        await _contexto.SaveChangesAsync();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var tenantActual = new TenantActualPorAmbito();
+        var medicion = new MedicionMensualCuadroDireccion(tenantActual, _contexto, _contexto, _contexto,
+            _contexto, _contexto, null!, auditoria: _contexto);
+        var lectura = new AltasCentroConCierre(tenantActual, _contexto, medicion);
+        var mes = new MesCuadroDireccion(2027, 1);
+        var alta = mes.InicioUtc;
+        var baja = alta.AddDays(4);
+        var existente = await _contexto.Centros.SingleAsync();
+        _contexto.Entry(existente).Property(c => c.CreadoEnUtc).CurrentValue = alta.AddDays(-1);
+        _contexto.TarifasCliente.Add(TarifaCliente.Crear(_cliente, ConceptoFacturable.AltaCentro, 25m, "EUR"));
+
+        void Registrar(string tipo, Guid id, DateTime fecha, object datos, string? antes = null)
+        {
+            var registro = new RegistroAuditoria(tipo, id, antes is null ? "Creado" : "Modificado",
+                antes, JsonSerializer.Serialize(datos), null, TipoActorAuditoria.Sistema);
+            _contexto.Entry(registro).Property(r => r.FechaUtc).CurrentValue = fecha;
+            _contexto.RegistrosAuditoria.Add(registro);
+        }
+
+        Centro Crear(string nombre, DateTime fin, bool historial = true)
+        {
+            var centro = new Centro(_cliente, existente.EmpresaId, nombre);
+            centro.MarcarComoEliminado(Guid.NewGuid());
+            _contexto.Entry(centro).Property(c => c.CreadoEnUtc).CurrentValue = alta;
+            _contexto.Entry(centro).Property(c => c.EliminadoEnUtc).CurrentValue = fin;
+            _contexto.Centros.Add(centro);
+            if (historial)
+            {
+                Registrar("Centro", centro.Id, alta, new { centro.CreadoEnUtc });
+                Registrar("Centro", centro.Id, fin, new { centro.EliminadoEnUtc }, "{}");
+            }
+            return centro;
+        }
+
+        var vacio = Crear("Sin uso", baja);
+        var usado = Crear("Con Visita borrada", baja);
+        Crear("Sin historial", baja, false);
+        Crear("Baja posterior", mes.FinUtc);
+        var visita = Guid.NewGuid();
+        Registrar("Visita", visita, alta.AddHours(1), new { CentroId = usado.Id });
+        Registrar("Visita", visita, alta.AddHours(2), new { EstaEliminado = true }, "{}");
+        // Trabajo de enero en otro Centro de Trabajo. Solo diciembre identifica el Proyecto y el canal.
+        // La tarifa de «Sin uso» debe seguir siendo cero aunque se consulte enero por separado.
+        var proyectoAnterior = Guid.NewGuid();
+        var canalAnterior = Guid.NewGuid();
+        var acreditacionAnterior = Guid.NewGuid();
+        Registrar("Proyecto", proyectoAnterior, alta.AddDays(-1), new { CentroId = existente.Id });
+        Registrar("ProyectoTecnico", Guid.NewGuid(), alta.AddHours(1), new { ProyectoId = proyectoAnterior });
+        Registrar("CanalGestionDocumental", canalAnterior, alta.AddDays(-1), new { CentroId = existente.Id });
+        Registrar("AcreditacionDocumentoPlataforma", acreditacionAnterior, alta.AddDays(-1),
+            new { CanalGestionDocumentalId = canalAnterior, Estado = 0 });
+        Registrar("AcreditacionDocumentoPlataforma", acreditacionAnterior, alta.AddHours(1), new { Estado = 1 }, "{}");
+        await _contexto.SaveChangesAsync();
+        using (AmbitoTenantExplicito.Establecer(otro.Id))
+        {
+            Registrar("Visita", Guid.NewGuid(), alta.AddHours(2), new { CentroId = vacio.Id });
+            await _contexto.SaveChangesAsync();
+            (await medicion.MedirAltasAsync(alta, mes.FinUtc, [_cliente], default)).Should().BeEmpty();
+        }
+
+        var resumen = new ObtenerResumenFacturacionQueryHandler(_contexto, _contexto, _contexto, _contexto,
+            _contexto, _contexto, _contexto, _contexto, new AlcanceDatosServiceFalso(), lectura);
+        var consulta = new ObtenerResumenFacturacionQuery(_cliente, 2027, 1);
+        var catalogo = new ObtenerCatalogoKpisQueryHandler(
+            _contexto, _contexto, null!, _contexto, _contexto, new AlcanceDatosServiceFalso(), null!,
+            _contexto, _contexto, _contexto, _contexto, _contexto, _contexto, altasCentro: lectura);
+        var enero = PeriodoKpi.DeFechas(new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31));
+        var resultado = (await resumen.Handle(consulta, default))!;
+        resultado.Lineas.Single(l => l.Concepto == ConceptoFacturable.AltaCentro).Subtotal.Should().Be(75m);
+        (await catalogo.CalcularFacturacionEstimadaAsync(enero, default)).Should().Be(75m,
+            "la estimación incluye las tres altas cobrables aunque los Centros ya estén de baja");
+        resultado.AltasParaCobro!.Single(a => a.Nombre == "Sin uso").Motivo.Should().Be(MotivoAltaCentro.SinActividad);
+        resultado.AltasParaCobro!.Single(a => a.Nombre == "Con Visita borrada").Motivo.Should().Be(MotivoAltaCentro.ConActividad);
+        resultado.AltasParaCobro!.Single(a => a.Nombre == "Sin historial").Motivo.Should().Be(MotivoAltaCentro.ActividadDesconocida);
+        resultado.AltasParaCobro!.Single(a => a.Nombre == "Baja posterior").Motivo.Should().Be(MotivoAltaCentro.Ordinaria);
+        (await lectura.LeerAsync(alta, mes.FinUtc, [Guid.NewGuid()], default)).Should().BeEmpty();
+
+        var (medida, altas) = await medicion.MedirConAltasAsync(mes, mes.FinUtc, default, medirDocumental: false);
+        medida.AltasCentros.Should().Be(4);
+        _contexto.CierresMensualesTenantBeneficiario.Add(CierreMensualTenantBeneficiario.Crear(
+            2027, 1, new FotoCierreMensual(medida, []) { AltasParaCobro = altas }.Serializar(), false, mes.FinUtc.AddHours(1)));
+        await _contexto.SaveChangesAsync();
+        Registrar("Visita", Guid.NewGuid(), alta.AddHours(3), new { CentroId = vacio.Id });
+        await _contexto.SaveChangesAsync();
+        (await medicion.MedirAltasAsync(alta, mes.FinUtc, [_cliente], default)).Count(a => a.Cobrable).Should().Be(4);
+        (await resumen.Handle(consulta, default))!.AltasParaCobro.Should().BeEquivalentTo(resultado.AltasParaCobro);
+        (await catalogo.CalcularFacturacionEstimadaAsync(enero, default)).Should().Be(75m,
+            "la actividad añadida tras el cierre no puede convertir tres altas cobrables en cuatro");
+        (await lectura.LeerAsync(alta, mes.FinUtc, [Guid.NewGuid()], default)).Should().BeEmpty();
+    }
+
     private sealed class TenantActualPorAmbito : ITenantActual
     {
         public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
@@ -100,7 +435,7 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         resumen.Lineas.Single(l => l.Concepto == ConceptoFacturable.DiaProyectoAbierto).Unidades.Should().Be(11, "del 10 al 20 de marzo; el evento no suma");
     }
 
-    /// <summary>La regla de enero de 2027, traducida a SQL en las dos consultas: no cuenta quien se fue el día 1 ni quien iba a entrar tras el cierre.</summary>
+    /// <summary>Las dos consultas deben cobrar en PostgreSQL solo a los técnicos que estuvieron al menos un día en la obra.</summary>
     [Fact]
     public async Task Desde_enero_de_2027_no_cuenta_quien_se_fue_el_dia_uno_ni_quien_entraba_tras_el_cierre()
     {
@@ -111,14 +446,14 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         var cerrada = Proyecto.Crear(_cliente, centro.Id, "Fachada", new DateOnly(2026, 11, 5), null, null);
         cerrada.Cerrar(new DateOnly(2027, 1, 10));
         _contexto.Proyectos.AddRange(abierta, cerrada);
-        string[] documentos = ["00000001R", "00000002W", "00000003A", "00000004G", "00000005M"];
+        string[] documentos = ["00000001R", "00000002W", "00000003A", "00000004G", "00000005M", "00000006Y"];
         var trabajadores = documentos.Select(dni => Trabajador.DeEmpresa(plantilla.EmpresaId!.Value, "Nombre", dni, dni)).ToList();
         _contexto.Trabajadores.AddRange(trabajadores);
         _contexto.TarifasCliente.Add(TarifaCliente.Crear(_cliente, ConceptoFacturable.TrabajadorActivo, 7m, "EUR"));
         await _contexto.SaveChangesAsync();
 
         var sinEmpezar = new ProyectoTecnico(abierta.Id, trabajadores[0].Id, new DateOnly(2027, 1, 20));
-        sinEmpezar.DarDeBajaPorCierre(new DateOnly(2027, 1, 5), MotivoBajaProyectoTecnico.Desasignado);
+        sinEmpezar.DarDeBajaPorEliminacion(new DateOnly(2027, 1, 5));
         var bajaElDiaUno = new ProyectoTecnico(abierta.Id, trabajadores[1].Id, new DateOnly(2026, 11, 5));
         bajaElDiaUno.DarDeBaja(new DateOnly(2027, 1, 1));
         var unDia = new ProyectoTecnico(abierta.Id, trabajadores[2].Id, new DateOnly(2027, 1, 20));
@@ -127,7 +462,9 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         trasElCierre.DarDeBajaPorCierre(new DateOnly(2027, 1, 10), MotivoBajaProyectoTecnico.CierreDelProyecto);
         var elDiaDelCierre = new ProyectoTecnico(cerrada.Id, trabajadores[4].Id, new DateOnly(2027, 1, 10));
         elDiaDelCierre.DarDeBajaPorCierre(new DateOnly(2027, 1, 10), MotivoBajaProyectoTecnico.CierreDelProyecto);
-        _contexto.ProyectosTecnicos.AddRange(sinEmpezar, bajaElDiaUno, unDia, trasElCierre, elDiaDelCierre);
+        var mismoDia = new ProyectoTecnico(abierta.Id, trabajadores[5].Id, new DateOnly(2027, 1, 20));
+        mismoDia.DarDeBaja(mismoDia.FechaAlta);
+        _contexto.ProyectosTecnicos.AddRange(sinEmpezar, bajaElDiaUno, unDia, trasElCierre, elDiaDelCierre, mismoDia);
         var asignacionSinEmpezar = new Asignacion(trabajadores[0].Id, centro.Id, new DateOnly(2027, 1, 20));
         asignacionSinEmpezar.CerrarPorAmbitoEliminado(new DateOnly(2027, 1, 5));
         _contexto.Asignaciones.AddRange(asignacionSinEmpezar, new Asignacion(trabajadores[1].Id, centro.Id, new DateOnly(2027, 1, 20)));
@@ -141,7 +478,8 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         var estimacion = await estimacionHandler.CalcularFacturacionEstimadaAsync(
             PeriodoKpi.DeFechas(new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31)), CancellationToken.None);
 
-        resumen!.Lineas.Single(l => l.Concepto == ConceptoFacturable.TecnicoAsignadoProyecto).Unidades.Should().Be(3, "alta y baja el mismo día, quien estuvo un día y quien estaba el del cierre");
+        resumen!.Lineas.Single(l => l.Concepto == ConceptoFacturable.TecnicoAsignadoProyecto).Unidades.Should().Be(1,
+            "solo cuenta el técnico del 20 al 21, ya que el alta y la baja del mismo día tampoco se cobran por cierre de obra");
         resumen.Lineas.Single(l => l.Concepto == ConceptoFacturable.TrabajadorActivo).Unidades.Should().Be(2);
         estimacion.Should().Be(resumen.TotalesPorMoneda.Single().Total, "las dos cuentas salen de la misma regla");
     }
