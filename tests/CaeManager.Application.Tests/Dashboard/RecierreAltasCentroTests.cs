@@ -13,7 +13,7 @@ using FluentAssertions;
 
 namespace CaeManager.Application.Tests.Dashboard;
 
-public class RecierreAltasCentroTests
+public partial class RecierreAltasCentroTests
 {
     [Theory]
     [InlineData(10, 0, 1)]
@@ -88,10 +88,11 @@ public class RecierreAltasCentroTests
     [InlineData(false, false, null, false, 0)]
     [InlineData(true, false, null, false, 1)]
     [InlineData(true, true, null, false, 1)]
-    [InlineData(true, false, 1, false, 0)]
-    [InlineData(true, false, 2, false, 0)]
+    // Sin la cabecera se desconoce el Cliente empresarial, incluso con enlace en enero.
+    [InlineData(true, false, 1, false, 1)]
+    [InlineData(true, false, 2, false, 1)]
     [InlineData(true, false, null, true, 0)]
-    public async Task Solo_una_entrega_smtp_sin_enlace_del_Tenant_propietario_deja_duda(
+    public async Task La_entrega_smtp_del_Tenant_propietario_sin_destino_conocido_deja_duda(
         bool entregado, bool enCopia, int? mesEnlace, bool otroTenant, int unidades)
     {
         var historia = new Historia();
@@ -285,7 +286,7 @@ public class RecierreAltasCentroTests
 
     // Solo se sustituyen los almacenes. La lectura de auditoría e historial, las decisiones,
     // la foto JSON y el ciclo de vida del cierre son los de producción.
-    private sealed class Historia : IAuditoriaQueryContext, ICierresCuadroDireccion, ITenantActual
+    private sealed partial class Historia : IAuditoriaQueryContext, ICierresCuadroDireccion, ITenantActual
     {
         private readonly List<RegistroAuditoria> registros = [];
         private readonly Dictionary<Guid, CentroMedido> centros = [];
@@ -309,10 +310,14 @@ public class RecierreAltasCentroTests
         private static void Sellar(EntidadConTenant entidad) =>
             typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, Tenant);
 
-        private void Registrar(string tipo, Guid id, DateTime fecha, object datos, bool cambio = false)
+        private void Registrar(string tipo, Guid id, DateTime fecha, object datos, bool cambio = false, bool aceptado = false)
         {
-            var registro = new RegistroAuditoria(tipo, id, cambio ? "Modificado" : "Creado", cambio ? "{}" : null,
-                JsonSerializer.Serialize(datos), null, TipoActorAuditoria.Sistema);
+            var accion = aceptado ? RegistroAuditoria.AccionSalidaAceptada
+                : tipo == "Mensaje" ? RegistroAuditoria.AccionExportacion : cambio ? "Modificado" : "Creado";
+            Guid? autor = tipo is "Mensaje" or "SolicitudPrioridadDocumento" ? usuario : null;
+            var registro = new RegistroAuditoria(tipo, id, accion, cambio ? "{}" : null,
+                JsonSerializer.Serialize(datos), autor, autor.HasValue ? TipoActorAuditoria.Persona : TipoActorAuditoria.Sistema,
+                actorRealUsuarioId: autor);
             Sellar(registro);
             typeof(RegistroAuditoria).GetProperty(nameof(RegistroAuditoria.FechaUtc))!.SetValue(registro, fecha);
             registros.Add(registro);
@@ -336,7 +341,8 @@ public class RecierreAltasCentroTests
 
         public void PurgarAntesDe(DateTime fecha) => registros.RemoveAll(r => r.FechaUtc < fecha);
 
-        public void EnvioSmtp(DateTime fecha, bool entregado, bool enCopia, int? mesEnlace, bool otroTenant)
+        public void EnvioSmtp(DateTime fecha, bool entregado, bool enCopia, int? mesEnlace, bool otroTenant,
+            Guid? clienteEmpresarialId = null)
         {
             var id = Guid.NewGuid();
             var otro = Guid.NewGuid();
@@ -359,7 +365,13 @@ public class RecierreAltasCentroTests
                 Anotar(fecha.AddMinutes(1), enCopia ? new { _entregadosEnCopia = destinos } : new { _entregados = destinos });
             }
             if (mesEnlace is { } mes)
-                Anotar(Inicio(mes).AddHours(2), new { ReclamacionDocumentalId = Guid.NewGuid() });
+            {
+                var reclamacion = Guid.NewGuid();
+                var enlace = Inicio(mes).AddHours(2);
+                Anotar(enlace, new { ReclamacionDocumentalId = reclamacion });
+                if (clienteEmpresarialId.HasValue)
+                    Registrar("ReclamacionDocumental", reclamacion, enlace, new { ClienteId = clienteEmpresarialId });
+            }
         }
 
         private void Cambiar(Guid id, DateTime fecha, DateTime? baja)
@@ -385,7 +397,7 @@ public class RecierreAltasCentroTests
         public async Task CerrarAsync(int numero)
         {
             var mes = new MesCuadroDireccion(2027, numero);
-            var actividad = await AltasDeCentro.LeerActividadAsync(this, null!, Tenant, centros.Values,
+            var actividad = await AltasDeCentro.LeerActividadAsync(this, Tenant, centros.Values,
                 mes.InicioUtc, mes.FinUtc, new HistorialAltasCentro(this, this), default);
             var altas = AltasDeCentro.Resolver(new MesAMedir(mes, mes.FinUtc), centros.Values, actividad);
             var medida = new MedicionCuadroDireccion(0, 0, 0, 0, 0, 0, 0, [], new(0, 0, 0, 0, 0, 0, 0, 0));

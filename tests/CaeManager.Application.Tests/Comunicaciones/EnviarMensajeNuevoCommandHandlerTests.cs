@@ -5,6 +5,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Reclamaciones;
 using CaeManager.Application.Tests.Soporte;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -36,10 +37,12 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var conversaciones = new ConversacionRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
 
+        registroSalida ??= new RegistroExportacionFalso();
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
             new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            almacen ?? new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(apuntes), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
+            almacen ?? new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(apuntes), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida,
+            new(registroSalida, new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa(),
             _trazas);
 
@@ -389,6 +392,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient),
             new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
+            new(new RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
@@ -501,6 +505,19 @@ public class EnviarMensajeNuevoCommandHandlerTests
     }
 
     [Fact]
+    public async Task La_salida_del_buzon_conserva_el_identificador_del_envio_de_reclamacion()
+    {
+        var (conexion, mensaje, envioId) = await EnvioIdempotenteDeLaReclamacionTests.PrepararSalidaDeReclamacionAsync();
+        var registro = new RegistroExportacionFalso();
+        var (handler, _, _) = CrearHandler(conexion, registroSalida: registro);
+        (await handler.Handle(mensaje, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        registro.Filas.Should().ContainSingle().Which.Criterios.Should().Contain("envioReclamacionId", envioId.ToString());
+        var salida = registro.Aceptaciones.Should().ContainSingle().Which;
+        using var datos = System.Text.Json.JsonDocument.Parse(salida.DatosDespues!);
+        datos.RootElement.GetProperty("criterios").GetProperty("envioReclamacionId").GetGuid().Should().Be(envioId);
+    }
+
+    [Fact]
     public async Task Un_adjunto_cuyo_nombre_no_se_puede_registrar_no_crea_borrador_ni_conversacion_ni_rastro_de_salida()
     {
         var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
@@ -575,6 +592,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso(),
+            new(new RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         // 1. Enviar mensaje saliente
@@ -709,6 +727,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
+            new(new RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(

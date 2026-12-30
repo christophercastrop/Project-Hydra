@@ -72,7 +72,7 @@ public class MedicionMensualCuadroDireccion(
             EstaEliminado = c.EstaEliminado,
             EliminadoEnUtc = c.EliminadoEnUtc,
         })).ToListAsync(cancellationToken);
-        var actividad = await AltasDeCentro.LeerActividadAsync(auditoria, reclamacionesContext, tenantId, centros,
+        var actividad = await AltasDeCentro.LeerActividadAsync(auditoria, tenantId, centros,
             desde, hasta, historialAltas, cancellationToken);
         var sinDocumental = new KpisDashboardDto(0, 0, 0, 0, 0, 0, 0, 0);
         if (clientes is not null)

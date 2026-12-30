@@ -264,9 +264,10 @@ public class AltasDeCentroTests
     [Fact]
     public void Una_prioridad_anotada_en_otro_Centro_no_impide_la_exencion()
     {
+        var otro = Guid.NewGuid();
         var historia = Historia(
-            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion" } }),
-            Registro("SolicitudPrioridadDocumento", new { CentroId = Guid.NewGuid() }, fecha: Alta.AddDays(2)));
+            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion", centroId = otro } }),
+            Registro("SolicitudPrioridadDocumento", new { CentroId = otro }, fecha: Alta.AddDays(2)));
         Resultado(historia).Motivo.Should().Be(MotivoAltaCentro.SinActividad);
     }
 
@@ -276,16 +277,13 @@ public class AltasDeCentroTests
     public void La_baja_entre_salida_y_anotacion_solo_deja_duda_en_el_Centro_de_la_prioridad(
         bool mismoCentro, int unidades, MotivoAltaCentro motivo)
     {
-        var usuario = Guid.NewGuid();
+        var centroId = mismoCentro ? Centro : Guid.NewGuid();
         var baja = Alta.AddHours(10).AddMinutes(1);
-        var salida = Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion" } }, fecha: baja.AddMinutes(-1));
-        var solicitud = Registro("SolicitudPrioridadDocumento", new { CentroId = mismoCentro ? Centro : Guid.NewGuid() },
-            fecha: baja.AddMinutes(1));
         var actividad = new ActividadDeCentros([
             Registro("Centro", new { CreadoEnUtc = Alta }, Centro, fecha: Alta),
-            salida with { UsuarioId = usuario },
+            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion", centroId } }, fecha: baja.AddMinutes(-1)),
             Registro("Centro", new { EliminadoEnUtc = baja }, Centro, false, baja),
-            solicitud with { UsuarioId = usuario },
+            Registro("SolicitudPrioridadDocumento", new { CentroId = centroId }, fecha: baja.AddMinutes(1)),
         ]);
         var altas = AltasDeCentro.Resolver(new MesAMedir(Enero, Enero.FinUtc), [Sede(Alta, baja)], actividad)!;
         altas.Count(a => a.Cobrable).Should().Be(unidades);
@@ -296,31 +294,41 @@ public class AltasDeCentroTests
     public void Una_salida_fallida_tras_la_baja_no_invalida_una_prioridad_ya_anotada_en_otro_Centro()
     {
         var baja = Alta.AddDays(4);
+        var otro = Guid.NewGuid();
         var actividad = new ActividadDeCentros([
             Registro("Centro", new { CreadoEnUtc = Alta }, Centro, fecha: Alta),
-            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion" } }),
-            Registro("SolicitudPrioridadDocumento", new { CentroId = Guid.NewGuid() }, fecha: Alta.AddDays(2)),
+            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion", centroId = otro } }),
+            Registro("SolicitudPrioridadDocumento", new { CentroId = otro }, fecha: Alta.AddDays(2)),
             Registro("Centro", new { EliminadoEnUtc = baja }, Centro, false, baja),
-            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion" } }, fecha: Alta.AddDays(9)),
+            Registro("Mensaje", new { criterios = new { origen = "PrioridadValidacion", centroId = Centro, intento = "true" } },
+                fecha: Alta.AddDays(9)),
         ]);
         actividad.Motivo(Sede(Alta, baja), Enero.FinUtc, Enero.FinUtc).Should().Be(MotivoAltaCentro.SinActividad);
     }
 
     [Theory]
-    [InlineData(-1, MotivoAltaCentro.SinActividad)]
-    [InlineData(0, MotivoAltaCentro.ActividadDesconocida)]
-    [InlineData(1, MotivoAltaCentro.ActividadDesconocida)]
-    public void Una_anotacion_solo_despeja_la_primera_salida_si_precede_a_la_segunda(
-        int segundos, MotivoAltaCentro esperado)
+    [InlineData(-1, true, MotivoAltaCentro.SinActividad)]
+    [InlineData(0, true, MotivoAltaCentro.SinActividad)]
+    [InlineData(1, true, MotivoAltaCentro.SinActividad)]
+    [InlineData(-1, false, MotivoAltaCentro.ActividadDesconocida)]
+    [InlineData(0, false, MotivoAltaCentro.ActividadDesconocida)]
+    [InlineData(1, false, MotivoAltaCentro.ActividadDesconocida)]
+    public void Solo_el_enlace_de_la_primera_salida_despeja_su_destino_sin_importar_el_orden(
+        int segundos, bool enlazaPrimera, MotivoAltaCentro esperado)
     {
         var segunda = Alta.AddDays(9);
         var baja = Alta.AddDays(4);
+        var envio1 = Guid.NewGuid();
+        var envio2 = Guid.NewGuid();
+        var reclamacion = Guid.NewGuid();
         var actividad = new ActividadDeCentros([
             Registro("Centro", new { CreadoEnUtc = Alta }, Centro, fecha: Alta),
-            Registro("Mensaje", new { criterios = new { origen = "Reclamacion" } }),
+            Registro("Mensaje", new { criterios = new { origen = "Reclamacion", envioReclamacionId = envio1 } }),
             Registro("Centro", new { EliminadoEnUtc = baja }, Centro, false, baja),
-            Registro("Mensaje", new { criterios = new { origen = "Reclamacion" } }, fecha: segunda),
-            Registro("ReclamacionDocumental", new { ClienteId = Guid.NewGuid() }, fecha: segunda.AddSeconds(segundos)),
+            Registro("Mensaje", new { criterios = new { origen = "Reclamacion", envioReclamacionId = envio2 } }, fecha: segunda),
+            Registro("EnvioReclamacion", new { ReclamacionDocumentalId = reclamacion }, enlazaPrimera ? envio1 : envio2,
+                false, segunda.AddSeconds(segundos)),
+            Registro("ReclamacionDocumental", new { ClienteId = Guid.NewGuid() }, reclamacion, fecha: segunda.AddSeconds(segundos)),
         ]);
         actividad.Motivo(Sede(Alta, baja), Enero.FinUtc, Enero.FinUtc).Should().Be(esperado);
     }
@@ -348,14 +356,20 @@ public class AltasDeCentroTests
     public void La_reclamacion_smtp_conserva_la_duda_solo_en_su_Cliente_empresarial()
     {
         var id = Guid.NewGuid();
+        var envio = Guid.NewGuid();
+        var buzon = Guid.NewGuid();
+        var otraReclamacion = Guid.NewGuid();
         var actividad = new ActividadDeCentros(
         [
             Registro("Centro", new { CreadoEnUtc = Alta }, Centro, fecha: Alta),
-            Registro("Mensaje", new { criterios = new { origen = "Reclamacion" } }),
-            Registro("ReclamacionDocumental", new { ClienteId = Guid.NewGuid() }, fecha: Alta.AddDays(2)),
+            Registro("Mensaje", new { criterios = new { origen = "Reclamacion", envioReclamacionId = buzon } }),
+            Registro("EnvioReclamacion", new { ReclamacionDocumentalId = otraReclamacion }, buzon, false, Alta.AddDays(2)),
+            Registro("ReclamacionDocumental", new { ClienteId = Guid.NewGuid() }, otraReclamacion, fecha: Alta.AddDays(2)),
+            Registro("EnvioReclamacion", new { _entregados = new[] { "***" } }, envio, false),
+            Registro("EnvioReclamacion", new { ReclamacionDocumentalId = id }, envio, false, Alta.AddDays(3)),
             Registro("ReclamacionDocumental", new { ClienteId = ClienteEmpresarial }, id, fecha: Alta.AddDays(3)),
             Registro("Centro", new { EliminadoEnUtc = Baja }, Centro, false, Baja),
-        ], new HashSet<Guid> { id });
+        ]);
         Resultado(actividad).Motivo.Should().Be(MotivoAltaCentro.ActividadDesconocida);
         var otro = Sede(Alta, Baja) with { ClienteEmpresarialId = Guid.NewGuid() };
         actividad.Motivo(otro, Baja, Enero.FinUtc).Should().Be(MotivoAltaCentro.SinActividad);

@@ -636,7 +636,8 @@ public class ReclamacionEmpresaTests : IAsyncLifetime
             new RegistroEnvioReclamacionService(
                 contexto, emailService ?? new EmailServiceFalso(), new ReclamacionDocumentalRepository(contexto),
                 new CurrentUserServiceFalso(Guid.NewGuid()), new CorreoDelActorRealFalso(correoDeQuienReclama),
-                mediator, NullLogger<RegistroEnvioReclamacionService>.Instance, contexto, new EnvioReclamacionRepository(contexto), contexto),
+                mediator, NullLogger<RegistroEnvioReclamacionService>.Instance, contexto, new EnvioReclamacionRepository(contexto), contexto,
+                SalidasDeReclamacion.Crear(contexto)),
             PendientesDeReclamacionFabrica.Crear(contexto, alcanceDatos));
 
     private CaeManagerDbContext CrearContexto()

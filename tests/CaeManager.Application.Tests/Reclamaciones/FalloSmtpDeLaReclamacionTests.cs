@@ -1,12 +1,17 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Comunicaciones;
+using CaeManager.Application.Tests.Dashboard;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Reclamaciones;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -55,7 +60,8 @@ public class FalloSmtpDeLaReclamacionTests
             NullLogger<RegistroEnvioReclamacionService>.Instance,
             unitOfWork,
             new EnvioReclamacionRepositorioFalso(),
-            new DescarteCambiosPendientesFalso());
+            new DescarteCambiosPendientesFalso(),
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
 
         return new Entorno(servicio, repositorio, unitOfWork);
     }
@@ -147,6 +153,61 @@ public class FalloSmtpDeLaReclamacionTests
         entorno.Repositorio.Agregadas.Should().ContainSingle()
             .Which.DestinatarioEmail.Should().Be(Contacto);
         entorno.UnitOfWork.VecesGuardado.Should().Be(3, "registro previo, la entrega a Contacto en cuanto salió y la reclamación");
+    }
+
+    [Theory]
+    [InlineData("Email.ErrorRed", true)]
+    [InlineData("Email.ErrorApi", false)]
+    [InlineData(FalloCorreoSinEnvio.SinConexion, false)]
+    public async Task Baja_tras_fallo_de_SMTP_sin_entregas_solo_deja_duda_si_pudo_salir(string codigo, bool incierto)
+    {
+        var usuario = Guid.NewGuid();
+        var registro = new RegistroExportacionFalso();
+        var envios = new EnvioReclamacionRepositorioFalso();
+        var correo = new FalloDeEntrega(codigo);
+        var repositorio = new ReclamacionDocumentalRepositorioQueCaptura();
+        var unidad = new UnitOfWorkFalso();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRegistroAccesoDatoSensibleRepository>(registro)
+            .AddSingleton<IActorAuditoria>(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(usuario)))
+            .AddSingleton<ITenantActual>(new TenantActualFijoFalso())
+            .AddSingleton<RegistroSalidaAceptada>()
+            .BuildServiceProvider();
+        var servicio = ActivatorUtilities.CreateInstance<RegistroEnvioReclamacionService>(servicios,
+            new IntegracionesQueryContextFalso(), correo, repositorio, new CurrentUserServiceFalso(usuario),
+            new CorreoDelActorRealFalso(), new MediatorSinUsoFalso(), NullLogger<RegistroEnvioReclamacionService>.Instance,
+            unidad, envios, new DescarteCambiosPendientesFalso());
+
+        var inicio = DateTime.UtcNow;
+        var resultado = await Enviar(new Entorno(servicio, repositorio, unidad), Contacto);
+
+        resultado.EsFallido.Should().BeTrue();
+        repositorio.Agregadas.Should().BeEmpty();
+        var envio = envios.Envios.Should().ContainSingle().Which;
+        envio.Entregados.Should().BeEmpty();
+        await ActividadEntreSalidaYRegistroTests.ComprobarSalidaAsync(registro.Aceptaciones, null, envio.Id, incierto, inicio, correo.Entrega);
+        if (incierto)
+        {
+            var salida = registro.Aceptaciones.Should().ContainSingle().Which;
+            salida.Accion.Should().Be("SalidaSinConfirmar");
+            salida.ActorRealUsuarioId.Should().Be(usuario);
+            salida.DatosDespues.Should().Contain(envio.Id.ToString()).And.NotContain(Contacto);
+        }
+        else
+            registro.Aceptaciones.Should().BeEmpty();
+    }
+
+    private sealed class FalloDeEntrega(string codigo) : IEmailService
+    {
+        public DateTime Entrega { get; private set; }
+
+        public Task<Result> EnviarAsync(
+            string destinatarioEmail, string asunto, string cuerpoHtml, TipoAvisoCorreo tipo,
+            string? responderA = null, CancellationToken cancellationToken = default)
+        {
+            Entrega = DateTime.UtcNow;
+            return Task.FromResult(Result.Fallo(Error.Crear(codigo, "Fallo SMTP.")));
+        }
     }
 
     private sealed class EmailServiceQueLanzaPara(IReadOnlyCollection<string> destinatariosQueLanzan) : IEmailService

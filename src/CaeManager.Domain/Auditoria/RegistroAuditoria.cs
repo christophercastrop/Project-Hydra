@@ -33,6 +33,12 @@ public class RegistroAuditoria : EntidadConTenant
     /// </summary>
     public const string AccionExportacion = "Exportacion";
 
+    /// <summary>El buzón ha aceptado una prioridad o una reclamación tras la autorización de salida.</summary>
+    public const string AccionSalidaAceptada = "SalidaAceptada";
+
+    /// <summary>El proveedor pudo aceptar el correo, pero no confirmó la entrega.</summary>
+    public const string AccionSalidaSinConfirmar = "SalidaSinConfirmar";
+
     /// <summary>
     /// Acción de una <b>restauración</b>: deshacer una acción reciente devolviendo los
     /// valores exactos previos. La escribe el interceptor (no un servicio aparte) a
@@ -291,6 +297,16 @@ public class RegistroAuditoria : EntidadConTenant
     public TipoActorAuditoria TipoActor { get; private set; }
 
     public DateTime FechaUtc { get; private set; }
+
+    /// <summary>La salida se fecha justo antes de entregar el correo, aunque el proveedor responda tras una baja.</summary>
+    public static RegistroAuditoria SalidaMensaje(
+        DateTime salidaUtc, bool confirmada, string datos, Guid? usuarioId, TipoActorAuditoria tipoActor,
+        Guid? actorRealUsuarioId, TipoViaAccesoAuditoria viaAcceso, Guid? viaAccesoId) =>
+        new(nameof(Comunicaciones.Mensaje), Guid.Empty, confirmada ? AccionSalidaAceptada : AccionSalidaSinConfirmar,
+            null, datos, usuarioId, tipoActor, actorRealUsuarioId, viaAcceso, viaAccesoId)
+        {
+            FechaUtc = salidaUtc,
+        };
 
     private RegistroAuditoria()
     {

@@ -125,6 +125,7 @@ public class BloqueoRespuestaSugeridaTests
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
+                new(_registro, new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()),
                 new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa())
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, ["ana@contrata.test"], "Documentación", cuerpo), CancellationToken.None);
 
@@ -965,6 +966,7 @@ public class BloqueoRespuestaSugeridaTests
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
+                new(_registro, new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()),
                 new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa())
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, destinatarios, "Documentación", cuerpo, Copia: copia), CancellationToken.None);
 

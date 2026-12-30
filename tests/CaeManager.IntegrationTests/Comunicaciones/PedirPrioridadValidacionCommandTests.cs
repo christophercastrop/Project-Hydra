@@ -97,6 +97,7 @@ public class PedirPrioridadValidacionCommandTests : IAsyncLifetime
         mediatorFalso.ComandoRecibido.Should().NotBeNull();
         mediatorFalso.ComandoRecibido!.Destinatarios.Should().Equal("prl@centro.com");
         mediatorFalso.ComandoRecibido.ClienteId.Should().Be(_clienteId);
+        mediatorFalso.ComandoRecibido.CentroPrioridadId.Should().Be(_centroId);
 
         var solicitud = await contexto2.SolicitudesPrioridadDocumento.SingleAsync();
         solicitud.CentroId.Should().Be(_centroId);

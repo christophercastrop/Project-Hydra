@@ -383,6 +383,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IRegistroAccesoDocumentoSensibleService, RegistroAccesoDocumentoSensibleService>();
         services.AddScoped<IRegistroAccesoDatoSensibleService, RegistroAccesoDatoSensibleService>();
         services.AddScoped<IRegistroExportacionService, RegistroExportacionService>();
+        services.AddScoped<RegistroSalidaAceptada>();
         services.AddScoped<IRegistroCambioContexto, RegistroCambioContextoService>();
         // Web registra la suya, con la cookie de contexto; fuera de Web no hay pestañas.
         services.TryAddScoped<IGuardaSeleccionVigente, SinGuardaDeSeleccion>();

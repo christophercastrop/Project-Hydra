@@ -146,7 +146,8 @@ public class DestinatariosExtraDeLaReclamacionTests
         var servicio = new RegistroEnvioReclamacionService(
             integraciones, correo, repositorio, new CurrentUserServiceFalso(Guid.NewGuid()), new CorreoDelActorRealFalso(),
             mediator, NullLogger<RegistroEnvioReclamacionService>.Instance, new UnitOfWorkFalso(),
-            envios, new DescarteCambiosPendientesFalso());
+            envios, new DescarteCambiosPendientesFalso(),
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
 
         return new Entorno(servicio, correo, repositorio, mediator, envios);
     }

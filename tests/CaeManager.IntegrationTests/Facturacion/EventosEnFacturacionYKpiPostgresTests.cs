@@ -85,7 +85,7 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_auditoria_real_de_smtp_solo_deja_duda_desde_la_entrega_hasta_el_enlace()
+    public async Task La_auditoria_real_de_smtp_exige_entrega_y_el_enlace_solo_no_identifica_el_destino()
     {
         using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
         var actual = new TenantActualPorAmbito();
@@ -106,7 +106,12 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         (await MotivoAsync()).Should().Be(MotivoAltaCentro.SinActividad);
         envio.RegistrarEntrega("prueba@example.invalid", false);
         (await MotivoAsync()).Should().Be(MotivoAltaCentro.ActividadDesconocida);
-        envio.MarcarRegistrado(Guid.NewGuid());
+        var reclamacion = Guid.NewGuid();
+        envio.MarcarRegistrado(reclamacion);
+        (await MotivoAsync()).Should().Be(MotivoAltaCentro.ActividadDesconocida);
+        var cabecera = new RegistroAuditoria("ReclamacionDocumental", reclamacion, "Creado", null,
+            JsonSerializer.Serialize(new { ClienteId = Guid.NewGuid() }), usuario, TipoActorAuditoria.Persona, usuario);
+        contexto.RegistrosAuditoria.Add(cabecera);
         (await MotivoAsync()).Should().Be(MotivoAltaCentro.SinActividad);
 
         async Task<MotivoAltaCentro> MotivoAsync()
@@ -114,9 +119,10 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             // Situar el rastro real dentro del alta sin depender del reloj de la prueba.
             var filas = await contexto.RegistrosAuditoria
-                .Where(r => r.TenantId == _tenant && r.EntidadTipo == "EnvioReclamacion" && r.EntidadId == envio.Id)
+                .Where(r => r.TenantId == _tenant && ((r.EntidadTipo == "EnvioReclamacion" && r.EntidadId == envio.Id)
+                    || (r.EntidadTipo == "ReclamacionDocumental" && r.EntidadId == envio.ReclamacionDocumentalId)))
                 .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, alta.AddHours(1), r.DatosAntes == null,
-                    r.DatosDespues, r.UsuarioId)).ToListAsync();
+                    r.DatosDespues)).ToListAsync();
             var actividad = new ActividadDeCentros([
                 new ActoCentro("Alta", centro.Id, alta),
                 .. filas.Select(ActividadDeCentros.Extraer),
@@ -150,16 +156,21 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
             _contexto.RegistrosAuditoria.Add(registro);
         }
 
+        var buzon = EnvioReclamacion.Iniciar(usuario, new string('b', EnvioReclamacion.LongitudHuella), alta);
         void Anotar(bool smtp, int hora)
         {
-            var envio = EnvioReclamacion.Iniciar(usuario, new string(smtp ? 'a' : 'b', EnvioReclamacion.LongitudHuella), alta);
+            var envio = smtp ? EnvioReclamacion.Iniciar(usuario, new string('a', EnvioReclamacion.LongitudHuella), alta) : buzon;
             if (smtp)
+            {
                 envio.RegistrarEntrega("prueba@example.invalid", false);
+                Registrar("EnvioReclamacion", envio.Id, "Modificado", hora, new { _entregados = new[] { "***" } });
+            }
             else
                 envio.RegistrarConversacion(Guid.Empty); // Buzón conectado sin hilo persistido.
             var id = Guid.NewGuid();
             envio.MarcarRegistrado(id);
             _contexto.EnviosReclamacion.Add(envio);
+            Registrar("EnvioReclamacion", envio.Id, "Modificado", hora, new { ReclamacionDocumentalId = id });
             Registrar("ReclamacionDocumental", id, "Creado", hora, new { ClienteId = otroClienteEmpresarial });
         }
 
@@ -172,7 +183,7 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
 
         Registrar("Centro", centro.Id, "Creado", 0, new { centro.CreadoEnUtc });
         Registrar("Centro", centro.Id, "Modificado", 24, new { centro.EliminadoEnUtc });
-        var salida = new { criterios = new { origen = "Reclamacion" } };
+        var salida = new { criterios = new { origen = "Reclamacion", envioReclamacionId = buzon.Id } };
         Registrar("Mensaje", Guid.Empty, RegistroAuditoria.AccionExportacion, 1, salida);
         Anotar(smtp: true, 4);
         (await MotivoAsync()).Should().Be(MotivoAltaCentro.ActividadDesconocida,

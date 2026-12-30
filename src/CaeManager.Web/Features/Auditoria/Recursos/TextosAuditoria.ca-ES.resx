@@ -150,6 +150,12 @@
   <data name="Accion_Exportacion" xml:space="preserve">
     <value>Exportació</value>
   </data>
+  <data name="Accion_SalidaSinConfirmar" xml:space="preserve">
+    <value>Enviament sense confirmar</value>
+  </data>
+  <data name="Accion_SalidaAceptada" xml:space="preserve">
+    <value>Enviament acceptat per la bústia</value>
+  </data>
   <data name="Accion_CambioDeContexto" xml:space="preserve">
     <value>Canvi de context de treball</value>
   </data>

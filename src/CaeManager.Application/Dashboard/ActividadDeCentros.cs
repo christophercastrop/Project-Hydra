@@ -3,8 +3,8 @@ using CaeManager.Application.Centros;
 
 namespace CaeManager.Application.Dashboard;
 
-internal sealed record ActoAuditado(string Tipo, Guid Id, DateTime FechaUtc, bool Alta, string? Datos, Guid? UsuarioId = null);
-internal sealed record ActoCentro(string Tipo, Guid Id, DateTime FechaUtc, Guid? Referencia = null, DateTime? Baja = null, Guid? UsuarioId = null);
+internal sealed record ActoAuditado(string Tipo, Guid Id, DateTime FechaUtc, bool Alta, string? Datos);
+internal sealed record ActoCentro(string Tipo, Guid Id, DateTime FechaUtc, Guid? Referencia = null, DateTime? Baja = null);
 
 /// <summary>
 /// Usa las altas del interceptor de auditoría, incluso las de filas después anuladas o borradas.
@@ -27,12 +27,11 @@ internal sealed class ActividadDeCentros
 
     private readonly ILookup<Guid, ActoCentro> historial;
     private readonly ILookup<Guid, DateTime> actividad;
+    private readonly ILookup<Guid, DateTime> dudasPorCentro;
     private readonly ILookup<Guid, DateTime> dudas;
-    private readonly ILookup<Guid, (DateTime Salida, DateTime Anotacion)> prioridades;
     private readonly CierresDeAltas cierres;
 
-    internal ActividadDeCentros(IEnumerable<ActoCentro> actos, IReadOnlySet<Guid>? reclamacionesPorSmtp = null,
-        CierresDeAltas? cierres = null)
+    internal ActividadDeCentros(IEnumerable<ActoCentro> actos, CierresDeAltas? cierres = null)
     {
         this.cierres = cierres ?? new CierresDeAltas();
         var filas = actos.ToLookup(a => a.Tipo);
@@ -43,7 +42,6 @@ internal sealed class ActividadDeCentros
         var acreditaciones = Indice(filas["CanalDeAcreditacion"].Concat(filas["GestionDeCanal"].Where(a => a.Referencia.HasValue)));
         var confirmados = new List<(Guid Centro, DateTime Fecha)>();
         var inciertos = new List<(Guid ClienteEmpresarialId, DateTime Fecha)>();
-        var pendientesDeAnotacion = new List<(Guid Centro, DateTime Salida, DateTime Anotacion)>();
 
         void Anotar(Guid? centro, ActoCentro acto)
         {
@@ -53,7 +51,7 @@ internal sealed class ActividadDeCentros
                 inciertos.Add((Guid.Empty, acto.FechaUtc));
         }
 
-        foreach (var acto in filas["Directo"].Concat(filas["Prioridad"]))
+        foreach (var acto in filas["Directo"].Concat(filas["ReclamacionEnCentro"]))
             Anotar(acto.Referencia, acto);
         foreach (var acto in filas["EnProyecto"])
             Anotar(proyectos.GetValueOrDefault(acto.Referencia ?? Guid.Empty), acto);
@@ -65,57 +63,28 @@ internal sealed class ActividadDeCentros
         foreach (var acto in filas["Reclamacion"].Concat(filas["Incompleto"]))
             inciertos.Add((acto.Referencia ?? Guid.Empty, acto.FechaUtc));
 
-        // El enlace se guarda después de las entregas. Sin él no conocemos ni el Cliente empresarial.
-        var enlazados = filas["EnvioEnlazado"].Select(a => a.Id).ToHashSet();
-        foreach (var entrega in filas["EntregaSmtp"].Where(a => !enlazados.Contains(a.Id)))
-            inciertos.Add((Guid.Empty, entrega.FechaUtc));
+        // El enlace solo identifica el destino. Cada salida conserva su propio instante,
+        // también si hay varias entregas por SMTP o si la cabecera se guarda en otro mes.
+        var porCentro = filas["SalidaPrioridad"].Select(a => (Centro: a.Id, Fecha: a.FechaUtc)).ToList();
+        var enlaces = Indice(filas["EnvioEnlazado"]);
+        var porReclamacion = Indice(filas["Reclamacion"]);
+        var enCentro = Indice(filas["ReclamacionEnCentro"]);
+        // La creación previa solo es indicio si se acredita una entrega SMTP.
+        // Las salidas sin confirmar llevan su propio instante, también en los reintentos.
+        var entregados = filas["EntregaSmtp"].Concat(filas["EntregaPosterior"]).Select(a => a.Id).ToHashSet();
+        var inicios = filas["EnvioCreado"].Where(a => entregados.Contains(a.Id));
+        foreach (var salida in inicios.Concat(filas["EntregaSmtp"]).Concat(filas["SalidaBuzon"]))
+        {
+            var id = enlaces.GetValueOrDefault(salida.Id);
+            if (id != Guid.Empty && enCentro.TryGetValue(id, out var centro) && centro != Guid.Empty)
+                porCentro.Add((centro, salida.FechaUtc));
+            else
+                inciertos.Add((id == Guid.Empty ? Guid.Empty : porReclamacion.GetValueOrDefault(id), salida.FechaUtc));
+        }
 
-        // Si el envío se registró pero falló su anotación, falta el Centro. Un paquete siempre tiene una Visita.
-        SinCabecera("PrioridadValidacion", filas["Prioridad"]);
-        // SMTP también deja una reclamación y mantiene la duda sobre su Cliente empresarial,
-        // pero nunca genera la salida de Mensaje que se contrasta aquí.
-        SinCabecera("ReclamacionEnviada", filas["Reclamacion"].Where(a => reclamacionesPorSmtp?.Contains(a.Id) != true));
+        dudasPorCentro = porCentro.ToLookup(p => p.Centro, p => p.Fecha);
         actividad = confirmados.ToLookup(p => p.Centro, p => p.Fecha);
         dudas = inciertos.ToLookup(p => p.ClienteEmpresarialId, p => p.Fecha);
-        prioridades = pendientesDeAnotacion.ToLookup(p => p.Centro, p => (p.Salida, p.Anotacion));
-
-        void SinCabecera(string origen, IEnumerable<ActoCentro> cabeceras)
-        {
-            // El rastro de salida se escribe antes del envío. No prueba por sí solo que el correo saliera.
-            // Una anotación de otro usuario o de otro mes no resuelve la duda.
-            var anotaciones = cabeceras.ToLookup(a => (a.UsuarioId, Mes: CorteDeMesDeNegocio.MesDe(a.FechaUtc)));
-            foreach (var grupo in filas[origen].GroupBy(a => (a.UsuarioId, Mes: CorteDeMesDeNegocio.MesDe(a.FechaUtc))))
-            {
-                var envios = grupo.OrderBy(a => a.FechaUtc).ToArray();
-                var confirmaciones = anotaciones[grupo.Key].OrderBy(a => a.FechaUtc).ToArray();
-                var justificadas = 0;
-                if (confirmaciones.Length <= envios.Length
-                    && envios.Zip(confirmaciones).All(p => p.First.FechaUtc <= p.Second.FechaUtc))
-                {
-                    // Si las primeras n anotaciones preceden a la salida n+1, solo pueden
-                    // justificar las primeras n salidas. Un fallo posterior no las invalida.
-                    // Con empate o solapamiento, mantener la duda hasta que cuadre el grupo.
-                    for (var n = 1; n <= confirmaciones.Length; n++)
-                    {
-                        if (n < envios.Length && confirmaciones[n - 1].FechaUtc >= envios[n].FechaUtc)
-                            continue;
-
-                        // En un grupo solapado la primera salida aún sin justificar es la más
-                        // temprana posible. Solo hay duda para los Centros de Trabajo identificados.
-                        if (origen == "PrioridadValidacion")
-                        {
-                            for (var i = justificadas; i < n; i++)
-                                if (confirmaciones[i].Referencia is { } centro)
-                                    pendientesDeAnotacion.Add((centro, envios[justificadas].FechaUtc, confirmaciones[i].FechaUtc));
-                        }
-                        justificadas = n;
-                    }
-                }
-
-                foreach (var envio in envios.Skip(justificadas))
-                    inciertos.Add((Guid.Empty, envio.FechaUtc));
-            }
-        }
     }
 
     private static Dictionary<Guid, Guid> Indice(IEnumerable<ActoCentro> filas) =>
@@ -202,7 +171,7 @@ internal sealed class ActividadDeCentros
         bool EnVida(DateTime fecha) => intervalos.Any(t => fecha >= t.Desde && fecha <= t.Hasta);
         if (actividad[centro.Id].Any(EnVida))
             return MotivoAltaCentro.ConActividad;
-        if (prioridades[centro.Id].Any(p => intervalos.Any(t => p.Salida <= t.Hasta && t.Hasta < p.Anotacion)))
+        if (dudasPorCentro[centro.Id].Any(EnVida))
             return MotivoAltaCentro.ActividadDesconocida;
         return dudas[Guid.Empty].Any(EnVida) || dudas[centro.ClienteEmpresarialId].Any(EnVida)
             ? MotivoAltaCentro.ActividadDesconocida : MotivoAltaCentro.SinActividad;
@@ -210,8 +179,8 @@ internal sealed class ActividadDeCentros
 
     internal static ActoCentro Extraer(ActoAuditado fila)
     {
-        ActoCentro Acto(string tipo, Guid? referencia = null, DateTime? baja = null) =>
-            new(tipo, fila.Id, fila.FechaUtc, referencia, baja, fila.UsuarioId);
+        ActoCentro Acto(string tipo, Guid? referencia = null, DateTime? baja = null, Guid? id = null) =>
+            new(tipo, id ?? fila.Id, fila.FechaUtc, referencia, baja);
 
         if (fila.Datos is null)
             return Acto("Incompleto");
@@ -234,7 +203,7 @@ internal sealed class ActividadDeCentros
                 if (fila.Tipo == "DocumentoGenerado" && datos.TryGetProperty("CentroId", out var centro)
                     && centro.ValueKind == JsonValueKind.Null)
                     return Acto("Ignorar");
-                return Acto(fila.Tipo == "SolicitudPrioridadDocumento" ? "Prioridad" : "Directo", Id("CentroId"));
+                return Acto("Directo", Id("CentroId"));
             }
 
             switch (fila.Tipo)
@@ -270,16 +239,17 @@ internal sealed class ActividadDeCentros
                         return Acto("CanalDeAcreditacion", canal);
                     break;
                 case "EnvioReclamacion":
-                    if (Id("ReclamacionDocumentalId") is not null)
-                        return Acto("EnvioEnlazado");
+                    if (Id("ReclamacionDocumentalId") is { } reclamacion)
+                        return Acto("EnvioEnlazado", reclamacion);
                     // El interceptor usa los nombres de los campos mapeados por EF.
                     bool HayEntregas(string campo) => datos.TryGetProperty(campo, out var lista)
                         && lista.ValueKind == JsonValueKind.Array && lista.GetArrayLength() > 0;
-                    return HayEntregas("_entregados") || HayEntregas("_entregadosEnCopia")
-                        ? Acto("EntregaSmtp") : Acto("Ignorar");
+                    if (HayEntregas("_entregados") || HayEntregas("_entregadosEnCopia"))
+                        return Acto("EntregaSmtp");
+                    return Acto(fila.Alta ? "EnvioCreado" : "Ignorar");
                 case "ReclamacionDocumental":
                     if (Id("CentroId") is { } acreditado)
-                        return Acto("Directo", acreditado);
+                        return Acto("ReclamacionEnCentro", acreditado);
                     if (Id("ClienteId") is { } cliente)
                         return Acto("Reclamacion", cliente);
                     return Acto("Reclamacion");
@@ -287,10 +257,20 @@ internal sealed class ActividadDeCentros
                     if (!datos.TryGetProperty("criterios", out var criterios) || criterios.ValueKind != JsonValueKind.Object
                         || !criterios.TryGetProperty("origen", out var origen) || origen.ValueKind != JsonValueKind.String)
                         return Acto("Incompleto");
+                    // La autorización previa a Graph también se conserva si el envío falla.
+                    if (criterios.TryGetProperty("intento", out var intento)
+                        && intento.ValueKind == JsonValueKind.String && intento.ValueEquals("true"))
+                        return Acto("Ignorar");
+
+                    ActoCentro Salida(string campo, string tipo) =>
+                        criterios.TryGetProperty(campo, out var valor) && valor.ValueKind == JsonValueKind.String
+                            && valor.TryGetGuid(out var id) && id != Guid.Empty
+                            ? Acto(tipo, id: id) : Acto("Incompleto");
+
                     return origen.GetString() switch
                     {
-                        "PrioridadValidacion" => Acto("PrioridadValidacion"),
-                        "Reclamacion" => Acto("ReclamacionEnviada"),
+                        "PrioridadValidacion" => Salida("centroId", "SalidaPrioridad"),
+                        "Reclamacion" => Salida("envioReclamacionId", "SalidaBuzon"),
                         _ => Acto("Ignorar"),
                     };
             }

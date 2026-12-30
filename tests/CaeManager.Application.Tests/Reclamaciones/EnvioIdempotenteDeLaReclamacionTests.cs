@@ -62,7 +62,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
         var servicio = new RegistroEnvioReclamacionService(
             integraciones, correo, baseFalsa, new CurrentUserServiceFalso(usuarioId ?? UsuarioPorDefecto),
             new CorreoDelActorRealFalso(), mediador, NullLogger<RegistroEnvioReclamacionService>.Instance,
-            baseFalsa, baseFalsa, baseFalsa);
+            baseFalsa, baseFalsa, baseFalsa,
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
 
         return new Entorno { Servicio = servicio, Base = baseFalsa, Correo = correo, Mediador = mediador, Secuencia = secuencia, Integraciones = integraciones };
     }
@@ -128,7 +129,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
         var sinUsuario = new RegistroEnvioReclamacionService(
             new IntegracionesQueryContextFalso(), entorno.Correo, entorno.Base, new CurrentUserServiceFalso(),
             new CorreoDelActorRealFalso(), entorno.Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance,
-            entorno.Base, entorno.Base, entorno.Base);
+            entorno.Base, entorno.Base, entorno.Base,
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
 
         var resultado = await sinUsuario.EnviarYRegistrarAsync(
             new TitularReclamacion(TitularId, "Refrielectric SL", AmbitoAplicacion.Empresa), [DocumentoId], [Contacto],
@@ -611,7 +613,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
         var otroUsuario = new RegistroEnvioReclamacionService(
             new IntegracionesQueryContextFalso(), entorno.Correo, entorno.Base, new CurrentUserServiceFalso(Guid.NewGuid()),
             new CorreoDelActorRealFalso(), entorno.Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance,
-            entorno.Base, entorno.Base, entorno.Base);
+            entorno.Base, entorno.Base, entorno.Base,
+            new(new Comunicaciones.RegistroExportacionFalso(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso()));
         await otroUsuario.EnviarYRegistrarAsync(
             new TitularReclamacion(TitularId, "Refrielectric SL", AmbitoAplicacion.Empresa), [DocumentoId], [Contacto],
             "Documentación pendiente", "<p>Nos faltan los EPI.</p>", CancellationToken.None);
@@ -652,6 +655,15 @@ public class EnvioIdempotenteDeLaReclamacionTests
     }
 
     // ---------------------------------------------------------------- buzón conectado
+
+    internal static async Task<(ConexionIntegracion Conexion, EnviarMensajeNuevoCommand Mensaje, Guid EnvioId)>
+        PrepararSalidaDeReclamacionAsync()
+    {
+        var entorno = Construir(conBuzon: true);
+        var conexion = entorno.Integraciones.ConexionesLista.Single().Verificada();
+        (await Enviar(entorno, [Contacto])).EsExitoso.Should().BeTrue();
+        return (conexion, entorno.Mediador.Mensajes.Single(), entorno.Base.EnviosGuardados.Single().Id);
+    }
 
     [Fact]
     public async Task Por_buzon_conectado_el_reintento_tras_un_fallo_de_guardado_no_vuelve_a_mandar_el_mensaje()

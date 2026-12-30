@@ -831,7 +831,8 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
             var registro = new RegistroEnvioReclamacionService(
                 c, Correo, new ReclamacionDocumentalRepository(c), new CurrentUserServiceFalso(Guid.NewGuid()),
                 new CorreoDelActorRealFalso(), Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance, c,
-                new EnvioReclamacionRepository(c), c);
+                new EnvioReclamacionRepository(c), c,
+                SalidasDeReclamacion.Crear(c));
             Envio = new EnviarReclamacionEmpresaEmpleadoraCommandHandler(
                 c, c, c, c, c, c, alcance, servicio, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
             EnvioEmpresa = new EnviarReclamacionEmpresaCommandHandler(

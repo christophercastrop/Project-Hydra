@@ -1,7 +1,6 @@
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard.Queries;
-using CaeManager.Application.Reclamaciones;
 using CaeManager.Domain.Auditoria;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +11,7 @@ internal sealed record CentroMedido(Guid Id, Guid ClienteEmpresarialId, string N
 internal static class AltasDeCentro
 {
     internal static async Task<ActividadDeCentros> LeerActividadAsync(
-        IAuditoriaQueryContext? auditoria, IReclamacionesQueryContext reclamaciones, Guid tenantId, IEnumerable<CentroMedido> centros,
+        IAuditoriaQueryContext? auditoria, Guid tenantId, IEnumerable<CentroMedido> centros,
         DateTime desde, DateTime hasta, IHistorialAltasCentro? historialAltas, CancellationToken ct)
     {
         var inicio = desde < CorteDeMesDeNegocio.InicioAltasConActividadUtc
@@ -34,7 +33,7 @@ internal static class AltasDeCentro
                 .Where(r => r.TenantId == tenantId && r.EntidadTipo == "Centro" && anteriores.Contains(r.EntidadId)
                     && r.FechaUtc >= inicio && r.FechaUtc < hasta && r.DatosAntes != null
                     && r.DatosDespues != null && r.DatosDespues.Contains("EstaEliminado"))
-                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, false, r.DatosDespues, null));
+                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, false, r.DatosDespues));
             var auditadas = new HashSet<(Guid, DateTime)>();
             await foreach (var cambio in cambios.AsAsyncEnumerable().WithCancellation(ct))
                 if (ActividadDeCentros.Extraer(cambio).Tipo == "Restauracion")
@@ -95,14 +94,16 @@ internal static class AltasDeCentro
         var filas = registros
             .Where(r => tipos.Contains(r.EntidadTipo)
                 && (r.EntidadTipo != "Centro" || ids.Contains(r.EntidadId))
-                && (r.EntidadTipo == "Mensaje" ? r.Accion == RegistroAuditoria.AccionExportacion
+                && (r.EntidadTipo == "Mensaje"
+                    ? r.Accion == RegistroAuditoria.AccionExportacion || r.Accion == RegistroAuditoria.AccionSalidaAceptada
+                        || r.Accion == RegistroAuditoria.AccionSalidaSinConfirmar
                     : r.Accion == "Creado"
                         || (r.EntidadTipo == "RegistroAcceso" && (r.Accion == RegistroAuditoria.AccionEntradaRegistrada
                             || r.Accion == RegistroAuditoria.AccionSalidaRegistrada))
                         || (r.DatosAntes != null && r.DatosDespues != null && (r.EntidadTipo == "Centro"
                             || r.EntidadTipo == "AcreditacionDocumentoPlataforma" || r.EntidadTipo == "Documento"
                             || r.EntidadTipo == "EnvioReclamacion"))))
-            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, r.DatosAntes == null, r.DatosDespues, r.UsuarioId));
+            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, r.DatosAntes == null, r.DatosDespues));
         await foreach (var fila in filas.AsAsyncEnumerable().WithCancellation(ct))
         {
             var acto = ActividadDeCentros.Extraer(fila);
@@ -110,14 +111,8 @@ internal static class AltasDeCentro
                 actos.Add(acto);
         }
         await CompletarReferenciasAsync(auditoria, tenantId, inicio, actos, ct);
-        await CompletarEnlacesSmtpAsync(auditoria, tenantId, hasta, actos, ct);
-        var idsReclamaciones = actos.Where(a => a.Tipo == "Reclamacion").Select(a => a.Id).ToArray();
-        if (idsReclamaciones.Length == 0 || !actos.Any(a => a.Tipo == "ReclamacionEnviada"))
-            return new ActividadDeCentros(actos, cierres: cierres);
-
-        var porSmtp = await reclamaciones.IdsReclamacionesPorSmtp
-            .Where(id => idsReclamaciones.Contains(id)).ToHashSetAsync(ct);
-        return new ActividadDeCentros(actos, porSmtp, cierres);
+        await CompletarEnviosAsync(auditoria, tenantId, hasta, actos, ct);
+        return new ActividadDeCentros(actos, cierres);
     }
 
     private static IEnumerable<ActoCentro> RestauracionesSinAuditoria(
@@ -136,21 +131,49 @@ internal static class AltasDeCentro
         }
     }
 
-    private static async Task CompletarEnlacesSmtpAsync(
+    private static async Task CompletarEnviosAsync(
         IAuditoriaQueryContext auditoria, Guid tenantId, DateTime hasta, List<ActoCentro> actos, CancellationToken ct)
     {
-        // Un reintento puede completar el registro en un mes posterior al de la entrega.
-        var pendientes = actos.Where(a => a.Tipo == "EntregaSmtp").Select(a => a.Id)
-            .Except(actos.Where(a => a.Tipo == "EnvioEnlazado").Select(a => a.Id)).ToArray();
-        if (pendientes.Length == 0) return;
+        // La primera entrega y el enlace pueden guardarse después del corte. Consultar
+        // solo esos envíos sin trasladar la actividad del mes siguiente al que se mide.
+        var salidas = actos.Where(a => a.Tipo is "EntregaSmtp" or "SalidaBuzon").Select(a => a.Id).ToHashSet();
+        var sinEntrega = actos.Where(a => a.Tipo == "EnvioCreado" && !salidas.Contains(a.Id))
+            .Select(a => a.Id).ToHashSet();
+        var pendientes = salidas.Except(actos.Where(a => a.Tipo == "EnvioEnlazado").Select(a => a.Id))
+            .Concat(sinEntrega).ToArray();
+        if (pendientes.Length != 0)
+        {
+            var cambios = auditoria.RegistrosAuditoria
+                .Where(r => r.TenantId == tenantId && r.EntidadTipo == "EnvioReclamacion" && pendientes.Contains(r.EntidadId)
+                    && r.FechaUtc >= hasta && r.DatosDespues != null
+                    && (r.DatosDespues.Contains("ReclamacionDocumentalId") || r.DatosDespues.Contains("_entregados")))
+                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, false, r.DatosDespues));
+            await foreach (var cambio in cambios.AsAsyncEnumerable().WithCancellation(ct))
+            {
+                var acto = ActividadDeCentros.Extraer(cambio);
+                if (acto.Tipo == "EnvioEnlazado")
+                    actos.Add(acto);
+                else if (acto.Tipo == "EntregaSmtp" && sinEntrega.Remove(acto.Id))
+                    actos.Add(acto with { Tipo = "EntregaPosterior" });
+            }
+        }
 
-        var cambios = auditoria.RegistrosAuditoria
-            .Where(r => r.TenantId == tenantId && r.EntidadTipo == "EnvioReclamacion" && pendientes.Contains(r.EntidadId)
-                && r.FechaUtc >= hasta && r.DatosDespues != null && r.DatosDespues.Contains("ReclamacionDocumentalId"))
-            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, false, r.DatosDespues, null));
-        await foreach (var cambio in cambios.AsAsyncEnumerable().WithCancellation(ct))
-            if (ActividadDeCentros.Extraer(cambio) is { Tipo: "EnvioEnlazado" } enlace)
-                actos.Add(enlace);
+        // Leer solo la identidad de las cabeceras que resuelven esas salidas.
+        var faltan = actos.Where(a => a.Tipo == "EnvioEnlazado" && a.Referencia.HasValue)
+            .Select(a => a.Referencia!.Value).Except(actos.Where(a => a.Tipo is "Reclamacion" or "ReclamacionEnCentro")
+                .Select(a => a.Id)).ToArray();
+        if (faltan.Length == 0) return;
+
+        var cabeceras = auditoria.RegistrosAuditoria
+            .Where(r => r.TenantId == tenantId && r.Accion == "Creado" && r.FechaUtc >= hasta
+                && r.EntidadTipo == "ReclamacionDocumental" && faltan.Contains(r.EntidadId))
+            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues));
+        await foreach (var cabecera in cabeceras.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var acto = ActividadDeCentros.Extraer(cabecera);
+            if (acto.Tipo is "Reclamacion" or "ReclamacionEnCentro")
+                actos.Add(acto);
+        }
     }
 
     private static async Task CompletarReferenciasAsync(
@@ -165,7 +188,7 @@ internal static class AltasDeCentro
         {
             var altas = await anteriores
                 .Where(r => r.EntidadTipo == "AcreditacionDocumentoPlataforma" && pendientes.Contains(r.EntidadId))
-                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues, null))
+                .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues))
                 .ToListAsync(ct);
             foreach (var alta in altas)
             {
@@ -186,7 +209,7 @@ internal static class AltasDeCentro
         var cabeceras = await anteriores
             .Where(r => (r.EntidadTipo == "Proyecto" && proyectos.Contains(r.EntidadId))
                 || (r.EntidadTipo == "CanalGestionDocumental" && canales.Contains(r.EntidadId)))
-            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues, null))
+            .Select(r => new ActoAuditado(r.EntidadTipo, r.EntidadId, r.FechaUtc, true, r.DatosDespues))
             .ToListAsync(ct);
         actos.AddRange(cabeceras.Select(ActividadDeCentros.Extraer));
     }
