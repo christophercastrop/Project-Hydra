@@ -87,9 +87,33 @@ public partial class EvidenciasInboundBajoRuntimeTests
             [_contrato.Id, segundo.Id]);
         return new(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null)
         {
+            IdentidadVista = new("12345678Z"),
             Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal),
             Lote = new(grupo, apertura!.AperturaLote!, true)
         };
+    }
+
+    [Fact]
+    public async Task La_revision_confirmada_se_relee_en_otro_contexto_y_queda_auditado_el_autor()
+    {
+        var fallos = FallosValidacionInbound.Identidad | FallosValidacionInbound.Emision;
+        Guid id;
+        await using (var escritura = Contexto(_lector.Id, _usuarioLector, conAuditoria: true))
+        {
+            var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+            {
+                IdentidadVista = new("12345678Z"),
+                Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal),
+                Revision = new(fallos, true)
+            };
+            id = (await RegistroPrevio(escritura, Alcance()).Handle(comando, default)).Valor;
+        }
+        await using var lectura = AbrirContexto();
+        var fila = await lectura.VeredictosInbound.SingleAsync(v => v.Id == id);
+        fila.CriteriosIncumplidos.Should().Be(fallos);
+        fila.IdentidadConfirmada.Should().BeTrue();
+        fila.RegistradoPorUsuarioId.Should().Be(_usuarioLector);
+        (await lectura.RegistrosAuditoria.AnyAsync(r => r.EntidadId == id && r.ActorRealUsuarioId == _usuarioLector)).Should().BeTrue();
     }
 
     [Fact]
@@ -154,7 +178,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Una_peticion_que_ya_habia_empezado_no_vuelve_a_validar_lo_que_otra_valido_y_deshizo()
     {
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal) { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) };
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal) { IdentidadVista = new("12345678Z"), Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) };
         await using var primero = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
         await using var segundo = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
         // La segunda ya pasó sus comprobaciones previas y todavía no ha pedido el bloqueo del Documento original.

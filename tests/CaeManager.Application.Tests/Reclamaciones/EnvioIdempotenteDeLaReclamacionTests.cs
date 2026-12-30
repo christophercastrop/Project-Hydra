@@ -873,6 +873,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
         {
             var copia = EnvioReclamacion.Iniciar(origen.UsuarioId, origen.Huella, origen.IniciadoEnUtc);
             Fijar(copia, nameof(Entity.Id), origen.Id);
+            if (origen.ContenidoInicial is { } contenido) copia.FijarContenidoInicial(contenido);
             Fijar(copia, nameof(EnvioReclamacion.ConversacionId), origen.ConversacionId);
             Fijar(copia, nameof(EnvioReclamacion.ReclamacionDocumentalId), origen.ReclamacionDocumentalId);
             foreach (var d in origen.Entregados)
@@ -896,8 +897,29 @@ public class EnvioIdempotenteDeLaReclamacionTests
         }
     }
 
+    [Fact]
+    public async Task Un_reintento_con_otro_idioma_conserva_el_contenido_inicial_incluso_en_copia()
+    {
+        var entorno = Construir();
+        Task<Result> Intento(string asunto, string cuerpo, IdiomaPreferido idioma) =>
+            entorno.Servicio.EnviarYRegistrarAsync(
+                new TitularReclamacion(TitularId, "Refrielectric SL", AmbitoAplicacion.Empresa),
+                [DocumentoId], [Contacto, Prl], asunto, cuerpo, default,
+                enCopia: ["copia@example.test"], idioma: idioma);
+        entorno.Correo.QueFallan.Add(Prl);
+        entorno.Correo.QueFallan.Add("copia@example.test");
+        entorno.Base.FallarEnGuardado.Add(3); // Queda pendiente el registro tras la primera entrega.
+        (await Intento("Inicial", "<p>Gràcies</p>", IdiomaPreferido.Catalan)).EsFallido.Should().BeTrue();
+        entorno.Correo.QueFallan.Clear();
+        (await Intento("Otro", "<p>Gracias</p>", IdiomaPreferido.Espanol)).EsExitoso.Should().BeTrue();
+        entorno.Correo.Contenido[Prl].Should().Be(("Inicial", "<p>Gràcies</p>"));
+        entorno.Correo.Contenido["copia@example.test"].Cuerpo.Should().Contain("Còpia informativa").And.EndWith("<p>Gràcies</p>");
+        entorno.Correo.Entregados.Count(d => d == Contacto).Should().Be(1);
+    }
+
     private sealed class CorreoFalso(List<string> secuencia) : IEmailService
     {
+        public Dictionary<string, (string Asunto, string Cuerpo)> Contenido { get; } = [];
         public List<string> Entregados { get; } = [];
         public HashSet<string> QueFallan { get; } = [];
         public List<CancellationToken> Tokens { get; } = [];
@@ -908,6 +930,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
             string? responderA = null, CancellationToken cancellationToken = default)
         {
             Tokens.Add(cancellationToken);
+            Contenido[destinatarioEmail] = (asunto, cuerpoHtml);
             if (QueFallan.Contains(destinatarioEmail))
                 return Task.FromResult(Result.Fallo(Error.Crear("Correo.EnvioFallido", "SMTP no disponible.")));
 

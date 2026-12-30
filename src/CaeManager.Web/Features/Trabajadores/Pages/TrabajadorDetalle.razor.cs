@@ -194,6 +194,7 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<LineaReclamableDto> Lineas)
     {
         public IReadOnlyList<string> Correos { get; init; } = [];
+        public IdiomaPreferido? Idioma { get; init; }
 
         public IReadOnlyList<PlazoReclamado> Plazos { get; } = [.. Lineas.Select(l => l.Plazo)];
 
@@ -1135,11 +1136,12 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
                 Mediator, idContraparte, cliente.DocumentoIds, _ciclo.Token);
             if (!EsVigente(carga)) return;
 
-            IReadOnlyList<string> correos = previa.EsExitoso ? previa.Valor : [];
+            IReadOnlyList<string> correos = previa.EsExitoso ? previa.Valor.Correos : [];
             var detalle = previa.EsFallido ? previa.Error.Mensaje : string.Join(", ", correos);
             revisados.Add(cliente with
             {
                 Correos = correos,
+                Idioma = correos.Count > 0 ? previa.Valor.Idioma : null,
                 ClienteRazonSocial = $"{cliente.ClienteRazonSocial} ({detalle})"
             });
             if (correos.Count > 0) seleccionados.Add(idContraparte);
@@ -1207,6 +1209,7 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
                 var envio = new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds)
                 {
                     CorreosConfirmados = cliente.Correos,
+                    IdiomaConfirmado = cliente.Idioma,
                     PlazosConfirmados = cliente.Plazos
                 };
                 var (resultado, _) = await ReclamacionAlClienteEmpresarial.EnviarAsync(Mediator, envio);

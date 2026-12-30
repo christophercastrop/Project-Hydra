@@ -97,7 +97,8 @@ public static class CorreccionEvidenciasInbound
     /// <summary>
     /// Los «No apto» Rechazados que siguen bloqueando porque la última evidencia de su cadena de correcciones no está Aceptada. Una
     /// versión de la aplicación anterior a esta migración no los tendría en cuenta: tiene que dar cero antes de volver a ella.
-    /// Con un rol que evite la RLS. Misma regla que <c>EvidenciaValorable.LeerAsync</c>, que además
+    /// Solo para la vuelta al corte 3, con un rol que evite la RLS y sin cola de revisión de identidad.
+    /// El turno 09 impide bajar con solicitudes pendientes. Sin ellas rige la regla de <c>EvidenciaValorable.LeerAsync</c>, que además
     /// bloquea ante un ciclo; aquí no hace falta, porque la base lo impide.
     /// </summary>
     public const string EnCorreccion = """

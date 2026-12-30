@@ -543,6 +543,94 @@ public class EnviarReclamacionCommandHandlerTests
         entorno.RegistroEnvio.UltimosDestinatarios.Should().Equal(contacto.Email);
     }
 
+    [Theory]
+    [InlineData(IdiomaPreferido.Catalan, "ca", "es-ES")]
+    [InlineData(IdiomaPreferido.Espanol, "es", "ca-ES")]
+    public async Task El_grupo_de_agenda_decide_el_idioma_de_la_vista_previa_y_el_envio(
+        IdiomaPreferido segundo, string esperado, string interfaz)
+    {
+        var escenario = ConstruirEscenario();
+        var documento = AgregarDocumento(escenario, Hoy.AddDays(10));
+        var ana = Contacto() with { Idioma = IdiomaPreferido.Catalan };
+        var luis = new DestinatarioAgendaDto(Guid.NewGuid(), "Luis", "luis@example.test", []) { Idioma = segundo };
+        escenario.Entorno.Agenda.RespuestaResolverAsync = [ana, luis];
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(interfaz);
+            var previa = (await CrearVistaPrevia(escenario).Handle(
+                new PrepararVistaPreviaReclamacionCommand(AmbitoAplicacion.Cliente, escenario.Cliente.Id, [documento.Id]), default)).Valor;
+            var envio = await escenario.Entorno.CrearHandler().Handle(
+                new EnviarReclamacionCommand(escenario.Cliente.Id, [documento.Id]), default);
+            envio.EsExitoso.Should().BeTrue();
+            previa.Asunto.Should().Contain(esperado == "ca" ? "documentació pendent" : "documentación pendiente");
+            previa.CuerpoHtml.Should().Contain(esperado == "ca" ? "Venciment" : "Vencimiento");
+            previa.Asunto.Should().Be(escenario.Entorno.RegistroEnvio.UltimoAsunto);
+            previa.CuerpoHtml.Should().Be(escenario.Entorno.RegistroEnvio.UltimoCuerpoHtml);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Dos_contactos_con_el_mismo_correo_deciden_juntos_el_idioma_y_reciben_un_solo_envio()
+    {
+        var escenario = ConstruirEscenario();
+        var documento = AgregarDocumento(escenario, Hoy.AddDays(10));
+        var ana = Contacto() with { Idioma = IdiomaPreferido.Catalan };
+        var otro = new DestinatarioAgendaDto(Guid.NewGuid(), "Otro", ana.Email, []);
+        escenario.Entorno.Agenda.RespuestaResolverAsync = [ana, otro];
+        var handler = escenario.Entorno.CrearHandler();
+        var pedido = new EnviarReclamacionCommand(escenario.Cliente.Id, [documento.Id]);
+        var previa = (await handler.PrepararAsync(pedido, default)).Valor;
+        previa.Idioma.Should().Be(IdiomaPreferido.Espanol);
+        previa.Destinatarios.Should().ContainSingle();
+        previa.ContactosDeAgenda.Should().Equal(ana, otro);
+
+        var envio = await handler.Handle(pedido with
+        {
+            ContactoIdsSeleccionados = [.. previa.ContactosDeAgenda.Select(c => c.ContactoId)],
+            IdiomaConfirmado = previa.Idioma,
+            CorreosConfirmados = previa.Correos,
+            PlazosConfirmados = previa.Plazos
+        }, default);
+
+        envio.EsExitoso.Should().BeTrue();
+        escenario.Entorno.RegistroEnvio.UltimosDestinatarios.Should().Equal(ana.Email);
+    }
+
+    [Fact]
+    public async Task Solo_cuentan_los_contactos_marcados_y_si_cambia_su_idioma_se_pide_revisar()
+    {
+        var escenario = ConstruirEscenario();
+        var uno = AgregarDocumento(escenario, Hoy.AddDays(10));
+        var dos = AgregarDocumento(escenario, Hoy.AddDays(15));
+        var ana = Contacto() with { Idioma = IdiomaPreferido.Catalan };
+        var otro = new DestinatarioAgendaDto(Guid.NewGuid(), "Otro", "otro@example.test", []);
+        escenario.Entorno.Agenda.RespuestaResolverAsync = [ana, otro];
+        var comando = new EnviarReclamacionCommand(escenario.Cliente.Id, [uno.Id, dos.Id],
+            ContactoIdsSeleccionados: [ana.ContactoId], CorreosAdicionales: ["manual@example.test"],
+            CorreosEnCopia: ["copia@example.test"])
+        { IdiomaConfirmado = IdiomaPreferido.Catalan, CorreosConfirmados = [ana.Email] };
+        var handler = escenario.Entorno.CrearHandler();
+        var previa = (await handler.PrepararAsync(comando, default)).Valor;
+        previa.CuerpoHtml.Should().Contain("2 documents").And.Contain("Gràcies");
+        previa.CorreosParaEnviar.Should().Contain("manual@example.test");
+        previa.EnCopia.Should().Contain("copia@example.test");
+        escenario.Entorno.Agenda.RespuestaResolverAsync = [ana with { Idioma = IdiomaPreferido.Espanol }, otro];
+        (await handler.Handle(comando, default)).Error.Codigo.Should().Be("Reclamacion.IdiomaDesactualizado");
+        escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+    }
+
+    [Fact]
+    public void Sin_contactos_de_agenda_o_con_un_contacto_anterior_se_usa_el_espanol()
+    {
+        IdiomaReclamacion.DelGrupo([]).Should().Be(IdiomaPreferido.Espanol);
+        IdiomaReclamacion.DelGrupo([Contacto()]).Should().Be(IdiomaPreferido.Espanol);
+    }
+
     [Fact]
     public async Task La_vista_previa_y_el_envio_resuelven_los_mismos_destinatarios_asunto_y_cuerpo()
     {

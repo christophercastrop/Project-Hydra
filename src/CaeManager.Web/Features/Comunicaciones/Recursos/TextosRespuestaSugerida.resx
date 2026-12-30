@@ -102,4 +102,5 @@
   <data name="ErrorGenerico" xml:space="preserve">
     <value>No pudimos completar la acción. Vuelve a intentarlo.</value>
   </data>
+  <data name="Regenerar" xml:space="preserve"><value>No se pueden verificar los datos de esta sugerencia. Descártala y vuelve a pedirla.</value></data>
 </root>

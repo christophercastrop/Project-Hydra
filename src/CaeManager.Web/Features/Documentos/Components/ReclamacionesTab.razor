@@ -279,7 +279,7 @@ else
                 <dt>@Textos["RecRevisionPara"]</dt>
                 <dd>@string.Join(", ", destinatariosRevision.Select(d => $"{d.Nombre} <{d.Email}>"))</dd>
                 <dt>@Textos["RecRevisionAsunto"]</dt>
-                <dd>@EnviarReclamacionCommandHandler.ConstruirAsunto(revisado.TitularNombre)</dd>
+                <dd>@(EnviarReclamacionCommandHandler.ConstruirAsunto(revisado.TitularNombre, revisado.IdiomaDeDestinatarios()))</dd>
                 <dt>@Textos["RecRevisionTexto"]</dt>
                 <dd class="reclamacion-revision-cuerpo">@((MarkupString)CuerpoRevision(revisado))</dd>
             </dl>
@@ -484,7 +484,7 @@ else
 
     private async Task ReclamarDeNuevoAsync(
         ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios,
-        IReadOnlyList<PlazoReclamado> plazos, IReadOnlyList<string> correos)
+        IReadOnlyList<PlazoReclamado> plazos, IReadOnlyList<string> correos, CaeManager.Domain.Common.IdiomaPreferido idioma)
     {
         // La guarda se comprueba AL ENTRAR, no al salir: el botón deshabilitado
         // no basta porque el segundo clic ya viajaba cuando se deshabilitó.
@@ -506,14 +506,14 @@ else
             var resultado = reclamacion.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                    { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
+                    { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token)
                 : reclamacion.AmbitoTitular == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token)
                     : await Mediator.Send(new EnviarReclamacionCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token);
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token);
 
             // La pestaña pudo desecharse mientras el comando estaba en vuelo:
             // ni el toast ni la recarga pertenecen a un componente ya retirado.
@@ -723,7 +723,7 @@ else
         return EnviarReclamacionCommandHandler.ConstruirCuerpoHtml(
             lote.EmpresaEmpleadora?.DelegacionEmpresaNombre is { } delegacion ? $"{lote.TitularNombre} ({delegacion})" : lote.TitularNombre,
             lote.Documentos
-                .Select(d => (d.TrabajadorNombre ?? string.Empty, d.Rotulo, d.FechaVencimiento)));
+                .Select(d => (d.TrabajadorNombre ?? string.Empty, d.Rotulo, d.FechaVencimiento)), idioma: lote.IdiomaDeDestinatarios());
     }
 
     private void AbrirRevision(LoteReclamacionAgrupadoDto lote)
@@ -761,14 +761,15 @@ else
         // instante: un contacto añadido entre la vista previa y el clic no recibe el
         // correo sin haberse mostrado, y uno que ya no resuelve hace fallar el envío
         // entero (ContactosDesactualizados), igual que en «Enviar reclamación».
-        IReadOnlyList<Guid> contactoIds = [.. _vistaPreviaReenvio.Destinatarios.Select(d => d.ContactoId)];
+        IReadOnlyList<Guid> contactoIds = [.. _vistaPreviaReenvio.ContactosDeAgenda.Select(d => d.ContactoId)];
         var nombresDestinatarios = string.Join(", ", _vistaPreviaReenvio.Destinatarios.Select(d => d.Nombre).Where(n => !string.IsNullOrWhiteSpace(n)));
         if (string.IsNullOrWhiteSpace(nombresDestinatarios))
             nombresDestinatarios = reclamacion.TitularRazonSocial;
 
         try
         {
-            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos, _vistaPreviaReenvio.Correos);
+            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios,
+                _vistaPreviaReenvio.Plazos, _vistaPreviaReenvio.Correos, _vistaPreviaReenvio.Idioma);
         }
         finally
         {
@@ -813,11 +814,12 @@ else
         {
             var correos = (lote.Destinatarios ?? []).Select(d => d.Email).ToArray();
             var plazos = lote.PlazosDe(documentoIds);
+            var idioma = lote.IdiomaDeDestinatarios();
             var resultado = lote.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
-                    lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds) { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
+                    lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds) { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token)
                 : await Mediator.Send(new EnviarReclamacionCommand(
-                    lote.TitularId, documentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds) { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token);
+                    lote.TitularId, documentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds) { PlazosConfirmados = plazos, CorreosConfirmados = correos, IdiomaConfirmado = idioma }, token);
 
             // La pestaña pudo desecharse mientras el comando estaba en vuelo:
             // ni el toast ni la recarga pertenecen a un componente ya retirado.

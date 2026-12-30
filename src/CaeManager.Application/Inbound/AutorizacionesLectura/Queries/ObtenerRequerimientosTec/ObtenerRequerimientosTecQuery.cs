@@ -17,7 +17,6 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
-using CaeManager.Domain.Trabajadores;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using EstadoVigenciaTec = CaeManager.Domain.Documentos.EstadoDocumento;
@@ -70,7 +69,7 @@ public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlant
 /// <param name="TipoDocumentoNombre">El nombre exacto del tipo en el catálogo del Tenant TCE (D1).</param>
 /// <param name="Criterio">Los criterios distintos de los niveles, en el orden de <see cref="Niveles"/>: el documento cumple todos.</param>
 /// <param name="Niveles">
-/// Los niveles que cubre, ya sin los que la máscara de contratación o un «No aplica» quitan a ese sujeto, ordenados como la
+/// Los niveles que cubre, ya sin los que un «No aplica» quita a ese sujeto, ordenados como la
 /// resolución por capas (<c>ResolucionRequisitosPorCapas</c>): por capa y, al final, los incluidos en el contrato.
 /// </param>
 /// <param name="BloqueaAcceso">Si lo bloquea cualquiera de los niveles: manda el más exigente (Q13 y R-2).</param>
@@ -332,7 +331,7 @@ public sealed record VeredictoRequerimientoTecDto(
 /// la pantalla enseña como «Exigencia del contrato»).
 /// <b>Una fila por tipo («Cubre N niveles»).</b> Los niveles que piden el mismo tipo de documento del Tenant TCE al mismo sujeto
 /// en el mismo contrato de acceso forman un solo requerimiento (clave por tipo, decisión del 2026-12-03), con la clave de
-/// agrupación y el orden de <c>ResolucionRequisitosPorCapas</c>. La máscara de contratación y el «No aplica» se aplican a cada
+/// agrupación y el orden de <c>ResolucionRequisitosPorCapas</c>. El Perfil y el «No aplica» se aplican a cada
 /// nivel antes de fusionar. Al fusionar no se rebaja nada (R-2, gana lo más exigente): bloquea si bloquea un nivel; si un nivel
 /// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
 /// en todos los niveles. La vigencia de cada nivel se aplica al documento con veredicto Aceptado, sea del tipo pedido o equivalente.
@@ -344,15 +343,10 @@ public sealed record VeredictoRequerimientoTecDto(
 /// exactamente una Empresa propia no eliminada (EP-6; CA-22: los documentos generales van siempre, ya no hay
 /// <c>IncluyeDocumentosEmpresa</c>). Un contrato sin asignaciones solo da los requerimientos de la Empresa. La autorización M1
 /// (<c>AutorizacionesLecturaDocumental</c>) ya no decide nada aquí (B-09b). El consentimiento único (C1), la revocación del
-/// par (C2) y la confirmación del par (C3) tampoco acotan esta lista: deciden si el Tenant TCE lee lo que se sube, no qué se
-/// le pide al Tenant TEC (D10; B9-3: sin consentimiento la Empresa contratista sigue subiendo a sus requerimientos y el Tenant
-/// TCE no lo lee). La participación vigente del Tenant TEC en el contrato la exige la propia lectura X-2: una asignación a un
-/// contrato que X-2 no devuelve no da nada. Los requisitos de vehículo o máquina no salen: no hay asignación de
-/// vehículos. A cada Trabajador asignado solo se le aplica el requisito si su máscara <c>TiposContratacion</c> incluye el
-/// <c>TipoContratacion</c> del Trabajador (#2338: la máscara es el único criterio para el Trabajador, también para el
-/// Trabajador extranjero) y si un «No aplica» vigente no le quita ese nivel (<see cref="RequisitoTecDto.NoAplicaA"/>).
-/// <c>SePideA</c> no se lee en el Trabajador. En los requisitos de Empresa la máscara no acota (llega como 7 o 15) y
-/// <c>SePideA</c> ya lo aplicó la base con el país del contrato.
+/// par (C2) y la confirmación del par (C3) condicionan las capas individuales de Perfil. Las comunes se siguen
+/// pidiendo sin consentimiento si X-2 acredita la participación. No hay asignaciones de vehículos.
+/// B15b-8: hasta el piloto ambos Tenants piden todos los niveles sin discriminar por modalidad de contratación.
+/// Se mantienen los «No aplica» de cada Trabajador y el filtro por país del contrato para la Empresa.
 /// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC con el nombre correspondiente
 /// (<see cref="NombreTipoDocumento"/>), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
 /// categoría especial de salud salvo el tipo de solo conclusión de aptitud). Si el requisito pide un documento específico
@@ -392,7 +386,7 @@ public record ObtenerRequerimientosTecQuery(bool ConVeredictos = true, bool Avis
 }
 
 // Solo para el plan de un contrato. Las filas por sujeto se generan después de filtrar por
-// asignación y contratación, por lo que su ausencia no dice qué pide el contrato.
+// asignación y Perfil, por lo que su ausencia no dice qué pide el contrato.
 internal sealed class RequerimientosDelPlanTec(Guid contratoId, bool sinDocumentosDeTrabajador, List<RequerimientoTecDto> filas)
     : System.Collections.ObjectModel.ReadOnlyCollection<RequerimientoTecDto>(filas)
 {
@@ -466,7 +460,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         var trabajadorIds = asignados.Select(a => a.TrabajadorId).Distinct().ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni, EmpleadoraId = t.EmpresaId ?? t.SubcontrataId, t.TipoContratacion })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni, EmpleadoraId = t.EmpresaId ?? t.SubcontrataId })
             .ToListAsync(cancellationToken);
         var trabajadoresPorId = trabajadores.ToDictionary(t => t.Id);
 
@@ -980,15 +974,11 @@ public class ObtenerRequerimientosTecQueryHandler(
             foreach (var trabajadorId in trabajadoresPorContrato.GetValueOrDefault(contrato) ?? [])
             {
                 var trabajador = trabajadoresPorId[trabajadorId];
-                // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
-                // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
-                // El Tenant TEC aplica la modalidad. Un requisito que aquí no se pide puede bloquear la aptitud en el Tenant TCE.
-                // shortcut: el Tenant TCE exige todas las modalidades, revisar en el piloto o ante un caso real de ETT o Trabajador extranjero (B15b-8)
-                // «No aplica» de ese Trabajador en el contrato (B-15b): el Tenant TCE no le exige ese nivel.
+                // B15b-8: la aptitud tampoco conoce la modalidad. Perfil y «No aplica» siguen siendo individuales.
                 var niveles = deTrabajador
                     .Where(r => r.AsignacionPerfilId is null || (confirmados.TryGetValue((contrato, trabajadorId), out var asignacion)
                         && asignacion.Id == r.AsignacionPerfilId && r.CentroId == asignacion.CentroId))
-                    .Where(r => ((TiposContratacion)r.TiposContratacion).Incluye(trabajador.TipoContratacion) && !r.NoAplicaA(trabajadorId))
+                    .Where(r => !r.NoAplicaA(trabajadorId))
                     .DistinctBy(r => r.RequisitoId)
                     .ToList();
                 if (niveles.Count == 0)

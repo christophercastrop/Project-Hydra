@@ -6,6 +6,17 @@ namespace CaeManager.Domain.Tests.Contactos;
 
 public class ContactoAgendaTests
 {
+    [Fact]
+    public void El_contacto_empieza_en_espanol_y_solo_admite_idiomas_definidos()
+    {
+        var contacto = CrearContacto();
+        contacto.Idioma.Should().Be(CaeManager.Domain.Common.IdiomaPreferido.Espanol);
+        contacto.FijarIdioma(CaeManager.Domain.Common.IdiomaPreferido.Catalan);
+        var cambiar = () => contacto.FijarIdioma((CaeManager.Domain.Common.IdiomaPreferido)99);
+        cambiar.Should().Throw<ArgumentOutOfRangeException>();
+        contacto.Idioma.Should().Be(CaeManager.Domain.Common.IdiomaPreferido.Catalan);
+    }
+
     private static ContactoAgenda CrearContacto() =>
         ContactoAgenda.DeEmpresa(Guid.NewGuid(), "Juan Pérez", "juan@example.com");
 

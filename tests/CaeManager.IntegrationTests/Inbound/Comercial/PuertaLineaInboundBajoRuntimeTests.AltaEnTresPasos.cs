@@ -27,6 +27,27 @@ namespace CaeManager.IntegrationTests.Inbound.Comercial;
 /// </summary>
 public partial class PuertaLineaInboundBajoRuntimeTests
 {
+    [Fact]
+    public async Task Alta_concurrente_reintento_conflicto_y_segunda_operacion_legitima()
+    {
+        var e = await SembrarEscenarioAsync();
+        var alta = Alta(e, e.Moncayo) with { Nombre = "Mantenimiento anual" };
+        var respuestas = await Task.WhenAll(DarDeAltaAsync(alta), DarDeAltaAsync(alta with { }));
+        respuestas.Should().OnlyContain(r => r.EsExitoso);
+        var id = respuestas[0].Valor;
+        respuestas[1].Valor.Should().Be(id);
+        (await DarDeAltaAsync(alta)).Valor.Should().Be(id);
+        (await DarDeAltaAsync(alta with { ContactoNombre = "Otra persona" })).Error.Codigo
+            .Should().Be("ContratoAcceso.OperacionEnConflicto");
+        var otra = await DarDeAltaAsync(alta with { OperacionAltaId = Guid.NewGuid() });
+        otra.Valor.Should().NotBe(id);
+
+        await using var db = ContextoDeSiembra(_tce.Id);
+        var contratos = db.ContratosAcceso.Where(c => c.TenantId == _tce.Id && c.CentroId == e.Centro);
+        (await contratos.CountAsync(c => c.OperacionAltaId == alta.OperacionAltaId)).Should().Be(1);
+        (await contratos.CountAsync()).Should().Be(2);
+    }
+
     private sealed record Escenario(Guid Cliente, Guid Centro, Guid Moncayo, Guid Ebro);
 
     [Fact]
@@ -192,10 +213,21 @@ public partial class PuertaLineaInboundBajoRuntimeTests
         const string anterior = "20261220002524_AnadeContinuacionSinAutorizacion";
         const string actual = "20261224095733_AnadeContratoGeneralYLimites";
         var e = await SembrarEscenarioAsync();
-        (await DarDeAltaAsync(Alta(e, e.Moncayo) with { Nombre = "Cubiertas" })).EsExitoso.Should().BeTrue();
+        var alta = Alta(e, e.Moncayo) with { Nombre = "Cubiertas" };
+        var creado = await DarDeAltaAsync(alta);
+        creado.EsExitoso.Should().BeTrue();
         await using var db = ContextoDeSiembra(_tce.Id);
         var migrador = db.GetService<IMigrator>();
 
+        var quitarClave = () => migrador.MigrateAsync("20261229020900_ControlaGeneracionDeIdentidad");
+        var error = (await quitarClave.Should().ThrowAsync<PostgresException>()).Which;
+        (error.SqlState, error.ConstraintName).Should().Be((PostgresErrorCodes.CheckViolation, "CK_Reversion_SinOperacionAlta"));
+        (await DarDeAltaAsync(alta)).Valor.Should().Be(creado.Valor);
+        // Simular el alta de la versión anterior en esta base desechable y probar su propia guarda.
+        (await db.Database.ExecuteSqlAsync($"""
+            UPDATE public."ContratosAcceso" SET "OperacionAltaId" = NULL, "PosicionAlta" = NULL, "HuellaAlta" = NULL
+             WHERE "Id" = {creado.Valor} AND "OperacionAltaId" = {alta.OperacionAltaId}
+            """)).Should().Be(1);
         var revertir = () => migrador.MigrateAsync(anterior);
         (await revertir.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("revertir los perdería");
 

@@ -22,6 +22,10 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint(
                 "CK_CambiosConfiguracionInbound_Ajuste",
                 $"\"{ajuste}\" IN ({Lista(CambioConfiguracionInbound.CodigosDeAjuste)})");
+            t.HasCheckConstraint(
+                "CK_CambiosConfiguracionInbound_ClienteEmpresarial",
+                $"(\"{ajuste}\" = '{CambioConfiguracionInbound.CodigoRevalidacionIdentidad}') = (\"ClienteEmpresarialId\" IS NOT NULL) " +
+                "AND \"ClienteEmpresarialId\" IS DISTINCT FROM '00000000-0000-0000-0000-000000000000'::uuid");
             static string Plazo(string columna) =>
                 $"(CASE WHEN \"{columna}\" ~ '^[1-9][0-9]{{0,9}}$' THEN \"{columna}\"::bigint <= 2147483647 ELSE \"{columna}\" = 'SinConfigurar' END)";
             var cif = Lista(Enum.GetNames<ModoAltaPorCif>());
@@ -35,9 +39,12 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
                 $"THEN \"{anterior}\" IN ({subcontratacion}) AND \"{nuevo}\" IN ({subcontratacion}) " +
                 $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoPlazoRegistrosAcceso}' " +
                 $"THEN {Plazo(anterior)} AND {Plazo(nuevo)} " +
+                $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoRevalidacionIdentidad}' " +
+                $"THEN \"{anterior}\" IN ('Apagada','Activa') AND \"{nuevo}\" IN ('Apagada','Activa') " +
                 $"ELSE \"{anterior}\" IN ({cadena}) AND \"{nuevo}\" IN ({cadena}) END");
         });
         builder.HasKey(h => h.Id);
+        builder.Property(h => h.ClienteEmpresarialDelAjusteId).HasColumnName("ClienteEmpresarialId");
 
         builder.Property(h => h.Ajuste).HasMaxLength(CambioConfiguracionInbound.LongitudMaximaAjuste);
         builder.Property(h => h.ValorAnterior).HasMaxLength(CambioConfiguracionInbound.LongitudMaximaValor);

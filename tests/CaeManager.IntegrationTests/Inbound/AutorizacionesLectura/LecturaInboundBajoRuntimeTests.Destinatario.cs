@@ -17,6 +17,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [Fact]
     public async Task Un_documento_especifico_solo_lo_lee_su_Tenant_TCE_o_el_Centro_del_contrato()
     {
+        await CompatibilidadLecturaAnterior.RestaurarAsync(_cadena);
         await AdmitirEspecificosAsync();
         var centro = _vigente.CentroId;
         var delTenant = await SubirEspecificoAsync(new(_lector.Id));

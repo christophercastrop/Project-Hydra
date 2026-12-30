@@ -48,9 +48,10 @@ public sealed class SuscriptorCumplimientoInbound(
         if (!soloVigencia && contrato is { Estado: EstadoContratoAcceso.Activo })
         {
             delContrato = await EvidenciaValorable.LeerAsync(evidencias.EvidenciasInbound.AsNoTracking()
-                .Where(e => e.ContratoAccesoId == contrato.Id), cancellationToken);
+                .Where(e => e.ContratoAccesoId == contrato.Id), evidencias.PendientesDeIdentidad, cancellationToken);
             exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
-                contratos, plantillas, tipos, contrato.CentroId, [contrato], null, false, cancellationToken);
+                contratos, plantillas, tipos, contrato.CentroId, [contrato], null, false, cancellationToken,
+                sujetos: delContrato.Where(e => e.TrabajadorOrigenId.HasValue).Select(e => (contrato.Id, e.TrabajadorOrigenId!.Value)));
             conclusionesDelCentro = await ValoradorRequisitoInbound.ConclusionesDelCentroAsync(
                 contratos, evidencias, contrato.CentroId, [contrato], delContrato, null, _ => Task.FromResult(true), cancellationToken);
         }

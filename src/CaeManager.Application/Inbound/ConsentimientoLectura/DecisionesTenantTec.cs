@@ -33,6 +33,9 @@ public enum ResultadoDecisionContratoTec
     /// ejemplo, quien lo administra por encargo o un Operador CAE externo). Falla cerrado; no se «arregla» aquí.
     /// </summary>
     DenegadoPorLaBase,
+
+    /// <summary>El contrato visible sigue pendiente de aclarar la propia actividad. No se ha modificado.</summary>
+    PropiaActividadPendiente,
 }
 
 /// <summary>
@@ -90,6 +93,10 @@ public static class DecisionesTenantTecErrores
     /// <summary>Un único error para «no existe», «no está vinculado contigo» y «es de otro»: la respuesta no sirve de oráculo.</summary>
     public static readonly Error ContratoNoEncontrado = Error.Crear(
         "DecisionesTenantTec.ContratoNoEncontrado", "No encontramos este contrato de acceso entre los tuyos.");
+
+    public static readonly Error PropiaActividadPendiente = Error.Crear(
+        "DecisionesTenantTec.PropiaActividadPendiente",
+        "El Cliente debe aclarar la propia actividad antes de que puedas aceptar el contrato.");
 
     public static readonly Error ContratoNoPendiente = Error.Crear(
         "DecisionesTenantTec.ContratoNoPendiente",

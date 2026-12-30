@@ -343,4 +343,43 @@
   <data name="AltaRechazada" xml:space="preserve">
     <value>No s’ha creat res. Comprova els permisos de la sessió.</value>
   </data>
+  <data name="RotarTitulo" xml:space="preserve">
+    <value>Clau de signatura dels carnets d’accés</value>
+  </data>
+  <data name="RotarRequisitos" xml:space="preserve">
+    <value>Afecta totes les organitzacions. Verifica el segon factor abans de continuar.</value>
+  </data>
+  <data name="RotarOrdinaria" xml:space="preserve">
+    <value>Rotació ordinària</value>
+  </data>
+  <data name="RotarEmergencia" xml:space="preserve">
+    <value>Rotació d’emergència</value>
+  </data>
+  <data name="RotarCorte" xml:space="preserve">
+    <value>Tots els carnets anteriors deixaran de funcionar immediatament, també per sortir. Prepara l’atenció a porteria i avisa totes les organitzacions.</value>
+  </data>
+  <data name="RotarConservar" xml:space="preserve">
+    <value>Els carnets anteriors continuaran funcionant fins que caduquin.</value>
+  </data>
+  <data name="RotarMotivo" xml:space="preserve">
+    <value>Motiu per al registre d’auditoria</value>
+  </data>
+  <data name="RotarCancelar" xml:space="preserve">
+    <value>Cancel·la</value>
+  </data>
+  <data name="RotarInvalidar" xml:space="preserve">
+    <value>Rota i invalida tots els carnets</value>
+  </data>
+  <data name="RotarConfirmar" xml:space="preserve">
+    <value>Rota i conserva els carnets</value>
+  </data>
+  <data name="RotarReemitir" xml:space="preserve">
+    <value>Clau rotada. Tothom ha de tornar a descarregar els carnets.</value>
+  </data>
+  <data name="RotarHecho" xml:space="preserve">
+    <value>Clau rotada. Es conserven els carnets anteriors.</value>
+  </data>
+  <data name="RotarIncierta" xml:space="preserve">
+    <value>No s’ha pogut confirmar la rotació. Comprova el clauer i l’auditoria abans de repetir-la.</value>
+  </data>
 </root>

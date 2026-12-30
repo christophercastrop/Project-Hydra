@@ -37,7 +37,9 @@ public class ResolverRespuestaSugeridaCommandHandler(
     IRespuestaSugeridaRepository respuestas,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IComunicacionesQueryContext comunicaciones,
+    RellenoMacroRespuesta? relleno = null)
     : IRequestHandler<ResolverRespuestaSugeridaCommand, Result>
 {
     public async Task<Result> Handle(ResolverRespuestaSugeridaCommand request, CancellationToken cancellationToken)
@@ -54,6 +56,10 @@ public class ResolverRespuestaSugeridaCommandHandler(
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
             return Result.Fallo(Error.Crear("Sugerencia.SinAutor", "No pudimos identificar quién resuelve la sugerencia."));
+
+        if (request.Accion != AccionRespuestaSugerida.Descartar &&
+            !await comunicaciones.VigentesAsync(respuesta, relleno, cancellationToken))
+            return Result.Fallo(OrigenContenidoEnvio.SugerenciaNoUtilizable);
 
         var resultado = request.Accion switch
         {

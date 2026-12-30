@@ -23,7 +23,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task La_base_solo_admite_corregir_una_conclusion_Rechazada_del_mismo_contrato_tipo_y_Trabajador()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true);
         var aceptada = await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false);
         var deOtraPersona = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true, trabajador: Guid.NewGuid());
@@ -58,7 +57,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Otro_Tenant_no_puede_corregir_ni_enlazar_una_evidencia_ajena()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true);
 
         await using var ajeno = Contexto(_otro.Id, Guid.NewGuid());
@@ -72,7 +70,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Dos_registros_ordinarios_del_mismo_original_siguen_chocando_y_las_correcciones_no()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true, documento: _aptitudMarcada);
 
         (await ErrorAlInsertarAsync(null, documento: _aptitudMarcada)).Should().Be(
@@ -97,7 +94,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData("NoApto- Apto- NoApto- Apto+", true)]
     public async Task La_lista_del_Centro_y_la_consulta_de_reversion_deciden_por_la_ultima_correccion(string cadena, bool entra)
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         await ExigirElCertificadoAsync();
         // Un «Apto» anterior: si el «No apto» dejara de contar al rechazarlo, la persona entraría.
         await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, meses: 3);
@@ -125,7 +121,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData(true, EstadoAptitudInbound.Apto)]
     public async Task Un_certificado_devuelto_sin_conclusion_ni_acredita_ni_bloquea(bool conOtroApto, EstadoAptitudInbound esperado)
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         await ExigirElCertificadoAsync();
         if (conOtroApto)
             await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, meses: 3);
@@ -155,7 +150,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Una_devuelta_solo_se_corrige_desde_el_mismo_original_y_su_No_apto_bloquea()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         await ExigirElCertificadoAsync();
         await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, meses: 3);
         var devuelta = await DevueltaAsync();
@@ -172,7 +166,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Una_correccion_y_una_vuelta_a_Aceptada_simultaneas_no_dejan_dos_conclusiones_vigentes()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true, documento: _aptitudMarcada);
         await using var corrige = Contexto(_lector.Id, _usuarioLector);
         await using var transaccion = await corrige.Database.BeginTransactionAsync();
@@ -189,7 +182,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Una_vuelta_a_Aceptada_sin_confirmar_hace_esperar_a_la_correccion_y_la_impide()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true, documento: _aptitudMarcada);
         await using var reactiva = Contexto(_lector.Id, _usuarioLector);
         await using var transaccion = await reactiva.Database.BeginTransactionAsync();
@@ -206,7 +198,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task La_identidad_que_se_coteja_al_entrar_es_la_de_una_Aceptada_aunque_haya_un_No_apto_en_correccion_posterior()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         await ExigirElCertificadoAsync();
         var ahora = DateTime.UtcNow;
         var apto = await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, meses: 1, momento: ahora.AddMinutes(-5));
@@ -260,7 +251,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
     // Ningún comando devuelve todavía un certificado: la fila es la que escribirá la versión siguiente.
     internal async Task DevolverConEscrituraAbiertaAsync()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         await DevueltaAsync();
     }
 
@@ -350,7 +340,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
     internal async Task CorregirAsync()
     {
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true);
         await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, corrige: noApto);
     }

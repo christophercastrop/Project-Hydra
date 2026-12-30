@@ -35,6 +35,10 @@ public class ConfiguracionInboundTenantConfiguration : IEntityTypeConfiguration<
                 ContratoAccesoConfiguration.EnValoresDe<ModoAltaPorCif>(nameof(ConfiguracionInboundTenant.AltaPorCif)));
         });
         builder.HasKey(c => c.Id);
+        builder.Property(c => c.RevalidacionIdentidad)
+            .HasField("_revalidacionIdentidad").UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasColumnName("RevalidacionIdentidad").HasColumnType("uuid[]")
+            .HasDefaultValueSql("'{}'::uuid[]").IsRequired();
 
         foreach (var columna in ColumnasModoCadena)
             builder.Property(columna).HasConversion<string>().HasMaxLength(30).IsRequired();

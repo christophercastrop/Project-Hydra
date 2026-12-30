@@ -84,7 +84,8 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
                         Destinatarios:
                         [
                             new DestinatarioAgendaDto(ContactoA, "Marta Gil", "marta@example.com", ["Reconocimiento médico"]),
-                            new DestinatarioAgendaDto(ContactoB, "Luis Soto", "luis@example.com", ["Reconocimiento médico"]),
+                            new DestinatarioAgendaDto(ContactoB, "Luis Soto", "luis@example.com", ["Reconocimiento médico"])
+                                { Idioma = IdiomaPreferido.Catalan },
                         ])
                 },
                 ObtenerEstadoCentroQuery => null,
@@ -383,8 +384,10 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
         var envios = _mediador.Enviadas.OfType<EnviarReclamacionCommand>().ToList();
         envios.Should().HaveCount(2);
         envios[0].CorreosConfirmados.Should().BeEquivalentTo(["marta@example.com", "luis@example.com"]);
+        envios[0].IdiomaConfirmado.Should().Be(IdiomaPreferido.Espanol);
         envios[1].ContactoIdsSeleccionados.Should().Equal(ContactoB);
         envios[1].CorreosConfirmados.Should().Equal("luis@example.com");
+        envios[1].IdiomaConfirmado.Should().Be(IdiomaPreferido.Catalan);
         envios[1].DocumentoIds.Should().Equal(envios[0].DocumentoIds);
     }
 

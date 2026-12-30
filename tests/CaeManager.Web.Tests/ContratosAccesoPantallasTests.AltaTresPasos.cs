@@ -27,6 +27,25 @@ namespace CaeManager.Web.Tests;
 /// <summary>Alta en tres pasos (Chris, 2026-12-24): contrato general o propio, nombre y requisitos por Centro.</summary>
 public partial class ContratosAccesoPantallasTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reintentar_tras_perder_la_respuesta_reenvia_la_orden_original(bool agrupada)
+    {
+        var mediador = new MediadorDePrueba { CentrosAlta = DosCentros(), ConfirmacionAltaIncierta = true };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        if (agrupada)
+            await MarcarSurAsync(cut);
+        await IrARequisitosAsync(cut);
+        await BotonPie(cut, agrupada ? "Dar de alta 2 contratos" : "Dar de alta contrato").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar la misma alta").ClickAsync(new MouseEventArgs());
+
+        var ordenes = mediador.Enviadas.Where(o => o is CrearContratoAccesoCommand or CrearContratosAccesoCommand).ToArray();
+        ordenes.Should().HaveCount(2);
+        ordenes[1].Should().BeSameAs(ordenes[0]);
+    }
+
     private static readonly Guid GeneralId = Guid.Parse("99999999-0000-0000-0000-000000000001");
     private static readonly Guid TipoLey = Guid.Parse("88888888-0000-0000-0000-000000000001");
     private static readonly Guid TipoPropio = Guid.Parse("88888888-0000-0000-0000-000000000002");

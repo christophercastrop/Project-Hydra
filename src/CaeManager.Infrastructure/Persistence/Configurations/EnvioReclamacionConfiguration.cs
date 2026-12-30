@@ -12,6 +12,7 @@ public class EnvioReclamacionConfiguration : IEntityTypeConfiguration<EnvioRecla
         builder.HasKey(e => e.Id);
 
         builder.Property(e => e.Huella).IsRequired().HasMaxLength(EnvioReclamacion.LongitudHuella);
+        builder.Property(e => e.ContenidoInicial).HasColumnName("ContenidoInicialProtegido");
         builder.Property(e => e.UsuarioId).IsRequired();
         builder.Property(e => e.IniciadoEnUtc).IsRequired();
 

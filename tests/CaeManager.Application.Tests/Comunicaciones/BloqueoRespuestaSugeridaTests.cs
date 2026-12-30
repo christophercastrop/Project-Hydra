@@ -55,6 +55,14 @@ public class BloqueoRespuestaSugeridaTests
         return respuesta;
     }
 
+    private RespuestaSugerida SugerenciaDelEntrante(
+        Conversacion conversacion, EstadoRespuestaSugerida estado, string texto = TextoSugerido)
+    {
+        var entrante = conversacion.Mensajes.Single();
+        _comunicaciones.ListaMensajes.Add(entrante);
+        return Sugerencia(conversacion, estado, texto, entrante.Id);
+    }
+
     private ConexionIntegracion Buzon(Guid? clienteId = null)
     {
         var conexion = new ConexionIntegracion("cae@empresa.test", "Buzón CAE", clienteId).Verificada();
@@ -158,7 +166,7 @@ public class BloqueoRespuestaSugeridaTests
     public async Task Responder_tras_confirmar_si_envia()
     {
         var conversacion = HiloDeCorreo(Buzon());
-        var respuesta = Sugerencia(conversacion, EstadoRespuestaSugerida.SinRevisar);
+        var respuesta = SugerenciaDelEntrante(conversacion, EstadoRespuestaSugerida.SinRevisar);
         respuesta.Confirmar(Guid.NewGuid(), DateTime.UtcNow);
 
         var resultado = await Responder(conversacion, TextoSugerido);
@@ -166,6 +174,19 @@ public class BloqueoRespuestaSugeridaTests
         resultado.EsExitoso.Should().BeTrue();
         _graph.VecesEnviado.Should().Be(1);
         respuesta.Estado.Should().Be(EstadoRespuestaSugerida.Revisada);
+    }
+
+    [Fact]
+    public async Task Confirmar_no_permite_enviar_si_el_entrante_ya_no_esta_en_el_hilo()
+    {
+        var conversacion = HiloDeCorreo(Buzon());
+        SugerenciaDelEntrante(conversacion, EstadoRespuestaSugerida.Revisada);
+        _comunicaciones.ListaMensajes.Clear();
+
+        var resultado = await Responder(conversacion, TextoSugerido);
+
+        resultado.Error.Should().Be(OrigenContenidoEnvio.SugerenciaNoUtilizable);
+        _graph.VecesEnviado.Should().Be(0);
     }
 
     [Fact]
@@ -238,7 +259,7 @@ public class BloqueoRespuestaSugeridaTests
     public async Task WhatsApp_tras_confirmar_si_envia()
     {
         var conversacion = HiloDeWhatsApp(DateTime.UtcNow.AddHours(-1), out _);
-        Sugerencia(conversacion, EstadoRespuestaSugerida.Revisada, TextoSugeridoPlano);
+        SugerenciaDelEntrante(conversacion, EstadoRespuestaSugerida.Revisada, TextoSugeridoPlano);
 
         var resultado = await ResponderPorWhatsApp(conversacion, TextoSugeridoPlano);
 
@@ -289,7 +310,7 @@ public class BloqueoRespuestaSugeridaTests
     {
         Buzon();
         var conversacion = HiloDeWhatsApp(DateTime.UtcNow.AddHours(-30), out _);
-        Sugerencia(conversacion, EstadoRespuestaSugerida.Revisada);
+        SugerenciaDelEntrante(conversacion, EstadoRespuestaSugerida.Revisada);
 
         var resultado = await MigrarACorreo(conversacion, TextoSugerido);
 
@@ -341,7 +362,7 @@ public class BloqueoRespuestaSugeridaTests
     public async Task Mensaje_nuevo_tras_confirmar_si_envia()
     {
         var conexion = Buzon();
-        Sugerencia(HiloDeCorreo(conexion), EstadoRespuestaSugerida.Revisada);
+        SugerenciaDelEntrante(HiloDeCorreo(conexion), EstadoRespuestaSugerida.Revisada);
 
         var resultado = await EnviarNuevo(conexion, TextoSugerido);
 

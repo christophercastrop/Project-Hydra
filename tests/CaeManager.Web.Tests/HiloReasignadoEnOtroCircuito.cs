@@ -58,7 +58,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         _mensajeEntranteId = _conversacion.AgregarMensaje(
             DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Adjunto la documentación").Id;
         var mensajeId = Guid.NewGuid();
-        _sugerencia = RespuestaSugerida.DeVega(_conversacionId, mensajeId, "<p>Borrador</p>", Guid.NewGuid(), DateTime.UtcNow);
+        _sugerencia = RespuestaSugerida.DeVega(_conversacionId, _mensajeEntranteId, "<p>Borrador</p>", Guid.NewGuid(), DateTime.UtcNow);
         _intencion = new IntencionConversacion(_conversacionId, mensajeId, IntencionCae.Otras, ConfianzaIntencion.Baja);
     }
 

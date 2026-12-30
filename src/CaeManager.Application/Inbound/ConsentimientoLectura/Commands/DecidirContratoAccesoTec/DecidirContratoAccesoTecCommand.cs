@@ -96,6 +96,8 @@ public class DecidirContratoAccesoTecCommandHandler(
             {
                 case ResultadoDecisionContratoTec.DenegadoPorLaBase:
                     return Result.Fallo(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia);
+                case ResultadoDecisionContratoTec.PropiaActividadPendiente:
+                    return Result.Fallo(DecisionesTenantTecErrores.PropiaActividadPendiente);
                 case ResultadoDecisionContratoTec.NadaQueDecidir:
                     // Si el par se rechazó entre la lectura de arriba y la función, el contrato sigue esperando: se dice el
                     // motivo real y no «ya no espera tu respuesta».

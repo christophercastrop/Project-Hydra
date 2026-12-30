@@ -242,6 +242,11 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
         if (!_filas.TryGetValue(solicitud.Id, out var fila))
             return NoEncontrado();
+        // La cola puede haberse refrescado mientras el visor seguía abierto.
+        if (fila.TrabajadorId.HasValue
+            ? solicitud.IdentidadVista?.CoincideCon(fila.Identificador) != true
+            : solicitud.IdentidadVista is not null)
+            return ConflictoOriginal();
         // Las fechas vistas deben coincidir con la cola. El comando las vuelve a comparar con el original.
         if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
             return ConflictoOriginal();
@@ -249,7 +254,8 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
         return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
-            solicitud.Conclusion, solicitud.HuellaConclusion, solicitud.HuellaVista, rechazo: null, VeredictoValidacion.Validado, cancellationToken, revision: solicitud.Revision);
+            solicitud.Conclusion, solicitud.HuellaConclusion, solicitud.HuellaVista, rechazo: null, VeredictoValidacion.Validado, cancellationToken,
+            revision: solicitud.Revision, identidadVista: solicitud.IdentidadVista);
     }
 
     public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>
@@ -443,7 +449,7 @@ public sealed class ServicioValidacionInboundConBackend(
         DocumentoPendienteInboundDto fila, Guid id, FechasDocumentoVistas fechasVistas,
         ConclusionAptitud? conclusion, string? huellaConclusion, string? huellaVista, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
         CancellationToken cancellationToken, DevolucionCertificadoInbound? devolucion = null,
-        RevisionValidacionInbound revision = default)
+        RevisionValidacionInbound revision = default, NumeroIdentidadVisto? identidadVista = null)
     {
         if (fila.TipoDocumentoId is not { } tipoId)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
@@ -487,8 +493,9 @@ public sealed class ServicioValidacionInboundConBackend(
             IRequest<Result<Guid>> comando = fila.SoloConclusionAptitud
                 ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas,
                     HuellaVista: huellaConclusion, Devolucion: devolucion)
-                { Visualizacion = visualizacion, Revision = revision }
-                : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, huellaVista, rechazo) { Visualizacion = visualizacion, Revision = revision };
+                { Visualizacion = visualizacion, Revision = revision, IdentidadVista = identidadVista }
+                : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, huellaVista, rechazo)
+                { Visualizacion = visualizacion, Revision = revision, IdentidadVista = identidadVista };
             resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
         catch (ValidationException ex)
@@ -588,7 +595,13 @@ public sealed class ServicioValidacionInboundConBackend(
             Destinos: [], Propuesta: null, NotaSinPropuesta: textos["SinPropuesta"],
             MotivoRechazoSugerido: string.Empty, FaltaSugerida: string.Empty, ExplicacionSugerida: string.Empty,
             Propio: fila.SubidoPorQuienValida, SoloConclusionAptitud: fila.SoloConclusionAptitud)
-        { EsNuevaVersion = fila.NuevaVersionEnRevision, ContratoAccesoId = fila.ContratoAccesoId };
+        {
+            IdentidadVista = fila.TrabajadorId is null ? null : new(fila.Identificador),
+            EsNuevaVersion = fila.NuevaVersionEnRevision,
+            ContratoAccesoId = fila.ContratoAccesoId,
+            RevisionesAnteriores = fila.Anteriores.Where(a => a.RevisionInicial.HasValue)
+                .Select(a => new RevisionAnterior(a.FechaEmision, a.RevisionInicial!.Value)).ToArray()
+        };
 
     // Sin lectura con IA solo se conoce el lado de la ficha: el titular y su identificador, para que el Gestor CAE sepa de
     // quién es el documento. El lado del documento queda «No detectado», que es lo que hay.

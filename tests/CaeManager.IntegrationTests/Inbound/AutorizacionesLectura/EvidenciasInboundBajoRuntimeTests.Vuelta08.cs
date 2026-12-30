@@ -3,6 +3,8 @@ using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -16,7 +18,23 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData("no-apto")]
     public async Task Vuelta08_El_guion_se_detiene_y_conserva_los_datos_si_no_puede_garantizar_la_decision(string caso)
     {
-        Task ComprobarAsync() => GuionesVueltaInbound.EjecutarAsync(_cadena, "08-antes-de-volver.sql");
+        async Task ComprobarAsync()
+        {
+            // El guion exige el esquema 08. La siembra y la lectura bajo runtime usan
+            // el modelo actual, incluidas las columnas de revisión añadidas después.
+            await using var propietario = ContextoDeMigracion();
+            var migrador = propietario.GetService<IMigrator>();
+            await migrador.MigrateAsync("20261229010405_AnadeDestinatarioDocumentoInbound");
+            try
+            {
+                await GuionesVueltaInbound.EjecutarAsync(_cadena, "08-antes-de-volver.sql");
+            }
+            finally
+            {
+                await migrador.MigrateAsync();
+            }
+        }
+
         await ComprobarAsync();
         var conclusion = caso == "no-apto" ? ConclusionAptitud.NoApto : ConclusionAptitud.Apto;
         var id = await ConclusionAsync(conclusion, rechazada: false);

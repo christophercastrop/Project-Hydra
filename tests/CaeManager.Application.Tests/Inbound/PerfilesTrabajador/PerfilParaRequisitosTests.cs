@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Inbound.PerfilesTrabajador;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -74,6 +76,17 @@ public class PerfilParaRequisitosTests
             plantillas[indice].PuestoId.Should().Be(perfil.Efectivo.PuestoId);
             var repositorio = new PlantillaRequisitosRepositorioFalso();
             repositorio.Plantillas.AddRange(plantillas);
+            var tipos = new TiposDocumentoQueryContextFalso();
+            tipos.ListaTiposDocumento.Add(tipo);
+            var vecino = Guid.NewGuid();
+            var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(new ContratosAccesoQueryContextFalso(),
+                new ConPerfiles(repositorio, perfil.Efectivo), tipos, _contrato.CentroId, [_contrato], Hoy, false, default,
+                sujetos: [(_contrato.Id, _persona), (_contrato.Id, vecino)]);
+            exigencias.Pedidos(_contrato.Id, null, EntidadRequisito.Trabajador, _persona)
+                .Single().Niveles.Single().Requisito!.Id.Should().Be(plantillas[indice].Requisitos.Single().Id);
+            exigencias.De(_contrato, EntidadRequisito.Trabajador, _persona).Should().ContainSingle();
+            exigencias.De(_contrato, EntidadRequisito.Trabajador, vecino).Should().BeEmpty();
+            exigencias.Pedidos(_contrato.Id, null, EntidadRequisito.Trabajador, null).Should().BeEmpty();
             var calculado = (await perfil.CalcularAsync([], TipoContratacion.CuentaAjena,
                 new PlantillasRequisitosQueryContextFalso(repositorio), [], [], [], default)).Single();
             var simulado = ResolucionRequisitosPorCapas.SimularParaTrabajador([], _tce, _contrato.Id, 0, _origen, _persona,
@@ -100,6 +113,17 @@ public class PerfilParaRequisitosTests
     private sealed class Reloj : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+    }
+
+    private sealed class ConPerfiles(PlantillaRequisitosRepositorioFalso repositorio, PerfilLeidoParaSimulacion perfil)
+        : PlantillasRequisitosQueryContextFalso(repositorio), ILotePerfilesAsignados
+    {
+        public Task<IReadOnlyList<PerfilLeidoParaSimulacion>> LeerPerfilesAsync(
+            (Guid Contrato, Guid Trabajador)[] pares, CancellationToken ct)
+        {
+            pares.Should().Contain((perfil.ContratoAccesoId, perfil.TrabajadorId));
+            return Task.FromResult<IReadOnlyList<PerfilLeidoParaSimulacion>>([perfil]);
+        }
     }
 
     private sealed class Fuente : ILecturaPerfilAsignado, ICorreccionPerfilTrabajadorRepository

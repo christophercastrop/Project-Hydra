@@ -66,17 +66,15 @@ public class FotoDelTrabajadorEnLaAsignacionAVisitaTests : IAsyncLifetime
                 _trabajadores[t.Nombre] = t.Id;
             anonimizado.Anonimizar(DateTime.UtcNow);
             contexto.Trabajadores.AddRange(todos);
+            // Son documentos heredados desde el alta. Un cambio posterior de DNI generaría
+            // historial de identidad que el Down de ControlaGeneracionDeIdentidad debe proteger.
+            contexto.Entry(marcadorHeredado).Property(t => t.Dni).CurrentValue = "SIN DNI";
+            contexto.Entry(dniDeSieteDigitos).Property(t => t.Dni).CurrentValue = "1234567-L";
             await contexto.SaveChangesAsync();
 
             // Sin foto: como las asignaciones anteriores a la migración.
             contexto.VisitasTrabajadores.AddRange(todos.Select(t => new VisitaTrabajador(visita.Id, t.Id)));
             await contexto.SaveChangesAsync();
-
-            // Documentos heredados que la validación de hoy ya no admite en el alta.
-            await contexto.Trabajadores.Where(t => t.Id == marcadorHeredado.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Dni, "SIN DNI"));
-            await contexto.Trabajadores.Where(t => t.Id == dniDeSieteDigitos.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Dni, "1234567-L"));
         }
 
         await using (var contexto = NuevoContexto())
@@ -99,6 +97,8 @@ public class FotoDelTrabajadorEnLaAsignacionAVisitaTests : IAsyncLifetime
         fotos["Pablo"].Cobrable.Should().BeTrue("el Pasaporte cuenta");
         fotos["Pia"].Cobrable.Should().BeFalse("la casilla desmarcada manda sobre el Pasaporte");
         fotos["Yuri"].Cobrable.Should().BeTrue("la casilla marcada manda sobre el NIE");
+        fotos["Sara"].Dni.Should().Be("SIN DNI");
+        fotos["Sete"].Dni.Should().Be("1234567-L");
         fotos["Sara"].Cobrable.Should().BeFalse("un marcador heredado no es un documento");
         fotos["Sete"].Cobrable.Should().BeFalse("siete dígitos y letra es un DNI sin el cero inicial");
         fotos["Ana"].Cobrable.Should().BeFalse("sin documento no cuenta");

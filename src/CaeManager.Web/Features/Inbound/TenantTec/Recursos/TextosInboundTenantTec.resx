@@ -1195,6 +1195,7 @@
   <data name="McErrorNoEncontrado" xml:space="preserve">
     <value>No encontramos este contrato de acceso entre los tuyos. Vuelve a cargar la página.</value>
   </data>
+  <data name="McActividadPendiente" xml:space="preserve"><value>El Cliente debe aclarar la propia actividad antes de que puedas aceptar el contrato.</value></data>
   <data name="McErrorNoPendiente" xml:space="preserve">
     <value>Este contrato de acceso ya no espera tu respuesta.</value>
   </data>

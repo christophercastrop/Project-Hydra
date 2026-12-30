@@ -11,9 +11,8 @@ public delegate Task<T> LecturaRequerimientosTec<T>(
 
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound: los requisitos que los Tenants TCE piden al Tenant TEC activo por sus contratos de
-/// acceso. La implementación llama a <c>app_inbound_tec_requerimientos()</c> (migraciones <c>AnadeLecturaRequerimientosTec</c>,
-/// <c>LecturaInboundPorParticipacion</c>, <c>AlineaLecturaRequerimientosTecConCapas</c> y
-/// <c>LecturaRequerimientosTecConInclusionesYEquivalencias</c>), que toma el Tenant TEC del contexto firmado, nunca de un
+/// acceso. La implementación llama a <c>app_inbound_tec_requerimientos_perfil()</c> (<c>LeePerfilAsignadoYRetirada</c>),
+/// que toma el Tenant TEC del contexto firmado, nunca de un
 /// parámetro, y solo devuelve contratos Activos, con una participación vigente de ese Tenant TEC (IN-44, parte 2b3), dentro de
 /// sus fechas y con la línea Inbound vigente del Tenant TCE (D10). Sin contexto firmado la base lanza 42501: «sin contexto» no
 /// es «sin requisitos».
@@ -27,15 +26,14 @@ public delegate Task<T> LecturaRequerimientosTec<T>(
 /// <see cref="RequisitoTecDto.CapaExigenciaContrato"/>).
 /// </para>
 /// <para>
-/// <b>Dónde no hay paridad.</b> (1) El modelo de contratación del Trabajador: la aptitud del Tenant TCE no lo conoce y exige
-/// todo a todos, mientras que <see cref="ObtenerRequerimientosTecQueryHandler"/> no enseña al Trabajador un requisito cuya
-/// máscara no incluye su <c>TipoContratacion</c> (decisión pendiente de Chris del 2026-12-03 sobre cómo lo conoce el Tenant
-/// TCE). (2) La tolerancia de un equivalente: la aptitud la aplica, y <see cref="ObtenerRequerimientosTecQueryHandler"/> no, para
-/// no enseñar cómo configura el Tenant TCE ese tipo. La consulta solo cuenta equivalentes si se habilitan y el lector de
-/// veredictos aporta la cobertura por nivel. Mientras tanto solo anuncia sus nombres.
+/// B15b-8: las dos lecturas piden todos los niveles sin discriminar por modalidad de contratación.
+/// <b>Dónde no hay paridad.</b> La tolerancia de un equivalente: la aptitud la aplica, y <see cref="ObtenerRequerimientosTecQueryHandler"/> no, para
+/// no enseñar cómo configura el Tenant TCE ese tipo. Un equivalente vencido dentro de esa tolerancia sale aquí vencido.
+/// La consulta solo cuenta equivalentes si se habilitan y el lector de veredictos aporta la cobertura por nivel.
+/// Mientras tanto solo anuncia sus nombres (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>).
 /// La función devuelve una fila por nivel a propósito, para compararla nivel a nivel con la resolución
 /// por capas; la fusión «Cubre N niveles» (clave por tipo de documento decidida el 2026-12-03) la hace
-/// <see cref="ObtenerRequerimientosTecQueryHandler"/> en C#, después de aplicar a cada nivel la máscara y el «No aplica».
+/// <see cref="ObtenerRequerimientosTecQueryHandler"/> en C#, después de aplicar a cada nivel el Perfil y el «No aplica».
 /// </para>
 ///
 /// <para>
@@ -72,7 +70,7 @@ public interface ILectorRequerimientosTec
 public readonly record struct DocumentoParaOtroTec(Guid ContratoAccesoId, Guid DocumentoId);
 
 /// <summary>
-/// Una fila de <c>app_inbound_tec_requerimientos()</c>. Ningún campo identifica a un Gestor CAE ni a una persona del Tenant
+/// Una fila de <c>app_inbound_tec_requerimientos_perfil()</c>. Ningún campo identifica a un Gestor CAE ni a una persona del Tenant
 /// TCE (P-4): ni usuario, ni nombre, ni correo; <c>NoAplicaSujetoIds</c> solo lleva ids de Trabajadores del propio Tenant TEC.
 /// Los textos de los enumerados viajan como en la base (<c>Entidad</c>: Empresa, Trabajador o
 /// VehiculoOMaquina; <c>AmbitoDocumento</c>: GeneralTec, EspecificoTce o EspecificoCentro; <c>CapaPlantilla</c>: DeCentro,
@@ -88,13 +86,11 @@ public readonly record struct DocumentoParaOtroTec(Guid ContratoAccesoId, Guid D
 /// <param name="ToleranciaDias">La tolerancia fijada en el contrato, nula si no tiene; R-6 la aplica quien conoce el tipo.</param>
 /// <param name="BloqueaAcceso">Si el nivel bloquea el acceso en el contrato, con el «Modificar» vigente si lo hay.</param>
 /// <param name="SePideA">
-/// Todos, Nacionales o Extranjeros. No se lee en el Trabajador (#2338, decisión 2026-11-17: lo sustituye la máscara
-/// <paramref name="TiposContratacion"/>). En la Empresa contratista ya lo aplica la base con el país del contrato: la fila de
+/// Todos, Nacionales o Extranjeros. No se lee en el Trabajador. En la Empresa contratista ya lo aplica la base con el país del contrato: la fila de
 /// un requisito que no se pide a ese país no sale.
 /// </param>
 /// <param name="TiposContratacion">
-/// Máscara de bits de <c>TiposContratacion</c>: el único criterio para pedir el requisito a un Trabajador asignado, que
-/// <see cref="ObtenerRequerimientosTecQueryHandler"/> compara con su <c>TipoContratacion</c>.
+/// Máscara configurada en el requisito. B15b-8 conserva el dato sin filtrar al Trabajador por modalidad.
 /// </param>
 /// <param name="ModoVigenciaAdicional">
 /// Solo en un N1 con un «Modificar» cuya vigencia endurece o no es comparable con la del requisito: la del ajuste, que se suma a

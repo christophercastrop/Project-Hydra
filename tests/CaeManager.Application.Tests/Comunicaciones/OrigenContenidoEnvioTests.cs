@@ -119,13 +119,15 @@ public class OrigenContenidoEnvioTests
         return conversacion;
     }
 
+    private RellenoMacroRespuesta? _relleno;
+
     private Task<Result> Responder(
         Conversacion conversacion, string cuerpo, Guid? respuestaSugeridaId = null, IAlcanceDatosService? alcance = null) =>
         new ResponderConversacionCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, alcance ?? new AlcanceDatosServiceFalso(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, new LoggerRecolector<ResponderConversacionCommandHandler>(_trazas),
-                _registro, new DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
+                _registro, new DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(), _relleno)
             .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo, conversacion.Version, RespuestaSugeridaId: respuestaSugeridaId), CancellationToken.None);
 
     private Task<Result> ResponderPorWhatsApp(Conversacion conversacion, string texto, Guid? respuestaSugeridaId = null) =>
@@ -417,7 +419,15 @@ public class OrigenContenidoEnvioTests
     public async Task Sin_id_el_texto_de_una_macro_revisada_es_Persona_sin_cabecera()
     {
         var conversacion = HiloDeCorreo(Buzon());
-        Revisada(conversacion, deVega: false);
+        _relleno = RespuestaSugeridaTests.CrearRelleno(_comunicaciones, new AlcanceDatosServiceFalso(), new());
+        var macro = new MacroRespuesta("Respuesta", TextoSugerido);
+        _comunicaciones.ListaMacrosRespuesta.Add(macro);
+        var preparada = await _relleno.PrepararAsync(conversacion, macro.Id, default);
+        var respuesta = RespuestaSugerida.DesdeMacro(conversacion.Id, UltimoEntrante(conversacion).Id, macro.Id,
+            TextoSugerido, Guid.NewGuid(), DateTime.UtcNow, preparada.Valor.Huella);
+        respuesta.Insertar();
+        respuesta.Confirmar(Guid.NewGuid(), DateTime.UtcNow);
+        _comunicaciones.ListaRespuestasSugeridas.Add(respuesta);
 
         await Responder(conversacion, TextoSugerido);
 

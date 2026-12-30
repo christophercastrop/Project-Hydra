@@ -41,8 +41,9 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
     // En un certificado, la auditoría tampoco revela las fechas de la lectura médica.
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria => SoloConclusionAptitud
         ? [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud), nameof(MotivoRechazo),
-            nameof(FechaEmision), nameof(FechaVencimiento)]
-        : [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud), nameof(MotivoRechazo)];
+            nameof(CriteriosIncumplidos), nameof(IdentidadConfirmada), nameof(FechaEmision), nameof(FechaVencimiento)]
+        : [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud), nameof(MotivoRechazo),
+            nameof(CriteriosIncumplidos), nameof(IdentidadConfirmada)];
 
     public const int LongitudMaximaSujetoNombre = 300;
     public const int LongitudMaximaDocumentoIdentidad = 50;
@@ -52,6 +53,10 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
 
     public Guid ContratoAccesoId { get; private set; }
     public Guid TenantOrigenId { get; private set; }
+    /// <summary>Nulo en decisiones anteriores a la captura de criterios. Cero indica una revisión sin fallos.</summary>
+    public FallosValidacionInbound? CriteriosIncumplidos { get; private set; }
+    public bool? IdentidadConfirmada { get; private set; }
+
     public Guid DocumentoOrigenId { get; private set; }
     /// <summary>Vínculo de la lectura autorizada del Tenant TCE. Solo una nueva aceptación releva la anterior.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -104,7 +109,10 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
     }
 
     /// <summary>Procedencia de la lectura: de qué Tenant, Documento, autorización y contrato sale la evidencia.</summary>
-    public sealed record Procedencia(Guid ContratoAccesoId, Guid TenantOrigenId, Guid DocumentoOrigenId, Guid AutorizacionId);
+    public sealed record Procedencia(Guid ContratoAccesoId, Guid TenantOrigenId, Guid DocumentoOrigenId, Guid AutorizacionId)
+    {
+        public RevisionValidacionInbound? Revision { get; init; }
+    }
 
     /// <summary>Instantánea del sujeto tomada de la lectura.</summary>
     public sealed record Sujeto(Guid? TrabajadorOrigenId, string Nombre, string? DocumentoIdentidad);
@@ -172,6 +180,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
                 || veredictoPrevio.FechaEmisionVista != fechaEmision || veredictoPrevio.FechaVencimientoVista != fechaVencimiento)
                 throw new InvalidOperationException("La evidencia no corresponde al veredicto previo.");
 
+            evidencia.CriteriosIncumplidos = veredictoPrevio.CriteriosIncumplidos;
+            evidencia.IdentidadConfirmada = veredictoPrevio.IdentidadConfirmada;
             if (veredictoPrevio.Tipo == TipoVeredictoInbound.Rechazado)
                 evidencia.AplicarRechazo(veredictoPrevio.CausaRechazo!.Value, veredictoPrevio.MotivoRechazo!, validadaPorUsuarioId, validadaEnUtc);
             veredictoPrevio.Materializar(evidencia.Id, validadaEnUtc);
@@ -237,6 +247,22 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
         MotivoRechazo = motivoLiteral.Trim();
         RechazadaPorUsuarioId = usuarioId;
         RechazadaEnUtc = momentoUtc;
+    }
+
+    /// <summary>Solo se revisa la identidad en copias ordinarias de Trabajador. Las conclusiones
+    /// de aptitud se valoran con su cadena de correcciones, nunca mediante esta transición.</summary>
+    public bool AdmiteRevisionDeIdentidad() =>
+        TrabajadorOrigenId.HasValue && !SoloConclusionAptitud && Estado == EstadoEvidenciaInbound.Aceptada;
+
+    /// <summary>Renueva la decisión sobre la misma copia sin alterar los datos históricos del sujeto.
+    /// La cola y la versión se vuelven a comprobar al guardar. Los certificados siguen su circuito propio.</summary>
+    public void RevalidarIdentidad(Guid usuarioId, DateTime momentoUtc)
+    {
+        ExigirId(usuarioId, "el usuario que valida");
+        if (!AdmiteRevisionDeIdentidad() || momentoUtc <= ValidadaEnUtc)
+            throw new InvalidOperationException("La evidencia no admite la revisión de identidad.");
+        ValidadaPorUsuarioId = usuarioId;
+        ValidadaEnUtc = momentoUtc;
     }
 
     /// <summary>Vuelve a validar una evidencia rechazada. El último rechazo se conserva como hecho pasado.</summary>
@@ -307,6 +333,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
             ContratoAccesoId = procedencia.ContratoAccesoId,
             TenantOrigenId = procedencia.TenantOrigenId,
             DocumentoOrigenId = procedencia.DocumentoOrigenId,
+            CriteriosIncumplidos = procedencia.Revision?.Fallos,
+            IdentidadConfirmada = procedencia.Revision?.IdentidadConfirmada,
             AutorizacionId = procedencia.AutorizacionId,
             TipoDocumentoId = tipoDocumentoId,
             TrabajadorOrigenId = sujeto.TrabajadorOrigenId,

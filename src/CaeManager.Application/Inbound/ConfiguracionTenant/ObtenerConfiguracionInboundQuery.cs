@@ -24,7 +24,10 @@ public sealed record CambioConfiguracionInboundDto(
     string ValorAnterior,
     string ValorNuevo,
     Guid CambiadoPorUsuarioId,
-    DateTime CambiadoEnUtc);
+    DateTime CambiadoEnUtc)
+{
+    public Guid? ClienteEmpresarialId { get; init; }
+}
 
 /// <param name="NumeroVersion">
 /// La que <see cref="CambiarInterruptorCadenaInboundCommand.VersionEsperada"/> espera de vuelta; 0 en la de por omisión.
@@ -40,6 +43,7 @@ public sealed record ConfiguracionInboundDto(
     IReadOnlyList<CambioConfiguracionInboundDto> Historial)
 {
     public ModoAltaSubcontratacion AltaSubcontratacion { get; init; } = ConfiguracionInboundTenant.AltaSubcontratacionPorOmision;
+    public bool RevalidacionIdentidadActiva { get; init; }
     public int? PlazoRegistrosAccesoDias { get; init; }
 }
 
@@ -61,6 +65,7 @@ public record ObtenerConfiguracionInboundQuery : IRequest<ConfiguracionInboundDt
     public const int MaximoCambiosHistorial = 100;
 
     /// <summary>Para continuar el historial, la VersionNueva del último cambio leído (excluida). Nulo pide los más recientes.</summary>
+    public Guid? ClienteEmpresarialId { get; init; }
     public int? AntesDeVersion { get; init; }
 }
 
@@ -90,7 +95,8 @@ public class ObtenerConfiguracionInboundQueryHandler(
                 .Take(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial)
                 .Select(c => new CambioConfiguracionInboundDto(
                     c.VersionAnterior, c.VersionNueva, c.Ajuste, c.ValorAnterior, c.ValorNuevo, c.CambiadoPorUsuarioId,
-                    c.CambiadoEnUtc))
+                    c.CambiadoEnUtc)
+                { ClienteEmpresarialId = c.ClienteEmpresarialDelAjusteId })
                 .ToListAsync(cancellationToken);
 
         return new ConfiguracionInboundDto(
@@ -101,6 +107,8 @@ public class ObtenerConfiguracionInboundQueryHandler(
             configuracion.AltaPorCif,
             historial)
         {
+            RevalidacionIdentidadActiva = request.ClienteEmpresarialId is { } cliente
+                && configuracion.RevalidaAlCambiarIdentidad(cliente),
             AltaSubcontratacion = configuracion.AltaSubcontratacion,
             PlazoRegistrosAccesoDias = configuracion.PlazoRegistrosAccesoDias
         };

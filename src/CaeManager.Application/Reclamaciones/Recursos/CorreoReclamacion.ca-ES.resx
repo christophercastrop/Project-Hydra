@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Asunto" xml:space="preserve"><value>documentació pendent de</value></data>
+  <data name="Saludo" xml:space="preserve"><value>Benvolgut/uda</value></data>
+  <data name="Vencen" xml:space="preserve"><value>Els documents de coordinació d’activitats empresarials següents estan a punt de vèncer o ja han vençut. Si us plau, gestiona’n la renovació tan aviat com puguis:</value></data>
+  <data name="Faltan" xml:space="preserve"><value>Falten els documents de coordinació d’activitats empresarials següents. Si us plau, facilita’ls tan aviat com puguis:</value></data>
+  <data name="SinConfirmar" xml:space="preserve"><value>Els documents de coordinació d’activitats empresarials següents falten o no tenen la vigència confirmada. Si us plau, facilita’ls tan aviat com puguis:</value></data>
+  <data name="Trabajador" xml:space="preserve"><value>Treballador</value></data>
+  <data name="Documento" xml:space="preserve"><value>Document</value></data>
+  <data name="Vencimiento" xml:space="preserve"><value>Venciment</value></data>
+  <data name="Situacion" xml:space="preserve"><value>Situació</value></data>
+  <data name="Falta" xml:space="preserve"><value>Pendent d’aportar</value></data>
+  <data name="Confirmar" xml:space="preserve"><value>Cal confirmar-ne la vigència</value></data>
+  <data name="Gracias" xml:space="preserve"><value>Gràcies per la teva col·laboració.</value></data>
+  <data name="Copia" xml:space="preserve"><value>Còpia informativa d’una reclamació enviada a</value></data>
+  <data name="Uno" xml:space="preserve"><value>1 document</value></data>
+  <data name="Varios" xml:space="preserve"><value>{0} documents</value></data>
+</root>

@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Persistence;
@@ -10,8 +11,15 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// Sin <c>Eliminar</c> físico: el rol de runtime no tiene DELETE sobre <c>EvidenciasInbound</c>, y la retención de la
 /// copia (DI-11) no está decidida, así que ningún camino de la aplicación la borra.
 /// </summary>
-public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvider? reloj = null) : IEvidenciaInboundRepository
+public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvider? reloj = null) : IEvidenciaInboundRepository, IRevisionIdentidadInbound
 {
+    public Task<bool> PendienteAsync(Guid evidenciaId, CancellationToken ct) =>
+        ((IEvidenciasInboundQueryContext)dbContext).PendientesDeIdentidad!.AnyAsync(id => id == evidenciaId, ct);
+
+    public Task<Guid?> TestigoDiferidoAsync(Guid evidenciaId, CancellationToken ct) =>
+        ((IEvidenciasInboundQueryContext)dbContext).RevisionesVisibles!
+            .Where(r => r.EvidenciaId == evidenciaId).Select(r => r.TestigoDiferido).FirstOrDefaultAsync(ct);
+
     public Task<EvidenciaInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.EvidenciasInbound.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 

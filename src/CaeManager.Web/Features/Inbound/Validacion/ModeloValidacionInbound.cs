@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Web.Features.Inbound.Validacion;
@@ -197,12 +198,18 @@ public sealed record DocumentoAValidar(
     bool Propio,
     bool SoloConclusionAptitud = false)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NumeroIdentidadVisto? IdentidadVista { get; init; }
+
     public bool DevolucionAbierta { get; init; }
 
     /// <inheritdoc cref="DocumentoPorValidar.EsNuevaVersion"/>
     public bool EsNuevaVersion { get; init; }
     public Guid? ContratoAccesoId { get; init; }
+    public IReadOnlyList<RevisionAnterior> RevisionesAnteriores { get; init; } = [];
 }
+
+public sealed record RevisionAnterior(DateOnly Emision, RevisionValidacionInbound Revision);
 
 /// <param name="HuellaConclusion">La huella del archivo descargado cuando se eligió <paramref name="Conclusion"/>.</param>
 /// <param name="HuellaVista">La del archivo entregado que conocía la pantalla al decidir. Sin ella no se registra. No se usa en un certificado.</param>
@@ -210,6 +217,9 @@ public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Venc
     IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null,
     string? HuellaVista = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NumeroIdentidadVisto? IdentidadVista { get; init; }
+
     public RevisionValidacionInbound Revision { get; init; }
 }
 

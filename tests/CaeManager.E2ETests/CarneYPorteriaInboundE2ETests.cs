@@ -181,6 +181,19 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             RETURNING coalesce(i.nuevo::text, '')
             """, ("evidencia", evidenciaInicial), ("marca", marca));
 
+        // Tras restaurar el DNI ya ha actuado el disparador de la ficha. Una serie anterior
+        // no recupera la vigencia al volver al DNI original.
+        await fixture.EjecutarSqlAsync("""
+            UPDATE "CredencialesAcceso" cr SET "Serie" = cr."Serie" + 1
+              FROM "EvidenciasInbound" e
+              JOIN "GeneracionesIdentidad" g ON g."TenantId" = e."TenantOrigenId" AND g."TrabajadorId" = e."TrabajadorOrigenId"
+             WHERE e."Id" = CAST(@evidencia AS uuid) AND cr."TenantId" = e."TenantId"
+               AND cr."TenantOrigenId" = e."TenantOrigenId" AND cr."TrabajadorOrigenId" = e."TrabajadorOrigenId"
+               AND cr."Estado" = 'Emitida' AND NOT cr."EstaEliminado"
+               AND NOT EXISTS (SELECT FROM "GeneracionesCarne" s WHERE s."TenantId" = cr."TenantId"
+                   AND s."CredencialId" = cr."Id" AND s."Serie" = cr."Serie" AND s."Generacion" = g."Generacion")
+            """, ("evidencia", evidenciaInicial));
+
         _paso = "Comprobar la ficha de Laura, su única credencial emitida y la ausencia de veredictos de la renovación";
         var coincide = await fixture.LeerValorSqlAsync(
             """
@@ -188,6 +201,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
                    NOT cr."EstaEliminado" AND NOT f."EstaEliminado" AND f."AnonimizadoEnUtc" IS NULL
                    AND f."MarcaExtranjeroCobrable" IS NOT DISTINCT FROM nullif(@marca, '')::boolean
                    AND f."Dni" = e."SujetoDocumentoIdentidad" AND cr."SujetoDocumentoIdentidad" = f."Dni"
+                   AND coalesce(g."Generacion", 0) = coalesce(s."Generacion", 0)
                    AND cr."SujetoNombre" = f."Nombre" || ' ' || f."Apellidos" AND cr."SujetoNombre" = @nombre
                    AND NOT e."EstaEliminado" AND e."Estado" = 'Aceptada' AND NOT d."EstaEliminado" AND d."SustituidoEnUtc" IS NULL
                    AND NOT EXISTS (
@@ -198,6 +212,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
               JOIN "Documentos" d ON d."TenantId" = f."TenantId" AND d."Id" = e."DocumentoOrigenId"
               JOIN "CredencialesAcceso" cr ON cr."TenantId" = e."TenantId" AND cr."TenantOrigenId" = f."TenantId"
                AND cr."TrabajadorOrigenId" = f."Id" AND cr."Estado" = 'Emitida'
+              LEFT JOIN "GeneracionesIdentidad" g ON g."TenantId" = f."TenantId" AND g."TrabajadorId" = f."Id"
+              LEFT JOIN "GeneracionesCarne" s ON s."TenantId" = cr."TenantId" AND s."CredencialId" = cr."Id" AND s."Serie" = cr."Serie"
              WHERE e."Id" = CAST(@evidencia AS uuid)
             """, ("evidencia", evidenciaInicial), ("marca", marca), ("nombre", NombreInicial), ("nuevo", nuevo));
         Assert.Equal(bool.TrueString, coincide);

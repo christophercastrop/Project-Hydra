@@ -267,25 +267,45 @@ public static class ResolucionRequisitosPorCapas
             var correccion = correcciones.Where(c => c.TenantId == tenantTceId && c.ContratoAccesoId == contratoAccesoId
                     && c.TenantOrigenId == tenantTecId && c.TrabajadorOrigenId == trabajadorId && c.VigenteDesde <= dia)
                 .OrderByDescending(c => c.Revision).FirstOrDefault();
-            var puesto = correccion?.PuestoId ?? lectura.PuestoId;
-            var actividades = (correccion?.ActividadIds ?? lectura.ActividadIds).ToHashSet();
-            var riesgos = (correccion?.RiesgoIds ?? lectura.RiesgoIds).ToHashSet();
-            foreach (var p in plantillas.Where(p => p.Activa && !p.EstaEliminado && p.TenantId == tenantTceId))
-            {
-                var aplica = p.Tipo switch
-                {
-                    TipoPlantillaRequisitos.PorPuesto => p.PuestoId == puesto,
-                    TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } a && actividades.Contains(a),
-                    TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } r && riesgos.Contains(r),
-                    _ => false
-                };
-                if (!aplica)
-                    continue;
-                foreach (var requisito in p.Requisitos.Where(r => r.TenantId == tenantTceId && r.Activo && r.Entidad == EntidadRequisito.Trabajador))
-                    yield return new(requisito.HistorialEdiciones.ParaContrato(requisito, ordenAlta), p.Tipo);
-            }
+            if (correccion is { Retirada: true })
+                correccion = null;
+            var efectivo = correccion is null ? lectura : new PerfilLeidoParaSimulacion(
+                tenantTceId, contratoAccesoId, tenantTecId, trabajadorId, correccion.PuestoId,
+                correccion.ActividadIds, correccion.RiesgoIds);
+            foreach (var capa in ResolucionRequisitosPorCapas.Individuales(efectivo, ordenAlta, plantillas))
+                yield return capa;
         }
     }
+
+    public static IEnumerable<RequisitoEnCapa> Individuales(PerfilLeidoParaSimulacion perfil,
+        long ordenAlta, IEnumerable<PlantillaRequisitos> plantillas)
+    {
+        var tenantTceId = perfil.TenantTceId;
+        var puesto = perfil.PuestoId;
+        var actividades = perfil.ActividadIds.ToHashSet();
+        var riesgos = perfil.RiesgoIds.ToHashSet();
+        foreach (var p in plantillas.Where(p => p.Activa && !p.EstaEliminado && p.TenantId == tenantTceId))
+        {
+            var aplica = p.Tipo switch
+            {
+                TipoPlantillaRequisitos.PorPuesto => p.PuestoId == puesto,
+                TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } a && actividades.Contains(a),
+                TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } r && riesgos.Contains(r),
+                _ => false
+            };
+            if (!aplica)
+                continue;
+            foreach (var requisito in p.Requisitos.Where(r => r.TenantId == tenantTceId && r.Activo && r.Entidad == EntidadRequisito.Trabajador))
+                yield return new(requisito.HistorialEdiciones.ParaContrato(requisito, ordenAlta), p.Tipo);
+        }
+    }
+
+    public static IReadOnlyList<RequisitoEfectivo> ResolverAsignacion(
+        IEnumerable<RequisitoEnCapa> capas, Guid contratoId, string? pais, Guid trabajadorId,
+        IEnumerable<ExcepcionRequisito> excepciones, IEnumerable<EquivalenciaDocumental> equivalencias,
+        IEnumerable<AjusteRequisitoContrato> ajustes, DateOnly dia) =>
+        ResolverCapasSeleccionadas(capas, contratoId, pais, excepciones, equivalencias, ajustes,
+            EntidadRequisito.Trabajador, trabajadorId, null, dia);
 
     private static IReadOnlyList<RequisitoEfectivo> ResolverCapasSeleccionadas(
         IEnumerable<RequisitoEnCapa> capas, Guid contratoAccesoId, string? paisEmpresaContratista,

@@ -395,9 +395,13 @@ internal static class SujetoAcreditable
             return [];
 
         var contratoIds = acciones.SostenedoresEnLaCartera;
-        return await EvidenciasAceptadasDelTrabajador(evidenciasContext, tenantOrigenId, trabajadorOrigenId)
-            .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-            .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
+        var candidatas = EvidenciasAceptadasDelTrabajador(evidenciasContext, tenantOrigenId, trabajadorOrigenId)
+            .Where(e => contratoIds.Contains(e.ContratoAccesoId));
+        // El cotejo de emisión descarta las pendientes. Antes de elegir una por documento de
+        // identidad, evita que una pendiente oculte otra válida del mismo Trabajador.
+        if (evidenciasContext.PendientesDeIdentidad is { } pendientes)
+            candidatas = candidatas.Where(e => !pendientes.Contains(e.Id));
+        return await candidatas.OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
             .Select(e => new Acreditacion(e.ContratoAccesoId, e.Id,
                 new CredencialAcceso.Sujeto(tenantOrigenId, trabajadorOrigenId, e.SujetoNombre, e.SujetoDocumentoIdentidad)))
             .ToListAsync(cancellationToken);

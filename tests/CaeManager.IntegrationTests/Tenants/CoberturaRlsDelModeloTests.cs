@@ -113,6 +113,152 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
     /// </summary>
     private const string PoliticaAislamiento = "aislamiento_tenant";
 
+    // Forma propia de solo lectura. El OR solo admite solicitudes sin testigo o con
+    // el testigo vigente, siempre dentro del Tenant propietario. Se compara el USING entero.
+    private const string LecturaCola = """
+        FOR SELECT TO cae_app_runtime USING ("TenantId" = (SELECT public.app_ctx_tenant_id()) AND
+            ("TestigoDiferido" IS NULL OR "TestigoDiferido" = public.testigo_revision_diferida("EvidenciaId")))
+        """;
+
+    private async Task<string> FiltroRevisadoDeLaColaAsync()
+    {
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await using var crear = new NpgsqlCommand(
+            $"CREATE POLICY referencia_cola ON public.\"ColaRevisionIdentidad\" {LecturaCola}", conexion, transaccion);
+        await crear.ExecuteNonQueryAsync();
+        await using var leer = new NpgsqlCommand("""
+            SELECT pg_get_expr(polqual, polrelid) FROM pg_policy
+            WHERE polrelid = 'public."ColaRevisionIdentidad"'::regclass AND polname = 'referencia_cola'
+            """, conexion, transaccion);
+        var filtro = (string?)await leer.ExecuteScalarAsync();
+        await transaccion.RollbackAsync();
+        return filtro ?? throw new InvalidOperationException("Falta el filtro de referencia de la cola.");
+    }
+
+    private static bool EsLecturaDeLaCola(string filtro, PoliticaRls politica) =>
+        politica is
+        {
+            Nombre: PoliticaAislamiento, Permisiva: true, Comando: 'r',
+            Roles: ["cae_app_runtime"], WithCheck: null
+        }
+        && InspeccionTextoPoliticaRls.MencionaElAislamiento(politica.Using, "TenantId")
+        && politica.Using == filtro;
+
+    [Fact]
+    public async Task La_lectura_de_la_cola_exige_el_rol_la_orden_y_la_columna_del_Tenant_propietario()
+    {
+        var filtro = await FiltroRevisadoDeLaColaAsync();
+        var lectura = new PoliticaRls(PoliticaAislamiento, filtro, null, true, 'r', ["cae_app_runtime"]);
+        EsLecturaDeLaCola(filtro, lectura).Should().BeTrue();
+        EsLecturaDeLaCola(filtro, lectura with { Using = "\"TenantId\" = (SELECT public.app_ctx_tenant_id())" }).Should().BeFalse();
+        EsLecturaDeLaCola(filtro, lectura with { Roles = ["public"] }).Should().BeFalse();
+        EsLecturaDeLaCola(filtro, lectura with { Comando = '*' }).Should().BeFalse();
+        EsLecturaDeLaCola(filtro, lectura with { WithCheck = filtro }).Should().BeFalse();
+        EsLecturaDeLaCola(filtro, lectura with { Using = filtro + " OR true" }).Should().BeFalse();
+        EsLecturaDeLaCola(filtro, lectura with { Using = filtro.Replace("TenantId", "TenantOrigenId", StringComparison.Ordinal) })
+            .Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("ColaRevisionIdentidad")]
+    [InlineData("CortesRevisionIdentidad")]
+    [InlineData("GeneracionesCarne")]
+    [InlineData("GeneracionesIdentidad")]
+    public async Task La_revision_de_identidad_solo_expone_al_runtime_su_cola(string tabla)
+    {
+        var esCola = tabla == "ColaRevisionIdentidad";
+        var estado = (await LeerEstadoRlsAsync([tabla]))[tabla];
+        estado.Habilitado.Should().BeTrue();
+        estado.Forzado.Should().BeTrue();
+        if (esCola)
+            estado.Politicas.Should().ContainSingle().Which.Nombre.Should().Be(PoliticaAislamiento);
+        else
+            estado.Politicas.Should().BeEmpty();
+
+        var otro = Guid.NewGuid();
+        var propia = Guid.NewGuid();
+        var ajena = Guid.NewGuid();
+        await using var propietario = new NpgsqlConnection(_cadenaConexion);
+        await propietario.OpenAsync();
+        if (esCola)
+        {
+            await using var insertar = new NpgsqlCommand("""
+                INSERT INTO public."ColaRevisionIdentidad"
+                    ("TenantId","ClienteEmpresarialId","TenantOrigenId","TrabajadorOrigenId","EvidenciaId","Generacion","VersionEvidencia")
+                VALUES (@tenant,gen_random_uuid(),@otro,gen_random_uuid(),@propia,1,gen_random_uuid()),
+                       (@otro,gen_random_uuid(),@tenant,gen_random_uuid(),@ajena,1,gen_random_uuid())
+                """, propietario);
+            insertar.Parameters.AddWithValue("tenant", _tenant);
+            insertar.Parameters.AddWithValue("otro", otro);
+            insertar.Parameters.AddWithValue("propia", propia);
+            insertar.Parameters.AddWithValue("ajena", ajena);
+            (await insertar.ExecuteNonQueryAsync()).Should().Be(2);
+        }
+
+        var columnas = new List<string>();
+        await using (var consultar = new NpgsqlCommand("""
+            SELECT attname::text FROM pg_attribute
+            WHERE attrelid = @tabla::regclass AND attnum > 0 AND NOT attisdropped
+            """, propietario))
+        {
+            consultar.Parameters.AddWithValue("tabla", $"public.\"{tabla}\"");
+            await using var lector = await consultar.ExecuteReaderAsync();
+            while (await lector.ReadAsync()) columnas.Add(lector.GetString(0));
+        }
+        columnas.Should().Contain("TenantId");
+
+        async Task ComprobarAsync(string rol, Guid? tenant, Guid? usuario = null)
+        {
+            await using var conexion = new NpgsqlConnection(_cadenaConexion);
+            await conexion.OpenAsync();
+            if (tenant.HasValue)
+                await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, usuarioId: usuario);
+            await using (var cambiar = new NpgsqlCommand($"SET ROLE {rol}", conexion))
+                await cambiar.ExecuteNonQueryAsync();
+
+            async Task DenegadoAsync(string sql)
+            {
+                await using var comando = new NpgsqlCommand(sql, conexion);
+                var error = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+                error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "{0} con {1} ejecuta {2}", rol, tenant, sql);
+            }
+
+            var leeCola = esCola && rol == "cae_app_runtime";
+            if (leeCola)
+            {
+                await using var leer = new NpgsqlCommand("""
+                    SELECT "TenantId", "EvidenciaId" FROM public."ColaRevisionIdentidad"
+                    """, conexion);
+                await using var filas = await leer.ExecuteReaderAsync();
+                if (tenant.HasValue)
+                {
+                    (await filas.ReadAsync()).Should().BeTrue();
+                    filas.GetGuid(0).Should().Be(tenant.Value);
+                    filas.GetGuid(1).Should().Be(tenant == _tenant ? propia : ajena);
+                }
+                (await filas.ReadAsync()).Should().BeFalse();
+            }
+            foreach (var columna in columnas)
+            {
+                if (!leeCola || columna is not ("TenantId" or "EvidenciaId"))
+                    await DenegadoAsync($"SELECT \"{columna}\" FROM public.\"{tabla}\"");
+                await DenegadoAsync($"INSERT INTO public.\"{tabla}\" (\"{columna}\") VALUES (DEFAULT)");
+                await DenegadoAsync($"UPDATE public.\"{tabla}\" SET \"{columna}\" = DEFAULT");
+            }
+            await DenegadoAsync($"DELETE FROM public.\"{tabla}\"");
+        }
+
+        await ComprobarAsync("cae_app_runtime", null);
+        await ComprobarAsync("cae_app_runtime", _tenant);
+        var usuarioFirmado = Guid.NewGuid();
+        await ComprobarAsync("cae_app_runtime", _tenant, usuarioFirmado);
+        await ComprobarAsync("cae_app_runtime", otro, Guid.NewGuid());
+        await ComprobarAsync("cae_app_soporte", _tenant, usuarioFirmado);
+        await ComprobarAsync("cae_app_aprovisionamiento", _tenant);
+    }
+
     [Fact]
     public async Task Las_reclamaciones_de_buzon_aislan_por_Tenant_propietario()
     {
@@ -695,6 +841,7 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
     private static IEnumerable<(string Tabla, string Politica, string Sql)> PoliticasFijadasPorTexto =>
         FormasDeAislamientoDistintasRevisadas.Select(f => (f.Key, PoliticaAislamiento, f.Value.Sql)).Concat(
         [
+            ("ColaRevisionIdentidad", PoliticaAislamiento, LecturaCola),
             ("ObservacionesSombraInbound", "solo_sistema", """
                 AS RESTRICTIVE FOR SELECT
                 USING ((SELECT public.app_ctx_valido()) AND (SELECT public.app_ctx_usuario_id()) IS NULL)
@@ -1090,12 +1237,22 @@ WHERE k.contype = 'f' AND nh.nspname = 'public' AND nm.nspname = 'public'
 
         var estado = await LeerEstadoRlsAsync(inventario.Keys);
 
+        var filtro = await FiltroRevisadoDeLaColaAsync();
         string? Discrepancia(string tabla)
         {
             if (!estado.TryGetValue(tabla, out var e) || !e.Habilitado)
                 return "sin RLS";
             if (!columnaTenant.TryGetValue(tabla, out var columna))
                 return "sin columna de Tenant propia (entra por FK, por UsuarioId, por una columna uuid[] o es la raíz)";
+
+            // Los disparadores mantienen los contadores y cortes sin conceder acceso directo.
+            // Una sola política en una de esas tablas o la pérdida de FORCE es una discrepancia.
+            if (tabla is "CortesRevisionIdentidad" or "GeneracionesCarne" or "GeneracionesIdentidad")
+                return columna == "TenantId" && e.Forzado && e.Politicas.Count == 0
+                    ? null : "la tabla interna de identidad exige RLS forzada sin políticas";
+            if (tabla == "ColaRevisionIdentidad")
+                return columna == "TenantId" && e.Forzado && e.Politicas is [var lectura] && EsLecturaDeLaCola(filtro, lectura)
+                    ? null : "la cola exige RLS forzada y solo SELECT de cae_app_runtime sobre el Tenant propietario";
 
             var aislamiento = e.Politicas.FirstOrDefault(p => p.Nombre == PoliticaAislamiento);
             if (aislamiento is null)
@@ -1222,9 +1379,12 @@ WHERE n.nspname = 'public' AND p.polname = @politica;";
             .Select(p => Forma(p!))
             .ToHashSet();
 
+        var filtro = await FiltroRevisadoDeLaColaAsync();
         bool TieneLaForma(string tabla, PoliticaRls politica)
         {
             var forma = Forma(politica);
+            if (tabla == "ColaRevisionIdentidad")
+                return EsLecturaDeLaCola(filtro, politica);
             return LecturasPartidasPorSujetoRevisadas.ContainsKey(tabla)
                 ? forma.Permisiva && forma.Comando == 'a' && forma.Using is null
                   && canonicas.Any(c => c.Roles == forma.Roles && c.WithCheck == forma.WithCheck)

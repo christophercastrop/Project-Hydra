@@ -705,6 +705,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("CK_ContratosAcceso_Estado", "UPDATE \"ContratosAcceso\" SET \"Estado\" = 'Prorrogado' WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_Tipo", "UPDATE \"ContratosAcceso\" SET \"Tipo\" = 'Indefinido' WHERE \"Id\" = {0};")]
+    [InlineData("CK_ContratosAcceso_ActivoSinDuda", "UPDATE \"ContratosAcceso\" SET \"PropiaActividad\" = 'NoLoSe' WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_PropiaActividad", "UPDATE \"ContratosAcceso\" SET \"PropiaActividad\" = 'Quiza' WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_NivelMaxSubcontrata", "UPDATE \"ContratosAcceso\" SET \"NivelMaxSubcontrata\" = 6 WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_CuposNoNegativos", "UPDATE \"ContratosAcceso\" SET \"CupoTrabajadores\" = -1, \"MotivoCupo\" = 'x' WHERE \"Id\" = {0};")]
@@ -718,7 +719,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 
         // Control positivo: unas condiciones válidas con cupo y su motivo pasan.
         (await contexto.Database.ExecuteSqlAsync($"""
-            UPDATE "ContratosAcceso" SET "Tipo" = 'Obra', "PropiaActividad" = 'NoLoSe', "NivelMaxSubcontrata" = 5,
+            UPDATE "ContratosAcceso" SET "Tipo" = 'Obra', "PropiaActividad" = 'Si', "NivelMaxSubcontrata" = 5,
                 "CupoTrabajadores" = 0, "MotivoCupo" = 'Aforo' WHERE "Id" = {_contratoVigente};
             """)).Should().Be(1);
         (await contexto.Database.ExecuteSqlAsync(

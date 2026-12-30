@@ -11,8 +11,8 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// <summary>
 /// La lectura de las asignaciones de un contrato de acceso en el Tenant TCE, con la función de la base sustituida por un doble
 /// que anota la llamada (<see cref="ILectorAsignacionesContratoTce"/>): la misma respuesta nula, sin llamar a la base, para
-/// «sin GestionarInbound», «solo lectura», «usuario de portal», «fuera de la cartera» y «no existe»; el DNI solo de una
-/// Confirmada aunque la base lo devolviera de otra (D7). El gate C1 a C3, el otro Tenant TCE y el contrato ajeno los garantiza
+/// «sin GestionarInbound», «solo lectura», «usuario de portal», «fuera de la cartera» y «no existe»; el DNI de pendientes y
+/// confirmadas, nunca de rechazadas. El gate C1 a C3, el otro Tenant TCE y el contrato ajeno los garantiza
 /// la base: AsignacionesDelContratoTceBajoRuntimeTests.
 /// </summary>
 public class ObtenerAsignacionesContratoAccesoQueryTests
@@ -79,7 +79,7 @@ public class ObtenerAsignacionesContratoAccesoQueryTests
     }
 
     [Fact]
-    public async Task En_cartera_devuelve_los_tres_estados_y_el_DNI_solo_de_la_Confirmada()
+    public async Task En_cartera_devuelve_los_tres_estados_y_el_DNI_de_pendientes_y_confirmadas()
     {
         var porConfirmar = Fila("PendienteDeConfirmar", "23456789D") with { Nombre = "Eva", Apellidos = "Ruiz" };
         var confirmada = Fila("Confirmada");
@@ -91,12 +91,26 @@ public class ObtenerAsignacionesContratoAccesoQueryTests
         _lector.Llamadas.Should().Equal(_contrato.Id);
         dto.Should().NotBeNull();
         dto!.Select(a => (a.AsignacionId, a.TrabajadorId, a.Nombre, a.Apellidos, a.Estado, a.Dni)).Should().Equal(
-            (porConfirmar.AsignacionId, porConfirmar.TrabajadorId, "Eva", "Ruiz", EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, (string?)null),
+            (porConfirmar.AsignacionId, porConfirmar.TrabajadorId, "Eva", "Ruiz", EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, (string?)"23456789D"),
             (confirmada.AsignacionId, confirmada.TrabajadorId, "Ana", "Pérez", EstadoAsignacionTrabajadorContrato.Confirmada, "12345678Z"),
             (rechazada.AsignacionId, rechazada.TrabajadorId, "Luis", "García", EstadoAsignacionTrabajadorContrato.Rechazada, (string?)null));
         dto.Should().OnlyContain(a => a.CentroId == _centro);
         dto[1].DecididaEnUtc.Should().Be(confirmada.DecididaEnUtc);
         dto[0].AsignadaEnUtc.Should().Be(porConfirmar.AsignadaEnUtc);
+    }
+
+    [Fact]
+    public async Task Distingue_dos_empleadoras_homonimas_sin_revelar_la_identidad_del_rechazo()
+    {
+        var una = Fila("PendienteDeConfirmar") with { EmpresaEmpleadora = "Talleres", ReferenciaEmpleadora = "12a38194" };
+        var otra = Fila("PendienteDeConfirmar", "00000001R") with { EmpresaEmpleadora = "Talleres", ReferenciaEmpleadora = "b6508202" };
+        _lector.Filas.Add(una with { CentroId = Guid.NewGuid() });
+        _lector.Filas.AddRange([una, otra, una with { AsignacionId = Guid.NewGuid(), Estado = "Rechazada" }]);
+
+        var filas = await Consultar();
+
+        filas!.Select(a => (a.EmpresaEmpleadora, a.ReferenciaEmpleadora, a.Dni)).Should().Equal(
+            ("Talleres", "12a38194", "12345678Z"), ("Talleres", "b6508202", "00000001R"), (null, null, null));
     }
 
     [Fact]

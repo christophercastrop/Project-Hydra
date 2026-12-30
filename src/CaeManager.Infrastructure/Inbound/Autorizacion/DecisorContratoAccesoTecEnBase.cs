@@ -32,6 +32,7 @@ public class DecisorContratoAccesoTecEnBase(CaeManagerDbContext dbContext) : IDe
 
         return estado switch
         {
+            "PropiaActividadPendiente" => ResultadoDecisionContratoTec.PropiaActividadPendiente,
             "Activo" => ResultadoDecisionContratoTec.Aceptado,
             "Rechazado" => ResultadoDecisionContratoTec.Rechazado,
             null => ResultadoDecisionContratoTec.NadaQueDecidir,

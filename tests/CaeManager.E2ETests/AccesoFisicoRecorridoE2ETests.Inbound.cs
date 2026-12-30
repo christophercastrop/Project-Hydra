@@ -24,6 +24,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         var pendiente = ribera.Locator("tr[data-contrato][data-estado=PendienteDeAceptar]");
         await Expect(pendiente).ToContainTextAsync(CentroZaragoza, new() { Timeout = EsperaMs });
         var contrato = await pendiente.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el contrato de Ribera.");
+        await fixture.EjecutarSqlAsync("""
+            UPDATE "ContratosAcceso" SET "PropiaActividad" = 'Si'
+             WHERE "Id" = CAST(@contrato AS uuid) AND "Estado" = 'PendienteDeConfirmar' AND "PropiaActividad" = 'NoLoSe'
+            """, "contrato", contrato);
         await ribera.Locator("tr.mc-grupo").GetByRole(AriaRole.Button, new() { Name = "Confirmar al Cliente y aceptar sus contratos pendientes", Exact = true }).ClickAsync();
         await ribera.GetByRole(AriaRole.Button, new() { Name = "Confirmar y aceptar", Exact = true }).ClickAsync();
         await ribera.Locator($"tr[data-contrato='{contrato}'][data-estado=Activo] [data-enlace-contrato]").ClickAsync();

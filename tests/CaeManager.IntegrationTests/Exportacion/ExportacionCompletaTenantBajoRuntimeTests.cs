@@ -256,7 +256,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         }
         await firmado.SaveChangesAsync();
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
-        var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, primero.DocumentoOrigenId, Guid.NewGuid()),
+        var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, primero.DocumentoOrigenId, Guid.NewGuid()) { Revision = primero.Revision },
             tipo.Id, new(null, "Empresa", null), primero.FechaEmision, null, false, null,
             new($"{_tenantA:N}/informe.pdf", primero.HuellaOriginalSha256!), autor, DateTime.UtcNow);
         _propietario.Add(evidencia);
@@ -312,7 +312,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             cierre.Descartar(DateTime.UtcNow);
         else
         {
-            var nueva = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, objeto.DocumentoOrigenId, Guid.NewGuid()),
+            var nueva = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, objeto.DocumentoOrigenId, Guid.NewGuid()) { Revision = objeto.Revision },
                 tipo.Id, new(null, "Empresa", null), objeto.FechaEmision, null, false, null,
                 new($"{_tenantA:N}/otra.pdf", objeto.HuellaOriginalSha256!), autor, DateTime.UtcNow);
             _propietario.Add(nueva);

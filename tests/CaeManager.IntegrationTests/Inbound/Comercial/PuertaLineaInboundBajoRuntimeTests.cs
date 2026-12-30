@@ -389,6 +389,11 @@ public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
+        if (perderRespuestaDelCommit)
+        {
+            var repetido = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], alta);
+            repetido.Valor.Should().Be(resultado.Valor);
+        }
         var contrato = await lectura.ContratosAcceso.IgnoreQueryFilters().SingleAsync();
         (contrato.Id, contrato.TenantId, contrato.CentroId).Should().Be((resultado.Valor, _tce.Id, centro.Id));
         var incorporada = await lectura.ActividadesContrato.IgnoreQueryFilters().SingleAsync();
@@ -467,6 +472,11 @@ public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         resultado.Valor.Should().Be(2);
+        (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], alta)).Valor.Should().Be(2);
+        (await lectura.ContratosAcceso.AsNoTracking().CountAsync(c => c.OperacionAltaId == primero.OperacionAltaId)).Should().Be(2);
+        var distinta = alta with { Primero = primero with { Nombre = "Otra carga" } };
+        (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], distinta)).Error.Codigo
+            .Should().Be("ContratoAcceso.OperacionEnConflicto");
         guardadosEnTransaccion.Should().BeEquivalentTo(alta.CentroIds);
         contratos.Select(c => c.CentroId).Should().BeEquivalentTo(alta.CentroIds);
         participaciones.Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(contratos.Select(c => c.Id));

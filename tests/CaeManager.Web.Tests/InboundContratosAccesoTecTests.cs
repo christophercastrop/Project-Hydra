@@ -644,6 +644,17 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
+    public async Task El_aviso_de_propia_actividad_no_se_confunde_con_perdida_de_permiso()
+    {
+        var adaptador = Adaptador(new MediadorFijo(
+            Result.Fallo<DecisionTenantTceDto>(DecisionesTenantTecErrores.YaDecidido),
+            Result.Fallo<ResultadoDecisionContratoTec>(DecisionesTenantTecErrores.PropiaActividadPendiente)));
+        var respuesta = await adaptador.AceptarContratoAsync(VigoId);
+        respuesta.Should().Be(new RespuestaDecisionTec(ResultadoAccionTec.Error,
+            "El Cliente debe aclarar la propia actividad antes de que puedas aceptar el contrato."));
+    }
+
+    [Fact]
     public async Task El_adaptador_traduce_un_contrato_que_ya_no_espera_sin_pasar_a_solo_lectura()
     {
         var adaptador = Adaptador(new MediadorFijo(

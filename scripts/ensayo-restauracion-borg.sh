@@ -516,7 +516,10 @@ else
         # compatible con el código de este árbol.
         local antes despues
         antes=$(consulta "SELECT COUNT(*) FROM \"__EFMigrationsHistory\";")
-        if docker run --rm --network "$RED" -v "$vol":/data ${MONTAJE_DP[@]+"${MONTAJE_DP[@]}"} --env-file "$ENV_MIGRADOR" "$IMAGEN_APP" --preparar-arranque \
+        # La red y el PostgreSQL de esta copia se crean para este ensayo. La única
+        # imagen de aplicación que puede leerla es la misma que ejecuta el migrador.
+        if docker run --rm --network "$RED" -v "$vol":/data ${MONTAJE_DP[@]+"${MONTAJE_DP[@]}"} --env-file "$ENV_MIGRADOR" \
+                -e "PGOPTIONS=-c talveg.inbound_04=sin_anteriores_al_corte_3:caemanager" "$IMAGEN_APP" --preparar-arranque \
                 >"$DIR_TRABAJO/migrador-$etiqueta.log" 2>&1; then
             despues=$(consulta "SELECT COUNT(*) FROM \"__EFMigrationsHistory\";")
             registrar OK "migrador [$etiqueta]" "exit 0; migraciones aplicadas en la BD: $antes -> $despues"

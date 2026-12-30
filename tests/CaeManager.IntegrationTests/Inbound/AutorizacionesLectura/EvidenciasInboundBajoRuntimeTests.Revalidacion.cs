@@ -28,13 +28,58 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public partial class EvidenciasInboundBajoRuntimeTests
 {
     [Theory]
+    [InlineData(AccionRevalidacionInbound.Validar)]
+    [InlineData(AccionRevalidacionInbound.Confirmar)]
+    public async Task El_nivel_exige_el_numero_visto_y_espera_la_correccion_del_Trabajador(AccionRevalidacionInbound accion)
+    {
+        var solicitud = await AbrirRevalidacionAsync();
+        var fila = (await EnColaAsync(solicitud))!;
+        var orden = new DecidirRevalidacionInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId,
+            fila.Revalidaciones.Single(), AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new(fila.Identificador) };
+        if (accion == AccionRevalidacionInbound.Confirmar)
+        {
+            var decision = await Ejecutar(orden);
+            decision.EsExitoso.Should().BeTrue();
+            orden = orden with { Accion = accion, DecisionId = decision.Valor };
+            await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        }
+
+        (await Ejecutar(orden with { IdentidadVista = null })).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        (await Ejecutar(orden with { IdentidadVista = new("X1234567L") })).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        await using var cambio = await tec.Database.BeginTransactionAsync();
+        var ana = await tec.Trabajadores.SingleAsync(t => t.Id == _ana);
+        ana.CorregirDocumentoIdentidad("X1234567L");
+        await tec.SaveChangesAsync();
+        var pendiente = Ejecutar(orden);
+        var espero = await EsperaAlBloqueanteAsync(Pid(tec), pendiente);
+        await cambio.CommitAsync();
+        (await pendiente).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        espero.Should().BeTrue();
+
+        await using var control = AbrirContexto();
+        var decisiones = await control.Set<DecisionRevalidacionInbound>().AsNoTracking()
+            .Where(d => d.RevalidacionId == solicitud.Id).ToListAsync();
+        if (orden.DecisionId is { } id)
+            decisiones.Should().ContainSingle().Which.Should().Match<DecisionRevalidacionInbound>(
+                d => d.Id == id && d.Estado == EstadoVeredictoInbound.EnVentana);
+        else
+            decisiones.Should().BeEmpty();
+
+        (await Ejecutar(orden with { IdentidadVista = new("x-123.4567 l") })).EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Revalidacion_revocada_mientras_espera_el_bloqueo_no_persiste_el_cambio(bool deshacer)
     {
         var s = await AbrirRevalidacionAsync();
         var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
-        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar);
+        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new("12345678Z") };
         await using var primero = Contexto(_lector.Id, _usuarioLector);
         await using var tx = await primero.Database.BeginTransactionAsync();
         if (deshacer)
@@ -155,7 +200,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
     {
         var s = await AbrirRevalidacionAsync();
         var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
-        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar);
+        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new("12345678Z") };
         await CambiarCentroAsync(centro => centro.MarcarComoEliminado(_usuarioLector));
 
         (await EnColaAsync(s)).Should().BeNull();
@@ -194,7 +240,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
     {
         var s = await AbrirRevalidacionAsync();
         var inicial = (await EnColaAsync(s))!.Revalidaciones.Single();
-        var validar = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, inicial, AccionRevalidacionInbound.Validar);
+        var validar = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, inicial, AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new("12345678Z") };
         if (intento)
         {
             var orden = rechazo ? validar with
@@ -281,7 +328,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
     {
         var s = await AbrirRevalidacionAsync();
         var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
-        var accionAnterior = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, nivel, AccionRevalidacionInbound.Validar);
+        var accionAnterior = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, nivel, AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new("12345678Z") };
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
         var anterior = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
         var ruta = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF corregido"u8.ToArray()), "corregido.pdf");
@@ -310,7 +358,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var registro = Contexto(_lector.Id, _usuarioLector);
         var aceptada = await CrearRegistro(registro, registro).Handle(new(_contrato.Id, nuevo.Id, _tipoFormacionX, null,
             new(nuevo.FechaEmision, nuevo.FechaVencimiento), HuellaVista: Huella("%PDF corregido"u8.ToArray()))
-        { Visualizacion = new(_usuarioLector, nuevo.Id, Huella("%PDF corregido"u8.ToArray())) }, default);
+        { IdentidadVista = new("12345678Z"), Visualizacion = new(_usuarioLector, nuevo.Id, Huella("%PDF corregido"u8.ToArray())) }, default);
         aceptada.EsExitoso.Should().BeTrue();
         (await tce.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada.Valor))
             .EvidenciaAnteriorId.Should().Be(s.EvidenciaId);
@@ -321,7 +369,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
     {
         var s = await AbrirRevalidacionAsync();
         var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
-        var orden = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, nivel, AccionRevalidacionInbound.Validar);
+        var orden = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, nivel, AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new("12345678Z") };
         var firmado = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF firmado"u8.ToArray()), "firmado.pdf");
         await using var origen = Contexto(_contratista.Id, _usuarioContratista);
         var original = await origen.Documentos.SingleAsync(d => d.Id == _formacion);
@@ -344,7 +393,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
     {
         var s = await AbrirRevalidacionAsync();
         var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
-        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar);
+        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar)
+        { IdentidadVista = new("12345678Z") };
 
         async Task<IReadOnlyList<DecisionRevalidacionPendienteDto>> Recuperar(Guid centroId)
         {
@@ -553,7 +603,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             await HabilitarRevalidacionAisladaAsync();
             await using var paralelo = AbrirContexto();
             var veredicto = await RegistroPrevio(paralelo, Alcance()).Handle(
-                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal) { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, default);
+                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal) { IdentidadVista = new("12345678Z"), Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, default);
             veredicto.EsExitoso.Should().BeTrue();
             (await previa.Handle(consulta, default)).Should().BeNull();
             (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, anterior), default)).EsFallido.Should().BeTrue();
@@ -652,7 +702,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await habilitar.ExecuteNonQueryAsync();
     }
 
-    private async Task<RevalidacionRequisitoInbound> AbrirRevalidacionAsync()
+    private async Task<RevalidacionRequisitoInbound> AbrirRevalidacionAsync(bool porEquivalencia = false)
     {
         await HabilitarRevalidacionAisladaAsync();
         var evidenciaId = await RegistrarAsync(_formacion, _tipoFormacionX);
@@ -663,13 +713,24 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var atributos = new AtributosRequisito(
             OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
             TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
-        var requisito = plantilla.AnadirRequisito(tipo, null, atributos);
+        // Por equivalencia, el nivel pide otro tipo y acepta el del original.
+        var pedido = tipo;
+        if (porEquivalencia)
+        {
+            pedido = new TipoDocumento("Formación homologada del puesto", null, false, 30, tipo.AmbitoAplicacion,
+                sensibilidad: SensibilidadDocumental.DatosPersonales);
+            contexto.TiposDocumento.Add(pedido);
+            await contexto.SaveChangesAsync();
+        }
+        var requisito = plantilla.AnadirRequisito(pedido, null, atributos);
         contexto.PlantillasRequisitos.Add(plantilla);
         await contexto.SaveChangesAsync();
-        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, atributos with { VigenciaMeses = 11 });
+        if (porEquivalencia)
+            contexto.EquivalenciasDocumentales.Add(EquivalenciaDocumental.Crear(tipo, requisito));
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, pedido, null, atributos with { VigenciaMeses = 11 });
         await contexto.SaveChangesAsync();
         await using var tx = await contexto.Database.BeginTransactionAsync();
-        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null, atributos with { VigenciaMeses = 10 });
+        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, pedido, null, atributos with { VigenciaMeses = 10 });
         await contexto.SaveChangesAsync();
         requisito.VersionTambienExistentes.Should().Be(plantilla.Version);
         var evidencia = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidenciaId);
@@ -679,9 +740,49 @@ public partial class EvidenciasInboundBajoRuntimeTests
         contexto.Add(solicitud);
         await contexto.SaveChangesAsync();
         await tx.CommitAsync();
-        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, atributos with { VigenciaMeses = 9 });
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, pedido, null, atributos with { VigenciaMeses = 9 });
         await contexto.SaveChangesAsync();
         return solicitud;
+    }
+
+    [Theory]
+    [InlineData(EstadoRevisionNivelTec.Pendiente)]
+    [InlineData(EstadoRevisionNivelTec.Validada)]
+    [InlineData(EstadoRevisionNivelTec.Rechazada)]
+    [InlineData(EstadoRevisionNivelTec.Incompleta)]
+    public async Task RevalidacionB23_el_Tenant_TEC_recibe_con_su_nivel_la_revision_de_un_original_equivalente(EstadoRevisionNivelTec estado)
+    {
+        var s = await AbrirRevalidacionAsync(porEquivalencia: true);
+        if (estado != EstadoRevisionNivelTec.Pendiente)
+        {
+            await using var contexto = Contexto(_lector.Id, _usuarioLector);
+            var solicitud = await contexto.Set<RevalidacionRequisitoInbound>().Include(x => x.Decisiones).SingleAsync();
+            var decision = estado == EstadoRevisionNivelTec.Validada
+                ? solicitud.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Validado)
+                : solicitud.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Rechazado,
+                    estado == EstadoRevisionNivelTec.Incompleta ? CausaRechazoEvidenciaInbound.Incompleto : CausaRechazoEvidenciaInbound.Ilegible,
+                    "Falta un anexo");
+            await contexto.SaveChangesAsync();
+            var espera = decision.EfectivoDesdeUtc - DateTime.UtcNow;
+            if (espera > TimeSpan.Zero)
+                await Task.Delay(espera + TimeSpan.FromMilliseconds(50));
+            solicitud.Materializar(decision.Id, LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var lector = new LectorVeredictosTecEnBase(tec);
+        var enlace = (await lector.VeredictosConEnlacesAsync()).Single(v =>
+            v.Veredicto.DocumentoOrigenId == s.DocumentoOrigenId && v.Veredicto.ContratoAccesoId == s.ContratoAccesoId);
+        var veredicto = enlace.Veredicto;
+        enlace.RequisitosPorEquivalencia.Should().Equal(s.RequisitoId);
+        enlace.EquivalenciaReservada.Should().BeFalse();
+        var nivel = veredicto.Revisiones.Should().ContainSingle().Which;
+        nivel.RequisitoId.Should().Be(s.RequisitoId);
+        nivel.Estado.Should().Be(estado);
+        nivel.Conservada.Should().BeFalse();
+        (await lector.VeredictosAsync()).Single(v => v.DocumentoOrigenId == s.DocumentoOrigenId
+            && v.ContratoAccesoId == s.ContratoAccesoId).Revisiones.Should().BeNullOrEmpty("control: la lectura anterior no la da");
     }
 
     private RevalidacionRequisitoInbound.Lectura LecturaRevalidacion(RevalidacionRequisitoInbound s) =>

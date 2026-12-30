@@ -1,10 +1,14 @@
+using CaeManager.Domain.Common;
 using CaeManager.Application.Contactos.Queries.ObtenerAgendaContactos;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Contactos;
 
 /// <param name="MotivoTipos">Por qué le toca a esta persona: los tipos de documento que tiene asignados dentro de lo que se está reclamando, o "Contacto predeterminado".</param>
-public record DestinatarioAgendaDto(Guid ContactoId, string Nombre, string Email, IReadOnlyList<string> MotivoTipos);
+public record DestinatarioAgendaDto(Guid ContactoId, string Nombre, string Email, IReadOnlyList<string> MotivoTipos)
+{
+    public IdiomaPreferido Idioma { get; init; }
+}
 
 /// <summary>
 /// Resuelve a QUIÉN se le pide cada documento, usando la agenda de contactos
@@ -72,7 +76,7 @@ public class ResolucionDestinatariosAgendaService(
     : IResolucionDestinatariosAgendaService
 {
     /// <param name="PropietarioId">Cliente o Empresa contraparte dueña de la agenda, según por qué rama se haya resuelto.</param>
-    private sealed record Contacto(Guid Id, Guid? PropietarioId, string Nombre, string Email, bool EsPredeterminado, bool EsDelCentro);
+    private sealed record Contacto(Guid Id, Guid? PropietarioId, string Nombre, string Email, bool EsPredeterminado, bool EsDelCentro, IdiomaPreferido Idioma);
     private sealed record Vinculo(Guid ContactoAgendaId, Guid TipoDocumentoId);
 
     public async Task<IReadOnlyList<DestinatarioAgendaDto>> ResolverAsync(
@@ -95,7 +99,7 @@ public class ResolucionDestinatariosAgendaService(
 
         var contactos = await contactosContext.ContactosAgenda
             .Where(c => (c.ClienteId != null && clienteIds.Contains(c.ClienteId.Value)) || (centroId != null && c.CentroId == centroId))
-            .Select(c => new Contacto(c.Id, c.ClienteId, c.Nombre, c.Email, c.EsPredeterminado, c.CentroId != null))
+            .Select(c => new Contacto(c.Id, c.ClienteId, c.Nombre, c.Email, c.EsPredeterminado, c.CentroId != null, c.Idioma))
             .ToListAsync(cancellationToken);
 
         var resultado = new Dictionary<Guid, IReadOnlyList<DestinatarioAgendaDto>>();
@@ -151,7 +155,7 @@ public class ResolucionDestinatariosAgendaService(
 
         var contactos = await contactosContext.ContactosAgenda
             .Where(c => c.EmpresaId != null && empresaIds.Contains(c.EmpresaId.Value))
-            .Select(c => new Contacto(c.Id, c.EmpresaId, c.Nombre, c.Email, c.EsPredeterminado, false))
+            .Select(c => new Contacto(c.Id, c.EmpresaId, c.Nombre, c.Email, c.EsPredeterminado, false, c.Idioma))
             .ToListAsync(cancellationToken);
 
         var resultado = new Dictionary<Guid, IReadOnlyList<DestinatarioAgendaDto>>();
@@ -231,7 +235,7 @@ public class ResolucionDestinatariosAgendaService(
             .Select(par =>
             {
                 var contacto = contactos.First(c => c.Id == par.Key);
-                return new DestinatarioAgendaDto(contacto.Id, contacto.Nombre, contacto.Email, par.Value);
+                return new DestinatarioAgendaDto(contacto.Id, contacto.Nombre, contacto.Email, par.Value) { Idioma = contacto.Idioma };
             })
             .OrderBy(d => d.Nombre)
             .ToList();

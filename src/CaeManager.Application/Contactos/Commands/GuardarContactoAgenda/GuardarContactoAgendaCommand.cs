@@ -36,7 +36,10 @@ public record GuardarContactoAgendaCommand(
     bool RecibeFacturacion,
     IReadOnlyList<Guid> TipoDocumentoIds,
     IReadOnlyList<RolContacto> Roles,
-    string? NotasAlCargar = null) : ICommand<Guid>;
+    string? NotasAlCargar = null) : ICommand<Guid>
+{
+    public IdiomaPreferido? Idioma { get; init; }
+}
 
 public class GuardarContactoAgendaCommandValidator : AbstractValidator<GuardarContactoAgendaCommand>
 {
@@ -47,6 +50,7 @@ public class GuardarContactoAgendaCommandValidator : AbstractValidator<GuardarCo
 
     public GuardarContactoAgendaCommandValidator()
     {
+        RuleFor(c => c.Idioma).IsInEnum();
         RuleFor(c => c.PropietarioId).NotEmpty().WithMessage("El contacto debe pertenecer a una entidad.");
         RuleFor(c => c.Nombre).NotEmpty().WithMessage("El nombre es obligatorio.")
             .MaximumLength(ContactoAgenda.LongitudMaximaNombre).WithMessage(_ => Mensaje("LongitudNombre"));
@@ -139,6 +143,7 @@ public class GuardarContactoAgendaCommandHandler(
             && await politicaNotaInterna.PuedeLeerAsync(cancellationToken))
             contacto.FijarNotas(request.Notas, await currentUserService.ObtenerUsuarioActualIdAsync(), DateTime.UtcNow);
 
+        if (request.Idioma is { } idioma) contacto.FijarIdioma(idioma);
         contacto.EstablecerTiposDocumento(tipoDocumentoIdsValidos);
         contacto.EstablecerRoles(request.Roles);
 

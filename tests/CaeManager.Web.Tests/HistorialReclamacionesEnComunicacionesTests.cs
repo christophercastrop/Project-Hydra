@@ -92,8 +92,9 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
         public Func<PrepararVistaPreviaReclamacionCommand, Result<ReclamacionPreparada>> Previa { get; set; } =
             q => Result.Exito(new ReclamacionPreparada(
                 q.TitularId, "Refrielectric SL", q.DocumentoIds, ["contacto@refrielectric.example"],
-                [new DestinatarioAgendaDto(Guid.NewGuid(), "Contacto Refri", "contacto@refrielectric.example", ["RLC"])],
-                "Asunto de la vista previa", "<p>Texto de la vista previa</p>"));
+                [new DestinatarioAgendaDto(Guid.NewGuid(), "Contacto Refri", "contacto@refrielectric.example", ["RLC"]) { Idioma = IdiomaPreferido.Catalan }],
+                "Asunto de la vista previa", "<p>Texto de la vista previa</p>")
+            { Idioma = IdiomaPreferido.Catalan });
 
         public Func<EnviarReclamacionCommand, Result<EnvioReclamacionResultado>>? AlEnviar { get; set; }
 
@@ -437,8 +438,10 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
 
         await BotonPorTexto(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
 
-        mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle()
-            .Which.ContactoIdsSeleccionados.Should().NotBeNullOrEmpty("se envía a quien enseñó la revisión");
+        var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
+        envio.ContactoIdsSeleccionados.Should().NotBeNullOrEmpty("se envía a quien enseñó la revisión");
+        envio.CorreosConfirmados.Should().Equal("contacto@refrielectric.example");
+        envio.IdiomaConfirmado.Should().Be(IdiomaPreferido.Catalan);
         var toast = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
         toast.Mensaje.Should().Be("Reclamación enviada a Contacto Refri.");
         toast.Tono.Should().Be(TonoToast.Exito);

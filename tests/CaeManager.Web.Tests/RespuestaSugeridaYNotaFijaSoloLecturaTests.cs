@@ -128,6 +128,26 @@ public class RespuestaSugeridaYNotaFijaSoloLecturaTests : BunitContext
     /// otra persona) no se ha mostrado aquí: no se ofrece «Lo he revisado» y el envío no la confirma con otro texto.
     /// </summary>
     [Fact]
+    public async Task Al_reinsertar_no_copia_el_texto_anterior_si_ya_no_se_puede_verificar()
+    {
+        var id = Guid.NewGuid();
+        var anterior = Propuesta(id, EstadoRespuestaSugerida.SinRevisar);
+        var mediador = Preparar(Roles.GestorCae, anterior, null);
+        var insertada = false;
+        var cut = Render<RespuestaSugeridaPanel>(p => p
+            .Add(x => x.ConversacionId, id)
+            .Add(x => x.PuedeSugerir, true)
+            .Add(x => x.OnInsertar, (RespuestaSugeridaPanel.SugerenciaDeLaSeleccion _) => { insertada = true; }));
+        cut.WaitForAssertion(() => cut.FindAll(".rs-sinrevisar").Should().ContainSingle());
+
+        mediador.Sugerencia = anterior with { Texto = string.Empty };
+        await cut.FindAll(".rs-sinrevisar button").Single(b => b.TextContent.Trim() == "Poner en el redactor")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        insertada.Should().BeFalse();
+        cut.Markup.Should().Contain("Descartar").And.NotContain("Poner en el redactor");
+    }
+
+    [Fact]
     public async Task Una_sugerencia_sin_revisar_ajena_al_redactor_no_se_confirma_ni_con_el_boton_ni_al_enviar()
     {
         var conversacionId = Guid.NewGuid();

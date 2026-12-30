@@ -50,6 +50,7 @@ public record EnviarReclamacionEmpresaEmpleadoraCommand(
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
     /// <summary>Direcciones de la agenda mostradas al confirmar. Los correos manuales viajan aparte.</summary>
     public IReadOnlyList<string>? CorreosConfirmados { get; init; }
+    public IdiomaPreferido? IdiomaConfirmado { get; init; }
     public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
 }
 
@@ -75,7 +76,7 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
         var p = preparada.Valor;
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Empresa, DocumentosDeTrabajadores: true),
-            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
+            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos, p.Idioma);
 
         if (envio is EntregaParcialReclamacion parcial)
             return parcial;
@@ -268,7 +269,10 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
             return Result.Fallo<ReclamacionPreparada>(extra.Error);
 
         var saludo = destino.Valor.Destino.DelegacionEmpresaNombre is { } delegacion ? $"{empresa.RazonSocial} ({delegacion})" : empresa.RazonSocial;
-        var asunto = EnviarReclamacionCommandHandler.ConstruirAsunto(empresa.RazonSocial);
+        var idioma = IdiomaReclamacion.DelGrupo(resueltos);
+        if (request.IdiomaConfirmado is { } confirmado && confirmado != idioma)
+            return Result.Fallo<ReclamacionPreparada>(ReclamacionPreparada.ErrorIdiomaDesactualizado());
+        var asunto = EnviarReclamacionCommandHandler.ConstruirAsunto(empresa.RazonSocial, idioma);
         (string Nombre, string Tipo, PlazoReclamado Plazo) Linea(Guid id, string nombre, string tipo, DateOnly? propia)
         {
             var centro = adelantos.ParaEmpresa(id);
@@ -280,13 +284,15 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
             .Concat(filasEmpresa.Select(f => Linea(f.DocumentoId, RotuloEmpresa, f.TipoDocumentoNombre, f.FechaVencimiento)))
             .ToList();
         var cuerpoHtml = EnviarReclamacionCommandHandler.ConstruirCuerpoHtml(
-            saludo, lineas.Select(l => (l.Nombre, l.Tipo, l.Plazo.Fecha)), pendientes);
+            saludo, lineas.Select(l => (l.Nombre, l.Tipo, l.Plazo.Fecha)), pendientes, idioma);
 
         return new ReclamacionPreparada(
             request.EmpresaId, empresa.RazonSocial, documentoIds, destinatarios,
             [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes, extra.Valor,
             destino.Valor.Destino)
         {
+            ContactosDeAgenda = [.. resueltos],
+            Idioma = idioma,
             Plazos = [.. lineas.Select(l => l.Plazo)]
         }.ValidarPlazos(request.PlazosConfirmados);
     }

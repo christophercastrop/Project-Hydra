@@ -334,7 +334,33 @@
                    abierto también emite toggle. *@
                 <details class="vd-historial">
                     <summary>@(doc.Anteriores is { } leidas ? TextosValidacion["Historial", leidas.Count] : TextosValidacion["HistorialSinRecuento"])</summary>
-                    @if (doc.Anteriores is null)
+                    @if (doc.RevisionesAnteriores.Count > 0)
+                    {
+                        <ul data-revisiones>
+                            @foreach (var previa in doc.RevisionesAnteriores)
+                            {
+                                <li>
+                                    <strong>@TextosValidacion["RevisionOriginal", LogicaValidacionInbound.TextoFecha(previa.Emision)]</strong>
+                                    @if (previa.Revision.Fallos == FallosValidacionInbound.Ninguno)
+                                    {
+                                        <span>@TextosValidacion["RevisionSinFallos"]</span>
+                                    }
+                                    @foreach (var criterio in Criterios)
+                                    {
+                                        @if ((previa.Revision.Fallos & criterio.Codigo) != 0)
+                                        {
+                                            <span class="vd-destino">@TextosValidacion[criterio.Texto]</span>
+                                        }
+                                    }
+                                    @if (previa.Revision.IdentidadConfirmada)
+                                    {
+                                        <span>@TextosValidacion["IdentidadConfirmada"]</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else if (doc.Anteriores is null)
                     {
                         <p class="vd-mut">@TextosValidacion["HistorialNoDisponible"]</p>
                     }

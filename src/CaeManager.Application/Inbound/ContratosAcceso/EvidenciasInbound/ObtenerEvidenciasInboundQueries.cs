@@ -40,7 +40,15 @@ public class ObtenerEvidenciasInboundQueryHandler(
             .ToListAsync(cancellationToken);
         var ocultos = await EvidenciasInboundProyeccion.ContratosConEmpresaNoPresentableAsync(
             [request.ContratoAccesoId], contratosContext, alcanceDatos, currentUser, cancellationToken);
-        return await EvidenciasInboundProyeccion.ADtosAsync(evidencias, tiposContext, ocultos, cancellationToken);
+        var filas = await EvidenciasInboundProyeccion.ADtosAsync(evidencias, tiposContext, ocultos, cancellationToken);
+        if (evidenciasContext.RevisionesVisibles is not { } cola || filas.Count == 0)
+            return filas;
+        var ids = filas.Select(f => f.Id).ToArray();
+        var pendientes = await cola.Where(r => ids.Contains(r.EvidenciaId)).Distinct()
+            .ToDictionaryAsync(r => r.EvidenciaId, cancellationToken);
+        return filas.Select(f => pendientes.TryGetValue(f.Id, out var revision)
+            ? f with { PendientePorIdentidad = true, Version = revision.TestigoDiferido ?? f.Version }
+            : f).ToList();
     }
 }
 
@@ -61,7 +69,10 @@ public class ObtenerEvidenciaInboundPorIdQueryHandler(
 
         var ocultos = await EvidenciasInboundProyeccion.ContratosConEmpresaNoPresentableAsync(
             [evidencia.ContratoAccesoId], contratosContext, alcanceDatos, currentUser, cancellationToken);
-        return (await EvidenciasInboundProyeccion.ADtosAsync([evidencia], tiposContext, ocultos, cancellationToken)).Single();
+        var fila = (await EvidenciasInboundProyeccion.ADtosAsync([evidencia], tiposContext, ocultos, cancellationToken)).Single();
+        var revision = evidenciasContext.RevisionesVisibles is { } cola
+            ? await cola.FirstOrDefaultAsync(r => r.EvidenciaId == evidencia.Id, cancellationToken) : null;
+        return fila with { PendientePorIdentidad = revision is not null, Version = revision?.TestigoDiferido ?? fila.Version };
     }
 }
 
@@ -143,7 +154,11 @@ internal static class EvidenciasInboundProyeccion
                     nombres.GetValueOrDefault(e.TipoDocumentoId, string.Empty), e.TrabajadorOrigenId,
                     oculta ? null : e.SujetoNombre, oculta ? null : e.SujetoDocumentoIdentidad, e.FechaEmision,
                     e.FechaVencimiento, e.SoloConclusionAptitud, e.ConclusionAptitud, e.ArchivoUrl is not null, e.HuellaSha256,
-                    e.Estado, e.CausaRechazo, e.MotivoRechazo, e.ValidadaPorUsuarioId, e.ValidadaEnUtc, e.Version);
+                    e.Estado, e.CausaRechazo, e.MotivoRechazo, e.ValidadaPorUsuarioId, e.ValidadaEnUtc, e.Version)
+                {
+                    Revision = !oculta && e.CriteriosIncumplidos is { } fallos && e.IdentidadConfirmada is { } confirmada
+                        ? new RevisionValidacionInbound(fallos, confirmada) : null
+                };
             })
             .ToList();
     }

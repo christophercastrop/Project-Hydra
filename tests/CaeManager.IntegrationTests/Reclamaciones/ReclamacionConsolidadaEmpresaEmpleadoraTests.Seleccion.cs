@@ -150,7 +150,8 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
         var pedido = new EnviarReclamacionCommand(lote.TitularId, [.. lote.Documentos.Select(d => d.DocumentoId)],
             ContactoIdsSeleccionados: [confirmado.ContactoId], Pendientes: [.. lote.PendientesSinFecha!.Select(p => p.ComoPedido())])
         {
-            CorreosConfirmados = [confirmado.Email]
+            CorreosConfirmados = [confirmado.Email],
+            IdiomaConfirmado = confirmado.Idioma
         };
         (await arnes.EnvioAlCliente.Handle(pedido, default)).Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
         arnes.Mediador.Envios.Should().BeEmpty();
@@ -168,6 +169,8 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
             CorreosConfirmados = ["anterior@example.invalid"]
         };
         (await arnes.Envio.Handle(pedido, default)).Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
+        var otroIdioma = pedido with { CorreosConfirmados = [CorreoSevilla], IdiomaConfirmado = IdiomaPreferido.Catalan };
+        (await arnes.Envio.Handle(otroIdioma, default)).Error.Codigo.Should().Be("Reclamacion.IdiomaDesactualizado");
         var soloEmpresa = pedido with { DocumentoIds = [_a.DocPlanId!.Value], CorreosConfirmados = [CorreoSevilla] };
         (await arnes.Envio.Handle(soloEmpresa, default)).EsFallido.Should().BeTrue();
         arnes.Mediador.Envios.Should().BeEmpty();

@@ -1,0 +1,173 @@
+@using CaeManager.Application.Inbound.ConfiguracionTenant
+@using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound
+@using CaeManager.Domain.Inbound.EvidenciasInbound
+@using CaeManager.Infrastructure.Identity
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using CaeManager.Web.Features.Inbound.Validacion
+@using CaeManager.Web.Services
+@using MediatR
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+@if (_puedeConsultar)
+{
+    <section class="inbound-seccion" aria-labelledby="revision-identidad">
+        <h2 id="revision-identidad">@Textos["IdentidadTitulo"]</h2>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@_ocupado" OnClick="CargarAsync">@Textos["IdentidadConsultar"]</Boton>
+        @if (_mensaje is not null)
+        {
+            <p role="status">@_mensaje</p>
+        }
+        @if (_ajuste is { } ajuste && !string.IsNullOrWhiteSpace(Nombre))
+        {
+            <p>@Textos["IdentidadEfecto", Nombre]</p>
+            <label>
+                <input type="checkbox" disabled="@_ocupado" @bind="_activar" />
+                @Textos["IdentidadOpcion"]
+            </label>
+            @if (_activar != ajuste.RevalidacionIdentidadActiva)
+            {
+                <Boton Variante="VarianteBoton.Primario" data-accion="confirmar-ajuste-revision-identidad"
+                       Deshabilitado="@_ocupado" OnClick="() => GuardarAsync(ajuste)">@Textos["IdentidadConfirmar", Nombre]</Boton>
+            }
+        }
+        @if (_pendientes is { Count: 0 })
+        {
+            <p role="status">@Textos["IdentidadSinPendientes"]</p>
+        }
+        @foreach (var fila in _pendientes ?? [])
+        {
+            <div @key="fila.Id">
+                <p>@fila.SujetoNombre · @fila.TipoDocumentoNombre · @ContratoAccesoUi.Fecha(fila.FechaEmision)</p>
+                @if (fila.SoloConclusionAptitud)
+                {
+                    <p>@Textos["IdentidadCertificado"]</p>
+                }
+                else
+                {
+                    <a href="@ArchivoValidacionInboundEndpoints.Ruta(ContratoId, fila.DocumentoOrigenId)" target="_blank" rel="noopener">
+                        @Textos["IdentidadOriginal"]
+                    </a>
+                    @if (_numeros.TryGetValue(fila.Id, out var numero))
+                    {
+                        var vista = new NumeroIdentidadVisto(numero);
+                        <p>@numero</p>
+                        <Boton Variante="VarianteBoton.Secundario" FijarAlPintar="true" Deshabilitado="@_ocupado" OnClick="() => ValidarAsync(fila, vista)">@Textos["IdentidadValidar"]</Boton>
+                    }
+                    else
+                    {
+                        <p role="status">@Textos["IdentidadError"]</p>
+                    }
+                    @if (_rechazo == fila.Id)
+                    {
+                        <label>@Textos["IdentidadMotivo"] <input disabled="@_ocupado" @bind="_motivo" /></label>
+                        <Boton Variante="VarianteBoton.Destructivo" FijarAlPintar="true" Deshabilitado="@(_ocupado || string.IsNullOrWhiteSpace(_motivo))" OnClick="() => RechazarAsync(fila)">@Textos["IdentidadConfirmarRechazo"]</Boton>
+                    }
+                    else
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@_ocupado" OnClick="() => PedirMotivo(fila.Id)">@Textos["IdentidadRechazar"]</Boton>
+                    }
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ContratoId { get; set; }
+    [Parameter, EditorRequired] public Guid ClienteEmpresarialId { get; set; }
+    [Parameter] public string? Nombre { get; set; }
+    [Parameter] public SerieDeLecturas? Serie { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+
+    private bool _puedeConsultar, _gobierno, _ocupado, _activar;
+    private Guid? _rechazo;
+    private string? _mensaje;
+    private string _motivo = string.Empty;
+    private ConfiguracionInboundDto? _ajuste;
+    private List<EvidenciaInboundDto>? _pendientes;
+    private readonly Dictionary<Guid, string> _numeros = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (EstadoAutenticacion is null) return;
+        var usuario = (await EstadoAutenticacion).User;
+        _puedeConsultar = ArchivoValidacionInboundEndpoints.RolesQueValidan.Split(',').Any(usuario.IsInRole);
+        _gobierno = usuario.IsInRole(Roles.Administrador);
+    }
+
+    private void PedirMotivo(Guid id)
+    {
+        _rechazo = id;
+        _motivo = string.Empty;
+    }
+
+    private Task GuardarAsync(ConfiguracionInboundDto ajuste) => EjecutarAsync(() =>
+        Mediator.Send(CambiarInterruptorCadenaInboundCommand.ParaIdentidad(
+            ContratoId, ClienteEmpresarialId, _activar, ajuste.NumeroVersion)));
+
+    private Task ValidarAsync(EvidenciaInboundDto fila, NumeroIdentidadVisto vista) => EjecutarAsync(() =>
+        Mediator.Send(new ValidarEvidenciaInboundCommand(fila.Id, new(fila.FechaEmision, fila.FechaVencimiento),
+            fila.Version) { PorCambioDeIdentidad = true, IdentidadVista = vista }));
+
+    private Task RechazarAsync(EvidenciaInboundDto fila) => EjecutarAsync(() =>
+        Mediator.Send(new RechazarEvidenciaInboundCommand(fila.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
+            _motivo.Trim(), fila.Version)));
+
+    private Task CargarAsync() => EjecutarAsync(null);
+
+    private async Task EjecutarAsync(Func<Task<CaeManager.Domain.Common.Result>>? guardar)
+    {
+        if (_ocupado) return;
+        _ocupado = true;
+        _mensaje = null;
+        _pendientes = null;
+        _numeros.Clear();
+        _ajuste = null;
+        try
+        {
+            using var turno = await SerieDeLecturas.TomarSiHayAsync(Serie, CancellationToken.None);
+            if (guardar is not null)
+            {
+                var resultado = await guardar();
+                _mensaje = resultado.EsFallido ? resultado.Error.Mensaje : Textos["IdentidadGuardada"].Value;
+            }
+            _rechazo = null;
+            _motivo = string.Empty;
+            if (_gobierno)
+            {
+                _ajuste = await Mediator.Send(new ObtenerConfiguracionInboundQuery { ClienteEmpresarialId = ClienteEmpresarialId });
+                _activar = _ajuste?.RevalidacionIdentidadActiva == true;
+            }
+            var filas = await Mediator.Send(new ObtenerEvidenciasInboundQuery(ContratoId));
+            var pendientes = filas?.Where(f => f.PendientePorIdentidad).ToList();
+            // La copia de la evidencia conserva la identidad anterior. Mostrar solo la del original autorizado.
+            if (pendientes?.Any(f => !f.SoloConclusionAptitud) == true)
+            {
+                var originales = (await Mediator.Send(new ObtenerDocumentosInboundQuery(ContratoId)))
+                    ?.ToDictionary(d => d.DocumentoId);
+                foreach (var fila in pendientes.Where(f => !f.SoloConclusionAptitud && f.TrabajadorOrigenId.HasValue))
+                {
+                    if (originales?.GetValueOrDefault(fila.DocumentoOrigenId) is
+                        { SoloConclusionAptitud: false, TrabajadorDni: { } numero } original
+                        && original.TrabajadorId == fila.TrabajadorOrigenId && !string.IsNullOrWhiteSpace(numero))
+                        _numeros[fila.Id] = numero;
+                }
+            }
+            _pendientes = pendientes;
+            if (filas is null && _ajuste is null)
+                _mensaje = Textos["IdentidadError"];
+        }
+        catch (Exception)
+        {
+            _mensaje = Textos["IdentidadError"];
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+}

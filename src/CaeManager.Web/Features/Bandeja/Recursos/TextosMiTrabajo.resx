@@ -527,4 +527,6 @@
   <data name="TipoRequisitoDeEmpresa" xml:space="preserve">
     <value>Documento de Empresa</value>
   </data>
+  <data name="ReclamacionIdiomaCatalan" xml:space="preserve"><value>El correo se enviará en catalán.</value></data>
+  <data name="ReclamacionIdiomaEspanol" xml:space="preserve"><value>El correo se enviará en español.</value></data>
 </root>

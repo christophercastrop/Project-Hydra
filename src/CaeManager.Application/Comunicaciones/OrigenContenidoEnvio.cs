@@ -59,17 +59,51 @@ public static class OrigenContenidoEnvio
     /// </summary>
     public static async Task<Result<RespuestaSugerida?>> OrigenDelEnvioAsync(
         this IComunicacionesQueryContext comunicaciones, IAlcanceDatosService alcanceDatos, Guid? respuestaSugeridaId,
-        Guid? conversacionId, Guid? conexionIntegracionId, string cuerpo, CancellationToken cancellationToken)
+        Guid? conversacionId, Guid? conexionIntegracionId, string cuerpo, CancellationToken cancellationToken,
+        RellenoMacroRespuesta? relleno = null)
     {
+        Expression<Func<Conversacion, bool>>? visibles = null;
+        if (conexionIntegracionId is { } buzon)
+            visibles = await BloqueoRespuestaSugerida.HilosVisiblesDelBuzonAsync(alcanceDatos, buzon, cancellationToken);
+
+        // Una revisión acredita la intervención humana, nunca el acceso actual a los datos.
+        // También se comprueba el texto pegado sin identificador o con otro origen declarado.
+        var macros = comunicaciones.RespuestasSugeridas.AsNoTracking().Where(r => r.Origen == OrigenRespuestaSugerida.Macro);
+        if (visibles is null)
+            macros = macros.Where(r => r.ConversacionId == conversacionId);
+        else
+        {
+            var hilos = comunicaciones.Conversaciones.Where(visibles);
+            macros = macros.Where(r => r.ConversacionId == conversacionId || hilos.Any(c => c.Id == r.ConversacionId));
+        }
+        var normalizado = RespuestaSugerida.NormalizarTexto(cuerpo);
+        var idsMacros = await macros.Select(r => r.Id).OrderBy(id => id).ToListAsync(cancellationToken);
+        var sinFuente = new HashSet<(Guid Hilo, Guid Mensaje, string Texto)>();
+        var confirmadas = new HashSet<(Guid Hilo, Guid Mensaje, string Texto)>();
+        foreach (var lote in idsMacros.Chunk(LoteTextos))
+        {
+            var filas = await macros.Where(r => lote.Contains(r.Id)).ToListAsync(cancellationToken);
+            foreach (var macro in filas)
+            {
+                if (!BloqueoRespuestaSugerida.CoincideConElTexto(normalizado, macro.Texto)) continue;
+                var clave = (macro.ConversacionId, macro.MensajeOrigenId, macro.Texto);
+                if (!await comunicaciones.VigentesAsync(macro, relleno, cancellationToken))
+                    sinFuente.Add(clave);
+                else if (macro.Estado == EstadoRespuestaSugerida.Revisada)
+                    confirmadas.Add(clave);
+            }
+        }
+        if (!sinFuente.IsSubsetOf(confirmadas))
+            return Result.Fallo<RespuestaSugerida?>(SugerenciaNoUtilizable);
+
         if (respuestaSugeridaId is { } id)
         {
             var insertada = await SugerenciaInsertadaAsync(comunicaciones, alcanceDatos, id, cancellationToken);
-            return insertada is null ? Result.Fallo<RespuestaSugerida?>(SugerenciaNoUtilizable) : Result.Exito<RespuestaSugerida?>(insertada);
+            return insertada is null || !await comunicaciones.VigentesAsync(insertada, relleno, cancellationToken)
+                ? Result.Fallo<RespuestaSugerida?>(SugerenciaNoUtilizable) : Result.Exito<RespuestaSugerida?>(insertada);
         }
 
-        Expression<Func<Conversacion, bool>>? hilosVisibles = null;
-        if (conexionIntegracionId is { } conexion)
-            hilosVisibles = await BloqueoRespuestaSugerida.HilosVisiblesDelBuzonAsync(alcanceDatos, conexion, cancellationToken);
+        var hilosVisibles = visibles;
         if (conversacionId is null && hilosVisibles is null)
             return Result.Exito<RespuestaSugerida?>(null);
 
@@ -79,7 +113,10 @@ public static class OrigenContenidoEnvio
         // (HilosVisiblesDelBuzonAsync): una Asignación de Cartera revocada a mitad de la comparación no se relee.
         IQueryable<RespuestaSugerida> Candidatas() => VegaRevisadasVisibles(comunicaciones, conversacionId, hilosVisibles);
         var ids = await Candidatas().Select(r => r.Id).OrderBy(i => i).ToListAsync(cancellationToken);
-        return Result.Exito(await MejorCoincidenteAsync(Candidatas, ids, cuerpo, cancellationToken));
+        var mejor = await MejorCoincidenteAsync(Candidatas, ids, cuerpo, cancellationToken);
+        return mejor is not null && !await comunicaciones.VigentesAsync(mejor, relleno, cancellationToken)
+            ? Result.Fallo<RespuestaSugerida?>(SugerenciaNoUtilizable)
+            : Result.Exito(mejor);
     }
 
     /// <summary>

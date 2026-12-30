@@ -1162,10 +1162,8 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task La_mascara_de_contratacion_quita_su_nivel_antes_de_fusionar()
+    public async Task El_nivel_especifico_tambien_bloquea_al_fusionar_modalidades_distintas()
     {
-        // El nivel solo de Extranjero pide además un documento específico y bloquea; al Trabajador por cuenta ajena no se le
-        // pide, así que su documento general cubre el requerimiento y no bloquea.
         var centro = Requisito("Formación en altura") with { BloqueaAcceso = false };
         var extranjero = centro with
         {
@@ -1181,9 +1179,10 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
-        fila.Niveles.Select(n => n.RequisitoId).Should().Equal(centro.RequisitoId);
-        fila.BloqueaAcceso.Should().BeFalse();
-        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        fila.Niveles.Select(n => n.RequisitoId).Should().BeEquivalentTo([centro.RequisitoId, extranjero.RequisitoId]);
+        fila.BloqueaAcceso.Should().BeTrue();
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        fila.AdmiteSubida.Should().BeFalse();
     }
 
     [Fact]
@@ -1282,20 +1281,18 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Un_requisito_solo_de_Extranjero_no_se_pide_al_Trabajador_por_cuenta_ajena()
+    public async Task Un_requisito_solo_de_Extranjero_tambien_se_pide_al_Trabajador_por_cuenta_ajena()
     {
-        // Máscara 8: «Permiso de trabajo y residencia» bloqueante solo para el Trabajador extranjero (#2338).
         _requisitos.Add(Requisito("Permiso de trabajo y residencia", contrataciones: TiposContratacion.Extranjero));
         _asignado.TipoContratacion.Should().Be(TipoContratacion.CuentaAjena);
         Asignar(trabajadores: [_asignado]);
 
-        (await Leer()).Should().BeEmpty();
+        (await Leer()).Should().ContainSingle().Which.SujetoId.Should().Be(_asignado.Id);
     }
 
     [Fact]
-    public async Task Un_requisito_solo_de_Autonomo_solo_se_pide_al_Trabajador_autonomo()
+    public async Task Un_requisito_solo_de_Autonomo_se_pide_a_las_dos_modalidades()
     {
-        // Máscara 2: solo Autónomo. El Trabajador por cuenta ajena del mismo contrato no lo recibe.
         _requisitos.Add(Requisito("Formación en altura", contrataciones: TiposContratacion.Autonomo));
         var autonomo = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         autonomo.CambiarTipoContratacion(TipoContratacion.Autonomo);
@@ -1304,7 +1301,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var filas = await Leer();
 
-        filas.Select(f => f.SujetoId).Should().Equal(autonomo.Id);
+        filas.Select(f => f.SujetoId).Should().BeEquivalentTo([_asignado.Id, autonomo.Id]);
     }
 
     [Fact]
@@ -1316,15 +1313,15 @@ public partial class ObtenerRequerimientosTecQueryTests
         _trabajadores.ListaTrabajadores.Add(extranjero);
         Asignar(trabajadores: [_asignado, extranjero]);
 
-        var fila = (await Leer()).Should().ContainSingle().Subject;
-
-        fila.SujetoId.Should().Be(extranjero.Id);
+        var filas = await Leer();
+        filas.Select(f => f.SujetoId).Should().BeEquivalentTo([_asignado.Id, extranjero.Id]);
+        var fila = filas.Single(f => f.SujetoId == extranjero.Id);
         fila.BloqueaAcceso.Should().BeTrue();
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
     }
 
     [Fact]
-    public async Task Una_mascara_sin_el_bit_Extranjero_no_se_pide_al_Trabajador_extranjero()
+    public async Task Una_mascara_sin_el_bit_Extranjero_tambien_se_pide_al_Trabajador_extranjero()
     {
         // 7 es lo que la migración TraduceExtranjeroAModeloDeContratacion deja en un requisito de Trabajador «solo a
         // nacionales»: cuenta ajena, autónomo y voluntario, sin Extranjero.
@@ -1338,7 +1335,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var filas = await Leer();
 
-        filas.Select(f => f.SujetoId).Should().Equal(_asignado.Id);
+        filas.Select(f => f.SujetoId).Should().BeEquivalentTo([_asignado.Id, extranjero.Id]);
     }
 
     [Theory]

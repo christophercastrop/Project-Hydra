@@ -70,7 +70,8 @@ public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
 
             // Se cambia solo el día del cálculo. No se toca el contrato ni se anticipan futuras altas de documentos.
             var futuras = await ValoradorRequisitoInbound.ExigidosAsync(contratos, plantillas, tipos,
-                centroId, [contrato], request.NuevaFechaFin, false, dentro);
+                centroId, [contrato], request.NuevaFechaFin, false, dentro,
+                sujetos: datos.AsignadosDelInforme?.SelectMany(g => g.Select(id => (contrato.Id, id))));
             return new PrevisionRenovacionInboundDto(contrato.Id, contrato.Version, fin, Situacion(datos, hoy),
                 Situacion(datos with { Exigencias = futuras }, request.NuevaFechaFin));
         }, ct);

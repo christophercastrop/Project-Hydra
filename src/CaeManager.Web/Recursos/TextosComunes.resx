@@ -1085,4 +1085,7 @@
   <data name="AltaSinSpaDescripcion" xml:space="preserve"><value>Lleva la prevención con medios propios</value></data>
   <data name="AltaSpaCrear" xml:space="preserve"><value>Añadir «{0}», que no está en la lista</value></data>
   <data name="AltaSinResultados" xml:space="preserve"><value>Sin resultados</value></data>
+  <data name="AgendaIdiomaCorreos" xml:space="preserve"><value>Idioma de los correos</value></data>
+  <data name="AgendaIdiomaEspanol" xml:space="preserve"><value>Español</value></data>
+  <data name="AgendaIdiomaCatalan" xml:space="preserve"><value>Catalán</value></data>
 </root>

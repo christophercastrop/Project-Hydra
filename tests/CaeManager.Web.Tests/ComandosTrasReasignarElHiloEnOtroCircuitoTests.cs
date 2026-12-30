@@ -370,6 +370,7 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     [Fact]
     public async Task Si_mientras_Vega_redacta_el_hilo_pasa_a_otro_Cliente_empresarial_de_la_cartera_no_se_guarda_la_respuesta()
     {
+        await RecibirDesdeOtroCircuitoAsync("contacto@ejemplo.es", esAutomatico: false);
         var otroEnCartera = Guid.NewGuid();
         var cartera = Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, otroEnCartera });
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
@@ -640,6 +641,7 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     [Fact]
     public async Task Si_mientras_Vega_redacta_el_hilo_sale_de_la_cartera_no_se_guarda_la_respuesta()
     {
+        await RecibirDesdeOtroCircuitoAsync("contacto@ejemplo.es", esAutomatico: false);
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
 
         var resultado = await GenerarAsync(circuito, Cartera, new InvalidadorAlcanceInerte(),
@@ -652,6 +654,7 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     [Fact]
     public async Task Si_mientras_Vega_redacta_se_retira_la_cartera_memoizada_no_se_guarda_la_respuesta()
     {
+        await RecibirDesdeOtroCircuitoAsync("contacto@ejemplo.es", esAutomatico: false);
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
         var (alcance, memoria) = AlcanceMemoizado.Crear(Cartera);
 
@@ -667,11 +670,13 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     [Fact]
     public async Task Con_el_hilo_en_la_cartera_la_respuesta_de_Vega_se_guarda()
     {
+        await RecibirDesdeOtroCircuitoAsync("contacto@ejemplo.es", esAutomatico: false);
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
 
         var resultado = await GenerarAsync(circuito, Cartera, new InvalidadorAlcanceInerte(), alRedactar: () => Task.CompletedTask);
 
         resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().NotBe(_sugerencia.Id, "un nuevo entrante requiere una nueva propuesta");
         await using var comprobacion = CrearContexto(_tenant);
         (await comprobacion.RespuestasSugeridas.SingleAsync(r => r.Id == resultado.Valor)).Estado.Should().Be(EstadoRespuestaSugerida.Propuesta);
     }

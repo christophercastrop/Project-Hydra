@@ -121,6 +121,28 @@ public class CrearContratoAccesoAlcanceContratistaTests
             .Errors.Should().Contain(e => e.PropertyName == nameof(CrearContratoAccesoCommand.OperacionAltaId));
     }
 
+    [Fact]
+    public async Task Repetir_la_clave_exige_el_mismo_Tenant_propietario_y_cartera_vigente()
+    {
+        var clave = Guid.NewGuid();
+        CrearContratoAccesoCommand Misma(CrearContratoAccesoCommand c) => c with { OperacionAltaId = clave };
+
+        // El doble devuelve también filas de otro Tenant propietario para probar el predicado explícito.
+        var ajeno = ContratoAcceso.Crear(_clienteA.Id, _centroDeA.Id, _sinRol.Id, Inicio, null, null);
+        ajeno.IdentificarAlta(clave, 0, new string('A', 64));
+        _contratos.ListaContratos.Add(TenantDeEntidad.Fijar(ajeno, Guid.NewGuid()));
+
+        var creada = await CrearAsync(_sinRol, CarteraSoloA(), PapelActivo.Inbound, ajustar: Misma);
+        creada.EsExitoso.Should().BeTrue();
+        var propio = TenantDeEntidad.Fijar(_repositorio.Contratos.Single(), _tenant);
+        _contratos.ListaContratos.Add(propio);
+        (await CrearAsync(_sinRol, CarteraSoloA(), PapelActivo.Inbound, ajustar: Misma)).Valor.Should().Be(propio.Id);
+
+        var retirada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], centroIdsVisibles: []);
+        (await CrearAsync(_sinRol, retirada, PapelActivo.Inbound, ajustar: Misma)).Error.Codigo.Should().Be(CodigoNoEncontrado);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
     // ── Nombre del contrato y contrato general del Centro ────────────────────────────────────────────────────────────────
 
     [Fact]

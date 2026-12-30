@@ -33,6 +33,7 @@ public static class InboundServicios
         servicios.AddSingleton(new OpcionesAvisosInternosInbound(() => configuracion?[OpcionesAvisosInternosInbound.Clave]));
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisosInternosAlInicio), Orden: 110));
 
+        servicios.AddScoped<CaeManager.Web.Features.Plataforma.IRotacionFirmaCarnes, RotacionFirmaCarnes>();
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
         servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
         servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();

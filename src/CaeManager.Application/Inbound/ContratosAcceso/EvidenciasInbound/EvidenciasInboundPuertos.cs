@@ -7,6 +7,18 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// <summary>Devuelve solo los identificadores confirmados del lote para el día de la pasada.</summary>
 public delegate Task<Guid[]> ConfirmarLoteCaducidades(Guid[] evidencias, CancellationToken cancellationToken);
 
+public interface IRevisionIdentidadInbound
+{
+    Task<bool> PendienteAsync(Guid evidenciaId, CancellationToken ct);
+    Task<Guid?> TestigoDiferidoAsync(Guid evidenciaId, CancellationToken ct) => Task.FromResult<Guid?>(null);
+}
+
+public sealed record RevisionIdentidadVisible
+{
+    public required Guid EvidenciaId { get; init; }
+    public Guid? TestigoDiferido { get; init; }
+}
+
 /// <summary>Estado de la escritura en la base actual. No concede autoridad para decidir sobre ningún documento.</summary>
 public interface IDisponibilidadDevolucionCertificado
 {
@@ -16,6 +28,11 @@ public interface IDisponibilidadDevolucionCertificado
 public interface IEvidenciasInboundQueryContext
 {
     IQueryable<EvidenciaInbound> EvidenciasInbound { get; }
+
+    // Los contextos de simulación sin persistencia de cambios de identidad carecen de cola.
+    IQueryable<Guid>? PendientesDeIdentidad => null;
+    IQueryable<RevisionIdentidadVisible>? RevisionesVisibles => PendientesDeIdentidad?
+        .Select(id => new RevisionIdentidadVisible { EvidenciaId = id });
 
     /// <summary>Solo para el Actor Sistema en un ámbito explícito del Tenant TCE. Una lectura fallida aborta la pasada.</summary>
     ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia) =>
@@ -117,4 +134,8 @@ public record EvidenciaInboundDto(
     string? MotivoRechazo,
     Guid ValidadaPorUsuarioId,
     DateTime ValidadaEnUtc,
-    Guid Version);
+    Guid Version)
+{
+    public bool PendientePorIdentidad { get; init; }
+    public RevisionValidacionInbound? Revision { get; init; }
+}

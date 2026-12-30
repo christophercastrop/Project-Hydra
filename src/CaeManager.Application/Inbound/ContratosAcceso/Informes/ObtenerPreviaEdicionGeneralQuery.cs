@@ -200,12 +200,14 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
 
         var hoy = DiaDeNegocio.De(corte);
         var ids = filas.Select(c => c.Id).ToArray();
-        var definiciones = await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratos, plantillas, tipos, null,
-            filas, hoy, false, ct, soloDefinicion: true, propuestaGeneral: propuesto);
-        var exigencias = definiciones(hoy);
         var porContrato = (await evidencias.EvidenciasInbound.AsNoTracking()
             .Where(e => ids.Contains(e.ContratoAccesoId) && (e.Estado == EstadoEvidenciaInbound.Aceptada || e.SoloConclusionAptitud))
             .OrderBy(e => e.Id).ToListAsync(ct)).ToLookup(e => e.ContratoAccesoId);
+        var definiciones = await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratos, plantillas, tipos, null,
+            filas, hoy, false, ct, soloDefinicion: true, propuestaGeneral: propuesto,
+            sujetos: porContrato.SelectMany(g => g.Where(e => e.TrabajadorOrigenId.HasValue)
+                .Select(e => (g.Key, e.TrabajadorOrigenId!.Value))));
+        var exigencias = definiciones(hoy);
         List<Original> resultado = [];
         foreach (var contrato in filas)
         {

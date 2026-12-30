@@ -1517,6 +1517,7 @@
   <data name="AltaCentroOEmpresaNoEncontrados" xml:space="preserve">
     <value>No trobem el Centre de Treball o l’Empresa contractista seleccionats.</value>
   </data>
+  <data name="ReintentarMismaAlta" xml:space="preserve"><value>Torna a provar la mateixa alta</value></data>
   <data name="AltaConfirmacionIncierta" xml:space="preserve">
     <value>No s’ha pogut confirmar l’alta. Tanca el formulari i revisa la llista de contractes abans d’iniciar una altra alta.</value>
   </data>
@@ -1645,7 +1646,8 @@
   <data name="AltaCupoPorSubcontratista" xml:space="preserve"><value>Màxim de Treballadors per subcontractista</value></data>
   <data name="AltaLimitesAyuda" xml:space="preserve"><value>En blanc, sense límit.</value></data>
   <data name="AltaLimitesAyudaGeneral" xml:space="preserve"><value>Val per a cada Empresa contractista que s'assigni; el contracte sencer no té límit.</value></data>
-  <data name="AltaPropiaActividadAyuda" xml:space="preserve"><value>Si no ho saps, es tracta com un sí, que és el més exigent.</value></data>
+  <data name="ActividadPorResolver" xml:space="preserve"><value>Abans d’activar el contracte, respon «Sí» o «No» sobre l’activitat pròpia a les condicions del contracte.</value></data>
+  <data name="AltaPropiaActividadAyuda" xml:space="preserve"><value>Pots desar «No ho sé». Abans d’activar el contracte, respon «Sí» o «No» sobre l’activitat pròpia a les condicions del contracte.</value></data>
   <data name="AltaBotonAsignar" xml:space="preserve"><value>Assignar Empresa contractista</value></data>
   <data name="AltaBotonDarDeAltaYAsignar" xml:space="preserve"><value>Donar d'alta contracte i assignar Empresa contractista</value></data>
   <data name="AltaMotivoCargandoRequisitos" xml:space="preserve"><value>Espera que es carreguin els requisits.</value></data>
@@ -1702,4 +1704,18 @@
   <data name="RequisitosErrorHasta" xml:space="preserve"><value>La data no pot ser anterior a avui.</value></data>
   <data name="RequisitosErrorHastaInicio" xml:space="preserve"><value>La data no pot ser anterior a l'inici del contracte.</value></data>
   <data name="RequisitosErrorLargo" xml:space="preserve"><value>No pot superar {0} caràcters.</value></data>
+  <data name="IdentidadTitulo" xml:space="preserve"><value>Canvi del document d’identitat</value></data>
+  <data name="IdentidadConsultar" xml:space="preserve"><value>Consulta les revisions i la configuració</value></data>
+  <data name="IdentidadEfecto" xml:space="preserve"><value>L’opció s’aplica als pròxims canvis de número en tots els contractes de {0}. Cada canvi invalida el carnet. Desactivar l’opció manté les revisions pendents.</value></data>
+  <data name="IdentidadOpcion" xml:space="preserve"><value>Exigeix que es tornin a validar els documents acceptats del treballador</value></data>
+  <data name="IdentidadConfirmar" xml:space="preserve"><value>Desa per a tots els contractes de {0}</value></data>
+  <data name="IdentidadSinPendientes" xml:space="preserve"><value>En aquest contracte no hi ha revisions d’identitat pendents.</value></data>
+  <data name="IdentidadCertificado" xml:space="preserve"><value>Els certificats d’aptitud segueixen el seu propi procés de validació.</value></data>
+  <data name="IdentidadOriginal" xml:space="preserve"><value>Consulta l’original</value></data>
+  <data name="IdentidadValidar" xml:space="preserve"><value>He comprovat la identitat i torno a validar</value></data>
+  <data name="IdentidadMotivo" xml:space="preserve"><value>Explica quines dades són incorrectes</value></data>
+  <data name="IdentidadConfirmarRechazo" xml:space="preserve"><value>Confirma el rebuig</value></data>
+  <data name="IdentidadRechazar" xml:space="preserve"><value>Rebutja per dades errònies</value></data>
+  <data name="IdentidadGuardada" xml:space="preserve"><value>S’ha desat la decisió.</value></data>
+  <data name="IdentidadError" xml:space="preserve"><value>No s’ha pogut confirmar l’estat. Torna a consultar abans de repetir l’operació.</value></data>
 </root>

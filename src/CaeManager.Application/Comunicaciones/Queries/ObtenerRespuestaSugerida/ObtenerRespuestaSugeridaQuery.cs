@@ -35,7 +35,8 @@ public class ObtenerRespuestaSugeridaQueryHandler(
     IAlcanceDatosService alcanceDatos,
     IPoliticaNotaInterna politicaNotaInterna,
     ISesionPrivilegiadaActual sesionPrivilegiadaActual,
-    LecturaConVisibilidad lecturaConVisibilidad)
+    LecturaConVisibilidad lecturaConVisibilidad,
+    RellenoMacroRespuesta? relleno = null)
     : IRequestHandler<ObtenerRespuestaSugeridaQuery, RespuestaSugeridaDto?>
 {
     public Task<RespuestaSugeridaDto?> Handle(ObtenerRespuestaSugeridaQuery request, CancellationToken cancellationToken) =>
@@ -52,11 +53,15 @@ public class ObtenerRespuestaSugeridaQueryHandler(
         if (!await RepartoAdjuntos.ConversacionVisibleAsync(comunicaciones, alcanceDatos, conversacionId, cancellationToken))
             return null;
 
-        return await comunicaciones.RespuestasSugeridas
+        var rActual = await comunicaciones.RespuestasSugeridas.AsNoTracking()
             .Where(r => r.ConversacionId == conversacionId &&
                         (r.Estado == EstadoRespuestaSugerida.Propuesta || r.Estado == EstadoRespuestaSugerida.SinRevisar))
-            .Select(r => new RespuestaSugeridaDto(
-                r.Id, r.ConversacionId, r.MensajeOrigenId, r.Origen, r.MacroId, r.Texto, r.Estado, r.GeneradaPorUsuarioId, r.GeneradaEnUtc))
             .FirstOrDefaultAsync(cancellationToken);
+        if (rActual is null) return null;
+        var vigente = await comunicaciones.VigentesAsync(rActual, relleno, cancellationToken);
+        // El texto vacío permite descartar y regenerar también una SinRevisar sin revelar el contenido.
+        return new RespuestaSugeridaDto(rActual.Id, rActual.ConversacionId, rActual.MensajeOrigenId, rActual.Origen,
+            vigente ? rActual.MacroId : null, vigente ? rActual.Texto : string.Empty, rActual.Estado,
+            rActual.GeneradaPorUsuarioId, rActual.GeneradaEnUtc);
     }
 }

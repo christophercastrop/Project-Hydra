@@ -11,7 +11,10 @@ namespace CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.Obtene
 
 /// <summary>Una asignación del Trabajador a un contrato de acceso visible para el actor.</summary>
 public sealed record AsignacionDeTrabajadorContratistaDto(
-    Guid AsignacionId, Guid ContratoAccesoId, Guid CentroId, EstadoAsignacionTrabajadorContrato Estado);
+    Guid AsignacionId, Guid ContratoAccesoId, Guid CentroId, EstadoAsignacionTrabajadorContrato Estado)
+{
+    public bool Retirada { get; init; }
+}
 
 /// <summary>Lo que hace falta para corregir la ficha.</summary>
 /// <param name="ContratoAccesoId">El contrato que da la relación con el Trabajador.</param>
@@ -120,15 +123,16 @@ public sealed class ObtenerTrabajadoresContratistasQueryHandler(
         if (leida is { AsignacionId: { } asignacionId, CentroId: { } centroId })
         {
             asignacion = Enum.TryParse<EstadoAsignacionTrabajadorContrato>(leida.Estado, out var estado)
-                ? new AsignacionDeTrabajadorContratistaDto(asignacionId, contratoId, centroId, estado)
+                ? new AsignacionDeTrabajadorContratistaDto(asignacionId, contratoId, centroId, estado) { Retirada = leida.Retirada }
                 : throw new InvalidOperationException($"La asignación {asignacionId} tiene un estado inesperado: {leida.Estado}.");
         }
 
-        var correccion = leida is { Corregible: true, Version: { } version }
+        var correccion = leida is { Retirada: false, Corregible: true, Version: { } version }
             ? new CorreccionDeTrabajadorContratistaDto(
                 contratoId, version, asignacion?.Estado != EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)
             : null;
-        return new Fila(empresaId, leida.TrabajadorId, leida.Nombre, leida.Apellidos, leida.Dni, asignacion, leida.Puesto, correccion);
+        return new Fila(empresaId, leida.TrabajadorId, leida.Nombre, leida.Apellidos,
+            leida.Retirada ? null : leida.Dni, asignacion, leida.Retirada ? null : leida.Puesto, correccion);
     }
 
     private sealed record Fila(

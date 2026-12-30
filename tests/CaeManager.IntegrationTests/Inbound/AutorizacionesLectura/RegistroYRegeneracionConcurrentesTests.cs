@@ -247,7 +247,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var tce = Contexto(_lector.Id, _usuarioLector);
         await ConfirmarAsync(tce, enB);
         var evidencia = await CrearRegistro(tce, tce)
-            .Handle(new(contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal) { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
+            .Handle(new(contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal) { IdentidadVista = new("12345678Z"), Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         evidencia.EsExitoso.Should().BeTrue();
 
         var previa = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.ContratoAccesoId == _contrato.Id);

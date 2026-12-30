@@ -29,7 +29,7 @@ public class GenerarRespuestaSugeridaCommandValidator : AbstractValidator<Genera
 ///
 /// <para>
 /// Una sugerencia SinRevisar está en el editor de alguien y no se toca: hay que confirmarla o descartarla antes. Una Propuesta
-/// se sustituye, y queda Descartada en la misma transacción. Si ya hay Propuesta para ese mismo mensaje se devuelve esa y
+/// se sustituye, y queda Descartada en la misma transacción. Si ya hay Propuesta verificable para ese mismo mensaje se devuelve esa y
 /// Vega no redacta otra; solo otra macro distinta la sustituye. Sustituir una Propuesta que no es la que se vio al empezar
 /// sería pisar a otra persona: es un conflicto.
 /// </para>
@@ -101,19 +101,30 @@ public class GenerarRespuestaSugeridaCommandHandler(
         if (ultimoMensaje is null || ultimoMensaje.Direccion != DireccionMensaje.Entrante)
             return Result.Fallo<Guid>(NoProcede);
 
-        var activa = await comunicaciones.RespuestasSugeridas
+        var activa = await comunicaciones.RespuestasSugeridas.AsNoTracking()
             .Where(r => r.ConversacionId == conversacion.Id &&
                         (r.Estado == EstadoRespuestaSugerida.Propuesta || r.Estado == EstadoRespuestaSugerida.SinRevisar))
-            .Select(r => new { r.Id, r.Estado, r.MensajeOrigenId, r.MacroId })
             .FirstOrDefaultAsync(cancellationToken);
         if (activa?.Estado == EstadoRespuestaSugerida.SinRevisar)
             return Result.Fallo<Guid>(PendienteDeRevisar);
-        if (activa is not null && activa.MensajeOrigenId == ultimoMensaje.Id && (request.MacroId is null || request.MacroId == activa.MacroId))
+        if (activa is not null && activa.MensajeOrigenId == ultimoMensaje.Id && (request.MacroId is null || request.MacroId == activa.MacroId)
+            && await comunicaciones.VigentesAsync(activa, relleno, cancellationToken))
             return Result.Exito(activa.Id);
 
-        var texto = request.MacroId is { } macroId
-            ? await RellenarMacroAsync(conversacion, macroId, cancellationToken)
-            : await RedactarConVegaAsync(conversacion, ultimoMensaje, cancellationToken);
+        string? huella = null;
+        Result<string> texto;
+        if (request.MacroId is { } macroId)
+        {
+            var preparada = await relleno.PrepararAsync(conversacion, macroId, cancellationToken);
+            if (preparada.EsFallido) return Result.Fallo<Guid>(preparada.Error);
+            huella = preparada.Valor.Huella;
+            var cuerpo = conversacion.Canal == CanalConversacion.WhatsApp
+                ? VariablesPlantillaRespuesta.HtmlATexto(preparada.Valor.Texto) : preparada.Valor.Texto;
+            if (string.IsNullOrWhiteSpace(cuerpo)) return Result.Fallo<Guid>(SinTexto);
+            texto = Result.Exito(cuerpo);
+        }
+        else
+            texto = await RedactarConVegaAsync(conversacion, ultimoMensaje, cancellationToken);
         if (texto.EsFallido)
             return Result.Fallo<Guid>(texto.Error);
         if (texto.Valor.Length > RespuestaSugerida.LongitudMaximaTexto)
@@ -153,8 +164,10 @@ public class GenerarRespuestaSugeridaCommandHandler(
 
                 var ahora = DateTime.UtcNow;
                 var nueva = request.MacroId is { } macro
-                    ? RespuestaSugerida.DesdeMacro(conversacion.Id, ultimoMensaje.Id, macro, texto.Valor, autorId, ahora)
+                    ? RespuestaSugerida.DesdeMacro(conversacion.Id, ultimoMensaje.Id, macro, texto.Valor, autorId, ahora, huella)
                     : RespuestaSugerida.DeVega(conversacion.Id, ultimoMensaje.Id, texto.Valor, autorId, ahora);
+                if (huella is not null && !await comunicaciones.VigentesAsync(nueva, relleno, ct))
+                    return Result.Fallo(OrigenContenidoEnvio.SugerenciaNoUtilizable);
                 respuestas.Agregar(nueva);
                 conversaciones.ExigirMismaVersionAlGuardar(alGuardar.Valor);
                 await unitOfWork.SaveChangesAsync(ct);
@@ -218,16 +231,6 @@ public class GenerarRespuestaSugeridaCommandHandler(
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests).
     private static bool EsConflictoConOtraGeneracion(DbUpdateException excepcion) =>
         excepcion is DbUpdateConcurrencyException || excepcion.InnerException is DbException { SqlState: ViolacionDeUnicidad };
-
-    private async Task<Result<string>> RellenarMacroAsync(Conversacion conversacion, Guid macroId, CancellationToken cancellationToken)
-    {
-        var rellena = await relleno.RellenarAsync(conversacion, macroId, cancellationToken);
-        if (rellena.EsFallido || conversacion.Canal != CanalConversacion.WhatsApp)
-            return rellena;
-
-        var plana = VariablesPlantillaRespuesta.HtmlATexto(rellena.Valor);
-        return string.IsNullOrWhiteSpace(plana) ? Result.Fallo<string>(SinTexto) : Result.Exito(plana);
-    }
 
     private async Task<Result<string>> RedactarConVegaAsync(
         Conversacion conversacion, Mensaje ultimoEntrante, CancellationToken cancellationToken)

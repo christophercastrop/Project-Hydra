@@ -23,7 +23,10 @@ public class LectorTrabajadoresContratistasEnBase(CaeManagerDbContext dbContext)
         var filas = await dbContext.Database.SqlQuery<FilaTrabajador>($"SELECT * FROM public.app_inbound_tce_trabajadores_del_contrato({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);
         return filas
             .Select(f => new TrabajadorDelContratoLeido(
-                f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos, f.Dni, f.Estado, f.CentroId, f.Puesto, f.Version, f.Corregible))
+                f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos, f.Dni, f.Estado, f.CentroId, f.Puesto, f.Version, f.Corregible)
+            {
+                Retirada = f.Retirada,
+            })
             .ToList();
     }
 
@@ -48,5 +51,6 @@ public class LectorTrabajadoresContratistasEnBase(CaeManagerDbContext dbContext)
         public string? Puesto { get; init; }
         public Guid? Version { get; init; }
         public bool Corregible { get; init; }
+        public bool Retirada { get; init; }
     }
 }

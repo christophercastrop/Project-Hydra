@@ -23,12 +23,15 @@ public class CambioConfiguracionInbound : EntidadConTenant
     /// <summary>Código del ajuste del modo de alta por CIF.</summary>
     public const string CodigoAltaPorCif = "AltaPorCif";
     public const string CodigoAltaSubcontratacion = "AltaSubcontratacion";
+    public const string CodigoRevalidacionIdentidad = "RevalidacionIdentidad";
     public const string CodigoPlazoRegistrosAcceso = "PlazoRegistrosAccesoDias";
 
     /// <summary>Códigos de las cadenas y de las modalidades de alta del Tenant TCE.</summary>
     public static IReadOnlyList<string> CodigosDeAjuste { get; } =
-        [.. Enum.GetValues<CadenaInbound>().Select(CodigoDe), CodigoAltaPorCif, CodigoAltaSubcontratacion, CodigoPlazoRegistrosAcceso];
+        [.. Enum.GetValues<CadenaInbound>().Select(CodigoDe), CodigoAltaPorCif, CodigoAltaSubcontratacion, CodigoPlazoRegistrosAcceso, CodigoRevalidacionIdentidad];
 
+    /// <summary>Identifica el ajuste histórico de revalidación. La configuración vigente decide si se revalida.</summary>
+    public Guid? ClienteEmpresarialDelAjusteId { get; private set; }
     public Guid ConfiguracionInboundTenantId { get; private set; }
     public int VersionAnterior { get; private set; }
     public int VersionNueva { get; private set; }
@@ -44,7 +47,7 @@ public class CambioConfiguracionInbound : EntidadConTenant
 
     internal CambioConfiguracionInbound(
         Guid configuracionInboundTenantId, int versionAnterior, int versionNueva, string ajuste, string valorAnterior,
-        string valorNuevo, Guid cambiadoPorUsuarioId, DateTime cambiadoEnUtc)
+        string valorNuevo, Guid cambiadoPorUsuarioId, DateTime cambiadoEnUtc, Guid? clienteEmpresarialId = null)
     {
         if (configuracionInboundTenantId == Guid.Empty)
             throw new ArgumentException("El cambio debe pertenecer a una configuración de Inbound.", nameof(configuracionInboundTenantId));
@@ -59,6 +62,10 @@ public class CambioConfiguracionInbound : EntidadConTenant
         if (cambiadoEnUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("El instante del cambio va en UTC.", nameof(cambiadoEnUtc));
 
+        if ((ajuste == CodigoRevalidacionIdentidad) != clienteEmpresarialId.HasValue || clienteEmpresarialId == Guid.Empty)
+            throw new ArgumentException("La Empresa debe corresponder al ajuste.", nameof(clienteEmpresarialId));
+
+        ClienteEmpresarialDelAjusteId = clienteEmpresarialId;
         ConfiguracionInboundTenantId = configuracionInboundTenantId;
         VersionAnterior = versionAnterior;
         VersionNueva = versionNueva;

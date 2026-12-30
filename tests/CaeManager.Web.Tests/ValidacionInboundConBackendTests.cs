@@ -562,12 +562,46 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var lectura = servicio.ObtenerColaAsync(new(DocumentoAbierto: Fila(DocA)));
 
         var veredicto = validar
-            ? servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella))
+            ? servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella) { IdentidadVista = new(fila.Identificador) })
             : servicio.RechazarAsync(new(Fila(DocA), "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento, huella));
         espera.SetResult();
         await lectura;
         (await veredicto).Aceptada.Should().BeTrue();
         _mediador.Comandos.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(DocA);
+        if (validar)
+            _mediador.Comandos.Single().IdentidadVista!.CoincideCon(fila.Identificador).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task No_se_infiere_el_numero_visto_de_la_cola_si_falta_en_la_solicitud()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var huella = await EntregarAsync(servicio, DocA);
+        var fila = _mediador.Cola.First();
+        var resultado = await servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento,
+            true, [], HuellaVista: huella));
+
+        resultado.EsConflicto.Should().BeTrue();
+        _mediador.Comandos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Refrescar_la_cola_no_sustituye_la_identidad_que_se_mostro_en_el_visor()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var abierto = (await servicio.ObtenerDocumentoAsync(Fila(DocA))).Valor!;
+        var huella = await EntregarAsync(servicio, DocA);
+        _mediador.Cola[0] = _mediador.Cola[0] with { Identificador = "X1234567L" };
+        await servicio.ObtenerColaAsync(new(DocumentoAbierto: abierto.Id));
+
+        var resultado = await servicio.ValidarAsync(new(abierto.Id, abierto.Emision, abierto.Vencimiento,
+            true, [], HuellaVista: huella)
+        { IdentidadVista = abierto.IdentidadVista });
+
+        resultado.EsConflicto.Should().BeTrue();
+        _mediador.Comandos.Should().BeEmpty();
     }
 
     [Fact]
@@ -1023,7 +1057,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[1]);
         SimularVisualizacion(cut, [1], fila.DocumentoOrigenId);
-        (await servicio.ValidarAsync(new(ids[1], fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: HuellaDe([1])))).Aceptada.Should().BeFalse();
+        (await servicio.ValidarAsync(new(ids[1], fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: HuellaDe([1])) { IdentidadVista = new(fila.Identificador) })).Aceptada.Should().BeFalse();
         _mediador.Comandos.Should().BeEmpty();
 
         _mediador.Espera = null;
@@ -1049,7 +1083,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[0]);
         if (!acepta) _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
         var resultado = validar
-            ? await servicio.ValidarAsync(new(ids[0], fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: HuellaDe([1])))
+            ? await servicio.ValidarAsync(new(ids[0], fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: HuellaDe([1])) { IdentidadVista = new(fila.Identificador) })
             : await servicio.RechazarAsync(new(ids[0], "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento, HuellaDe([1])));
 
         resultado.Aceptada.Should().Be(acepta);
@@ -1394,7 +1428,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         var comando = _mediador.Transcripciones.Should().ContainSingle().Subject;
         comando.Visualizacion.Should().NotBeNull();
-        (comando with { Visualizacion = null }).Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
+        comando.IdentidadVista!.CoincideCon("12345678Z").Should().BeTrue();
+        (comando with { Visualizacion = null, IdentidadVista = null }).Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
             new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
             HuellaVista: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("%PDF certificado"u8)).ToLowerInvariant()));
         _mediador.Comandos.Should().BeEmpty();
@@ -1459,7 +1494,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var fila = _mediador.Cola[0];
         var huella = await EntregarAsync(servicio, DocA);
 
-        var validar = () => servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+        var validar = () => servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella) { IdentidadVista = new(fila.Identificador) });
 
         await validar.Should().ThrowAsync<IOException>();
         _mediador.Comandos.Should().BeEmpty("quien valida ve el error y puede repetir");
@@ -1478,7 +1513,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         var registrado = rechazar
             ? await servicio.RechazarAsync(new(Fila(DocA), "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento, huella))
-            : await servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+            : await servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella) { IdentidadVista = new(fila.Identificador) });
 
         registrado.Valor!.SeAplicaSolo.Should().Be(!rechazar);
     }
@@ -1599,7 +1634,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         else
             _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, b);
         (await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [],
-            ConclusionAptitud.Apto, huellaDeA))).RepetirConclusion.Should().BeTrue();
+            ConclusionAptitud.Apto, huellaDeA)
+        { IdentidadVista = new(fila.Identificador) })).RepetirConclusion.Should().BeTrue();
         // El aviso de la descarga borra la conclusión y cierra el diálogo, sin esperar a que se pulse nada.
         PideRepetirLaConclusion(cut);
         cut.FindAll("iframe").Should().BeEmpty("el visor enseñaba A y la conclusión se elegiría mirándolo");
@@ -1800,7 +1836,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         RespuestaValidacion<VeredictoRegistrado>[] respuestas =
         [
-            await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella)),
+            await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella) { IdentidadVista = new(fila.Identificador) }),
             await servicio.RechazarAsync(new SolicitudRechazar(Fila(DocA), "Datos erróneos", "Revisa la fecha.", fila.FechaEmision, fila.FechaVencimiento, huella)),
             await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(Fila(DocA), "Falta un anexo", "El segundo.", fila.FechaEmision, fila.FechaVencimiento, huella)),
         ];
@@ -1889,7 +1925,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var fila = _mediador.Cola[0];
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         Task<RespuestaValidacion<VeredictoRegistrado>> Validar(string? huella) => servicio.ValidarAsync(
-            new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+            new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella) { IdentidadVista = new(fila.Identificador) });
         SimularVisualizacion(cut, [1]);
 
         (await Validar(null)).Mensaje.Should().Be(AvisaDeOtroArchivo);
@@ -2191,6 +2227,23 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Single().Revision.Should().Be(new RevisionValidacionInbound(FallosValidacionInbound.Identidad, true));
     }
 
+    [Fact]
+    public void El_historial_muestra_los_fallos_de_la_revision_anterior_sin_marcarlos_en_la_sustitucion()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with
+        {
+            Anteriores = [new AntecedenteValidacionInboundDto(DateTime.UtcNow, EstadoEvidenciaInbound.Rechazada,
+                CausaRechazoEvidenciaInbound.Ilegible, new DateOnly(2026, 1, 1))
+            {
+                RevisionInicial = new RevisionValidacionInbound(FallosValidacionInbound.Integridad | FallosValidacionInbound.Legibilidad, false)
+            }]
+        };
+        var cut = Detalle(DocA);
+        cut.FindAll("[data-revisiones] .vd-destino").Select(s => s.TextContent.Trim())
+            .Should().Equal("Todas las páginas y anexos", "Legibilidad");
+        cut.FindAll("[data-incumplimientos] input:checked").Should().BeEmpty();
+    }
+
     private void VerEnPantalla(Guid apertura, Guid documento, byte[] contenido)
     {
         var visor = Guid.NewGuid();
@@ -2215,7 +2268,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, [1]);
         _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella);
         var solicitud = new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [],
-            certificado ? ConclusionAptitud.Apto : null, certificado ? huella : null, huella);
+            certificado ? ConclusionAptitud.Apto : null, certificado ? huella : null, huella)
+        { IdentidadVista = new(fila.Identificador) };
         (await servicio.ValidarAsync(solicitud)).Aceptada.Should().BeFalse();
         var visor = Guid.NewGuid();
         var completar = _aperturas.PrepararVisor(visor, Usuario, apertura, DocA, huella);
@@ -2469,7 +2523,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         await servicio.ObtenerColaAsync();
 
         var respuesta = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision,
-            fila.FechaVencimiento, true, [], conclusion));
+            fila.FechaVencimiento, true, [], conclusion)
+        { IdentidadVista = new(fila.Identificador) });
 
         respuesta.Should().Be(RespuestaValidacion<VeredictoRegistrado>.Rechazada(mensaje));
         _mediador.Comandos.Should().BeEmpty();
@@ -2702,7 +2757,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         await servicio.ObtenerColaAsync();
         var fila = _mediador.Cola[0];
         var id = Fila(DocA);
-        var validar = await servicio.ValidarAsync(new SolicitudValidar(id, fila.FechaEmision.AddDays(-1), fila.FechaVencimiento, true, []));
+        var validar = await servicio.ValidarAsync(new SolicitudValidar(id, fila.FechaEmision.AddDays(-1), fila.FechaVencimiento, true, []) { IdentidadVista = new(fila.Identificador) });
         var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Datos erróneos", "Revisa la fecha.", fila.FechaEmision, null));
         var incompleto = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(id, "Falta un anexo", "El segundo.", fila.FechaEmision, null));
 
@@ -3266,7 +3321,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var fila = _mediador.Cola[0];
         _mediador.Respuesta = Result.Fallo<Guid>(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Conflicto al guardar."));
 
-        var respuesta = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+        var respuesta = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella) { IdentidadVista = new(fila.Identificador) });
 
         respuesta.Mensaje.Should().Be("No se pudo registrar la decisión sobre el documento. Vuelve a abrirlo y revisa su estado.");
     }
@@ -3288,7 +3343,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             ? await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(Fila(DocA), "Falta un anexo", "El segundo.",
                 new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1), huella))
             : await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
-                new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: [], HuellaVista: huella));
+                new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: [], HuellaVista: huella)
+            { IdentidadVista = new("12345678Z") });
 
         veredicto.Valor.Should().BeNull("el veredicto no se registró");
         veredicto.Mensaje.Should().Contain("Vuelve a abrirlo");
@@ -3365,7 +3421,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         await servicio.ObtenerColaAsync();
         var huella = await EntregarAsync(servicio, DocA);
         var registrado = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
-            new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: [], HuellaVista: huella));
+            new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: [], HuellaVista: huella)
+        { IdentidadVista = new("12345678Z") });
 
         await servicio.DeshacerAsync(registrado.Valor!.VeredictoId);
         var cola = await servicio.ObtenerColaAsync();

@@ -71,7 +71,9 @@ internal static class RevalidacionesEnCola
 
         var reservados = conclusiones.ToLookup(e => (e.Contrato, e.Tec, e.Sujeto), e => e.Tipo);
         var definiciones = await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratos, plantillas, tipos, null,
-            actuales.Values.ToList(), hoy, false, ct, soloDefinicion: true);
+            actuales.Values.ToList(), hoy, false, ct, soloDefinicion: true,
+            sujetos: originales.Where(g => actuales.ContainsKey(g.Key)).SelectMany(g => g.Value
+                .Where(o => o.TrabajadorId.HasValue).Select(o => (g.Key, o.TrabajadorId!.Value))));
         var exigencias = definiciones(hoy);
         var solicitudes = decisionesEnVentana is { } decisiones
             ? plantillas.RevalidacionesRequisito.Where(s => s.Decisiones.Any(d =>

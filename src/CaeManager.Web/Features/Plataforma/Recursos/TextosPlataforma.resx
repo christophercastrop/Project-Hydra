@@ -343,4 +343,43 @@
   <data name="AltaRechazada" xml:space="preserve">
     <value>No se ha creado nada. Comprueba los permisos de tu sesión.</value>
   </data>
+  <data name="RotarTitulo" xml:space="preserve">
+    <value>Clave de firma de los carnés de acceso</value>
+  </data>
+  <data name="RotarRequisitos" xml:space="preserve">
+    <value>Afecta a todas las organizaciones. Verifica tu segundo factor antes de continuar.</value>
+  </data>
+  <data name="RotarOrdinaria" xml:space="preserve">
+    <value>Rotación ordinaria</value>
+  </data>
+  <data name="RotarEmergencia" xml:space="preserve">
+    <value>Rotación de emergencia</value>
+  </data>
+  <data name="RotarCorte" xml:space="preserve">
+    <value>Todos los carnés anteriores dejarán de funcionar de inmediato, también para salir. Prepara la atención en portería y avisa a todas las organizaciones.</value>
+  </data>
+  <data name="RotarConservar" xml:space="preserve">
+    <value>Los carnés anteriores seguirán funcionando hasta que caduquen.</value>
+  </data>
+  <data name="RotarMotivo" xml:space="preserve">
+    <value>Motivo para el registro de auditoría</value>
+  </data>
+  <data name="RotarCancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="RotarInvalidar" xml:space="preserve">
+    <value>Rotar e invalidar todos los carnés</value>
+  </data>
+  <data name="RotarConfirmar" xml:space="preserve">
+    <value>Rotar y conservar los carnés</value>
+  </data>
+  <data name="RotarReemitir" xml:space="preserve">
+    <value>Clave rotada. Todas las personas deben volver a descargar sus carnés.</value>
+  </data>
+  <data name="RotarHecho" xml:space="preserve">
+    <value>Clave rotada. Se conservan los carnés anteriores.</value>
+  </data>
+  <data name="RotarIncierta" xml:space="preserve">
+    <value>No se pudo confirmar la rotación. Comprueba el llavero y la auditoría antes de repetirla.</value>
+  </data>
 </root>

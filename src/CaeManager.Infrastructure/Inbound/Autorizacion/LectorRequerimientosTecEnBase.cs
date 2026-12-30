@@ -8,7 +8,7 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 
 /// <inheritdoc cref="ILectorRequerimientosTec" />
 /// <remarks>
-/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_requerimientos()</c> y no por EF: los requisitos viven en los
+/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_requerimientos_perfil()</c> y no por EF: los requisitos viven en los
 /// Tenants TCE y la RLS <c>aislamiento_tenant</c> los oculta, como debe, a la conexión del Tenant TEC. No pasa ningún
 /// parámetro: el Tenant TEC y el usuario los toma la función del contexto firmado. Mismo patrón que
 /// <see cref="LectorDocumentosInboundEnBase"/>. No deja traza (no lee Documentos ni datos personales), así que, a diferencia
@@ -45,7 +45,7 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
     {
         var filas = await dbContext.Database
             // En la misma sentencia y con su instantánea: qué contratos tienen el Centro de baja.
-            .SqlQuery<FilaRequisito>($"SELECT r.*, r.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_requerimientos() r")
+            .SqlQuery<FilaRequisito>($"SELECT r.*, r.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_requerimientos_perfil() r")
             .ToListAsync(cancellationToken);
 
         return filas
@@ -57,6 +57,7 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
                 f.TratamientoReingreso is null ? null : Enum.Parse<TratamientoRequisitosReingreso>(f.TratamientoReingreso),
                 f.ReingresoEnUtc)
             {
+                AsignacionPerfilId = f.AsignacionPerfilId,
                 CentroEliminado = f.CentroEliminado
             })
             .ToList();
@@ -78,6 +79,7 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
     private sealed class FilaRequisito
     {
         public Guid ContratoAccesoId { get; init; }
+        public Guid? AsignacionPerfilId { get; init; }
         public string TenantTceNombre { get; init; } = string.Empty;
         public Guid CentroId { get; init; }
         public string CentroNombre { get; init; } = string.Empty;

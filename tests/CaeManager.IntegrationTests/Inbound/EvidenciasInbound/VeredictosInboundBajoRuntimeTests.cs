@@ -469,6 +469,25 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_evidencia_del_mismo_par_con_otra_revision_no_materializa_el_veredicto()
+    {
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        var objeto = Objeto() with { Revision = new(FallosValidacionInbound.FirmaOSello, false) };
+        await using var tce = Contexto(_tce.Id, _gestora);
+        var veredicto = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestora, reloj.AhoraUtc);
+        tce.VeredictosInbound.Add(veredicto);
+        await tce.SaveChangesAsync();
+        await reloj.AvanzarAsync(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+
+        var evidencia = await EvidenciaDelVeredictoAsync(objeto.DocumentoOrigenId, _gestora, reloj.AhoraUtc);
+        veredicto.Materializar(evidencia, reloj.AhoraUtc);
+        var guardar = () => tce.SaveChangesAsync();
+        var error = ErrorDePostgres((await guardar.Should().ThrowAsync<DbUpdateException>()).Which);
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        error.MessageText.Should().Be("La evidencia debe conservar la revisión del veredicto");
+    }
+
+    [Fact]
     public async Task Solo_se_materializa_con_una_evidencia_que_dice_lo_mismo_que_el_veredicto()
     {
         // La base no decide la autoridad de quien materializa (eso es de Application), pero sí que la evidencia enlazada sea la
@@ -677,7 +696,7 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     {
         await using var tce = Contexto(_tce.Id, _gestora);
         var evidencia = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato, _otro.Id, documento, _contrato), _tipo,
+            new EvidenciaInbound.Procedencia(_contrato, _otro.Id, documento, _contrato) { Revision = Objeto(documento).Revision }, _tipo,
             new EvidenciaInbound.Sujeto(null, "Empresa contratista", "B10380194"), new DateOnly(2026, 1, 1), null,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencia.pdf", new string('a', EvidenciaInbound.LongitudHuellaSha256)),
@@ -696,7 +715,7 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         var objeto = Objeto(documento);
         await using var tce = Contexto(_tce.Id, autor);
         var evidencia = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato, objeto.TenantOrigenId, documento, _contrato), objeto.TipoDocumentoId,
+            new EvidenciaInbound.Procedencia(_contrato, objeto.TenantOrigenId, documento, _contrato) { Revision = objeto.Revision }, objeto.TipoDocumentoId,
             new EvidenciaInbound.Sujeto(null, "Empresa contratista", "B10380194"), objeto.FechaEmision, vencimiento ?? objeto.FechaVencimiento,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencia.pdf", huella ?? objeto.HuellaOriginalSha256!),

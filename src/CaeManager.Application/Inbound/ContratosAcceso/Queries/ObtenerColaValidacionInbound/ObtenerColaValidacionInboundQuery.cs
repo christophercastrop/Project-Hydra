@@ -79,7 +79,10 @@ public record DocumentoPendienteInboundDto(
 
 /// <summary>Decisión firme del Tenant TCE. No contiene el original ni el texto libre del rechazo.</summary>
 public sealed record AntecedenteValidacionInboundDto(DateTime DecisionEnUtc, EstadoEvidenciaInbound Estado,
-    CausaRechazoEvidenciaInbound? Causa, DateOnly FechaEmision);
+    CausaRechazoEvidenciaInbound? Causa, DateOnly FechaEmision)
+{
+    public RevisionValidacionInbound? RevisionInicial { get; init; }
+}
 
 /// <summary>
 /// Los contratos de la cola cambiaron en cada intento de leerla. No es una cola vacía: quien la pide lo trata como una lectura
@@ -186,6 +189,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     e.FechaVencimiento,
                     e.SubidoEnUtc,
                     e.SoloConclusionAptitud,
+                    e.CriteriosIncumplidos,
+                    e.IdentidadConfirmada,
                     Rechazada = e.Estado == EstadoEvidenciaInbound.Rechazada,
                     CausaRechazo = e.Estado == EstadoEvidenciaInbound.Rechazada ? e.CausaRechazo : null,
                     DecisionEnUtc = e.Estado == EstadoEvidenciaInbound.Rechazada ? e.RechazadaEnUtc : e.ValidadaEnUtc,
@@ -206,6 +211,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                         FechaVencimiento = (DateOnly?)null,
                         SubidoEnUtc = (DateTime?)null,
                         SoloConclusionAptitud = false,
+                        CriteriosIncumplidos = (FallosValidacionInbound?)null,
+                        IdentidadConfirmada = (bool?)null,
                         Rechazada = false,
                         CausaRechazo = (CausaRechazoEvidenciaInbound?)null,
                         DecisionEnUtc = (DateTime?)null,
@@ -330,7 +337,11 @@ public class ObtenerColaValidacionInboundQueryHandler(
                             .OrderByDescending(e => e.DecisionEnUtc).ThenBy(e => e.DocumentoOrigenId)
                             .Select(e => new AntecedenteValidacionInboundDto(e.DecisionEnUtc!.Value,
                                 e.Rechazada ? EstadoEvidenciaInbound.Rechazada : EstadoEvidenciaInbound.Aceptada,
-                                e.CausaRechazo, e.FechaEmision))
+                                e.CausaRechazo, e.FechaEmision)
+                            {
+                                RevisionInicial = e.CriteriosIncumplidos is { } fallos && e.IdentidadConfirmada is { } confirmada
+                                    ? new RevisionValidacionInbound(fallos, confirmada) : null
+                            })
                             .ToArray()
                         : []
                 });

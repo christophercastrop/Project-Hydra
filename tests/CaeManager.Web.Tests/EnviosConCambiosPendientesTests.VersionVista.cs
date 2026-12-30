@@ -2,6 +2,7 @@ using CaeManager.Application.Comunicaciones.Commands.ResolverRespuestaSugerida;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -17,7 +18,9 @@ public partial class EnviosConCambiosPendientesTests
     public async Task Confirmar_la_sugerencia_antes_de_enviar_no_cambia_la_version_de_la_conversacion()
     {
         await using var circuito = await AbrirAsync(Correo);
-        var deVega = RespuestaSugerida.DeVega(_hiloId, Guid.NewGuid(), Texto, Guid.NewGuid(), DateTime.UtcNow);
+        var entranteId = await circuito.Mensajes.Where(m => m.ConversacionId == _hiloId && m.MensajeExternoId == "msg-1")
+            .Select(m => m.Id).SingleAsync();
+        var deVega = RespuestaSugerida.DeVega(_hiloId, entranteId, Texto, Guid.NewGuid(), DateTime.UtcNow);
         deVega.Insertar().EsExitoso.Should().BeTrue();
         await using (var siembra = CrearContexto(_tenant))
         {

@@ -402,7 +402,16 @@ public class CaducidadesInboundBajoRuntimeTests
         var ausente = await Assert.ThrowsAsync<PostgresException>(() => sinFirma.ExecuteScalarAsync());
         ausente.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
 
+        await using var capas = new NpgsqlCommand(
+            "SELECT count(*) FROM public.app_inbound_capas_de_proceso(ARRAY[]::uuid[], ARRAY[]::uuid[])", conexion);
+        (await Assert.ThrowsAsync<PostgresException>(() => capas.ExecuteScalarAsync())).SqlState
+            .Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         var valido = new ContextoSesionRls(_tenantX.Id, null, null, OrigenContextoRls.Ambito);
+        await FirmarAsync(conexion, valido with { UsuarioId = _usuario, Origen = OrigenContextoRls.Peticion });
+        (await Assert.ThrowsAsync<PostgresException>(() => capas.ExecuteScalarAsync())).SqlState
+            .Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        await FirmarAsync(conexion, valido);
+        (await capas.ExecuteScalarAsync()).Should().Be(0L);
         var id = Guid.NewGuid();
         (await ConsultarAsync(conexion, id, valido)).Should().BeFalse();
         foreach (var contexto in new[]

@@ -33,7 +33,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// causa ni el motivo de una evidencia de salud. Todos los contratos comparten Centro, Cliente empresarial y tipo, así que lo
 /// único que separa un veredicto que se lee de uno que no es el contrato, su Tenant TCE, el origen o la asignación.
 /// </summary>
-public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
+public partial class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 {
     private const string FuncionAnterior = "public.app_inbound_tec_veredictos()";
     private const string Funcion = "public.app_inbound_tec_veredictos_v2()";
@@ -77,7 +77,6 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await migrador.SaveChangesAsync();
         }
 
-        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         // Trabajadores del Tenant TEC: uno por cada caso de asignación.
         var (asignado, pendiente, retirado, eliminado, deOtroContrato, sinAsignacion, anonimizado, rechazado) = await TrabajadoresTecAsync();
 
@@ -380,8 +379,10 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(FuncionAnterior)]
     [InlineData(Funcion)]
     [InlineData(ConEnlaces)]
+    [InlineData(ConEquivalencias)]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string firma)
     {
+        if (firma == FuncionAnterior) await CompatibilidadLecturaAnterior.RestaurarAsync(_cadena);
         foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
                  {
                      (_, _) => Task.CompletedTask,
@@ -409,8 +410,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
             "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia"
         ];
-        (await ColumnasAsync(ConEnlaces)).Should().Equal(columnas.Append("Revisiones").Append("DocumentoAnteriorId")
-            .Append("TipoPropioBajaId").Append("TrabajadorBajaId").Append("EmpresaBajaId").Append("CreadoBajaEnUtc"));
+        string[] conEnlaces = [.. columnas, "Revisiones", "DocumentoAnteriorId", "TipoPropioBajaId", "TrabajadorBajaId", "EmpresaBajaId", "CreadoBajaEnUtc"];
+        (await ColumnasAsync(ConEquivalencias)).Should().Equal([.. conEnlaces, "RequisitosPorEquivalencia", "EquivalenciaReservada"]);
+        (await ColumnasAsync(ConEnlaces)).Should().Equal(conEnlaces);
         (await ColumnasAsync(Funcion)).Should().Equal(columnas.Append("Revisiones"));
         (await ColumnasAsync(FuncionAnterior)).Should().Equal(columnas);
     }
@@ -419,6 +421,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(FuncionAnterior)]
     [InlineData(Funcion)]
     [InlineData(ConEnlaces)]
+    [InlineData(ConEquivalencias)]
     public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime(string firma)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -441,7 +444,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         lector.GetInt16(3).Should().Be(0, "ningún parámetro elige el Tenant TEC");
         lector.GetBoolean(4).Should().BeTrue("lee con el propietario de las tablas");
         lector.GetBoolean(5).Should().BeFalse("PUBLIC no la ejecuta");
-        lector.GetBoolean(6).Should().BeTrue("su consumidor es ObtenerRequerimientosTecQuery");
+        lector.GetBoolean(6).Should().Be(firma != FuncionAnterior, "la v1 queda retirada y los lectores vigentes conservan ejecución");
         lector.GetBoolean(7).Should().BeFalse("Soporte TALVEG no lee los veredictos de un Tenant TEC");
         lector.GetBoolean(8).Should().BeFalse();
     }
@@ -449,6 +452,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_Down_vuelve_a_la_funcion_sin_consumidor_y_el_Up_deja_el_catalogo_migrado()
     {
+        await CompatibilidadLecturaAnterior.RestaurarAsync(_cadena);
         // Sin IMigrator: el SQL de la migración sobre el catálogo ya migrado, en una transacción que se deshace.
         var migracion = new LecturaVeredictosTecPorAsignacion();
         var reingreso = new AnadeTratamientoRequisitosReingresoInbound();
@@ -507,6 +511,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_lector_de_Infrastructure_traduce_las_filas_de_la_funcion()
     {
+        var nivel = await DeclararEquivalenciasAsync();
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -517,9 +522,13 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
         await contexto.Database.UseTransactionAsync(transaccion);
 
-        var veredictos = await new LectorVeredictosTecEnBase(contexto).VeredictosAsync();
-        var enlazados = await new LectorVeredictosTecEnBase(contexto).VeredictosConEnlacesAsync();
+        ILectorVeredictosTec lector = new LectorVeredictosTecEnBase(contexto);
+        lector.DevuelveCoberturaPorEquivalencia.Should().BeTrue();
+        var veredictos = await lector.VeredictosAsync();
+        var enlazados = await lector.VeredictosConEnlacesAsync();
         enlazados.Select(f => f.Veredicto).Should().BeEquivalentTo(veredictos);
+        enlazados.Single(f => f.Veredicto.DocumentoOrigenId == _docAceptado)
+            .RequisitosPorEquivalencia.Should().Equal(nivel.DelCentro);
         enlazados.Should().OnlyContain(f => f.DocumentoAnteriorId == null);
 
         veredictos.Should().HaveCount(Legibles);

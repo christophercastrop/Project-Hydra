@@ -147,7 +147,7 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         var unidad = new UnidadQueAntesDeGuardar(primero, () => Resolver(segundo).Handle(
             new ResolverRespuestaSugeridaCommand(_sugerenciaPropia, AccionRespuestaSugerida.Descartar), CancellationToken.None));
         var handler = new ResolverRespuestaSugeridaCommandHandler(
-            new ConversacionRepository(primero), new RespuestaSugeridaRepository(primero), Alcance(primero), Usuario(), unidad);
+            new ConversacionRepository(primero), new RespuestaSugeridaRepository(primero), Alcance(primero), Usuario(), unidad, primero);
 
         var confirmar = () => handler.Handle(
             new ResolverRespuestaSugeridaCommand(_sugerenciaPropia, AccionRespuestaSugerida.Confirmar), CancellationToken.None);
@@ -194,6 +194,29 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         await using var comprobacion = CrearPropietarioLimpio();
         (await comprobacion.RespuestasSugeridas.IgnoreQueryFilters().SingleAsync(r => r.Id == _sugerenciaPropia))
             .Estado.Should().Be(EstadoRespuestaSugerida.SinRevisar);
+    }
+
+    [Fact]
+    public async Task La_baja_de_la_macro_en_otro_contexto_cierra_lectura_e_insercion_con_el_hilo_visible()
+    {
+        await DescartarLaSembradaAsync();
+        await using var circuito = CrearRuntime();
+        var macro = new MacroRespuesta("Acuse", "<p>Texto de la macro vigente</p>");
+        circuito.MacrosRespuesta.Add(macro);
+        await circuito.SaveChangesAsync();
+        var id = (await Generar(circuito).Handle(new(_conversacionPropia, macro.Id), default)).Valor;
+        (await Obtener(circuito).Handle(new(_conversacionPropia), default))!.Texto.Should().Be(macro.CuerpoHtml);
+
+        await using (var otro = CrearRuntime())
+        {
+            (await otro.MacrosRespuesta.SingleAsync(m => m.Id == macro.Id)).MarcarComoEliminado(_usuarioId);
+            await otro.SaveChangesAsync();
+        }
+
+        (await Obtener(circuito).Handle(new(_conversacionPropia), default))!.Texto.Should().BeEmpty();
+        (await Resolver(circuito).Handle(new(id, AccionRespuestaSugerida.Insertar), default))
+            .Error.Should().Be(OrigenContenidoEnvio.SugerenciaNoUtilizable);
+        (await Resolver(circuito).Handle(new(id, AccionRespuestaSugerida.Descartar), default)).EsExitoso.Should().BeTrue();
     }
 
     [Fact]
@@ -373,8 +396,14 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
             new TransaccionDeComando(runtime), runtime, runtime);
     }
 
+    private RellenoMacroRespuesta Relleno(CaeManagerDbContext runtime)
+    {
+        var alcance = Alcance(runtime);
+        return new(runtime, runtime, runtime, runtime, runtime, PendientesDeReclamacionFabrica.Crear(runtime, alcance), alcance);
+    }
+
     private ResolverRespuestaSugeridaCommandHandler Resolver(CaeManagerDbContext runtime) => new(
-        new ConversacionRepository(runtime), new RespuestaSugeridaRepository(runtime), Alcance(runtime), Usuario(), runtime);
+        new ConversacionRepository(runtime), new RespuestaSugeridaRepository(runtime), Alcance(runtime), Usuario(), runtime, runtime, Relleno(runtime));
 
     private ObtenerRespuestaSugeridaQueryHandler Obtener(CaeManagerDbContext runtime)
     {
@@ -382,7 +411,7 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         var sesion = new SesionPrivilegiadaAusente();
         return new ObtenerRespuestaSugeridaQueryHandler(
             runtime, alcance, PoliticaNotaInternaPruebas.Con(Roles.Administrador), sesion,
-            new LecturaConVisibilidad(runtime, alcance, [], sesion, sesion, MemoriasDePrueba.Crear()));
+            new LecturaConVisibilidad(runtime, alcance, [], sesion, sesion, MemoriasDePrueba.Crear()), Relleno(runtime));
     }
 
     private CurrentUserServiceFalso Usuario() => new(_usuarioId, Roles.Administrador, tenantOrigenId: _tenantSesion);

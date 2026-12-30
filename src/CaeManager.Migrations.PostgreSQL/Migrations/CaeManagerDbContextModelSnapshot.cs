@@ -23,6 +23,39 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CaeManager.Domain.Alertas.EntregaResumenVencimientos", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Confirmada")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("DiaNegocio")
+                        .HasColumnType("date");
+
+                    b.Property<string>("HuellaDestinatario")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("Reintentable")
+                        .IsConcurrencyToken()
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DiaNegocio", "HuellaDestinatario")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EntregasResumen_Tenant_Dia_Destinatario");
+
+                    b.ToTable("EntregasResumenVencimientos", (string)null);
+                });
+
             modelBuilder.Entity("CaeManager.Domain.AltaAutonoma.AceptacionCondicionesAlta", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2572,6 +2605,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("GeneradaPorUsuarioId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("HuellaFuentesMacro")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<bool>("Insertada")
                         .HasColumnType("boolean");
 
@@ -3031,6 +3068,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<bool>("EstaEliminado")
                         .HasColumnType("boolean");
+
+                    b.Property<int>("Idioma")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Nombre")
                         .IsRequired()
@@ -9035,6 +9077,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("CambiadoPorUsuarioId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ClienteEmpresarialId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ConfiguracionInboundTenantId")
                         .HasColumnType("uuid");
 
@@ -9065,11 +9110,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("CambiosConfiguracionInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif', 'AltaSubcontratacion', 'PlazoRegistrosAccesoDias')");
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif', 'AltaSubcontratacion', 'PlazoRegistrosAccesoDias', 'RevalidacionIdentidad')");
 
                             t.HasCheckConstraint("CK_CambiosConfiguracionInbound_CambiaElValor", "\"ValorAnterior\" <> \"ValorNuevo\"");
 
-                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') WHEN \"Ajuste\" = 'AltaSubcontratacion' THEN \"ValorAnterior\" IN ('RequiereConfirmacion', 'Directa') AND \"ValorNuevo\" IN ('RequiereConfirmacion', 'Directa') WHEN \"Ajuste\" = 'PlazoRegistrosAccesoDias' THEN (CASE WHEN \"ValorAnterior\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorAnterior\"::bigint <= 2147483647 ELSE \"ValorAnterior\" = 'SinConfigurar' END) AND (CASE WHEN \"ValorNuevo\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorNuevo\"::bigint <= 2147483647 ELSE \"ValorNuevo\" = 'SinConfigurar' END) ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ClienteEmpresarial", "(\"Ajuste\" = 'RevalidacionIdentidad') = (\"ClienteEmpresarialId\" IS NOT NULL) AND \"ClienteEmpresarialId\" IS DISTINCT FROM '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') WHEN \"Ajuste\" = 'AltaSubcontratacion' THEN \"ValorAnterior\" IN ('RequiereConfirmacion', 'Directa') AND \"ValorNuevo\" IN ('RequiereConfirmacion', 'Directa') WHEN \"Ajuste\" = 'PlazoRegistrosAccesoDias' THEN (CASE WHEN \"ValorAnterior\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorAnterior\"::bigint <= 2147483647 ELSE \"ValorAnterior\" = 'SinConfigurar' END) AND (CASE WHEN \"ValorNuevo\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorNuevo\"::bigint <= 2147483647 ELSE \"ValorNuevo\" = 'SinConfigurar' END) WHEN \"Ajuste\" = 'RevalidacionIdentidad' THEN \"ValorAnterior\" IN ('Apagada','Activa') AND \"ValorNuevo\" IN ('Apagada','Activa') ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
 
                             t.HasCheckConstraint("CK_CambiosConfiguracionInbound_VersionConsecutiva", "\"VersionAnterior\" >= 0 AND \"VersionNueva\" = \"VersionAnterior\" + 1");
                         });
@@ -9160,6 +9207,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<int?>("PlazoRegistrosAccesoDias")
                         .HasColumnType("integer");
+
+                    b.PrimitiveCollection<Guid[]>("RevalidacionIdentidad")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("RevalidacionIdentidad")
+                        .HasDefaultValueSql("'{}'::uuid[]");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -9908,6 +9962,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly>("FechaInicio")
                         .HasColumnType("date");
 
+                    b.Property<string>("HuellaAlta")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("MotivoCupo")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -9923,6 +9981,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<Guid?>("OperacionAltaId")
+                        .HasColumnType("uuid");
+
                     b.Property<long>("OrdenAltaRequisitos")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
@@ -9931,6 +9992,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<string>("PaisEmpresaContratista")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)");
+
+                    b.Property<int?>("PosicionAlta")
+                        .HasColumnType("integer");
 
                     b.Property<string>("PropiaActividad")
                         .HasMaxLength(30)
@@ -9969,8 +10033,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasDatabaseName("UX_ContratosAcceso_EmpresaEnGeneral")
                         .HasFilter("\"ContratoGeneralId\" IS NOT NULL AND NOT \"EstaEliminado\" AND \"FechaCierreReal\" IS NULL AND \"Estado\" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido')");
 
+                    b.HasIndex("TenantId", "OperacionAltaId", "PosicionAlta")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ContratosAcceso_OperacionAlta")
+                        .HasFilter("\"OperacionAltaId\" IS NOT NULL");
+
                     b.ToTable("ContratosAcceso", null, t =>
                         {
+                            t.HasCheckConstraint("CK_ContratosAcceso_ActivoSinDuda", "\"Estado\" <> 'Activo' OR \"PropiaActividad\" IS DISTINCT FROM 'NoLoSe'");
+
                             t.HasCheckConstraint("CK_ContratosAcceso_CierreNoAnteriorAlInicio", "\"FechaCierreReal\" IS NULL OR \"FechaCierreReal\" >= \"FechaInicio\"");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_ContactoCompleto", "(\"ContactoNombre\" IS NULL) = (\"ContactoCorreo\" IS NULL) AND (\"ContactoNombre\" IS NULL OR \"ContactoNombre\" ~ '[^[:space:]]') AND (\"ContactoCorreo\" IS NULL OR \"ContactoCorreo\" ~ '[^[:space:]]')");
@@ -11036,6 +11107,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("CriteriosIncumplidos")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("DocumentoOrigenId")
                         .HasColumnType("uuid");
 
@@ -11072,6 +11146,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character(64)")
                         .IsFixedLength();
+
+                    b.Property<bool?>("IdentidadConfirmada")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("MotivoRechazo")
                         .HasMaxLength(1000)
@@ -11145,6 +11222,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_EvidenciasInbound_CorreccionDeOtraConclusion", "\"CorrigeEvidenciaId\" IS NULL OR (\"SoloConclusionAptitud\" AND \"ConclusionAptitud\" IS NOT NULL AND \"CorrigeEvidenciaId\" <> \"Id\")");
 
                             t.HasCheckConstraint("CK_EvidenciasInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
+
+                            t.HasCheckConstraint("CK_EvidenciasInbound_Revision", "(\"CriteriosIncumplidos\" IS NULL AND \"IdentidadConfirmada\" IS NULL) OR (\"CriteriosIncumplidos\" IS NOT NULL AND \"IdentidadConfirmada\" IS NOT NULL AND \"CriteriosIncumplidos\" BETWEEN 0 AND 255 AND (NOT \"IdentidadConfirmada\" OR (\"CriteriosIncumplidos\" & 1) <> 0))");
 
                             t.HasCheckConstraint("CK_EvidenciasInbound_SujetoYConclusionDeLaMedica", "NOT \"SoloConclusionAptitud\" OR (\"TrabajadorOrigenId\" IS NOT NULL AND \"SujetoDocumentoIdentidad\" IS NOT NULL AND \"ConclusionAptitud\" IN ('Apto', 'AptoConRestricciones', 'NoApto'))");
 
@@ -11324,6 +11403,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<string>("CriterioOficial")
                         .HasColumnType("text");
 
+                    b.Property<int?>("CriteriosIncumplidos")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("DescartadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -11350,10 +11432,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaVencimientoVista")
                         .HasColumnType("date");
 
+                    b.Property<long>("GeneracionIdentidadVista")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<string>("HuellaOriginalSha256")
                         .HasMaxLength(64)
                         .HasColumnType("character(64)")
                         .IsFixedLength();
+
+                    b.Property<bool?>("IdentidadConfirmada")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime?>("MaterializadoEnUtc")
                         .HasColumnType("timestamp with time zone");
@@ -11422,6 +11512,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
 
                             t.HasCheckConstraint("CK_VeredictosInbound_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', 'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_Revision", "(\"CriteriosIncumplidos\" IS NULL AND \"IdentidadConfirmada\" IS NULL) OR (\"CriteriosIncumplidos\" IS NOT NULL AND \"IdentidadConfirmada\" IS NOT NULL AND \"CriteriosIncumplidos\" BETWEEN 0 AND 255 AND (\"Via\" <> 'Lote' OR \"CriteriosIncumplidos\" = 0) AND \"IdentidadConfirmada\" = (\"Tipo\" = 'Validado' AND (\"CriteriosIncumplidos\" & 1) <> 0))");
 
                             t.HasCheckConstraint("CK_VeredictosInbound_SelloAutor", "\"SelloAutorSha256\" IS NULL OR \"SelloAutorSha256\" ~ '^[0-9a-f]{64}$'");
 
@@ -11962,6 +12054,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("PuestoId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("Retirada")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<int>("Revision")
                         .HasColumnType("integer");
@@ -15181,6 +15278,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ContenidoInicial")
+                        .HasColumnType("text")
+                        .HasColumnName("ContenidoInicialProtegido");
+
                     b.Property<Guid?>("ConversacionId")
                         .HasColumnType("uuid");
 
@@ -16996,6 +17097,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid?>("EmpresaBajaId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("EquivalenciaReservada")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasColumnType("text");
@@ -17011,6 +17115,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<string>("MotivoRechazo")
                         .HasColumnType("text");
+
+                    b.PrimitiveCollection<Guid[]>("RequisitosPorEquivalencia")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
 
                     b.Property<string>("Revisiones")
                         .HasColumnType("text");
@@ -17029,7 +17137,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable((string)null);
 
-                    b.ToFunction("app_inbound_tec_veredictos_v3");
+                    b.ToFunction("app_inbound_tec_veredictos_v4");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>

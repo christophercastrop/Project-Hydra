@@ -253,7 +253,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             nameof(Mensaje.CuerpoHtml), nameof(Mensaje.Remitente), nameof(Mensaje.MensajeExternoId), nameof(Mensaje.ErrorEntrega),
         ],
         [typeof(AdjuntoMensaje)] = [nameof(AdjuntoMensaje.NombreArchivo), nameof(AdjuntoMensaje.MotivoRechazo)],
-        [typeof(RespuestaSugerida)] = [nameof(RespuestaSugerida.Texto), nameof(RespuestaSugerida.TextoHash)],
+        [typeof(RespuestaSugerida)] =
+            [nameof(RespuestaSugerida.Texto), nameof(RespuestaSugerida.TextoHash), nameof(RespuestaSugerida.HuellaFuentesMacro)],
 
         // DEC-37/DEC-38 (propietario, 2026-09-02): extienden DEC-9 a las
         // entidades hermanas del mensaje y a su contenido derivado por IA.

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Domain.Alertas;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
@@ -44,7 +45,8 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
         { nameof(AlertaCriticaConversacion), [nameof(AlertaCriticaConversacion.TextoDisparador), nameof(AlertaCriticaConversacion.ExpresionDetectada)] },
         { nameof(Conversacion), [nameof(Conversacion.Asunto)] },
         { nameof(NotaInternaConversacion), [nameof(NotaInternaConversacion.Texto)] },
-        { nameof(ContactoAgenda), [nameof(ContactoAgenda.Nombre), nameof(ContactoAgenda.Email), nameof(ContactoAgenda.Telefono), nameof(ContactoAgenda.Notas)] },
+        { nameof(ContactoAgenda), [nameof(ContactoAgenda.Nombre), nameof(ContactoAgenda.Email), nameof(ContactoAgenda.Telefono), nameof(ContactoAgenda.Notas), nameof(ContactoAgenda.Idioma)] },
+        { nameof(EntregaResumenVencimientos), [nameof(EntregaResumenVencimientos.HuellaDestinatario)] },
         { nameof(DeteccionTrabajador), [nameof(DeteccionTrabajador.Nombre), nameof(DeteccionTrabajador.Apellidos), nameof(DeteccionTrabajador.Dni)] },
         { nameof(ReclamacionDocumental), [nameof(ReclamacionDocumental.DestinatarioEmail)] },
         { nameof(CanalGestionDocumental), [nameof(CanalGestionDocumental.EmailsDestinatarios), nameof(CanalGestionDocumental.NombreContacto)] },
@@ -123,6 +125,7 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
             new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente@ejemplo.com", "<p>x</p>", DateTime.UtcNow),
             Marca, Marca, Guid.NewGuid(), DateTime.UtcNow),
         nameof(Conversacion) => new Conversacion(Marca),
+        nameof(EntregaResumenVencimientos) => new EntregaResumenVencimientos(new DateOnly(2026, 12, 24), Marca.PadRight(64, '0')),
         nameof(NotaInternaConversacion) => new NotaInternaConversacion(Guid.NewGuid(), Guid.NewGuid(), Marca, DateTime.UtcNow),
         nameof(ContactoAgenda) => ContactoAgenda.DeEmpresa(
             Guid.NewGuid(), Marca, "marca-de-contenido@ejemplo.com", "600111222", null, Marca),

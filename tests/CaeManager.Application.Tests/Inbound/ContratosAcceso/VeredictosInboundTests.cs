@@ -39,6 +39,29 @@ public partial class EvidenciasInboundTests
         _repositorio.Agregadas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reabrir_conserva_solo_los_fallos_y_la_confirmacion_del_autor(bool acepta)
+    {
+        var fallos = FallosValidacionInbound.Identidad | FallosValidacionInbound.FirmaOSello;
+        var revision = new RevisionValidacionInbound(fallos, acepta);
+        var comando = ComandoVeredicto(acepta ? null : new(CausaRechazoEvidenciaInbound.DatosErroneos, "Revisa la identidad."))
+            with
+        { Revision = revision };
+        (await RegistrarVeredicto().Handle(comando, default)).EsExitoso.Should().BeTrue();
+        var veredicto = _veredictos.Lista.Single();
+        veredicto.CriteriosIncumplidos.Should().Be(fallos);
+        veredicto.IdentidadConfirmada.Should().Be(acepta);
+        (await Materializar(Ahora.AddSeconds(11), usuario: Guid.NewGuid()).Handle(new(veredicto.Id), default)).Valor.Should().Be(1);
+        var contexto = new EvidenciasQueryContextFalso(_repositorio.Agregadas);
+        var consulta = new ObtenerEvidenciaInboundPorIdQueryHandler(contexto, _tipos, _contratos, Alcance(_cliente),
+            new UsuarioConRol("GestorCae"), new AutorizacionInboundQuePermite());
+        var detalle = await consulta.Handle(new(_repositorio.Agregadas.Single().Id), default);
+        detalle!.Revision.Should().Be(revision);
+        detalle.ValidadaPorUsuarioId.Should().Be(_gestor);
+    }
+
     private static readonly DateTimeOffset Ahora = new(2026, 10, 23, 9, 0, 0, TimeSpan.Zero);
     private static readonly string HuellaDelContenido = Convert.ToHexString(SHA256.HashData(Contenido)).ToLowerInvariant();
 
@@ -70,7 +93,47 @@ public partial class EvidenciasInboundTests
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
         new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, HuellaDelContenido, rechazo)
-        { Visualizacion = new(_gestor, _documento, HuellaDelContenido) };
+        { Visualizacion = new(_gestor, _documento, HuellaDelContenido), IdentidadVista = new("12345678Z") };
+
+    [Theory]
+    [InlineData("individual")]
+    [InlineData("firme")]
+    [InlineData("lote")]
+    public async Task Si_cambia_el_numero_entre_el_listado_y_el_bloqueo_no_se_guarda_la_decision(string via)
+    {
+        var comando = via == "lote" ? await ProponerAsync(OtroCentro().Id) : ComandoVeredicto();
+        var firme = Comando();
+        _serializacionFechas.AntesDeBloquear = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { TrabajadorDni = "X1234567L" };
+
+        var resultado = via switch
+        {
+            "lote" => await RegistroLote().Handle(comando, default),
+            "firme" => await Registrar().Handle(firme, default),
+            _ => await RegistrarVeredicto().Handle(comando, default)
+        };
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _veredictos.Lista.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_numero_visto_no_aparece_en_el_texto_ni_en_el_json_de_los_comandos()
+    {
+        var vista = new NumeroIdentidadVisto("12345678Z");
+        foreach (var comando in new object[]
+        {
+            Comando(), ComandoVeredicto(),
+            new ValidarEvidenciaInboundCommand(Guid.NewGuid(), FechasDelOriginal, Guid.NewGuid()) { IdentidadVista = vista },
+            new DecidirRevalidacionInboundCommand(_contrato.Id, _documento, null, AccionRevalidacionInbound.Validar)
+                { IdentidadVista = vista }
+        })
+        {
+            comando.ToString().Should().NotContain("12345678Z");
+            System.Text.Json.JsonSerializer.Serialize(comando).Should().NotContain("12345678Z");
+        }
+    }
 
     [Fact]
     public async Task La_huella_sin_visualizacion_del_mismo_autor_documento_y_version_no_acredita_la_lectura()

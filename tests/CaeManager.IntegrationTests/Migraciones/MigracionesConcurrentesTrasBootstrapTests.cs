@@ -113,8 +113,8 @@ public class MigracionesConcurrentesTrasBootstrapTests : IAsyncLifetime
         var resultados = await Task.WhenAll(_bases.Select(bd => Task.Run(async () =>
         {
             var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-                .UseNpgsql($"{BaseDatosPostgresDePruebas.CadenaDeMantenimientoSinPool()}"
-                        .Replace("Database=postgres", $"Database={bd}"),
+                .UseNpgsql(BaseDatosPostgresDePruebas.ParaBaseNueva(
+                        BaseDatosPostgresDePruebas.CadenaDeMantenimientoSinPool().Replace("Database=postgres", $"Database={bd}")),
                     npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
                 .Options;
 

@@ -82,9 +82,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
             var evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, documento, _autorizacion),
                 _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), _hoy, null, false, null,
                 new($"{_lector.Id:N}/{documento:N}.pdf", huella), _usuarioLector, ahora,
-                segundos is int s ? registrado.AddSeconds(-s) : null);
+                segundos is int s ? registrado.AddSeconds(-s) : null, veredictoPrevio: veredicto);
             contexto.EvidenciasInbound.Add(evidencia);
-            veredicto.Materializar(evidencia.Id, ahora);
             await contexto.SaveChangesAsync();
         }
 

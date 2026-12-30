@@ -103,6 +103,23 @@ public class SoporteUniversalBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_perfil_asignado_no_se_lee_con_sesion_firmada_de_soporte()
+    {
+        var concesion = await AutoconcederGlobalComoRuntimeAsync();
+        var sesion = await AbrirComoRuntimeAsync(concesion, _tenantA);
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        (await contexto.Database.SqlQuery<bool>($"""
+            SELECT current_user = 'cae_app_soporte' AND public.app_ctx_valido()
+               AND public.app_ctx_tenant_id() = {_tenantA} AS "Value"
+            """).SingleAsync()).Should().BeTrue();
+        var leer = async () => await contexto.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM public.app_inbound_perfil_asignado({Guid.NewGuid()}, {Guid.NewGuid()})
+            """).ToListAsync();
+        (await leer.Should().ThrowAsync<PostgresException>()).Which.SqlState
+            .Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
     public async Task Bajo_runtime_la_sesion_sigue_sin_poder_escribir()
     {
         var concesionId = await AutoconcederGlobalComoRuntimeAsync();

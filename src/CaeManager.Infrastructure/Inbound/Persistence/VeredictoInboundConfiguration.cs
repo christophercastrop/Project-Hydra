@@ -17,6 +17,8 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
     {
         builder.ToTable("VeredictosInbound", t =>
         {
+            t.HasCheckConstraint("CK_VeredictosInbound_Revision",
+                """("CriteriosIncumplidos" IS NULL AND "IdentidadConfirmada" IS NULL) OR ("CriteriosIncumplidos" IS NOT NULL AND "IdentidadConfirmada" IS NOT NULL AND "CriteriosIncumplidos" BETWEEN 0 AND 255 AND ("Via" <> 'Lote' OR "CriteriosIncumplidos" = 0) AND "IdentidadConfirmada" = ("Tipo" = 'Validado' AND ("CriteriosIncumplidos" & 1) <> 0))""");
             t.HasCheckConstraint("CK_VeredictosInbound_Tipo", "\"Tipo\" IN ('Validado', 'Rechazado')");
             t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
             t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
@@ -48,6 +50,9 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
                 "OR (\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" > \"EfectivoDesdeUtc\" " +
                 "AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL)");
         });
+        builder.Property(e => e.CriteriosIncumplidos).HasConversion<int>();
+        builder.Property(e => e.IdentidadConfirmada);
+        builder.Property(v => v.GeneracionIdentidadVista).HasDefaultValue(0L);
         builder.HasKey(v => v.Id);
 
         builder.Property(v => v.Tipo).HasConversion<string>().HasMaxLength(20).IsRequired();

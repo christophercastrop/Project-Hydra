@@ -426,7 +426,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             .Select(f => f.SujetoId);
         Sujetos("centro").Should().BeEquivalentTo([_pilar, extranjero]);
         Sujetos("no aplica sujeto").Should().Equal([extranjero], "la exención de Pilar se conserva mientras espera confirmación");
-        Sujetos("permiso de trabajo").Should().Equal(extranjero);
+        Sujetos("permiso de trabajo").Should().BeEquivalentTo([_pilar, extranjero], "B15b-8 aplica la misma regla que la aptitud");
     }
 
     [Fact]

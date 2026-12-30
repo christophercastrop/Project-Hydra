@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -38,7 +39,7 @@ public record RequisitoQueSePideDto(
 
 /// <summary>
 /// Lo que se le pedirá a una Empresa contratista y a sus Trabajadores en un Centro (IN-08). <see cref="ContratoAccesoId"/> es nulo
-/// con un contrato hipotético. <see cref="Trabajadores"/> es lo que se pide a cualquier Trabajador: el modelo de contratación no se
+/// con un contrato hipotético. <see cref="Trabajadores"/> incluye los niveles individuales solo al consultar una asignación confirmada: el modelo de contratación no se
 /// conoce en el Tenant TCE y se pide todo (B-15b, falla cerrado).
 /// </summary>
 public record QueSeLePediraInboundDto(
@@ -79,6 +80,7 @@ public record ObtenerQueSeLePediraInboundQuery(
     /// <summary>Hasta cuántas Actividades o riesgos admite un contrato hipotético; acota la consulta.</summary>
     public const int MaximoDeActividadesORiesgos = 100;
 
+    public Guid? TrabajadorAsignadoId { get; init; }
     public CompararPerfilesHipoteticos? CompararPerfiles { get; init; }
 
     public static ObtenerQueSeLePediraInboundQuery DeUnContrato(Guid contratoAccesoId) => new(ContratoAccesoId: contratoAccesoId);
@@ -112,8 +114,9 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
     }
 
     internal static bool AdmiteComparacion(ObtenerQueSeLePediraInboundQuery q) =>
-        q.CompararPerfiles is null || (q.ContratoAccesoId is null && q.CentroId is not null
-            && q.CompararPerfiles.Admisible && new PerfilHipotetico(q.ActividadIds, q.RiesgoIds).Admisible);
+        (q.TrabajadorAsignadoId is null || q.TrabajadorAsignadoId != Guid.Empty && q.ContratoAccesoId.HasValue)
+        && (q.CompararPerfiles is null || (q.ContratoAccesoId is null && q.CentroId is not null
+            && q.CompararPerfiles.Admisible && new PerfilHipotetico(q.ActividadIds, q.RiesgoIds).Admisible));
 
     internal static string? ParaIso(string? pais)
     {
@@ -183,26 +186,42 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
                 "Comprueba los dos perfiles y el Centro del contrato hipotético."));
         var hoy = DiaDeNegocio.Hoy();
         return request.ContratoAccesoId is { } contratoId
-            ? await DeUnContratoGuardadoAsync(contratoId, hoy, cancellationToken)
+            ? await DeUnContratoGuardadoAsync(contratoId, request.TrabajadorAsignadoId, hoy, cancellationToken)
             : request.CentroId is { } centroId
                 ? await DeUnContratoHipoteticoAsync(request, centroId, hoy, cancellationToken)
                 : Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
     }
 
-    private async Task<Result<QueSeLePediraInboundDto>> DeUnContratoGuardadoAsync(Guid contratoId, DateOnly hoy, CancellationToken cancellationToken)
+    private async Task<Result<QueSeLePediraInboundDto>> DeUnContratoGuardadoAsync(Guid contratoId, Guid? trabajador, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var contrato = await contratosContext.ContratosAcceso.AsNoTracking().FirstOrDefaultAsync(c => c.Id == contratoId, cancellationToken);
+        var consulta = contratosContext.ContratosAcceso.AsNoTracking();
+        if (trabajador.HasValue)
+        {
+            consulta = await LecturaInboundAutoridad.LegiblesAsync(consulta, alcanceDatos, usuario, cancellationToken);
+            consulta = consulta.Where(ContratoAcceso.EstaVigenteEn(hoy)).Include(c => c.Participaciones);
+        }
+        var contrato = await consulta.FirstOrDefaultAsync(c => c.Id == contratoId, cancellationToken);
         if (contrato is null
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken)
             || !await alcanceDatos.CentroVisibleAsync(contrato.CentroId, cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
 
+        if (trabajador is { } persona)
+        {
+            var vigentes = contrato.Participaciones.Where(p => p.TenantContratistaId is { } tec
+                && contrato.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id);
+            var confirmadas = await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(contratosContext,
+                vigentes.Select(p => (p.TenantContratistaId!.Value, contrato.Id, trabajador)), persona,
+                _ => contrato.CentroId, cancellationToken);
+            if (!confirmadas.Any(a => a.Trabajador == persona))
+                return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
+        }
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, ignorarInicioDelContrato: true,
-            cancellationToken);
+            contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, ignorarInicioDelContrato: trabajador is null,
+            cancellationToken, sujetos: trabajador.HasValue ? [(contrato.Id, trabajador.Value)] : []);
         return Result.Exito(await ComponerAsync(
             exigencias, contrato.CentroId, contrato.ClienteEmpresarialId, contrato.Id, contrato.Id, contrato.PaisEmpresaContratista,
-            cancellationToken));
+            cancellationToken, trabajador));
     }
 
     private async Task<Result<QueSeLePediraInboundDto>> DeUnContratoHipoteticoAsync(
@@ -310,10 +329,10 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
 
     private async Task<QueSeLePediraInboundDto> ComponerAsync(
         ExigenciasDelCentro exigencias, Guid centroId, Guid clienteEmpresarialId, Guid? contratoAccesoId, Guid contratoParaResolver,
-        string? pais, CancellationToken cancellationToken)
+        string? pais, CancellationToken cancellationToken, Guid? trabajador = null)
     {
         var empresa = exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Empresa, null);
-        var trabajadores = exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Trabajador, null);
+        var trabajadores = exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Trabajador, trabajador);
         var fundamentos = await FundamentosDeLaBaseAsync(empresa.Concat(trabajadores), cancellationToken);
         return new QueSeLePediraInboundDto(
             centroId, clienteEmpresarialId, contratoAccesoId, pais, Mapear(exigencias, empresa, fundamentos),

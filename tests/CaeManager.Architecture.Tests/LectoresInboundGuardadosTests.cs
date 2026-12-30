@@ -20,7 +20,8 @@ namespace CaeManager.Architecture.Tests;
 /// asignaciones y Trabajadores de Empresas contratistas lo impiden con <c>ExigirFueraDeTransaccion</c>.
 /// El análisis usa Roslyn en Debug y Release para
 /// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
-/// Solo el listado documental agrupado con guarda puede usar <c>FromExpression</c> y las expresiones de lectura documental.
+/// Solo el listado documental agrupado con guarda puede usar <c>FromExpression</c>. El cotejo interno exige la
+/// transacción del veredicto, bloquea al Trabajador y solo devuelve el resultado de comparar el número.
 /// Admite las validaciones iniciales de argumento del cotejo y del registro, y comprueba que la auditoría privada
 /// del vínculo por CIF solo se invoca en la operación transaccional inmediata, tras revalidar la Asignación de
 /// Cartera y solo para el resultado Vinculado.
@@ -153,6 +154,48 @@ public class LectoresInboundGuardadosTests
         Analizar(mutado, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEquivalentTo(
             SinTransaccionesFueraDeEfTests.Configuraciones.Select(c =>
                 $"{c.Nombre}: LectorDocumentosInboundEnBase.{metodo} usa FromExpression fuera del listado documental guardado"));
+    }
+
+    [Theory]
+    [InlineData("dbContext != contextoVeredicto || ", "")]
+    [InlineData("dbContext.Database.CurrentTransaction is null", "dbContext.Database.CurrentTransaction is not null")]
+    [InlineData("is null\n            || System.Transactions.Transaction.Current is not null", "is null")]
+    [InlineData("if (!bloqueado)", "if (bloqueado)")]
+    [InlineData("tenantOrigen, contratoId, documentoId, trabajadorId)", "tenantOrigen, contratoId, trabajadorId, documentoId)")]
+    [InlineData("var numeros =", "var adicional = Originales([contratoId]); var numeros =")]
+    [InlineData("var numeros =", "await dbContext.ContratosAcceso.ToListAsync(dentro); var numeros =")]
+    [InlineData("numeros.Count == 1 && ", "")]
+    public void Control_el_cotejo_exige_su_transaccion_bloqueo_y_lectura_unica(string original, string mutado)
+    {
+        var fuente = Fuente(typeof(LectorDocumentosInboundEnBase));
+        fuente.Should().Contain(original);
+        Analizar(fuente.Replace(original, mutado, StringComparison.Ordinal), nameof(LectorDocumentosInboundEnBase))
+            .Fallos.Should().BeEquivalentTo(SinTransaccionesFueraDeEfTests.Configuraciones.Select(c =>
+                $"{c.Nombre}: {FalloDeCotejo}"));
+    }
+
+    [Fact]
+    public void Control_el_listado_agrupado_no_puede_bloquear_al_trabajador()
+    {
+        const string original = "var ids = contratoAccesoIds.Distinct().ToArray();";
+        const string consulta = "var adicional = BloqueoDelOriginal(dbContext.ContratosAcceso, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty);";
+        var fuente = Fuente(typeof(LectorDocumentosInboundEnBase));
+        var mutado = fuente.Replace(original, $"{consulta}\n        {original}", StringComparison.Ordinal);
+        Analizar(mutado, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEquivalentTo(
+            SinTransaccionesFueraDeEfTests.Configuraciones.Select(c =>
+                $"{c.Nombre}: LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync usa BloqueoDelOriginal fuera del cotejo"));
+    }
+
+    [Fact]
+    public void Control_el_listado_agrupado_no_puede_usar_la_consulta_del_cotejo()
+    {
+        const string original = "var ids = contratoAccesoIds.Distinct().ToArray();";
+        const string consulta = "var adicional = NumeroDelOriginal(dbContext.ContratosAcceso, Guid.Empty, Guid.Empty, Guid.Empty);";
+        var fuente = Fuente(typeof(LectorDocumentosInboundEnBase));
+        var mutado = fuente.Replace(original, $"{consulta}\n        {original}", StringComparison.Ordinal);
+        Analizar(mutado, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEquivalentTo(
+            SinTransaccionesFueraDeEfTests.Configuraciones.Select(c =>
+                $"{c.Nombre}: LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync usa NumeroDelOriginal fuera del cotejo"));
     }
 
     [Fact]
@@ -612,6 +655,13 @@ public class LectoresInboundGuardadosTests
         foreach (var (configuracion, opciones) in SinTransaccionesFueraDeEfTests.Configuraciones)
         {
             var (compilacion, arbol) = SinTransaccionesFueraDeEfTests.CompilacionDeEjemplo(UsingsImplicitos + fuente, opciones);
+            // El ensamblado de ejemplo necesita el contrato interno real, también al mutar el nombre del lector.
+            if (fuente.Contains("ICotejoIdentidadDocumentoInbound", StringComparison.Ordinal))
+            {
+                var contrato = RutaEnSrc("CaeManager.Infrastructure/Inbound/Autorizacion/ICotejoIdentidadDocumentoInbound.cs");
+                compilacion = compilacion.AddSyntaxTrees(CSharpSyntaxTree.ParseText(File.ReadAllText(contrato), opciones, contrato));
+            }
+
             var modelo = compilacion.GetSemanticModel(arbol);
             var errores = compilacion.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (errores.Count > 0)
@@ -670,6 +720,17 @@ public class LectoresInboundGuardadosTests
                 var clave = $"{clase}.{nombre}";
                 var empiezaPorLaGuarda = EmpiezaPorLaGuarda(modelo, metodo, clave, simboloGuarda);
 
+                if (clase == nameof(LectorDocumentosInboundEnBase) && nombre == "CoincideIdentidadBajoBloqueoAsync")
+                {
+                    if (!EsCotejoBajoBloqueo(modelo, metodo))
+                        fallos.Add($"{configuracion}: {FalloDeCotejo}");
+                    continue;
+                }
+
+                foreach (var consulta in new[] { "NumeroDelOriginal", "BloqueoDelOriginal" })
+                    if (UsaConsultaDelCotejo(modelo, metodo, consulta))
+                        fallos.Add($"{configuracion}: {clave} usa {consulta} fuera del cotejo");
+
                 if (!empiezaPorLaGuarda || clase != nameof(LectorDocumentosInboundEnBase)
                     || nombre != nameof(LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync)
                     || modelo.GetDeclaredSymbol(metodo) is not { Arity: 0, Parameters: [{ Type: var ids }, { Type: var cancelacion }] }
@@ -724,6 +785,34 @@ public class LectoresInboundGuardadosTests
 
         return new Analisis(fallos, [.. guardados]);
     }
+
+    private const string FalloDeCotejo = "El cotejo interno exige la transacción del veredicto, el bloqueo del Trabajador y una sola relectura";
+
+    private static bool UsaConsultaDelCotejo(SemanticModel modelo, MethodDeclarationSyntax metodo, string consulta) =>
+        metodo.DescendantNodes().OfType<SimpleNameSyntax>().Any(n => n.Identifier.ValueText == consulta
+            && modelo.GetSymbolInfo(n).Symbol is IMethodSymbol { ContainingType.Name: nameof(FuncionesLecturaDocumentalInbound) });
+
+    // Comparamos la secuencia completa sin comentarios ni espacios. Comprobar solo la guarda inversa
+    // permitiría intercalar un listado o una apertura cuya traza pudiera borrarse al revertir el veredicto.
+    private static bool EsCotejoBajoBloqueo(SemanticModel modelo, MethodDeclarationSyntax metodo) =>
+        modelo.GetDeclaredSymbol(metodo) is { ExplicitInterfaceImplementations: [var contrato] }
+        && contrato.ContainingType.ToDisplayString() == "CaeManager.Infrastructure.Inbound.Autorizacion.ICotejoIdentidadDocumentoInbound"
+        && UsaConsultaDelCotejo(modelo, metodo, "BloqueoDelOriginal")
+        && UsaConsultaDelCotejo(modelo, metodo, "NumeroDelOriginal")
+        && SyntaxFactory.AreEquivalent(metodo.Body, SyntaxFactory.ParseStatement("""
+            {
+                if (dbContext != contextoVeredicto || dbContext.Database.CurrentTransaction is null
+                    || System.Transactions.Transaction.Current is not null)
+                    throw new InvalidOperationException("El cotejo de identidad exige la transacción propia del veredicto.");
+                var bloqueado = await BloqueoDelOriginal(dbContext.ContratosAcceso, tenantOrigen, contratoId, documentoId, trabajadorId)
+                    .SingleOrDefaultAsync(dentro);
+                if (!bloqueado)
+                    return false;
+                var numeros = await NumeroDelOriginal(dbContext.ContratosAcceso, contratoId, documentoId, trabajadorId)
+                    .ToListAsync(dentro);
+                return numeros.Count == 1 && vista.CoincideCon(numeros[0]);
+            }
+            """));
 
     private static bool EmpiezaPorLaGuarda(SemanticModel modelo, MethodDeclarationSyntax metodo, string clave, IMethodSymbol? guarda)
     {

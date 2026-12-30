@@ -171,9 +171,10 @@ public class CrearContratoAccesoCommandHandler(
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
     public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
-        CrearAsync(request, null, cancellationToken);
+        CrearAsync(request, null, null, cancellationToken);
 
-    internal async Task<Result<Guid>> CrearAsync(CrearContratoAccesoCommand request, int? indiceEnGrupo, CancellationToken cancellationToken)
+    internal async Task<Result<Guid>> CrearAsync(CrearContratoAccesoCommand request, int? indiceEnGrupo,
+        IdentidadAltaContrato? grupo, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
@@ -183,7 +184,7 @@ public class CrearContratoAccesoCommandHandler(
 
         // El alta agrupada ya confirma todos los Centros en una sola transacción.
         if (indiceEnGrupo is not null)
-            return await CrearConCapacidadAsync(request, indiceEnGrupo, cancellationToken);
+            return await CrearConCapacidadAsync(request, indiceEnGrupo, grupo!.Value, cancellationToken);
 
         var primerIntento = true;
         var id = Guid.Empty;
@@ -193,7 +194,7 @@ public class CrearContratoAccesoCommandHandler(
             if (!primerIntento && !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, ct))
                 return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
             primerIntento = false;
-            var creado = await CrearConCapacidadAsync(request, null, ct);
+            var creado = await CrearConCapacidadAsync(request, null, IdentidadAltaContrato.Individual(request), ct);
             if (creado.EsFallido)
                 return Result.Fallo(creado.Error);
             id = creado.Valor;
@@ -204,7 +205,7 @@ public class CrearContratoAccesoCommandHandler(
     }
 
     private async Task<Result<Guid>> CrearConCapacidadAsync(
-        CrearContratoAccesoCommand request, int? indiceEnGrupo, CancellationToken cancellationToken)
+        CrearContratoAccesoCommand request, int? indiceEnGrupo, IdentidadAltaContrato identidad, CancellationToken cancellationToken)
     {
         // Un único error para «no existe», «está dado de baja» y «no lo ves», sea el Cliente empresarial, el Centro o la
         // Empresa contratista: la respuesta no sirve de oráculo de qué Empresas o Centros hay en el Tenant ni fuera del
@@ -219,10 +220,10 @@ public class CrearContratoAccesoCommandHandler(
         if (!await ContratoAccesoAutorizacion.GestionableAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(noEncontrado);
 
-        var centro = await centrosContext.Centros
+        var centros = centrosContext.Centros
             .Where(c => c.Id == request.CentroId && !c.EstaEliminado)
-            .Select(c => new { c.ClienteId })
-            .FirstOrDefaultAsync(cancellationToken);
+            .Select(c => new { c.ClienteId });
+        var centro = await centros.FirstOrDefaultAsync(cancellationToken);
 
         if (centro is null)
             return RechazarCentro(noEncontrado);
@@ -255,10 +256,19 @@ public class CrearContratoAccesoCommandHandler(
                 || actor == Guid.Empty || !await PermitidoAsync(actor))
                 return Result.Fallo<Guid>(noEncontrado);
             actorDeCopia = actor;
-            await repositorio.BloquearVigenciaDelCentroAsync(request.CentroId, cancellationToken);
-            if (!await PermitidoAsync(actor))
-                return Result.Fallo<Guid>(noEncontrado);
         }
+
+        // El segundo envío espera al primero. Bajo READ COMMITTED ya ve su resultado.
+        await repositorio.BloquearVigenciaDelCentroAsync(request.CentroId, cancellationToken);
+        invalidador.Invalidar();
+        if (tenantActual.TenantId != tenantId
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+            || !await ContratoAccesoAutorizacion.GestionableAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken)
+            || !await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken)
+            || (actorDeCopia != Guid.Empty && !await PermitidoAsync(actorDeCopia)))
+            return Result.Fallo<Guid>(noEncontrado);
+        if (!centro.Equals(await centros.FirstOrDefaultAsync(cancellationToken)))
+            return RechazarCentro(noEncontrado);
 
         var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
             alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
@@ -267,6 +277,17 @@ public class CrearContratoAccesoCommandHandler(
             .AnyAsync(e => e.Id == request.EmpresaContratistaId && e.TenantId == tenantId, cancellationToken);
         if (!contratistaElegible)
             return Result.Fallo<Guid>(noEncontrado);
+
+        var anterior = await contratosContext.ContratosAcceso.AsNoTracking()
+            .Where(c => c.TenantId == tenantId && c.OperacionAltaId == request.OperacionAltaId
+                && c.PosicionAlta == identidad.Posicion)
+            .Select(c => new { c.Id, c.CentroId, c.ClienteEmpresarialId, c.EmpresaContratistaId, c.HuellaAlta })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (anterior is not null)
+            return anterior.HuellaAlta == identidad.Huella && anterior.CentroId == request.CentroId
+                && anterior.ClienteEmpresarialId == request.ClienteEmpresarialId && anterior.EmpresaContratistaId == request.EmpresaContratistaId
+                ? Result.Exito(anterior.Id)
+                : Result.Fallo<Guid>(IdentidadAltaContrato.Conflicto);
 
         var condiciones = (request.Condiciones ?? new CondicionesContratoAccesoDatos()).ADominio();
         if (!condiciones.EsExitoso)
@@ -295,6 +316,7 @@ public class CrearContratoAccesoCommandHandler(
         if (propuesto.EsFallido)
             return RechazarCentro(propuesto.Error);
         var contrato = propuesto.Valor;
+        contrato.IdentificarAlta(request.OperacionAltaId, identidad.Posicion, identidad.Huella);
         contrato.EstablecerContacto(request.ContactoNombre, request.ContactoCorreo);
         var ids = request.ActividadIds?.ToArray();
         if (ids is null || !CrearContratoAccesoCommand.SeleccionValida(ids))
@@ -343,7 +365,7 @@ public class CrearContratoAccesoCommandHandler(
             repositorio.Agregar(contrato);
             try
             {
-                if (await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken) is { } choque)
+                if (await GuardarAltaAsync() is { } choque)
                     return RechazarCentro(choque);
             }
             catch (DbUpdateException ex) when (SeleccionRiesgosContrato.CatalogoRetirado(ex))
@@ -356,7 +378,7 @@ public class CrearContratoAccesoCommandHandler(
         else
         {
             repositorio.Agregar(contrato);
-            if (await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken) is { } choque)
+            if (await GuardarAltaAsync() is { } choque)
                 return RechazarCentro(choque);
         }
 
@@ -371,13 +393,25 @@ public class CrearContratoAccesoCommandHandler(
 
         return Result.Exito(contrato.Id);
 
+        async Task<Error?> GuardarAltaAsync()
+        {
+            try
+            {
+                return await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken);
+            }
+            catch (DbUpdateException ex) when (IdentidadAltaContrato.EsColision(ex))
+            {
+                // Centros diferentes con la misma operación o baja lógica que oculta el resultado.
+                return IdentidadAltaContrato.Conflicto;
+            }
+        }
+
         // El resto del alta (Actividades, riesgos, contacto y requisitos) es igual en los dos: cada Empresa contratista tiene su fila.
         async Task<Result<ContratoAcceso>> EnGeneralAsync(CrearContratoAccesoCommand alta, Guid generalId, CancellationToken ct)
         {
             if (alta.ComoContratoGeneral)
                 return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.GeneralNoEncontrado);
             // Con la vigencia del Centro bloqueada, un cambio de fechas o de condiciones del contrato general ya se ve aquí o espera.
-            await repositorio.BloquearVigenciaDelCentroAsync(alta.CentroId, ct);
             var filas = await repositorio.ReleerAbiertosDelGeneralAsync(generalId, cancellationToken: ct);
             var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
             if (filas.FirstOrDefault() is not { } referencia || referencia.TenantId != tenantId
@@ -395,7 +429,6 @@ public class CrearContratoAccesoCommandHandler(
             if (string.IsNullOrWhiteSpace(alta.Nombre))
             {
                 // Con el Centro bloqueado, de dos altas a la vez sin nombre la segunda ya ve la primera.
-                await repositorio.BloquearVigenciaDelCentroAsync(alta.CentroId, ct);
                 if (await ContratoGeneral.HayOtroVigenteAsync(contratosContext.ContratosAcceso, alta.CentroId,
                         alta.EmpresaContratistaId, null, DiaDeNegocio.De(reloj.GetUtcNow()), ct))
                     return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.NombreObligatorio);

@@ -71,7 +71,8 @@ public class MigrarConversacionACorreoCommandHandler(
     ITenantActual tenantActual,
     IDescarteCambiosPendientes descarteCambios,
     ITransaccionDeComando transaccion,
-    ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
+    ILogger<MigrarConversacionACorreoCommandHandler>? logger = null,
+    RellenoMacroRespuesta? relleno = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
     /// <summary>
@@ -100,7 +101,7 @@ public class MigrarConversacionACorreoCommandHandler(
         // Los hilos que se miran son los de la línea de WhatsApp de la conversación.
         var origen = await comunicaciones.OrigenDelEnvioAsync(
             alcanceDatos, request.RespuestaSugeridaId, conversacion.Id, conversacion.ConexionIntegracionId, request.CuerpoHtml,
-            cancellationToken);
+            cancellationToken, relleno);
         if (origen.EsFallido)
             return Result.Fallo(origen.Error);
         var sugerencia = origen.Valor;

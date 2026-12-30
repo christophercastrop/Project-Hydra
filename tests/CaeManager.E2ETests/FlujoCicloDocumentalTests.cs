@@ -304,6 +304,8 @@ public class FlujoCicloDocumentalTests(WebAppFixture fixture)
         await tarjetaCliente.GetByRole(AriaRole.Button, new() { Name = "Añadir contacto", Exact = true }).ClickAsync();
         await page.Locator("[role=dialog] .drawer-cuerpo").GetByLabel("Nombre").FillAsync(nombreContacto);
         await page.Locator("[role=dialog] .drawer-cuerpo").GetByLabel("Email").FillAsync(emailContacto);
+        var idiomaContacto = page.Locator("[role=dialog] .drawer-cuerpo").GetByLabel("Idioma de los correos", new() { Exact = true });
+        await Expect(idiomaContacto).ToHaveValueAsync("Espanol");
         await page.Locator("[role=dialog] .drawer-pie").GetByRole(AriaRole.Button, new() { Name = "Guardar y terminar", Exact = true }).ClickAsync();
 
         // Contacto predeterminado ⇒ ya sale marcado en _contactosPorCliente

@@ -153,6 +153,9 @@ public class TenantRlsConnectionInterceptor(
     /// </summary>
     private sealed record SesionRls(ContextoSesionRls Contexto, string? Rol);
 
+    internal async Task<bool> EsAmbitoSinUsuarioAsync() =>
+        (await SesionDeseadaAsync()).Contexto.Origen == OrigenContextoRls.Ambito;
+
     /// <summary>
     /// Rol de solo lectura del plano 3 (ver la migración
     /// <c>RolSoporteSoloLectura</c>). Literal y no configurable: es el nombre

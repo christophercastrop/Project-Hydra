@@ -214,7 +214,7 @@
     <value>No coincide con un DNI ni un NIE: se guardará como pasaporte.</value>
   </data>
   <data name="AvisoCambioDocumento" xml:space="preserve">
-    <value>Si cambias el documento de identidad, las credenciales de acceso que tenga este Trabajador dejan de valer hasta que se valide un documento suyo con el número nuevo y se vuelvan a emitir. Lo que ya estaba validado sigue valiendo hasta que venza.</value>
+    <value>Si cambias el documento de identidad, las credenciales de acceso que tenga este Trabajador dejan de valer hasta que se valide un documento suyo con el número nuevo y se vuelvan a emitir. Cada Cliente decide si hay que volver a validar el resto de la documentación.</value>
   </data>
   <data name="DniNoVisible" xml:space="preserve">
     <value>No disponible</value>
@@ -279,7 +279,13 @@
   <data name="ErrorContratoDelAlta" xml:space="preserve">
     <value>Marca los contratos en los que entra o elige con cuál se da de alta.</value>
   </data>
+  <data name="RetiradaPorEmpresaContratista" xml:space="preserve">
+    <value>Solo la Empresa contratista puede volver a asignar a este Trabajador.</value>
+  </data>
   <data name="RechazadoAntes" xml:space="preserve">
     <value>Rechazado antes</value>
   </data>
+  <data name="VerRequisitosPerfil" xml:space="preserve"><value>Ver requisitos de {0} · {1}</value></data>
+  <data name="RequisitosPerfil" xml:space="preserve"><value>Requisitos del trabajador para este contrato</value></data>
+  <data name="ErrorRequisitosPerfil" xml:space="preserve"><value>No se pudieron consultar los requisitos. Actualiza la ficha.</value></data>
 </root>

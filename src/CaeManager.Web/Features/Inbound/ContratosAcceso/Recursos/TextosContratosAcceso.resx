@@ -1517,6 +1517,7 @@
   <data name="AltaCentroOEmpresaNoEncontrados" xml:space="preserve">
     <value>No encontramos el Centro de trabajo o la Empresa contratista seleccionados.</value>
   </data>
+  <data name="ReintentarMismaAlta" xml:space="preserve"><value>Reintentar la misma alta</value></data>
   <data name="AltaConfirmacionIncierta" xml:space="preserve">
     <value>No se ha podido confirmar el alta. Cierra el formulario y revisa la lista de contratos antes de iniciar otra alta.</value>
   </data>
@@ -1645,7 +1646,8 @@
   <data name="AltaCupoPorSubcontratista" xml:space="preserve"><value>Máximo de Trabajadores por subcontratista</value></data>
   <data name="AltaLimitesAyuda" xml:space="preserve"><value>En blanco, sin límite.</value></data>
   <data name="AltaLimitesAyudaGeneral" xml:space="preserve"><value>Vale para cada Empresa contratista que se asigne; el contrato entero no tiene límite.</value></data>
-  <data name="AltaPropiaActividadAyuda" xml:space="preserve"><value>Si no lo sabes, se trata como un sí, que es lo más exigente.</value></data>
+  <data name="ActividadPorResolver" xml:space="preserve"><value>Antes de activar el contrato, responde «Sí» o «No» sobre la propia actividad en las condiciones del contrato.</value></data>
+  <data name="AltaPropiaActividadAyuda" xml:space="preserve"><value>Puedes guardar «No lo sé». Antes de activar el contrato, responde «Sí» o «No» sobre la propia actividad en las condiciones del contrato.</value></data>
   <data name="AltaBotonAsignar" xml:space="preserve"><value>Asignar Empresa contratista</value></data>
   <data name="AltaBotonDarDeAltaYAsignar" xml:space="preserve"><value>Dar de alta contrato y asignar Empresa contratista</value></data>
   <data name="AltaMotivoCargandoRequisitos" xml:space="preserve"><value>Espera a que se carguen los requisitos.</value></data>
@@ -1702,4 +1704,18 @@
   <data name="RequisitosErrorHasta" xml:space="preserve"><value>La fecha no puede ser anterior a hoy.</value></data>
   <data name="RequisitosErrorHastaInicio" xml:space="preserve"><value>La fecha no puede ser anterior al inicio del contrato.</value></data>
   <data name="RequisitosErrorLargo" xml:space="preserve"><value>No puede superar {0} caracteres.</value></data>
+  <data name="IdentidadTitulo" xml:space="preserve"><value>Cambio del documento de identidad</value></data>
+  <data name="IdentidadConsultar" xml:space="preserve"><value>Consultar revisiones y configuración</value></data>
+  <data name="IdentidadEfecto" xml:space="preserve"><value>La opción se aplica a los próximos cambios de número en todos los contratos de {0}. Cada cambio invalida el carné. Desactivar la opción mantiene las revisiones pendientes.</value></data>
+  <data name="IdentidadOpcion" xml:space="preserve"><value>Exigir que se vuelvan a validar los documentos aceptados del trabajador</value></data>
+  <data name="IdentidadConfirmar" xml:space="preserve"><value>Guardar para todos los contratos de {0}</value></data>
+  <data name="IdentidadSinPendientes" xml:space="preserve"><value>En este contrato no hay revisiones de identidad pendientes.</value></data>
+  <data name="IdentidadCertificado" xml:space="preserve"><value>Los certificados de aptitud siguen su propio proceso de validación.</value></data>
+  <data name="IdentidadOriginal" xml:space="preserve"><value>Consultar el original</value></data>
+  <data name="IdentidadValidar" xml:space="preserve"><value>He comprobado la identidad y vuelvo a validar</value></data>
+  <data name="IdentidadMotivo" xml:space="preserve"><value>Explica qué datos son incorrectos</value></data>
+  <data name="IdentidadConfirmarRechazo" xml:space="preserve"><value>Confirmar rechazo</value></data>
+  <data name="IdentidadRechazar" xml:space="preserve"><value>Rechazar por datos erróneos</value></data>
+  <data name="IdentidadGuardada" xml:space="preserve"><value>Se ha guardado la decisión.</value></data>
+  <data name="IdentidadError" xml:space="preserve"><value>No se pudo confirmar el estado. Vuelve a consultar antes de repetir la operación.</value></data>
 </root>

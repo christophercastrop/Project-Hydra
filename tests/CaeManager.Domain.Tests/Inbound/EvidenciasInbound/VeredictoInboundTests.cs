@@ -25,7 +25,8 @@ public class VeredictoInboundTests
     {
         var auditoria = Assert.IsAssignableFrom<CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria>(Validado());
 
-        auditoria.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(["MotivoRechazo", "SelloAutorSha256"]);
+        auditoria.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(
+            ["MotivoRechazo", "SelloAutorSha256", "CriteriosIncumplidos", "IdentidadConfirmada"]);
         typeof(VeredictoInbound).GetProperty(nameof(CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria))
             .Should().BeNull("implementación explícita: EF no la toma por una columna");
     }

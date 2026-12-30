@@ -29,10 +29,10 @@ namespace CaeManager.Domain.Contactos;
 /// </summary>
 public class ContactoAgenda : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
-    // Mismo criterio que DEC-37: el registro de auditoría dice quién cambió la fila y cuándo, sin copiar estos textos. La
+    // Mismo criterio que DEC-37: el registro de auditoría dice quién cambió la fila y cuándo, sin copiar estos datos. La
     // marca es del Núcleo; el interceptor no nombra este tipo (ADR-013).
     IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(Nombre), nameof(Email), nameof(Telefono), nameof(Notas)];
+        [nameof(Nombre), nameof(Email), nameof(Telefono), nameof(Notas), nameof(Idioma)];
 
     public const int LongitudMaximaNombre = 200;
     public const int LongitudMaximaEmail = 320;
@@ -49,6 +49,14 @@ public class ContactoAgenda : EntidadBase, CaeManager.Domain.Auditoria.IPropieda
     public Guid? CentroId { get; private set; }
 
     public string Nombre { get; private set; } = string.Empty;
+    public IdiomaPreferido Idioma { get; private set; }
+
+    public void FijarIdioma(IdiomaPreferido idioma)
+    {
+        if (!Enum.IsDefined(idioma)) throw new ArgumentOutOfRangeException(nameof(idioma));
+        Idioma = idioma;
+    }
+
     public string Email { get; private set; } = string.Empty;
     public string? Telefono { get; private set; }
     public string? Cargo { get; private set; }

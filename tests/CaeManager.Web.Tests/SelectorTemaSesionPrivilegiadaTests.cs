@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using Bunit;

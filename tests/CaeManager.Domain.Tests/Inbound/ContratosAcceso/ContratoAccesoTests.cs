@@ -15,6 +15,36 @@ public class ContratoAccesoTests
     private static ContratoAcceso Contrato(DateOnly? fin = null, string? notas = null, bool pendiente = false) =>
         ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio, fin, notas, pendienteDeConfirmar: pendiente);
 
+    [Theory]
+    [InlineData(PropiaActividadContrato.Si)]
+    [InlineData(PropiaActividadContrato.No)]
+    public void No_lo_se_deja_el_alta_pendiente_hasta_resolver_y_confirmar(PropiaActividadContrato respuesta)
+    {
+        var duda = new CondicionesContratoAcceso(null, PropiaActividadContrato.NoLoSe, null, null, null, null);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio, Fin, null, duda);
+        contrato.Estado.Should().Be(EstadoContratoAcceso.PendienteDeConfirmar);
+        contrato.VigenteEn(Inicio).Should().BeFalse();
+        FluentActions.Invoking(contrato.ConfirmarPorTenantContratista).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => contrato.FijarCondiciones(CondicionesContratoAcceso.SinFijar))
+            .Should().Throw<InvalidOperationException>();
+        contrato.PropiaActividad.Should().Be(PropiaActividadContrato.NoLoSe);
+        contrato.FijarCondiciones(new CondicionesContratoAcceso(null, respuesta, null, null, null, null)).Should().BeTrue();
+        contrato.Estado.Should().Be(EstadoContratoAcceso.PendienteDeConfirmar);
+        contrato.ConfirmarPorTenantContratista();
+        contrato.VigenteEn(Inicio).Should().BeTrue();
+        FluentActions.Invoking(() => contrato.FijarCondiciones(duda)).Should().Throw<InvalidOperationException>();
+        contrato.PropiaActividad.Should().Be(respuesta);
+    }
+
+    [Fact]
+    public void No_lo_se_permite_rechazar_sin_activar()
+    {
+        var contrato = Contrato(pendiente: true);
+        contrato.FijarCondiciones(new CondicionesContratoAcceso(null, PropiaActividadContrato.NoLoSe, null, null, null, null));
+        contrato.RechazarPorTenantContratista();
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Rechazado);
+    }
+
     /// <summary>Un contrato con fin contratado en el estado pedido, llegando a él por las transiciones válidas.</summary>
     private static ContratoAcceso EnEstado(EstadoContratoAcceso estado)
     {
@@ -1098,7 +1128,8 @@ public class ContratoAccesoTests
         IPropiedadesSensiblesAuditoria contrato = Contrato();
 
         contrato.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(
-            nameof(ContratoAcceso.ContactoNombre), nameof(ContratoAcceso.ContactoCorreo), nameof(ContratoAcceso.Notas));
+            nameof(ContratoAcceso.ContactoNombre), nameof(ContratoAcceso.ContactoCorreo), nameof(ContratoAcceso.Notas),
+            nameof(ContratoAcceso.HuellaAlta));
     }
 
     /// <summary>La expresión que traducen las consultas y el método en memoria son el mismo criterio.</summary>

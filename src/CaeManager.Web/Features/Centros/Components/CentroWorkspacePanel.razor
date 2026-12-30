@@ -2770,6 +2770,7 @@ else
                 CentroId: EntidadId,
                 ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList())
             {
+                IdiomaConfirmado = lote.IdiomaDe(_contactosReclamacionCentro),
                 CorreosConfirmados = [.. (lote.Destinatarios ?? [])
                     .Where(d => _contactosReclamacionCentro.Contains(d.ContactoId)).Select(d => d.Email)],
                 PlazosConfirmados = lote.PlazosDe(documentoIds)

@@ -102,4 +102,5 @@
   <data name="ErrorGenerico" xml:space="preserve">
     <value>No hem pogut completar l&apos;acció. Torna-ho a provar.</value>
   </data>
+  <data name="Regenerar" xml:space="preserve"><value>No es poden verificar les dades del suggeriment. Descarta’l i torna’l a demanar.</value></data>
 </root>

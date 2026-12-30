@@ -40,6 +40,10 @@ nuevo_id() { n=$(( $(cat "$ESTADO/ids" 2>/dev/null || echo 0) + 1 )); echo "$n" 
 # salvo que `docker update --restart=no` le haya quitado la política.
 reinicia_si_toca() { [ "${REINICIA:-}" = "$1" ] && [ ! -f "$(c "$1")/sin_reinicio" ] && : > "$(c "$1")/reinicia"; }
 case "$1" in
+  ps)
+    [ "${INVENTARIO_FALLA:-0}" = 0 ] || exit 1
+    [ ! -f "$ESTADO/redes" ] || cat "$ESTADO/redes"
+    exit 0 ;;
   inspect)
     if [ "$2" = "-f" ]; then fmt=$3; nombre=$4; else fmt=""; nombre=$2; fi
     case "$fmt" in
@@ -56,6 +60,11 @@ case "$1" in
     esac
     [ -d "$(c "$nombre")" ] || { echo "Error: No such object: $nombre" >&2; exit 1; }
     case "$fmt" in
+      *RestartPolicy.Name*)
+        # Como Docker: `update --restart=no` cambia la política que se lee después.
+        politica="$(cat "$(c "$nombre")/politica" 2>/dev/null || echo "${POLITICA_REINICIO:-no}")"
+        [ -f "$(c "$nombre")/sin_reinicio" ] && politica=no
+        echo "$(cat "$(c "$nombre")/en_marcha") $politica" ;;
       *State.Running*)
         [ -f "$(c "$nombre")/estado_perdido" ] && exit 1
         cat "$(c "$nombre")/en_marcha"
@@ -77,12 +86,33 @@ case "$1" in
     nombre=$1; shift
     case "$*" in
       "printenv"*) echo "valor-de-$2" ;;
-      # La base: $ESTADO/historia es «t» si consta una migración del salto.
+      # La base: $ESTADO/historia es la última migración que consta, y se compara con la
+      # que pide la consulta. «t», «f» o cualquier otra respuesta se devuelven tal cual.
+      *psql*pg_attribute*) echo "${COLUMNA_DUDA-1}" ;;
       *psql*to_regclass*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1; [ "${SIN_HISTORIA:-0}" = 1 ] && echo f || echo t ;;
       *psql*pg_database_size*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1; echo 1000 ;;
       *psql*pg_stat_activity*) echo "${SESIONES:-0}" ;;
-      *psql*EFMigrationsHistory*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1; cat "$ESTADO/historia" 2>/dev/null || echo f ;;
+      # Una respuesta por consulta; la última se repite.
+      # $ESTADO/con-duda: los contratos ajenos a la siembra, uno por recuento; el último se
+      # repite. $ESTADO/siembra-con-duda: existe si el de la siembra se aceptó con la duda.
+      *psql*UPDATE*'"ContratosAcceso"'*)
+        [ "${RESOLVER_FALLA:-0}" = 1 ] && exit 1
+        if [ -f "$ESTADO/siembra-con-duda" ]; then rm "$ESTADO/siembra-con-duda"; echo 1; else echo 0; fi ;;
+      *psql*'"ContratosAcceso"'*) [ "${RECUENTO_FALLA:-0}" = 1 ] && exit 1
+        f="$ESTADO/con-duda"; n="$(head -1 "$f" 2>/dev/null || echo 0)"
+        [ "$(wc -l < "$f" 2>/dev/null || echo 0)" -gt 1 ] && sed -i 1d "$f"
+        case "$*" in *"IS NOT TRUE"*) ;; *) [ -f "$ESTADO/siembra-con-duda" ] && n=$((n + 1)) ;; esac
+        echo "$n" ;;
+      *psql*EFMigrationsHistory*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1
+        h="$(cat "$ESTADO/historia" 2>/dev/null || echo f)"
+        if [[ "$h" == 2* ]]; then
+          pedida="$*"; pedida="${pedida##*>= \'}"; pedida="${pedida%%\'*}"
+          if [[ "$h" < "$pedida" ]]; then echo f; else echo t; fi
+        else echo "$h"; fi ;;
       *pg_dump*)
+        if [ -n "${REAPARECE_EN_COPIA:-}" ]; then
+          echo true > "$(c "$REAPARECE_EN_COPIA")/en_marcha"
+        fi
         # Al guion, no al subshell desde el que llama.
         if [ -n "${CORTE_EN_COPIA:-}" ]; then
           p=$PPID; while [ "$p" -gt 1 ] && ! tr '\0' ' ' < "/proc/$p/cmdline" | grep -q '^bash .* desplegar '; do p=$(awk '/^PPid/ { print $2 }' "/proc/$p/status"); done
@@ -120,6 +150,9 @@ case "$1" in
         exit 0 ;;
       *" config --services"*)
         [ "${SERVICIOS_FALLA:-0}" = 1 ] && { echo "failed to read .env: unterminated quoted value Clave=SECRETO_CENTINELA" >&2; exit 1; }
+        if [ -n "${REAPARECE_ANTERIOR:-}" ]; then
+          echo true > "$(c "$REAPARECE_ANTERIOR")/en_marcha"
+        fi
         case "$*" in *staging*) printf 'migrador\ndb\nseq\n' ;; *) printf 'migrador\ndb\ncaddy\nseq\n' ;; esac ;;
       *" config")   # configuración efectiva: la forma real la mide compose-techos-memoria.tests.sh
         if [ "${CONFIG_FALLA:-0}" = 1 ]; then echo "línea ilegible: SECRETO_CENTINELA" >&2; exit 1; fi
@@ -154,6 +187,21 @@ YAML
       *" up "*" caddy")   # transición: recrear Caddy con el montaje
         mkdir -p "$(c caemanager-caddy)"; echo "/etc/caddy/Caddyfile /etc/caddy/ranuras /data" > "$(c caemanager-caddy)/montajes" ;;
       *" up "*)
+        if [[ "$*" == *" -f - up "* ]]; then
+          cat > "$ESTADO/montaje"
+          dir="$(awk '/^        source: / {print $2}' "$ESTADO/montaje")"
+          [[ "$dir" == /tmp/talveg-04.* && -d "$dir" ]] || exit 1
+          echo "$dir" > "$ESTADO/directorio-04"
+          [ "${COMPOSE_FALLA:-0}" = 0 ] || { [ -z "${MIGRA:-}" ] || echo "$MIGRA" > "$ESTADO/historia"; exit 1; }
+          # Ejecutar la sección real del entrypoint, sin /data, gosu ni aplicación.
+          sed -n '/^# Inicio de la declaración Inbound 04/,/^# Fin de la declaración Inbound 04/p' "$ENTRADA" |
+            sed "s|/run/talveg-relevo|$dir|g" > "$ESTADO/entrada"
+          echo 'echo "${PGOPTIONS##*=}"' >> "$ESTADO/entrada"
+          PGOPTIONS='-c talveg.inbound_04=cerrada' sh "$ESTADO/entrada" --preparar-arranque > "$ESTADO/declaracion-04" || exit 1
+          if sh "$ESTADO/entrada" --preparar-arranque >/dev/null 2>&1; then exit 1; fi
+        else
+          echo "${TALVEG_INBOUND_04:-ausente}" > "$ESTADO/declaracion-04"
+        fi
         [ -n "${MIGRA:-}" ] && echo "$MIGRA" > "$ESTADO/historia"
         [ "${COMPOSE_FALLA:-0}" = 1 ] && exit 1
         todo="$*"; ranura="${todo##* app-}"; pref=caemanager-app; case "$*" in *staging*) pref=caemanager-staging-app ;; esac
@@ -211,6 +259,7 @@ exit 0
 EOF
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" LOG="$TMP/log" ESTADO="$TMP/estado"
+export ENTRADA="$AQUI/../docker-entrypoint.sh"
 export RAIZ_DESPLIEGUE="$TMP/raiz" DIR_RANURAS="$TMP/ranuras" DRENAJE_INTERVALO=0 RELEVO_ESPERA_PARADA=0
 # Las mutaciones corren una copia del guion fuera de deploy/: el volcado se fija aquí.
 export DIR_COPIAS_RELEVO="$TMP/copias"
@@ -678,6 +727,264 @@ escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; salto SIN_HISTORIA=1
 comprobar "  una base sin historia no necesita copia" "0 0" "$codigo $(copias)"
 escenario_salto; echo "$ef05" > "$ESTADO/c/$AZUL/migraciones"; salto BASE_FALLA=1
 comprobar "de 04 a 04 no consulta la base" "0 0" "$codigo $(grep -c psql "$LOG")"
+
+apertura=20261229030000_AbreEscrituraCertificadosInbound
+declaracion=sin_anteriores_al_corte_3:caemanager
+tanda6="$ef04,20261229010405_AnadeDestinatarioDocumentoInbound"
+turnos7=(
+  20261229020600_NormalizaIdentidadYProyectaRetirada
+  20261229020700_CotejaAsignacionPendiente
+  20261229020800_FijaRevisionDocumental
+  20261229020900_ControlaGeneracionDeIdentidad
+  20261229021100_ConservaDudaDePropiaActividad
+)
+# Las trece, en su orden: la primera es la que decide si se puede volver.
+primera7=20261229020100_AnadeProcedenciaSugerida
+tanda7="$tanda6,$primera7,20261229020200_ReservaResumenVencimientos,20261229020300_ConservaIdiomaYContenidoReclamacion,20261229020400_LeePerfilAsignadoYRetirada,20261229020500_LeeEquivalenciasPorNivel,${turnos7[0]},${turnos7[1]},${turnos7[2]},${turnos7[3]},20261229021000_IdentificaAltaDeContrato,${turnos7[4]},20261229021200_RetiraLecturasIniciales,$apertura"
+ultima6=20261229010405_AnadeDestinatarioDocumentoInbound
+comprobar "la tanda 7 del banco es la del código, sin ninguna de menos" "$tanda7" \
+  "$tanda6,$(find "$AQUI/../src/CaeManager.Migrations.PostgreSQL/Migrations" -name '2026122902*.cs' -o -name '20261229030000*.cs' | grep -v Designer | sed 's#.*/##; s#\.cs$##' | LC_ALL=C sort | paste -sd,)"
+VERDE=caemanager-app-verde
+
+echo "salto de la tanda 6 a la 7"
+# La activa es de la 6; la otra ranura quedó parada tras drenar, con el reinicio del compose.
+escenario_7() {
+  escenario_salto
+  local pref
+  for pref in caemanager-app caemanager-staging-app; do
+    echo "$tanda6" > "$ESTADO/c/$pref-azul/migraciones"
+    contenedor "$pref-verde" "$C" false; echo "$tanda6" > "$ESTADO/c/$pref-verde/migraciones"
+    echo unless-stopped > "$ESTADO/c/$pref-verde/politica"
+  done
+  echo "$ultima6" > "$ESTADO/historia"
+}
+a7() { relevo "EF_DESTINO=$tanda7" "$@" -- desplegar produccion "$B"; }
+escenario_7; a7 "MIGRA=$apertura"
+comprobar "para, copia, migra, abre y conmuta sin nadie delante" "0 false true to $VERDE:8080 1 1 $declaracion" \
+  "$codigo $(en_marcha $AZUL) $(en_marcha $VERDE) $(ranuras produccion) $(copias) $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+comprobar "  cuenta los contratos antes de parar y otra vez antes de copiar" si \
+  "$([ "$(linea 'NoLoSe')" -lt "$(linea "stop -t 30 $AZUL")" ] && awk -v p="stop -t 30 $AZUL" 'index($0, p) { a = 1 } /pg_dump/ { exit !v } a && /NoLoSe/ { v = 1 }' "$LOG" && [ "$(linea pg_dump)" -lt "$(linea ' up -d --wait')" ] && echo si || echo no)"
+comprobar "  quita el reinicio a la ranura que ya estaba parada, antes de migrar" si \
+  "$([ "$(linea "update --restart=no $VERDE")" -lt "$(linea ' up -d --wait')" ] && echo si || echo no)"
+comprobar "  la anterior no drena" 0 "$(grep -c '^systemd-run' "$LOG")"
+comprobar "  no toca el otro entorno" true "$(en_marcha caemanager-staging-app-azul)"
+escenario_7; relevo "EF_DESTINO=$tanda7" "MIGRA=$apertura" -- desplegar staging "$B"
+comprobar "en staging, igual, sin tocar producción" "0 false true 1" "$codigo $(en_marcha caemanager-staging-app-azul) $(en_marcha $AZUL) $(copias)"
+escenario_7; echo true > "$ESTADO/c/$VERDE/en_marcha"; a7 "MIGRA=$apertura"
+comprobar "con las dos ranuras de la 6 vivas para las dos" "0 false si 1" \
+  "$codigo $(en_marcha $AZUL) $(contiene "stop -t 30 $VERDE" "$(log)") $(copias)"
+
+echo " contratos con la propia actividad sin resolver"
+for entorno in produccion staging; do
+  pref=caemanager-app; [ "$entorno" = staging ] && pref=caemanager-staging-app
+  escenario_7; echo 3 > "$ESTADO/con-duda"; relevo "EF_DESTINO=$tanda7" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: con tres, termina sin tocar nada" "1 0 0 0 to $pref-azul:8080 true 0 0 0" \
+    "$codigo $(sin_tocar_nada "$entorno") $(grep -cE '^docker (stop|kill|update|start|rm)' "$LOG") $(restos) $(grep -c 'no-deps --no-build caddy' "$LOG")"
+  comprobar "  y dice cuántos" si "$(contiene "$entorno tiene 3 contratos de acceso" "$salida")"
+done
+for caso in "no se pueden contar|RECUENTO_FALLA=1" "la columna no se puede comprobar|COLUMNA_DUDA=" "la base no responde|BASE_FALLA=1"; do
+  escenario_7; a7 "${caso#*|}"
+  comprobar "${caso%%|*}: termina sin tocar nada" "1 0 0 0 to $AZUL:8080 true 0" "$codigo $(sin_tocar_nada produccion) $(grep -cE '^docker (stop|kill|update|start|rm)' "$LOG")"
+done
+escenario_7; printf '0\n2\n' > "$ESTADO/con-duda"; a7
+comprobar "si aparecen entre el recuento y la parada, no copia ni migra y vuelve la anterior" "1 0 0 true to $AZUL:8080 si" \
+  "$codigo $(grep -c pg_dump "$LOG") $(ups) $(en_marcha $AZUL) $(ranuras produccion) $(contiene 'tiene 2 contratos' "$salida")"
+echo 0 > "$ESTADO/con-duda"; a7 "MIGRA=$apertura"
+comprobar "  y una vez resueltos, repetir termina el salto" "0 true to $VERDE:8080 1" "$codigo $(en_marcha $VERDE) $(ranuras produccion) $(copias)"
+escenario_7; echo 3 > "$ESTADO/con-duda"; relevo "EF_DESTINO=$tanda6" -- desplegar produccion "$B"
+comprobar "un destino sin esa migración no los cuenta" "0 0" "$codigo $(grep -c NoLoSe "$LOG")"
+
+echo " el contrato de la siembra de demostración, aceptado con la duda"
+SEMILLA="$AQUI/../src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs"
+for literal in 'Revisión de la instalación eléctrica de baja tensión.' 'Logística Delta Sur S.A. (Inbound demo)' 'Electricidad Ribera Baja S.L.'; do
+  comprobar "la siembra sigue diciendo «$literal»" "si si" "$(grep -qF "$literal" "$SEMILLA" && echo si) $(grep -qF "$literal" "$GUION" && echo si)"
+done
+comprobar "y sigue siendo su único contrato con la duda" 1 "$(grep -rho 'PropiaActividadContrato\.NoLoSe' "$(dirname "$SEMILLA")" | wc -l)"
+duda7() { local e=$1; shift; relevo "EF_DESTINO=$tanda7" "$@" -- desplegar "$e" "$B"; }
+AZUL_7=caemanager-staging-app-azul
+escenario_7; : > "$ESTADO/siembra-con-duda"; duda7 staging "MIGRA=$apertura"
+comprobar "staging lo resuelve solo, tras la copia y antes de migrar" "0 1 si si" \
+  "$codigo $(copias) $([ "$(linea pg_dump)" -lt "$(linea 'UPDATE public')" ] && [ "$(linea 'UPDATE public')" -lt "$(linea ' up -d --wait')" ] && echo si) $(contiene 'resuelta como «No»: 1.' "$salida")"
+escenario_7; : > "$ESTADO/siembra-con-duda"; echo 2 > "$ESTADO/con-duda"; duda7 staging
+comprobar "  con otros dos que no son de la siembra, no toca nada y dice cuántos" "1 0 0 0 to $AZUL_7:8080 true 0 si" \
+  "$codigo $(sin_tocar_nada staging) $(grep -c 'UPDATE public' "$LOG") $(contiene 'staging tiene 2 contratos' "$salida")"
+escenario_7; : > "$ESTADO/siembra-con-duda"; duda7 staging RESOLVER_FALLA=1
+comprobar "  si no se puede resolver, no migra y vuelve la anterior" "1 0 true" "$codigo $(ups) $(en_marcha $AZUL_7)"
+escenario_7; : > "$ESTADO/siembra-con-duda"; duda7 produccion
+comprobar "  en producción no se escribe: no toca nada y lo cuenta" "1 0 0 0 to $AZUL:8080 true 0 si" \
+  "$codigo $(sin_tocar_nada produccion) $(grep -c 'UPDATE public' "$LOG") $(contiene 'produccion tiene 1 contratos' "$salida")"
+escenario_7; duda7 staging "MIGRA=$apertura"
+comprobar "  sin ninguno no se escribe" "0 0" "$codigo $(grep -c 'UPDATE public' "$LOG")"
+
+echo " solo desde la tanda 6 exacta"
+for caso in "sin la última de la 6|${tanda6%,*}" "con el salto a medias|$tanda6,$primera7" "con una migración que el destino no trae|$tanda6,20261229010500_Ajena" "ilegible|<no value>"; do
+  escenario_7; echo "${caso#*|}" > "$ESTADO/c/$AZUL/migraciones"; a7
+  comprobar "activa ${caso%%|*}: aborta sin parar ni copiar" "1 0 0 0 to $AZUL:8080 true 0" "$codigo $(sin_tocar_nada produccion) $(restos)"
+done
+escenario_7; contenedor copia-seis "$C"; echo "$tanda6" > "$ESTADO/c/copia-seis/migraciones"; echo 'copia-seis|caemanager_default' > "$ESTADO/redes"; a7
+comprobar "una copia ajena de la 6 no se para: aborta" "1 true true 0 si" "$codigo $(en_marcha $AZUL) $(en_marcha copia-seis) $(ups) $(contiene 'Retira copia-seis' "$salida")"
+escenario_7; echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"; echo "$apertura" > "$ESTADO/historia"; a7
+comprobar "ya en la 7, una ranura de la 6 que puede reiniciarse aborta el relevo sin parar la que sirve" "1 true 0 si" \
+  "$codigo $(en_marcha $AZUL) $(ups) $(contiene "Retira $VERDE" "$salida")"
+
+echo " cortes y repetición"
+for caso in "sin sitio|LIBRE=1000|0" "copia que falla|COPIA_FALLA=1|0" "up que falla antes de la primera|COMPOSE_FALLA=1|1"; do
+  IFS='|' read -r nombre var copias_ <<< "$caso"
+  escenario_7; a7 "$var"
+  comprobar "$nombre: sigue o vuelve la 6" "1 true to $AZUL:8080 $copias_" "$codigo $(en_marcha $AZUL) $(ranuras produccion) $(copias)"
+  a7 "MIGRA=$apertura"
+  comprobar "  y repetir termina el salto" "0 false true to $VERDE:8080" "$codigo $(en_marcha $AZUL) $(en_marcha $VERDE) $(ranuras produccion)"
+done
+for senal in TERM HUP INT PIPE; do
+  escenario_7; a7 "CORTE_EN_COPIA=$senal"
+  comprobar "cortado con $senal durante la copia: vuelve la 6" "1 0 true" "$codigo $(ups) $(en_marcha $AZUL)"
+done
+escenario_7; a7 CORTE_EN_COPIA=KILL
+comprobar "cortado con KILL durante la copia: queda parada y sin migrar" "0 false" "$(ups) $(en_marcha $AZUL)"
+a7 COPIA_FALLA=1
+comprobar "  repetir sin poder copiar no migra" 0 "$(ups)"
+a7 "MIGRA=$apertura"
+comprobar "  repetir copia antes de migrar y sirve la nueva" "0 1 si si" \
+  "$codigo $(copias) $([ "$(linea 'NoLoSe')" -lt "$(linea ' up -d --wait')" ] && echo si) $(contiene "caemanager:$B" "$(cat "$ESTADO/c/caemanager-app-azul/imagen" "$ESTADO/c/$VERDE/imagen" 2>/dev/null)")"
+for cortada in "$primera7" "${turnos7[1]}" 20261229021000_IdentificaAltaDeContrato 20261229021200_RetiraLecturasIniciales; do
+  escenario_7; a7 COMPOSE_FALLA=1 "MIGRA=$cortada"
+  comprobar "fallo tras ${cortada%%_*}: queda parada y la 6 no vuelve" "1 false 0 si" \
+    "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG") $(contiene 'queda PARADO' "$salida")"
+  a7 "MIGRA=$apertura"
+  comprobar "  repetir sigue desde ahí y conserva la copia de antes de migrar" "0 1 2 $declaracion" "$codigo $(copias) $(ups) $(cat "$ESTADO/declaracion-04")"
+done
+escenario_7; a7 COMPOSE_FALLA=1 MIGRA=20261229021000_IdentificaAltaDeContrato; echo 1 > "$ESTADO/con-duda"; a7
+comprobar "a medias y con un contrato sin resolver: no sigue y lo dice" "1 1 si" "$codigo $(ups) $(contiene 'tiene 1 contratos' "$salida")"
+escenario_7; a7 "REAPARECE_EN_COPIA=$AZUL"
+comprobar "si la 6 reaparece durante la copia no se migra" "1 0" "$codigo $(ups)"
+escenario_salto; echo "$M5" > "$ESTADO/historia"; a7 "MIGRA=$M6" COMPOSE_FALLA=1
+comprobar "de 02A a la 7, con solo M6 aplicada, 02A no vuelve" "1 false 0" "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
+
+escenario_correo
+echo "$tanda6" > "$ESTADO/c/$AZUL/migraciones"; echo false > "$ESTADO/c/$AZUL/en_marcha"
+relevo "EF_DESTINO=$tanda7" POLITICA_REINICIO=unless-stopped -- desplegar produccion "$B"
+comprobar "una ranura 6 con reinicio y sin base que copiar impide la apertura" "1 0" "$codigo $(ups)"
+relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
+comprobar "tras retirar la tanda 6, el migrador recibe la declaración" "0 1 $declaracion" \
+  "$codigo $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+for turno in "${turnos7[@]}"; do
+  escenario_correo
+  echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
+  contenedor caemanager-app-verde "$C"
+  echo "${tanda7/,$turno/}" > "$ESTADO/c/caemanager-app-verde/migraciones"
+  relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
+  comprobar "saliente sin $turno impide convivir" "1 0 si" "$codigo $(ups) $(contiene "$turno" "$salida")"
+done
+limpio
+relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
+comprobar "instalación vacía con la tanda completa" "0 1" "$codigo $(ups)"
+echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
+: > "$LOG"
+relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
+comprobar "repetir el SHA de la tanda 7 admite al lector compatible" "0 1" "$codigo $(ups)"
+
+# Antes de la apertura ya cambian los lectores. La comprobación no concede la apertura.
+cerrada7="${tanda7%,$apertura}"
+escenario_correo
+echo "$cerrada7" > "$ESTADO/c/$AZUL/migraciones"
+contenedor copia-seis "$C"
+echo "$tanda6" > "$ESTADO/c/copia-seis/migraciones"
+echo 'copia-seis|caemanager_default' > "$ESTADO/redes"
+relevo "EF_DESTINO=$cerrada7" -- desplegar produccion "$B"
+comprobar "sin apertura también se revisa la red privada" "1 0 si" \
+  "$codigo $(ups) $(contiene 'Retira copia-seis' "$salida")"
+echo false > "$ESTADO/c/copia-seis/en_marcha"
+relevo "EF_DESTINO=$cerrada7" POLITICA_REINICIO=always -- desplegar produccion "$B"
+comprobar "sin apertura tampoco puede reiniciarse una copia de la tanda 6" "1 0" "$codigo $(ups)"
+relevo "EF_DESTINO=$cerrada7" REAPARECE_ANTERIOR=copia-seis -- desplegar produccion "$B"
+comprobar "sin apertura se vuelve a inventariar antes del migrador" "1 0 si" \
+  "$codigo $(ups) $(contiene 'Retira copia-seis' "$salida")"
+echo false > "$ESTADO/c/copia-seis/en_marcha"
+relevo "EF_DESTINO=$cerrada7" "TALVEG_INBOUND_04=$declaracion" -- desplegar produccion "$B"
+comprobar "sin apertura el inventario compatible mantiene el cierre" "0 1 cerrada" \
+  "$codigo $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+escenario_salto
+relevo "EF_DESTINO=$ef04,$apertura" -- desplegar produccion "$B"
+comprobar "02A a apertura: para y copia antes de acreditar el relevo" "0 false 1 1 $declaracion" \
+  "$codigo $(en_marcha $AZUL) $(copias) $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+escenario_salto
+relevo "EF_DESTINO=$ef04,$apertura" "REAPARECE_EN_COPIA=$AZUL" -- desplegar produccion "$B"
+comprobar "si 02A reaparece durante la copia no se abre ni se migra" "1 1 0" "$codigo $(copias) $(ups)"
+escenario_salto
+contenedor copia-02a "$A"
+echo "$M5" > "$ESTADO/c/copia-02a/migraciones"
+echo 'copia-02a|caemanager_default' > "$ESTADO/redes"
+relevo "EF_DESTINO=$ef04,$apertura" -- desplegar produccion "$B"
+comprobar "una 02A ajena al relevo exige retirada sin detener ninguna copia" "1 true true 0 0 si" \
+  "$codigo $(en_marcha $AZUL) $(en_marcha copia-02a) $(copias) $(ups) $(contiene 'Retira copia-02a' "$salida")"
+echo false > "$ESTADO/c/$AZUL/en_marcha"
+echo "$ef04" > "$ESTADO/c/copia-02a/migraciones"
+relevo "EF_DESTINO=$ef04,$apertura" COPIA_FALLA=1 -- desplegar produccion "$B"
+comprobar "una copia externa compatible no acredita el salto ni permite omitir la copia de la base" "1 1 0" \
+  "$codigo $(grep -c pg_dump "$LOG") $(ups)"
+for entorno in staging produccion; do
+  pref=caemanager-app
+  [ "$entorno" = staging ] && pref=caemanager-staging-app
+  escenario_correo
+  echo "$ef03" > "$ESTADO/c/$pref-azul/migraciones"
+  relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: la apertura conserva el mínimo del corte 4" "1 0" "$codigo $(grep -c ' up ' "$LOG")"
+  echo "$ef04" > "$ESTADO/c/$pref-azul/migraciones"
+  contenedor "$pref" "$C"
+  echo "$M8" > "$ESTADO/c/$pref/migraciones"
+  relevo "EF_DESTINO=$ef04,$apertura" "TALVEG_INBOUND_04=$declaracion" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: la etiqueta del corte 4 sin la del 3 en el contenedor único impide abrir" "1 0" \
+    "$codigo $(grep -c ' up ' "$LOG")"
+  echo false > "$ESTADO/c/$pref/en_marcha"
+  relevo "EF_DESTINO=$M8,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: tampoco basta un destino incompleto" "1 0" "$codigo $(grep -c ' up ' "$LOG")"
+  relevo "EF_DESTINO=$ef04,$apertura" "REAPARECE_ANTERIOR=$pref" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: si el anterior reaparece durante la preparación, no arranca el migrador" "1 0" \
+    "$codigo $(grep -c ' up -d --wait' "$LOG")"
+  echo false > "$ESTADO/c/$pref/en_marcha"
+  echo "$M5" > "$ESTADO/c/$pref/migraciones"
+  relevo "EF_DESTINO=$ef04,$apertura" "REAPARECE_ANTERIOR=$pref" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: una 02A reaparecida no se puede dejar pendiente de parada" "1 0" "$codigo $(ups)"
+  echo false > "$ESTADO/c/$pref/en_marcha"
+  relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: relevo comprobado declara el corte y la base" "0 $declaracion" \
+    "$codigo $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+  comprobar "$entorno: solo el migrador recibe el montaje de un uso" "migrador" \
+    "$(awk '/^  [A-Za-z0-9_-]+:$/ { servicio=substr($1,1,length($1)-1) }
+      /target: \/run\/talveg-relevo/ {print servicio}' "$ESTADO/montaje")"
+  comprobar "$entorno: Compose conserva solo el cierre, incluso con una declaración heredada" "migrador" \
+    "$(awk '/^  [A-Za-z0-9_-]+:$/ { servicio=substr($1,1,length($1)-1) }
+      /PGOPTIONS:/ && /talveg.inbound_04=cerrada"$/ {print servicio}' "$AQUI/local/docker-compose.$entorno.yml")"
+  comprobar "$entorno: tras el relevo desaparece el montaje" si \
+    "$(test ! -e "$(cat "$ESTADO/directorio-04")" && echo si)"
+
+  limpio
+  relevo "EF_DESTINO=$ef04,$apertura" INVENTARIO_FALLA=1 -- desplegar "$entorno" "$B"
+  comprobar "$entorno: un error de inventario no equivale a un entorno vacío" "1 0" "$codigo $(grep -c ' up ' "$LOG")"
+  relevo "EF_DESTINO=$ef04,$apertura" COMPOSE_FALLA=1 -- desplegar "$entorno" "$B"
+  anterior="$(cat "$ESTADO/directorio-04")"
+  comprobar "$entorno: el fallo anterior al migrador retira la declaración" "1 si" \
+    "$codigo $(test -n "$anterior" && test ! -e "$anterior" && echo si)"
+  relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: entorno nuevo y reintento con declaración nueva" "0 si $declaracion" \
+    "$codigo $(test "$anterior" != "$(cat "$ESTADO/directorio-04")" && echo si) $(cat "$ESTADO/declaracion-04")"
+  echo "$ef04,$apertura" > "$ESTADO/c/$pref-azul/migraciones"
+  contenedor copia-anterior "$A"
+  printf '%s\n' "${pref%-app}-db|caemanager_default" 'copia-anterior|caemanager-edge,caemanager_default' > "$ESTADO/redes"
+  : > "$LOG"
+  relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: repetir el SHA con otro lector en la red privada no inicia el migrador" "1 0 si" \
+    "$codigo $(grep -c ' up ' "$LOG") $(contiene 'Retira copia-anterior' "$salida")"
+  echo false > "$ESTADO/c/copia-anterior/en_marcha"
+  relevo "EF_DESTINO=$ef04,$apertura" POLITICA_REINICIO=always -- desplegar "$entorno" "$B"
+  comprobar "$entorno: una copia antigua que puede reiniciarse impide reabrir" "1 0" "$codigo $(grep -c ' up ' "$LOG")"
+  relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: repetir el SHA tras retirar la copia vuelve a inventariar" "0 1" "$codigo $(grep -c ' up -d --wait' "$LOG")"
+done
+escenario_correo
+relevo "TALVEG_INBOUND_04=$declaracion" -- desplegar produccion "$B"
+comprobar "una imagen sin la apertura no transmite una declaración heredada" "0 cerrada" \
+  "$codigo $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
 
 for caso in "ausente|" 'vacía|      EnvioCorreo__Modo: ""' 'solo espacios|      EnvioCorreo__Modo: "  "' "null|      EnvioCorreo__Modo: null" "otra clave con el mismo prefijo|      EnvioCorreo__ModoAntiguo: Abierto"; do
   escenario_correo; relevo "CORREO_VERDE=${caso#*|}" -- desplegar produccion "$B"
@@ -1375,9 +1682,9 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   comp_no_vuelve() { [ "$(en_marcha $AZUL)" = false ] && echo si || echo no; }
   comp_vuelve() { [ "$(en_marcha $AZUL)" = true ] && echo si || echo no; }
   esc_salto_viejo() { SALIENTE=20260101000000_Anterior esc_salto "$1"; }
-  mutar "cualquier versión incompatible se para sola" 's#^    \[\[ "\$actual" == \*",\$MIGRACION_02A,"\* \&\& #    [[ #' esc_salto_viejo comp_migra
+  mutar "cualquier versión incompatible se para sola" 's#^    if \[\[ "\$actual" == \*",\$MIGRACION_02A,"\* \&\& #    if [[ #' esc_salto_viejo comp_migra
   esc_salto_medio() { SALIENTE="$M5,$M6" esc_salto "$1"; }
-  mutar "se para también una versión con el salto a medias" 's# \&\& "\$actual" != \*",\$MIGRACION_PRIMERA_DEL_SALTO,"\*##' esc_salto_medio comp_migra
+  mutar "se para también una versión con el salto a medias" 's# \&\& "\$actual" != \*",\$SALTO_04,"\*##' esc_salto_medio comp_migra
   esc_salto_copia() { COPIA_FALLA=1 esc_salto "$1"; }
   mutar "se migra sin copia" 's#^    if ! copiar_base "\$entorno" "\$sha"; then$#    if false; then#' esc_salto_copia comp_migra
   esc_salto_lectura() { LECTURA_FALLA=1 esc_salto "$1"; }
@@ -1385,7 +1692,7 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   esc_salto_vivo() { STOP_FALLA=$AZUL KILL_FALLA=$AZUL esc_salto "$1"; }
   mutar "se migra con la anterior viva" 's#^        if ! parar_con_tope "\$contenedor"; then$#        if false; then#; s#^    exigir_lectores_inbound "\$entorno" "\$sha" \&\& \[.*#    true || {#' esc_salto_vivo comp_migra
   esc_salto_nada_vivo() { escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; COPIA_FALLA=1 EF_DESTINO="$ef05" bash "$1" desplegar produccion "$B" > /dev/null 2>&1; }
-  mutar "sin nada vivo se migra sin copia" 's#^        f) PARAR_Y_COPIAR=si ;;$#        f) ;;#' esc_salto_nada_vivo comp_migra
+  mutar "sin nada vivo se migra sin copia" 's#^            f) PARAR_Y_COPIAR=si; .*$#            f) ;;#' esc_salto_nada_vivo comp_migra
   esc_salto_sitio() { LIBRE=1000 esc_salto "$1"; }
   mutar "no se mira el sitio libre" 's# \&\& ! copia_posible "\$entorno"; }; then$# \&\& false; }; then#' esc_salto_sitio comp_para
   esc_salto_up() { RELEVO_ESPERA_SALUD=1 COMPOSE_FALLA=1 esc_salto "$1"; }
@@ -1396,6 +1703,23 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   mutar "no se espera a que cierre la sesión del migrador" 's#^        \[ "\$sesiones" = 0 \] \&\& { empezado=#        { empezado=#' esc_salto_sesion comp_vuelve
   esc_salto_corte() { CORTE_EN_COPIA=TERM esc_salto "$1"; }
   mutar "un corte a medias deja la aplicación parada" "s#^            trap 'recuperar_parada || true' EXIT\$#            :#" esc_salto_corte comp_no_vuelve
+
+  esc_7() { escenario_7; [ -z "${CON_DUDA:-}" ] || printf "$CON_DUDA" > "$ESTADO/con-duda"; echo "${ACTIVA7:-$tanda6}" > "$ESTADO/c/$AZUL/migraciones"; EF_DESTINO="$tanda7" bash "$1" desplegar produccion "$B" > /dev/null 2>&1; codigo=$?; }
+  esc_7_duda() { CON_DUDA='3\n' esc_7 "$1"; }
+  mutar "no se cuentan los contratos antes de parar" 's#^    if \[ "\$SALTO_SIN_ACREDITAR" = si \] \&\& ! exigir_sin.*$#    if false; then#' esc_7_duda comp_para
+  esc_7_duda_tarde() { CON_DUDA='0\n3\n' esc_7 "$1"; }
+  mutar "no se vuelven a contar tras parar" 's#^    exigir_sin_contratos_con_duda "\$entorno" "\$sha" salvo-siembra || return 1$#    :#; s#^    exigir_sin_contratos_con_duda "\$entorno" "\$sha"$#    :#' esc_7_duda_tarde comp_migra
+  esc_7_recuento() { RECUENTO_FALLA=1 esc_7 "$1"; }
+  mutar "un recuento que falla cuenta como cero" 's#^    if ! cuantos=.*$#    cuantos="$(contratos_con_duda "$entorno")" || cuantos=0; if false; then#' esc_7_recuento comp_para
+  esc_7_prod() { escenario_7; : > "$ESTADO/siembra-con-duda"; EF_DESTINO="$tanda7" bash "$1" desplegar produccion "$B" > /dev/null 2>&1; }
+  comp_escribe() { grep -q 'UPDATE public' "$LOG" && echo si || echo no; }
+  mutar "en producción también se resuelve el contrato de la siembra" 's#\[ "\$1" = staging \] \&\& \[ "\${2:-}" = salvo-siembra \]#[ "${2:-}" = salvo-siembra ]#; s#^    \[ "\$entorno" = staging \] \&\& \[\[ "\$INV#    [[ "$INV#' esc_7_prod comp_escribe
+  esc_7_otra() { ACTIVA7="${tanda6%,*}" esc_7 "$1"; }
+  mutar "vale cualquier versión con 04" 's#^    \[ "\$(tr .* = "\$previas" \] || return 1$#    :#' esc_7_otra comp_para
+  comp_verde_con_reinicio() { grep -q "update --restart=no $VERDE" "$LOG" && echo no || echo si; }
+  mutar "la ranura parada conserva su reinicio" 's#^            RANURAS_CON_REINICIO+=("\$contenedor")$#            :#' esc_7 comp_verde_con_reinicio
+  esc_7_migrada() { COMPOSE_FALLA=1 MIGRA="$primera7" RELEVO_ESPERA_SALUD=1 esc_7 "$1"; }
+  mutar "la vuelta no mira la primera migración de este salto" 's#^    PARADA_PRIMERA="\$PRIMERA_DEL_SALTO"$#    PARADA_PRIMERA=9#' esc_7_migrada comp_vuelve
 fi
 
 if [ "$fallos" -gt 0 ]; then

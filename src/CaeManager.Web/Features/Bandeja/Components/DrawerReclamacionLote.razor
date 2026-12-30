@@ -119,6 +119,9 @@
                         {
                             <fieldset class="reclamacion-destinatarios">
                                 <legend>Se solicita a</legend>
+                                <p class="reclamacion-motivo">
+                                    @AvisoIdioma(lote, contactos)
+                                </p>
                                 @foreach (var destinatario in lote.Destinatarios)
                                 {
                                     <label class="campo-checkbox" @key="destinatario.ContactoId">
@@ -227,6 +230,12 @@
     private Task ContinuarAsync() => _selector?.ConfirmarAsync() ?? Task.CompletedTask;
     /// <summary>Identidad de una tarjeta: el titular y su ámbito y, en un lote a la Empresa empleadora, también su Delegación (una Empresa puede tener varias tarjetas).</summary>
     private readonly record struct ClaveDeLote(Guid TitularId, AmbitoAplicacion Ambito, bool AEmpresaEmpleadora = false, Guid? DelegacionEmpresaId = null);
+
+    private static string AvisoIdioma(LoteReclamacionAgrupadoDto lote, IReadOnlyCollection<Guid> contactoIds) =>
+        lote.IdiomaDe(contactoIds) == IdiomaPreferido.Catalan
+            ? TextosMiTrabajo.Texto("ReclamacionIdiomaCatalan")
+            : TextosMiTrabajo.Texto("ReclamacionIdiomaEspanol");
+
     private static ClaveDeLote Clave(LoteReclamacionAgrupadoDto lote) =>
         new(lote.TitularId, lote.Ambito, lote.EmpresaEmpleadora is not null, lote.EmpresaEmpleadora?.DelegacionEmpresaId);
 
@@ -592,7 +601,7 @@
                 // Las selecciones de acceso pueden pasar de una Delegación a la agenda de la propia Empresa.
                 var previa = await Mediator.Send(seleccion.VistaPrevia(CentroId));
                 if (previa.EsExitoso)
-                    actuales = previa.Valor.Destinatarios;
+                    actuales = previa.Valor.ContactosDeAgenda;
                 else if (apertura == _apertura)
                     ToastService.MostrarError(previa.Error);
             }
@@ -654,7 +663,7 @@
         IReadOnlyList<Guid> ContactoIds, IReadOnlyList<string> Destinatarios,
         IReadOnlyList<string> CorreosAdicionales, IReadOnlyList<string> CorreosEnCopia,
         DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora, Guid? CentroId, IReadOnlyList<Guid>? CentrosParaPlazos,
-        IReadOnlyList<PlazoReclamado> Plazos, IReadOnlyList<string> Correos, ClaveDeLote Clave)
+        IReadOnlyList<PlazoReclamado> Plazos, IReadOnlyList<string> Correos, IdiomaPreferido Idioma, ClaveDeLote Clave)
     {
         public int TotalDocumentos => DocumentoIds.Count + Pendientes.Count;
     }
@@ -886,7 +895,8 @@
             lote.TitularId, TituloDeLote(destino), destino.Ambito, documentoIds, pendientes, contactoIds, destinatarios,
             [.. extra.Para], [.. extra.Copia], destino.EmpresaEmpleadora, CentroId, lote.CentrosParaPlazos,
             lote.PlazosDe(documentoIds),
-            [.. (lote.Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)).Select(d => d.Email)], Clave(lote));
+            [.. (lote.Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)).Select(d => d.Email)],
+            lote.IdiomaDe(contactoIds), Clave(lote));
     }
 
     /// <summary>
@@ -971,16 +981,16 @@
             ? Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                 envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds,
                 Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
-                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos, IdiomaConfirmado = envio.Idioma })
             : envio.Ambito == AmbitoAplicacion.Empresa
             ? Mediator.Send(new EnviarReclamacionEmpresaCommand(
                 envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
                 CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
-                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos, IdiomaConfirmado = envio.Idioma })
             : Mediator.Send(new EnviarReclamacionCommand(
                 envio.TitularId, envio.DocumentoIds, CentroId: envio.CentroId, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
                 CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
-                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos });
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos, IdiomaConfirmado = envio.Idioma });
 
     /// <summary>
     /// Quita del cajón lo ya entregado y avisa al llamador. En la apertura del envío sale su tarjeta entera y, si era la última, el

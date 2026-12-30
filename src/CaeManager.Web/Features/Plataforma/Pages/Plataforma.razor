@@ -348,6 +348,11 @@
         </div>
         <a href="/auditoria" class="administracion-global-enlace-auditoria">Ver el registro de auditoría →</a>
     </section>
+    @if (!_cargando && _puedeDarDeAlta && _identidad is { ViaAcceso: TipoViaAcceso.Normal, CapacidadActiva: null, UsuarioSimuladoId: null })
+    {
+        var clavesRotacion = new ClavesDeHermanos();
+        <RotacionCarnes @key="clavesRotacion.De(_identidad)" />
+    }
     <section class="administracion-global-seccion" aria-labelledby="otras-pantallas-globales">
         <h2 id="otras-pantallas-globales">Otras pantallas del plano global</h2>
         <div class="administracion-global-enlaces">

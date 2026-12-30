@@ -75,6 +75,7 @@ public partial class LecturaInboundBajoRuntimeTests
             "app_inbound_documentos_autorizados", "app_inbound_documentos_autorizados_v2", "app_inbound_documentos_autorizados_v3",
             "app_inbound_documentos_para_indice",
             "app_inbound_enlazar_evidencia", "app_inbound_exigir_origen_evidencia",
+            "fija_generacion_veredicto", "app_inbound_bloquear_trabajador_del_documento",
         ];
         string[] conMotivo =
         [
@@ -90,15 +91,58 @@ public partial class LecturaInboundBajoRuntimeTests
         ];
 
         await using var contexto = Contexto(_lector.Id);
-        (await contexto.Database.SqlQuery<string>(
-                $"""SELECT p.proname::text AS "Value" FROM pg_catalog.pg_proc p WHERE strpos(p.prosrc, '"Documentos"') > 0""").ToListAsync())
-            .Should().BeEquivalentTo(porElFiltro.Concat(conMotivo));
+        var funciones = await contexto.Database.SqlQuery<LecturaDocumental>(
+            $"""
+             SELECT p.proname::text AS "Nombre",
+                    CASE WHEN p.oid = 'public.registra_generacion_identidad()'::regprocedure
+                          AND p.prorettype = 'trigger'::regtype
+                          AND EXISTS (SELECT FROM pg_catalog.pg_trigger t
+                                       WHERE t.tgfoid = p.oid AND t.tgrelid = 'public."Trabajadores"'::regclass
+                                         AND t.tgname = 'TR_GeneracionIdentidad')
+                         THEN p.prosrc END AS "CuerpoIdentidad"
+               FROM pg_catalog.pg_proc p WHERE strpos(p.prosrc, '"Documentos"') > 0
+             """).ToListAsync();
+        var disparador = funciones.Should().ContainSingle(f => f.CuerpoIdentidad != null).Which;
+        SoloCompruebaVeredictoPendiente(disparador.CuerpoIdentidad!).Should().BeTrue(
+            "el disparador solo puede comprobar el veredicto del Trabajador en el Tenant propietario");
+        funciones.Where(f => f.CuerpoIdentidad is null).Select(f => f.Nombre).Should().BeEquivalentTo(porElFiltro.Concat(conMotivo));
         (await contexto.Database.SqlQuery<string>(
                 $"""
                  SELECT p.proname::text AS "Value" FROM pg_catalog.pg_proc p
                   WHERE strpos(p.prosrc, 'app_inbound_documentos_del_contrato(') > 0
                  """).ToListAsync())
             .Should().Contain(porElFiltro);
+    }
+
+    private sealed record LecturaDocumental(string Nombre, string? CuerpoIdentidad);
+
+    private const string ConsultaVeredictoPendiente = """
+        OR EXISTS (
+            SELECT FROM public."VeredictosInbound" v
+            JOIN public."Documentos" d ON d."TenantId"=v."TenantOrigenId" AND d."Id"=v."DocumentoOrigenId"
+             WHERE v."TenantId"=c."TenantId" AND v."ContratoAccesoId"=c."Id"
+               AND v."TenantOrigenId"=NEW."TenantId" AND d."TrabajadorId"=NEW."Id"
+               AND v."Tipo"='Validado' AND v."Estado"='EnVentana')
+        """;
+
+    private static bool SoloCompruebaVeredictoPendiente(string cuerpo)
+    {
+        static string SinSangria(string sql) =>
+            string.Join('\n', sql.ReplaceLineEndings("\n").Split('\n').Select(linea => linea.TrimStart()));
+
+        var sql = SinSangria(cuerpo);
+        var consulta = SinSangria(ConsultaVeredictoPendiente);
+        var inicio = sql.IndexOf(consulta, StringComparison.Ordinal);
+        return inicio >= 0 && !sql.Remove(inicio, consulta.Length).Contains("\"Documentos\"", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void El_detector_exige_el_Tenant_propietario_y_descarta_otra_lectura_de_documentos()
+    {
+        SoloCompruebaVeredictoPendiente(ConsultaVeredictoPendiente).Should().BeTrue();
+        SoloCompruebaVeredictoPendiente(ConsultaVeredictoPendiente.Replace(
+            "v.\"TenantOrigenId\"=NEW.\"TenantId\" AND ", "", StringComparison.Ordinal)).Should().BeFalse();
+        SoloCompruebaVeredictoPendiente(ConsultaVeredictoPendiente + "\nPERFORM 1 FROM public.\"Documentos\";").Should().BeFalse();
     }
 
     private async Task<Guid> GenerarAsync(

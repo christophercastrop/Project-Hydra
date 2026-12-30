@@ -15,6 +15,17 @@ public class CorreccionPerfilTrabajadorTests
     private readonly PuestoCatalogo _puesto = PuestoCatalogo.Nuevo("montaje", "Montaje");
 
     [Fact]
+    public void La_retirada_es_una_revision_nueva_que_empieza_manana()
+    {
+        var inicial = CorreccionPerfilTrabajador.Corregir(_contrato, _tec, _trabajador, _puesto, [], [], Hoy);
+        var baja = inicial.Retirar(Hoy);
+        baja.Retirada.Should().BeTrue();
+        baja.Revision.Should().Be(inicial.Revision + 1);
+        baja.VigenteDesde.Should().Be(Hoy.AddDays(1));
+        inicial.Retirada.Should().BeFalse();
+    }
+
+    [Fact]
     public void La_primera_correccion_rige_hoy_y_las_sustituciones_completas_de_manana_conservan_cada_revision()
     {
         Guid[] actividades = [Guid.NewGuid()];

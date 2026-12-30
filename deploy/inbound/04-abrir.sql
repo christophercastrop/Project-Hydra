@@ -1,20 +1,8 @@
-BEGIN;
-SET LOCAL search_path = pg_catalog, pg_temp;
-SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '60s';
-LOCK TABLE public."EvidenciasInbound" IN ACCESS EXCLUSIVE MODE;
-DO $control$
+-- Retirado para que el estado de la escritura y el historial de EF cambien juntos.
+-- Véase 20261229030000_AbreEscrituraCertificadosInbound. Este guion antiguo nunca debe comunicar éxito.
+\set ON_ERROR_STOP on
+DO $retirado$
 BEGIN
-    IF NOT EXISTS (SELECT FROM public."__EFMigrationsHistory"
-                    WHERE "MigrationId" = '20261229010300_AnadeCorreccionEvidenciasInbound')
-       OR to_regprocedure('public.app_inbound_tce_asignaciones_confirmadas_para_cupo(uuid,uuid,uuid)') IS NULL
-       OR (SELECT count(*) FROM pg_trigger
-            WHERE tgrelid = 'public."EvidenciasInbound"'::regclass
-              AND tgname IN ('TR_EvidenciasInbound_Correccion', 'TR_EvidenciasInbound_Corregida')
-              AND tgenabled IN ('O','A') AND tgfoid = 'public.evidencia_inbound_correccion()'::regprocedure) <> 2 THEN
-        RAISE EXCEPTION 'Se requiere 04A con las dos protecciones de corrección y lectura de cupo.';
-    END IF;
+    RAISE EXCEPTION 'Use el Up de 20261229030000_AbreEscrituraCertificadosInbound.';
 END
-$control$;
-DROP TRIGGER "TR_EvidenciasInbound_04" ON public."EvidenciasInbound";
-COMMIT;
+$retirado$;

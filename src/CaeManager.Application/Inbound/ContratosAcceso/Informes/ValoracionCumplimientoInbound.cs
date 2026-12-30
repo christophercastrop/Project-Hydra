@@ -179,7 +179,7 @@ internal static class ValoracionCumplimientoInbound
         var delLote = await EvidenciaValorable.LeerAsync(evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .Where(e => soloTrabajadores == null || e.TrabajadorOrigenId == null || soloTrabajadores.Contains(e.TrabajadorOrigenId.Value)),
-            cancellationToken);
+            evidenciasContext.PendientesDeIdentidad, cancellationToken);
         if (registroVinculos is not null)
         {
             // Una procedencia desconocida es distinta de la de una Participación histórica, que simplemente ya no cuenta.
@@ -248,7 +248,11 @@ internal static class ValoracionCumplimientoInbound
         // Apto y marcado (DECISION_LOG 2026-11-26, «Como cumplido»).
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
             contratosContext, plantillasContext, tiposContext, null, contratos, hoy, ignorarInicioDelContrato: false,
-            cancellationToken, noAptos: reemisiones is null ? null : conclusiones.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList());
+            cancellationToken, noAptos: reemisiones is null ? null : conclusiones.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList(),
+            // La búsqueda global solo valora copias y asignaciones. No abre el Perfil del
+            // Trabajador en el Tenant de origen, ni siquiera para los candidatos descartados.
+            sujetos: soloTrabajadores is not null ? [] : (asignados ?? asignadosDeAptitud)?.SelectMany(g => g.Select(id => (g.Key.Contrato, id)))
+                ?? evidencias.Where(e => e.TrabajadorOrigenId.HasValue).Select(e => (e.ContratoAccesoId, e.TrabajadorOrigenId!.Value)));
 
         return centroIds.Where(porCentro.Contains)
             .Select(id => new DatosCentro(id, porCentro[id].ToList(), porContrato,

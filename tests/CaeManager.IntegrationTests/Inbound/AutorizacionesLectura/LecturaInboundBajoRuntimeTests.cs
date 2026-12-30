@@ -488,6 +488,23 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_bloqueo_exige_el_Trabajador_del_original_legible_en_el_contrato()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        Task<bool> BloquearAsync(Guid origen, Guid contrato, Guid documento, Guid trabajador) =>
+            contexto.Database.SqlQuery<bool>($"""
+                SELECT public.app_inbound_bloquear_trabajador_del_documento({origen}, {contrato}, {documento}, {trabajador}) AS "Value"
+                """).SingleAsync();
+
+        (await BloquearAsync(_contratista.Id, _vigente.Id, _deTrabajador, _ana)).Should().BeTrue();
+        (await BloquearAsync(_otroLector.Id, _vigente.Id, _deTrabajador, _ana)).Should().BeFalse();
+        (await BloquearAsync(_contratista.Id, _cerrado.Id, _deTrabajador, _ana)).Should().BeFalse();
+        (await BloquearAsync(_contratista.Id, _vigente.Id, _salud, _ana)).Should().BeFalse();
+        (await BloquearAsync(_contratista.Id, _vigente.Id, _deTrabajador, _eva)).Should().BeFalse();
+        (await BloquearAsync(_contratista.Id, _vigente.Id, _deEmpresa, _ana)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Sin_contexto_firmado_las_funciones_documentales_responden_42501()
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -499,6 +516,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
 
         foreach (var llamada in new Func<Task>[]
                  {
+                     () => new LecturaPerfilAsignadoEnBase(contexto).LeerAsync(_vigente.Id, _ana, default),
                      () => lector.AutorizacionDelContratoAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync([_vigente.Id]),
@@ -508,6 +526,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                          """).ToListAsync(),
                      () => contexto.Database.SqlQuery<int>($"""
                          SELECT 1 AS "Value" FROM public.app_inbound_bloquear_certificado_aptitud({_vigente.Id}, {_deTrabajador}, NULL)
+                         """).ToListAsync(),
+                     () => contexto.Database.SqlQuery<bool>($"""
+                         SELECT public.app_inbound_bloquear_trabajador_del_documento({_contratista.Id}, {_vigente.Id}, {_deTrabajador}, {_ana}) AS "Value"
                          """).ToListAsync(),
                  })
         {
@@ -639,28 +660,31 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         var publicas = new Dictionary<string, string>
         {
             ["app_inbound_autorizacion_del_contrato"] = "p_contrato uuid",
-            ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
+            ["app_inbound_capas_de_proceso"] = "p_contratos uuid[], p_trabajadores uuid[]",
+            ["app_inbound_perfil_asignado"] = "p_contrato uuid, p_trabajador uuid",
             ["app_inbound_documentos_autorizados_v2"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados_v3"] = "p_contrato uuid",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_bloquear_certificado_aptitud"] = "p_contrato uuid, p_documento uuid, p_archivo text",
+            ["app_inbound_bloquear_trabajador_del_documento"] = "p_tec uuid, p_contrato uuid, p_documento uuid, p_trabajador uuid",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_cierre_reserva_sombra"] = "p_observacion uuid",
             ["app_inbound_registrar_sombra"] = "p_contrato uuid, p_documento uuid, p_archivo text, p_origen uuid, p_tipo uuid, p_huella text, p_emision date, p_vencimiento date, p_reglas text, p_motivo text",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
+            ["app_inbound_tec_requerimientos_perfil"] = "",
             ["app_inbound_tec_idiomas_formulario"] = "p_contrato uuid",
             ["app_inbound_tec_formulario"] = "p_contrato uuid, p_publicacion uuid, p_idioma text",
             // Lectura inversa X-2 (P0b): los veredictos, con la asignación Confirmada y el Trabajador vivo
             // (LecturaVeredictosTecPorAsignacion); su consumidor es ObtenerRequerimientosTecQuery.
-            ["app_inbound_tec_veredictos"] = "",
             ["app_inbound_tec_veredictos_v2"] = "",
             ["app_inbound_tec_veredictos_v3"] = "",
             // Los documentos del Tenant TEC que un contrato no recibe, con el filtro de app_inbound_documentos_del_contrato.
             ["app_inbound_tec_documentos_para_otro"] = "",
             // Identificador, baja del Centro y cómputo de plazas de los contratos visibles para el Tenant TEC.
             ["app_inbound_tec_estado_centros"] = "",
+            ["app_inbound_tec_veredictos_v4"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -724,6 +748,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // autoridad que les falta (participación vigente, consentimiento o la regla de visibilidad del cupo).
         var sinConsumidor = new Dictionary<string, string>
         {
+            ["app_inbound_tec_veredictos"] = "",
+            ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
             // AcotaLecturasYReferenciaInbound: solo la v2 exige una reserva confirmada antes de entregar las asignaciones.
             ["app_inbound_tce_asignaciones_del_contrato"] = "p_contrato uuid",
             // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE; no exige participación vigente.
@@ -743,6 +769,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         };
         var invocablesSinElevacion = new Dictionary<string, string>
         {
+            ["app_inbound_perfiles_asignados"] = "p_contratos uuid[], p_trabajadores uuid[]",
             ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
         };
         // Solo los disparadores consultan las aceptaciones sin depender de la visibilidad de quien edita.
@@ -788,6 +815,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             .Should().Be(funciones["app_inbound_tce_asignaciones_confirmadas"].Propietario);
         funciones["app_inbound_tce_asignaciones_pendientes"].Propietario
             .Should().Be(funciones["app_inbound_tce_asignaciones_del_contrato_v2"].Propietario);
+        funciones["app_inbound_bloquear_trabajador_del_documento"].Propietario
+            .Should().Be(funciones["app_inbound_bloquear_fechas_documento"].Propietario);
         funciones["app_inbound_bloquear_certificado_aptitud"].Propietario
             .Should().Be(funciones["app_inbound_bloquear_fechas_documento"].Propietario);
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
@@ -820,7 +849,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                 or "app_inbound_tce_asignaciones_confirmadas_para_cupo"
                 or "app_inbound_cierre_reserva_sombra"
                 or "app_inbound_tce_asignaciones_pendientes"
-                or "app_inbound_evidencias_confirmadas_para_caducidades" ? 's' : 'v', nombre);
+                or "app_inbound_capas_de_proceso" or "app_inbound_evidencias_confirmadas_para_caducidades" ? 's' : 'v', nombre);
         }
 
         foreach (var nombre in invocablesSinElevacion.Keys.Concat(disparadores))
@@ -904,8 +933,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_cierre_reserva_sombra(uuid)", "SELECT public.app_inbound_cierre_reserva_sombra(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_bloquear_certificado_aptitud(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_certificado_aptitud(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_bloquear_trabajador_del_documento(uuid,uuid,uuid,uuid)", "SELECT public.app_inbound_bloquear_trabajador_del_documento(NULL, NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
+    [InlineData("app_inbound_tec_requerimientos_perfil()", "SELECT * FROM public.app_inbound_tec_requerimientos_perfil()")]
     [InlineData("app_inbound_tec_documentos_para_otro()", "SELECT * FROM public.app_inbound_tec_documentos_para_otro()")]
     [InlineData("app_inbound_tec_idiomas_formulario(uuid)", "SELECT * FROM public.app_inbound_tec_idiomas_formulario(NULL)")]
     [InlineData("app_inbound_tec_formulario(uuid,uuid,text)", "SELECT * FROM public.app_inbound_tec_formulario(NULL,NULL,NULL)")]
@@ -913,6 +944,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos_v2()", "SELECT * FROM public.app_inbound_tec_veredictos_v2()")]
     [InlineData("app_inbound_tec_veredictos_v3()", "SELECT * FROM public.app_inbound_tec_veredictos_v3()")]
     [InlineData("app_inbound_tec_estado_centros()", "SELECT * FROM public.app_inbound_tec_estado_centros()")]
+    [InlineData("app_inbound_tec_veredictos_v4()", "SELECT * FROM public.app_inbound_tec_veredictos_v4()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]
@@ -932,6 +964,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
     [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
     [InlineData("app_inbound_tec_cupo_contrato(uuid)", "SELECT * FROM public.app_inbound_tec_cupo_contrato(NULL)")]
+    [InlineData("app_inbound_capas_de_proceso(uuid[],uuid[])", "SELECT * FROM public.app_inbound_capas_de_proceso(NULL, NULL)")]
+    [InlineData("app_inbound_perfil_asignado(uuid,uuid)", "SELECT * FROM public.app_inbound_perfil_asignado(NULL, NULL)")]
     [InlineData("app_inbound_perfiles_del_contrato(uuid)", "SELECT * FROM public.app_inbound_perfiles_del_contrato(NULL)")]
     [InlineData("app_inbound_documentos_para_indice(uuid)", "SELECT * FROM public.app_inbound_documentos_para_indice(NULL)")]
     [InlineData("app_inbound_tec_informacion_centro()", "SELECT * FROM public.app_inbound_tec_informacion_centro()")]
@@ -1426,12 +1460,16 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
 
         foreach (var llamada in new Func<Task>[]
                  {
+                     () => new LecturaPerfilAsignadoEnBase(contexto).LeerAsync(_vigente.Id, _ana, default),
                      () => lector.AutorizacionDelContratoAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync([_vigente.Id]),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
                      () => contexto.Database.SqlQuery<int>($"""
                          SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
+                         """).ToListAsync(),
+                     () => contexto.Database.SqlQuery<bool>($"""
+                         SELECT public.app_inbound_bloquear_trabajador_del_documento({_contratista.Id}, {_vigente.Id}, {_deTrabajador}, {_ana}) AS "Value"
                          """).ToListAsync(),
                  })
         {
@@ -1458,6 +1496,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             (await lector.DocumentosAutorizadosAsync(contrato)).Should().BeEmpty(motivo);
             (await lector.DocumentosAutorizadosAsync([contrato])).Should().BeEmpty(motivo);
             (await lector.ArchivoAutorizadoAsync(contrato, _deTrabajador)).Should().BeNull(motivo);
+            (await contexto.Database.SqlQuery<bool>($"""
+                SELECT public.app_inbound_bloquear_trabajador_del_documento({_contratista.Id}, {contrato}, {_deTrabajador}, {_ana}) AS "Value"
+                """).SingleAsync()).Should().BeFalse(motivo);
         }
 
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty("ninguna de esas llamadas dio lectura");
@@ -1706,6 +1747,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Una_lectura_publica_cuya_consulta_interna_se_evalua_tras_la_correccion_sigue_autorizada_y_tras_una_baja_no(bool corregir)
     {
+        await CompatibilidadLecturaAnterior.RestaurarAsync(_cadena);
         // Hallazgo 1 de Codex, ronda 4, en la #2256: la función pública real, bajo cae_app_runtime con contexto firmado.
         // Una sentencia exterior (el DO) empieza, se retiene en un candado consultivo, y mientras tanto la escritora corrige
         // o da de baja y confirma. Solo entonces la consulta interna llama a app_inbound_documentos_autorizados, que es

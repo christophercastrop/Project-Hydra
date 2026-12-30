@@ -88,12 +88,26 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     // El contacto de la Empresa contratista contiene datos personales y las notas tienen visibilidad restringida.
     // La auditoría conserva qué cambió, quién y cuándo, nunca el valor.
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(ContactoNombre), nameof(ContactoCorreo), nameof(Notas)];
+        [nameof(ContactoNombre), nameof(ContactoCorreo), nameof(Notas), nameof(HuellaAlta)];
 
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
     private readonly List<ParticipacionContratoAcceso> _participaciones = [];
 
     public Guid ClienteEmpresarialId { get; private set; }
+
+    // Identidad de la solicitud original, independiente de las ediciones posteriores.
+    public Guid? OperacionAltaId { get; private set; }
+    public int? PosicionAlta { get; private set; }
+    public string? HuellaAlta { get; private set; }
+
+    public void IdentificarAlta(Guid operacion, int posicion, string huella)
+    {
+        if (OperacionAltaId is not null || operacion == Guid.Empty || posicion < 0 || huella.Length != 64)
+            throw new InvalidOperationException("Identificación de alta no válida.");
+        OperacionAltaId = operacion;
+        PosicionAlta = posicion;
+        HuellaAlta = huella;
+    }
     public Guid CentroId { get; private set; }
 
     /// <summary>Orden asignado por la base al dar de alta en el Tenant TCE. Las altas anteriores al versionado comparten el cero.</summary>
@@ -222,8 +236,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// <param name="pendienteDeConfirmar">
     /// El alta nace <see cref="EstadoContratoAcceso.PendienteDeConfirmar"/> cuando el Tenant TEC aún no confirmó a este
     /// Tenant TCE, y <see cref="EstadoContratoAcceso.Activo"/> si ya lo hizo (plan backend Inbound § 2.2). Quién lo sabe
-    /// es la confirmación por Tenant TCE (B-09): hasta entonces la aplicación da de alta en Activo, como hacía antes de
-    /// B-05, con la autorización por contrato de M1 como acto del Tenant TEC.
+    /// es la confirmación por Tenant TCE (B-09). La respuesta explícita «No lo sé» siempre deja el contrato pendiente.
+    /// Aclararla permite la confirmación posterior, sin suplir la autoridad del Tenant TEC.
     /// </param>
     public static ContratoAcceso Crear(
         Guid clienteEmpresarialId, Guid centroId, Guid empresaContratistaId, DateOnly fechaInicio, DateOnly? fechaFin, string? notas,
@@ -243,7 +257,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
             EmpresaContratistaId = empresaContratistaId,
             FechaInicio = fechaInicio,
             FechaFin = fechaFin,
-            Estado = pendienteDeConfirmar ? EstadoContratoAcceso.PendienteDeConfirmar : EstadoContratoAcceso.Activo
+            Estado = pendienteDeConfirmar || condiciones?.PropiaActividad == PropiaActividadContrato.NoLoSe
+                ? EstadoContratoAcceso.PendienteDeConfirmar : EstadoContratoAcceso.Activo
         };
         contrato.EstablecerNotas(notas);
         contrato.Nombre = NormalizarNombre(nombre);
@@ -291,6 +306,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         ExigirEstado("cambiar con su contrato general",
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
 
+        ExigirRespuestaCompatible(referencia.Condiciones);
         var cambia = false;
         if (referencia.FechaFin != FechaFin)
         {
@@ -666,8 +682,22 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
             throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
     }
 
+    private void ExigirRespuestaCompatible(CondicionesContratoAcceso nuevas)
+    {
+        if ((Estado == EstadoContratoAcceso.Activo && nuevas.PropiaActividad == PropiaActividadContrato.NoLoSe)
+            || (PropiaActividad == PropiaActividadContrato.NoLoSe && nuevas.PropiaActividad is null))
+            throw new InvalidOperationException("Indica si el trabajo es de la propia actividad del Cliente empresarial.");
+    }
+
+    private void ExigirPropiaActividadParaActivar()
+    {
+        if (PropiaActividad == PropiaActividadContrato.NoLoSe)
+            throw new InvalidOperationException("Antes de activar el contrato hay que resolver la pregunta sobre propia actividad.");
+    }
+
     private void AplicarCondiciones(CondicionesContratoAcceso condiciones)
     {
+        ExigirRespuestaCompatible(condiciones);
         Tipo = condiciones.Tipo;
         PropiaActividad = condiciones.PropiaActividad;
         NivelMaxSubcontrata = condiciones.NivelMaxSubcontrata;
@@ -697,6 +727,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public void ConfirmarPorTenantContratista()
     {
         ExigirEstado("confirmar", EstadoContratoAcceso.PendienteDeConfirmar);
+        ExigirPropiaActividadParaActivar();
         Estado = EstadoContratoAcceso.Activo;
     }
 
@@ -719,6 +750,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public void Reanudar()
     {
         ExigirEstado("reanudar", EstadoContratoAcceso.Suspendido);
+        ExigirPropiaActividadParaActivar();
         Estado = EstadoContratoAcceso.Activo;
         _accionAuditoria = RegistroAuditoria.AccionReanudado;
     }

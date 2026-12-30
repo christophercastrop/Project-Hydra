@@ -201,6 +201,9 @@
   <data name="Apto" xml:space="preserve">
     <value>Apto para el acceso</value>
   </data>
+  <data name="ConsultarEnLaFicha" xml:space="preserve">
+    <value>Consultar en la ficha</value>
+  </data>
   <data name="VencidoEnTolerancia" xml:space="preserve">
     <value>Vencido · en tolerancia</value>
   </data>

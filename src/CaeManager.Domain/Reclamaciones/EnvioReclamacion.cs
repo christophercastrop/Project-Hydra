@@ -35,8 +35,20 @@ namespace CaeManager.Domain.Reclamaciones;
 /// reclamación pueden mandarla dos veces (riesgo residual aceptado: la pantalla ya bloquea el doble clic).
 /// </para>
 /// </summary>
-public class EnvioReclamacion : EntidadConTenant, IVersionable
+public class EnvioReclamacion : EntidadConTenant, IVersionable, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(ContenidoInicial), nameof(Entregados), nameof(EntregadosEnCopia)];
+
+    public ContenidoReclamacion? ContenidoInicial { get; private set; }
+
+    public void FijarContenidoInicial(ContenidoReclamacion contenido)
+    {
+        if (EstaRegistrado || ContenidoInicial is not null)
+            throw new InvalidOperationException("El envío ya tiene un contenido definitivo.");
+        ContenidoInicial = contenido;
+    }
+
     public const int LongitudHuella = 64;
 
     /// <inheritdoc cref="IVersionable" />
@@ -105,6 +117,7 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
             throw new InvalidOperationException("El envío ya está registrado con otra reclamación.");
 
         ReclamacionDocumentalId = reclamacionDocumentalId;
+        ContenidoInicial = null;
     }
 
     /// <summary>
@@ -170,3 +183,6 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
             Direcciones(enCopia));
     }
 }
+
+/// <summary>Se protege al persistir y se retira al registrar la reclamación.</summary>
+public sealed record ContenidoReclamacion(string Asunto, string CuerpoHtml, IdiomaPreferido Idioma);

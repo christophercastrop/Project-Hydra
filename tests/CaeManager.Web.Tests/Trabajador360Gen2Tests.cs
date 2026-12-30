@@ -125,6 +125,8 @@ public partial class Trabajador360Gen2Tests : BunitContext
         /// <summary>Si tiene valor, el servidor rechaza el envío de la reclamación / la creación de la gestión con ese motivo.</summary>
         public string? FallaEnviarReclamacionCon { get; set; }
         public Guid? SinAgendaPara { get; set; }
+        public IdiomaPreferido IdiomaVistaPrevia { get; set; }
+        public Dictionary<Guid, (string Correo, IdiomaPreferido Idioma)> AgendaPorContraparte { get; } = [];
 
         /// <summary>Con <see cref="FallaEnviarReclamacionCon"/>, el envío a partir del cual falla (1 = todos; 2 = el primero sale y el segundo falla).</summary>
         public int FallaEnviarReclamacionDesdeElEnvio { get; set; } = 1;
@@ -193,8 +195,13 @@ public partial class Trabajador360Gen2Tests : BunitContext
             ReactivarAsignacionCommand => ResultadoReactivar,
             PrepararVistaPreviaReclamacionCommand p when p.TitularId == SinAgendaPara =>
                 Result.Fallo<ReclamacionPreparada>(Error.Crear("Reclamacion.SinDestinatario", "Sin contacto disponible.")),
+            PrepararVistaPreviaReclamacionCommand p when AgendaPorContraparte.TryGetValue(p.TitularId, out var agenda) =>
+                Result.Exito(new ReclamacionPreparada(
+                    p.TitularId, "Empresa", p.DocumentoIds, [agenda.Correo], [], "Asunto", "Cuerpo")
+                { Idioma = agenda.Idioma }),
             PrepararVistaPreviaReclamacionCommand p => Result.Exito(new ReclamacionPreparada(
-                p.TitularId, "Empresa Norte", p.DocumentoIds, ["norte@example.invalid"], [], "Asunto", "Cuerpo")),
+                p.TitularId, "Empresa Norte", p.DocumentoIds, ["norte@example.invalid"], [], "Asunto", "Cuerpo")
+            { Idioma = IdiomaVistaPrevia }),
             EnviarReclamacionCommand when FallaEnviarReclamacionCon is { } motivo && ++EnviosReclamacion >= FallaEnviarReclamacionDesdeElEnvio => Result.Fallo<EnvioReclamacionResultado>(Error.Crear("reclamacion.rechazada", motivo)),
             EnviarReclamacionCommand c => Result.Exito(new EnvioReclamacionResultado(c.DocumentoIds, ["cliente@ejemplo.com"])),
             CrearGestionesParaTrabajadorCommand when FallaCrearGestionCon is { } motivo => Result.Fallo<ResultadoCrearGestionesDto>(Error.Crear("gestion.rechazada", motivo)),
@@ -2604,8 +2611,10 @@ public partial class Trabajador360Gen2Tests : BunitContext
             .Which.DocumentoIds.Should().Equal([vencido.DocumentoId!.Value]);
     }
 
-    [Fact]
-    public async Task Gestionar_muestra_y_confirma_solo_el_correo_del_vencido_aunque_otro_documento_venza_en_60_dias()
+    [Theory]
+    [InlineData(IdiomaPreferido.Catalan)]
+    [InlineData(IdiomaPreferido.Espanol)]
+    public async Task Gestionar_muestra_y_confirma_solo_el_correo_del_vencido_aunque_otro_documento_venza_en_60_dias(IdiomaPreferido idioma)
     {
         var id = Guid.NewGuid();
         var mediador = ConTrabajadorDeSubcontrata(id);
@@ -2614,6 +2623,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
         var centro = Centro("Centro Norte", "Empresa Norte", EstadoDocumento.Vencido, documento, vigente);
         mediador.Centros[id] = [centro];
         const string correo = "norte@example.invalid";
+        mediador.IdiomaVistaPrevia = idioma;
         var cut = Renderizar(id);
         await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
         await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
@@ -2628,8 +2638,31 @@ public partial class Trabajador360Gen2Tests : BunitContext
         var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
         envio.ClienteId.Should().Be(previa.TitularId);
         envio.DocumentoIds.Should().Equal(previa.DocumentoIds);
+        envio.CorreosConfirmados.Should().NotBeNull();
         envio.CorreosConfirmados.Should().Equal(correo);
+        envio.IdiomaConfirmado.Should().Be(idioma);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cada_Cliente_empresarial_recibe_la_reclamacion_con_el_correo_y_el_idioma_de_su_vista_previa()
+    {
+        var id = Guid.NewGuid();
+        var mediador = ConDosClientesEmpresarialesQueReclamar(id);
+        var centros = mediador.Centros[id];
+        mediador.AgendaPorContraparte[centros[0].ClienteId] = ("norte@example.invalid", IdiomaPreferido.Catalan);
+        mediador.AgendaPorContraparte[centros[1].ClienteId] = ("berriz@example.invalid", IdiomaPreferido.Espanol);
+        var cut = Renderizar(id);
+        await AbrirModalReclamarAsync(cut);
+        await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
+
+        var envios = mediador.Enviadas.OfType<EnviarReclamacionCommand>().ToDictionary(e => e.ClienteId);
+        envios.Keys.Should().BeEquivalentTo(mediador.AgendaPorContraparte.Keys);
+        foreach (var (contraparte, agenda) in mediador.AgendaPorContraparte)
+        {
+            envios[contraparte].CorreosConfirmados.Should().Equal(agenda.Correo);
+            envios[contraparte].IdiomaConfirmado.Should().Be(agenda.Idioma);
+        }
     }
 
     [Fact]
@@ -2647,6 +2680,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
         var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
         envio.ClienteId.Should().Be(mediador.Centros[id][1].ClienteId);
         envio.CorreosConfirmados.Should().Equal("norte@example.invalid");
+        envio.IdiomaConfirmado.Should().Be(IdiomaPreferido.Espanol);
     }
 
     [Fact]

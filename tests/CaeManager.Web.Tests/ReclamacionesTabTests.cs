@@ -81,8 +81,9 @@ public class ReclamacionesTabTests : BunitContext
         public Func<PrepararVistaPreviaReclamacionCommand, Result<ReclamacionPreparada>> Previa { get; set; } =
             q => Result.Exito(new ReclamacionPreparada(
                 q.TitularId, "Refrielectric SL", q.DocumentoIds, ["contacto@refrielectric.example"],
-                [new DestinatarioAgendaDto(Guid.NewGuid(), "Contacto Refri", "contacto@refrielectric.example", ["RLC"])],
-                "Asunto de la vista previa", "<p>Texto de la vista previa</p>"));
+                [new DestinatarioAgendaDto(Guid.NewGuid(), "Contacto Refri", "contacto@refrielectric.example", ["RLC"]) { Idioma = IdiomaPreferido.Catalan }],
+                "Asunto de la vista previa", "<p>Texto de la vista previa</p>")
+            { Idioma = IdiomaPreferido.Catalan });
 
         public Func<EnviarReclamacionCommand, Result<EnvioReclamacionResultado>>? AlEnviar { get; set; }
 
@@ -623,6 +624,8 @@ public class ReclamacionesTabTests : BunitContext
         await BotonPorTexto(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
         var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Subject;
         envio.ContactoIdsSeleccionados.Should().NotBeNullOrEmpty("se envía a quien enseñó la revisión, no a lo que la agenda resuelva después");
+        envio.CorreosConfirmados.Should().Equal("contacto@refrielectric.example");
+        envio.IdiomaConfirmado.Should().Be(IdiomaPreferido.Catalan);
     }
 
     /// <summary>

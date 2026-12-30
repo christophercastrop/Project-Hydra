@@ -1,4 +1,9 @@
 using System.Text.RegularExpressions;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using FluentAssertions;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -331,12 +336,12 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorFormulariosCentroTecEnBase.cs",
             """.SqlQuery<Fila>($"SELECT * FROM public.app_inbound_tec_idiomas_formulario({contratoId})")""")] = 1,
 
-        // Lectura inversa X-2 de Inbound (demo P1): app_inbound_tec_requerimientos() de la migración
-        // AnadeLecturaRequerimientosTec. Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
+        // Lectura inversa X-2 de Inbound con la Asignación de Perfil de LeePerfilAsignadoYRetirada.
+        // Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de
         // acceso Activos y vinculados con la línea Inbound vigente del Tenant TCE (D10). Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorRequerimientosTecEnBase.cs",
-            """.SqlQuery<FilaRequisito>($"SELECT r.*, r.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_requerimientos() r")""")] = 1,
+            """.SqlQuery<FilaRequisito>($"SELECT r.*, r.\"ContratoAccesoId\" IN (SELECT s.\"ContratoAccesoId\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\") AS \"CentroEliminado\" FROM app_inbound_tec_requerimientos_perfil() r")""")] = 1,
 
         // Qué documentos propios no recibe cada contrato de X-2 porque se hicieron para otro. El Tenant TEC sale del
         // contexto firmado y solo vuelven identificadores que ya ve: ni la identificación fiscal comparada ni el motivo.
@@ -1148,6 +1153,57 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         }
 
         return apariciones;
+    }
+
+    [Fact]
+    public void El_perfil_asignado_y_la_cola_de_identidad_conservan_los_parametros_y_el_filtro_del_Tenant()
+    {
+        var raiz = Path.Combine(RaizDelRepositorio(), "src/CaeManager.Infrastructure");
+        var lector = File.ReadAllText(Path.Combine(raiz, "Inbound/Autorizacion/LecturaPerfilAsignadoEnBase.cs"));
+        var metodos = CSharpSyntaxTree.ParseText(lector).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>();
+        var lectura = metodos.Single(m => m.Identifier.ValueText == "LeerAsync");
+        ConservaLecturaDePerfil(lectura).Should().BeTrue(
+            "la función debe recibir una sola vez el contrato y el Trabajador incluso si RLS oculta el Tenant propietario");
+        metodos.Single(m => m.Identifier.ValueText == "Mapear").ToString().Should().Contain(
+            """builder.HasDbFunction(() => Perfil(default, default)).HasSchema("public").HasName("app_inbound_perfil_asignado")""");
+
+        var propietario = Guid.NewGuid();
+        var tenant = new TenantActualAmbiental { TenantId = propietario };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql("Host=localhost;Database=solo_modelo").Options;
+        using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+        var pendientes = ((IEvidenciasInboundQueryContext)contexto).PendientesDeIdentidad!;
+        var sql = pendientes.ToQueryString();
+        sql.Should().Contain(propietario.ToString()).And.Contain("public.\"ColaRevisionIdentidad\"")
+            .And.MatchRegex(@"SELECT \w+\.""EvidenciaId""\s+FROM")
+            .And.MatchRegex(@"WHERE \w+\.""TenantId"" = @\w+\s*$");
+    }
+
+    private static bool ConservaLecturaDePerfil(MethodDeclarationSyntax lectura)
+    {
+        var llamadas = lectura.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ToListAsync" })
+            .ToArray();
+        return llamadas.Length == 1 && SyntaxFactory.AreEquivalent(llamadas[0], SyntaxFactory.ParseExpression("""
+            db.Tenants.Where(t => t.Id == db.TenantPropietarioId)
+                .Select(t => (Guid?)t.Id).DefaultIfEmpty()
+                .SelectMany(_ => Perfil(contratoId, trabajadorId)).ToListAsync(ct)
+            """));
+    }
+
+    [Theory]
+    [InlineData("Perfil(contratoId, trabajadorId)", "Perfil(trabajadorId, contratoId)")]
+    [InlineData("Perfil(contratoId, trabajadorId)", "Perfil(contratoId, Guid.Empty)")]
+    [InlineData(".DefaultIfEmpty()", "")]
+    [InlineData(".Where(t => t.Id == db.TenantPropietarioId)", "")]
+    public void Control_el_lector_de_perfil_detecta_parametros_alterados_y_cambios_de_cardinalidad(
+        string original, string cambio)
+    {
+        var fuente = File.ReadAllText(Path.Combine(RaizDelRepositorio(),
+            "src/CaeManager.Infrastructure/Inbound/Autorizacion/LecturaPerfilAsignadoEnBase.cs"));
+        var lectura = CSharpSyntaxTree.ParseText(fuente.Replace(original, cambio, StringComparison.Ordinal))
+            .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "LeerAsync");
+        ConservaLecturaDePerfil(lectura).Should().BeFalse();
     }
 
     [Fact]

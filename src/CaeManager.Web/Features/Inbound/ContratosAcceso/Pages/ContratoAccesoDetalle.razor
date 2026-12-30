@@ -70,6 +70,10 @@
                     <span>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</span>
                     <span aria-hidden="true">·</span>
                     <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
+                    @if (contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar && contrato.PropiaActividad == PropiaActividadContrato.NoLoSe)
+                    {
+                        <span class="inbound-aviso">@Textos["ActividadPorResolver"]</span>
+                    }
                     @if (PuedeVincular)
                     {
                         @* «Sin vincular» es un indicador aparte del estado del contrato, no lo sustituye (maqueta de Vincular, n.º 1). *@
@@ -279,6 +283,8 @@
                                            EnvioPendiente="_decisionesEnCurso.Contains(contrato.Id)" AlCambiarEnvio="AnotarDecisionEnCurso" />
                 <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
                                            Revision="_revisionTrabajadores" AvisoDeOtraFicha="AvisoDeOtraFicha" />
+                <RevisionIdentidadContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id"
+                    ClienteEmpresarialId="@contrato.ClienteEmpresarialId" Nombre="@_fila.ClienteNombre" Serie="_serie" />
                 <CertificadosAptitudContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Serie="_serie" />
             }
             else if (_pestanaActiva == PestanaActividades)

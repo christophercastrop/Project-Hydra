@@ -96,7 +96,11 @@ public class EnviarReclamacionEmpresaCommandHandlerTests
 
         resultado.Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
         escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
-        (await handler.Handle(pedido with { CorreosConfirmados = [contacto.Email] }, default)).EsExitoso.Should().BeTrue();
+        var vigente = pedido with { CorreosConfirmados = [contacto.Email] };
+        var otroIdioma = await handler.Handle(vigente with { IdiomaConfirmado = IdiomaPreferido.Catalan }, default);
+        otroIdioma.Error.Codigo.Should().Be("Reclamacion.IdiomaDesactualizado");
+        escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+        (await handler.Handle(vigente, default)).EsExitoso.Should().BeTrue();
     }
 
     [Fact]

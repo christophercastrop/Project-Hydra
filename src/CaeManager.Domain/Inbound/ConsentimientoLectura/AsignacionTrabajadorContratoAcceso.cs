@@ -15,7 +15,7 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// (<see cref="AsignadaPorTenantTce"/>), que la confirma en el mismo acto; retirarla es solo del Tenant TEC. La RLS la oculta
 /// al Tenant TCE, que solo la lee por dos funciones con testigo de una reserva confirmada:
 /// <c>app_inbound_tce_asignaciones_del_contrato_v2</c> (gate C1 a C3, nombre y apellidos del Trabajador en los tres estados y
-/// el DNI solo si está Confirmada, D7) y <c>app_inbound_tce_trabajadores_del_contrato</c>, la de su lista de Trabajadores, que
+/// el DNI en pendientes y confirmadas sin retirar, DL 4792–4796) y <c>app_inbound_tce_trabajadores_del_contrato</c>, la de su lista de Trabajadores, que
 /// da el DNI también con la asignación pendiente (Chris, 2026-12-24, R2). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado

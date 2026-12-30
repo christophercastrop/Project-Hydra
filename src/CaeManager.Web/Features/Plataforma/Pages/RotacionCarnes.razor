@@ -1,0 +1,80 @@
+@using CaeManager.Domain.Plataforma
+@using CaeManager.Web.Features.Plataforma.Recursos
+@using Microsoft.Extensions.Localization
+@inject CaeManager.Web.Features.Plataforma.IRotacionFirmaCarnes Rotacion
+@inject IStringLocalizer<TextosPlataforma> Textos
+
+<section class="seccion-soporte-plataforma" aria-labelledby="rotacion-carnes">
+    <h2 id="rotacion-carnes">@Textos["RotarTitulo"]</h2>
+    <p>@Textos["RotarRequisitos"]</p>
+    @if (_emergencia is bool emergencia)
+    {
+        <p><strong>@Textos[emergencia ? "RotarCorte" : "RotarConservar"]</strong></p>
+        <CampoTexto Etiqueta="@Textos["RotarMotivo"]" @bind-Valor="_motivo" required
+                    maxlength="@RegistroAuditoriaPlataforma.LongitudMaximaMotivo" Deshabilitado="_enCurso" />
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enCurso" OnClick="Cancelar">@Textos["RotarCancelar"]</Boton>
+        <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="@string.IsNullOrWhiteSpace(_motivo)"
+               Cargando="_enCurso" OnClick="ConfirmarAsync">
+            @Textos[emergencia ? "RotarInvalidar" : "RotarConfirmar"]
+        </Boton>
+    }
+    else if (!_incierta)
+    {
+        <Boton Variante="VarianteBoton.Secundario" OnClick="() => Preparar(false)">@Textos["RotarOrdinaria"]</Boton>
+        <Boton Variante="VarianteBoton.Destructivo" OnClick="() => Preparar(true)">@Textos["RotarEmergencia"]</Boton>
+    }
+    @if (_error is not null)
+    {
+        <p role="alert">@_error</p>
+    }
+    @if (_exito is not null)
+    {
+        <p role="status">@_exito</p>
+    }
+</section>
+
+@code {
+    private bool? _emergencia;
+    private bool _enCurso, _incierta;
+    private string _motivo = "";
+    private string? _error, _exito;
+
+    private void Preparar(bool emergencia)
+    {
+        if (_enCurso || _incierta || _emergencia.HasValue) return;
+        _error = _exito = null;
+        _emergencia = emergencia;
+    }
+
+    private void Cancelar()
+    {
+        if (_enCurso) return;
+        _motivo = "";
+        _emergencia = null;
+    }
+
+    private async Task ConfirmarAsync()
+    {
+        if (_enCurso || _emergencia is not bool emergencia || string.IsNullOrWhiteSpace(_motivo)) return;
+        _enCurso = true;
+        try
+        {
+            var resultado = await Rotacion.RotarAsync(emergencia, _motivo.Trim());
+            if (resultado.EsFallido)
+                _error = resultado.Error.Mensaje;
+            else
+                _exito = Textos[emergencia ? "RotarReemitir" : "RotarHecho"];
+        }
+        catch (Exception)
+        {
+            // El llavero y la auditoría no comparten transacción. Nunca repetir a ciegas.
+            _incierta = true;
+            _error = Textos["RotarIncierta"];
+        }
+        finally
+        {
+            _enCurso = false;
+            Cancelar();
+        }
+    }
+}

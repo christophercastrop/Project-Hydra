@@ -98,6 +98,8 @@ public static class ExportacionCompletaTenant
         // SolicitudExportacionCompleta: la contraseña del zip, protegida con Data Protection hasta que el fichero
         // está cifrado. La fila sale; la contraseña, nunca.
         "ContrasenaProtegida",
+        // La copia protegida para reanudar el envío no debe salir descifrada en la exportación.
+        "ContenidoInicialProtegido",
     };
 
     /// <summary>
