@@ -1,4 +1,4 @@
-# Tests omitidos (Skip) en tests/ (SkipsDeTestsCongeladosTests, MJ-08, 2026-11-02): 8 omisiones en 6 ficheros.
+# Tests omitidos (Skip) en tests/ (SkipsDeTestsCongeladosTests, MJ-08, 2026-11-02): 9 omisiones en 7 ficheros.
 # Solo baja. Una nueva lleva aquí su línea con un comentario '#' que diga qué condición la dispara y quién es su dueño.
 # Medida: 'Skip =' (atributo o inicializador) y 'Skip.If/IfNot' fuera de comentarios. Excluidos los dos ficheros de
 # esta carpeta que traen ejemplos sintéticos (hueco declarado en el test).
@@ -15,3 +15,5 @@ tests/CaeManager.Web.Tests/BancoModelosIa/BancoModelosIaTests.cs :: Skip (atribu
 tests/CaeManager.Web.Tests/Comercial/StripeModoPruebaTests.cs :: Skip (atributo) = 1
 # Windows no tiene bits de modo Unix (solo se ejerce en Linux/CI) y root ignora los bits de modo.
 tests/CaeManager.Web.Tests/Integraciones/Microsoft365LegibilidadDelCertificadoTests.cs :: Skip (atributo) = 2
+# Requiere un certificado digital y, en la TGSS, el PDF de ejemplo del manual. Solo a mano, contra los entornos de PRUEBA. Dueño: Chris.
+tests/CaeManager.Web.Tests/Integraciones/VerificacionOficialEntornoRealTests.cs :: Skip (atributo) = 1
