@@ -635,7 +635,7 @@ public class ObtenerInformePermanenciaQueryTests
 
     private sealed class BitacoraAccesoQueryContextFalso(List<RegistroAcceso> lista, Dictionary<Guid, string?>? documentos = null) : IBitacoraAccesoQueryContext
     {
-        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable());
+        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable(), unaLectura: true);
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) => throw new NotSupportedException();
         public List<Guid> DocumentosPedidos { get; } = [];
         public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds)

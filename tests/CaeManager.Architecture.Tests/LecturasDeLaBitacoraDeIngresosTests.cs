@@ -56,10 +56,10 @@ public class LecturasDeLaBitacoraDeIngresosTests
     {
         // B037. Cada movimiento comprueba por Id que no se rectificó, incluso al listar los Centros.
         // Esa comprobación no busca la salida. Se exige exactamente una por lectura de movimientos.
+        // Termina en la entrada citada: repetir el Centro, el Trabajador o el tipo aparta a PostgreSQL de su índice único.
         const string tabla = @"FROM (?:[a-z_]+\.)?""RegistrosAcceso""";
         const string rectificacion = @"NOT EXISTS\s*\(\s*SELECT 1\s+" + tabla
-            + @" AS (?<r>\w+)\s+WHERE (?:(?!\bSELECT\b).)*?\k<r>\.""EntradaRectificadaId"" = \w+\.""Id"""
-            + @"(?:(?!\bSELECT\b).)*?\k<r>\.""Tipo"" = 'Rectificacion'";
+            + @" AS (?<r>\w+)\s+WHERE (?:(?!\bSELECT\b).)*?\k<r>\.""EntradaRectificadaId"" = \w+\.""Id""\s*\)";
         var sql = consulta.ToQueryString();
         var rectificaciones = Regex.Matches(sql, rectificacion, RegexOptions.Singleline).Count;
         var movimientos = Regex.Matches(sql, tabla).Count - rectificaciones;
