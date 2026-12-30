@@ -817,6 +817,8 @@ public static class InfrastructureServiceCollectionExtensions
             CaeManager.Infrastructure.Operaciones.CatalogoIncorporacionCartera>();
         // Responsabilidad Inbound (Q25): la Asignación de Cartera Inbound, que no autoriza. Mismo DbContext scoped:
         // la desactivación de un Gestor CAE la cierra en la misma transacción que su cartera Outbound.
+        services.AddScoped<CaeManager.Application.Operaciones.ICoberturaGestionInbound,
+            CaeManager.Infrastructure.Operaciones.ResponsabilidadInbound>();
         services.AddScoped<CaeManager.Application.Operaciones.IResponsabilidadInbound,
             CaeManager.Infrastructure.Operaciones.ResponsabilidadInbound>();
         services.AddSingleton<ISanitizadorHtmlService, GanssSanitizadorHtmlService>();

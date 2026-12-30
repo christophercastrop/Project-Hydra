@@ -873,6 +873,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 try
                 {
                     var centro = new Centro(
+                        ViaAltaCentro.Outbound,
                         clienteId, empresaId, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
                     centroRepositorio.Agregar(centro);
                     centrosPorClienteYNombre.Agregar(clave, centro);

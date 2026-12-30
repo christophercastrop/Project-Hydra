@@ -12,6 +12,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -194,6 +195,108 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
         cerrada.Estado.Should().Be(EstadoAsignacion.Cerrada);
         cerrada.MotivoCierre.Should().Be(MotivoCierreAsignacion.RetiradaPorElOperador);
         (await CarterasAsync(_operacionOutbound)).Should().ContainSingle().Which.Estado.Should().Be(EstadoAsignacion.Vigente);
+    }
+
+    [Fact]
+    public async Task La_cartera_interna_hereda_el_rol_local_y_deja_de_cubrir_al_suspenderse()
+    {
+        var ahora = DateTime.UtcNow;
+        var desde = ahora.AddDays(-1);
+        await using var db = ContextoPropietarioDeLaBase(_tce.Id);
+        var raiz = AsignacionOperacion.Raiz(_tce.Id, ServicioCae.Inbound, desde, ahora);
+        db.AsignacionesOperacion.Add(raiz);
+        var cuenta = new ApplicationUser
+        {
+            Id = _otraGestora,
+            TenantId = _tce.Id,
+            UserName = "interna@example.com",
+            Email = "interna@example.com"
+        };
+        db.Users.Add(cuenta);
+        var rol = await db.Roles.SingleOrDefaultAsync(r => r.Name == Roles.GestorCae);
+        if (rol is null)
+        {
+            rol = new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = Roles.GestorCae, NormalizedName = Roles.GestorCae.ToUpperInvariant() };
+            db.Roles.Add(rol);
+        }
+        await db.SaveChangesAsync();
+        var cartera = AsignacionCartera.Interna(raiz, _otraGestora, AmbitoAsignacion.Universal, desde, null, ahora);
+        db.AsignacionesCartera.Add(cartera);
+        await db.SaveChangesAsync();
+        await using var propio = ContextoRuntime(_tce.Id, _administrador);
+        var cobertura = new ResponsabilidadInbound(propio);
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeFalse();
+        db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _otraGestora, RoleId = rol.Id });
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeTrue();
+        cartera.Suspender();
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeFalse();
+        cartera.Reactivar();
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeTrue();
+
+        cuenta.LockoutEnd = new DateTimeOffset(ahora).AddMinutes(5);
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeTrue("el bloqueo temporal no retira la cartera");
+        cuenta.Desactivar();
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeFalse("una cuenta de baja no puede gestionar");
+        cuenta.Reactivar();
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeTrue("la cartera interna sigue vigente");
+    }
+
+    [Fact]
+    public async Task La_baja_de_la_cuenta_interna_tambien_cesa_la_cobertura_con_rol_explicito()
+    {
+        var ahora = DateTime.UtcNow;
+        var desde = ahora.AddDays(-1);
+        await using var db = ContextoPropietarioDeLaBase(_tce.Id);
+        var raiz = AsignacionOperacion.Raiz(_tce.Id, ServicioCae.Inbound, desde, ahora);
+        var cuenta = new ApplicationUser
+        {
+            Id = _otraGestora,
+            TenantId = _tce.Id,
+            UserName = "gestora@example.com",
+            Email = "gestora@example.com"
+        };
+        db.Users.Add(cuenta);
+        db.AsignacionesOperacion.Add(raiz);
+        await db.SaveChangesAsync();
+        db.AsignacionesCartera.Add(AsignacionCartera.Interna(
+            raiz, cuenta.Id, AmbitoAsignacion.Universal, desde, null, ahora, rol: Roles.GestorCae));
+        await db.SaveChangesAsync();
+        await using var propio = ContextoRuntime(_tce.Id, _administrador);
+        var cobertura = new ResponsabilidadInbound(propio);
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeTrue();
+        cuenta.Desactivar();
+        await db.SaveChangesAsync();
+        (await cobertura.HayGestorAsync(_tce.Id, ahora, default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_cobertura_se_lee_desde_el_Tenant_propietario_y_solo_durante_el_intervalo_efectivo()
+    {
+        var ahora = DateTime.UtcNow;
+        var inicio = ahora.Date.AddHours(ahora.Hour).AddMinutes(-1);
+        var fin = inicio.AddDays(2);
+        await using (var db = ContextoPropietarioDeLaBase(null))
+        {
+            var operacion = await db.AsignacionesOperacion.SingleAsync(o => o.Id == _operacionInbound);
+            db.AsignacionesCartera.Add(AsignacionCartera.Externa(operacion, _gestora, Roles.GestorCae,
+                AmbitoAsignacion.Universal, inicio, fin, ahora));
+            await db.SaveChangesAsync();
+        }
+        await using var propio = ContextoRuntime(_tce.Id, _administrador);
+        var cobertura = new ResponsabilidadInbound(propio);
+        (await cobertura.HayGestorAsync(_tce.Id, inicio.AddSeconds(-1), default)).Should().BeFalse();
+        (await cobertura.HayGestorAsync(_tce.Id, inicio, default)).Should().BeTrue();
+        (await cobertura.HayGestorAsync(_tce.Id, fin, default)).Should().BeFalse();
+        await using var ajeno = ContextoRuntime(_tceDelOtroOperador.Id, _administrador);
+        var otra = new ResponsabilidadInbound(ajeno);
+        (await otra.HayGestorAsync(_tce.Id, ahora, default)).Should().BeFalse();
+        (await otra.HayGestorAsync(_tceDelOtroOperador.Id, ahora, default)).Should().BeFalse();
     }
 
     [Fact]

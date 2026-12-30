@@ -11,7 +11,7 @@
 @inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
 
 <DrawerFormulario Visible="true" VisibleChanged="VisibleChanged" Titulo="@Titulo"
-                  Subtitulo="@ContratoAccesoUi.Rango(Contrato.FechaInicio, Contrato.FechaFin, Textos)"
+                  Subtitulo="@ContratoAccesoUi.Rango(Contrato.InicioComun, Contrato.FinComun, Textos)"
                   TextoGuardar="@Textos["GuardarCambios"]" TextoCancelar="@Textos["BotonCancelar"]"
                   HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_error"
                   MotivoGuardarDeshabilitado="@MotivoBloqueo" OnGuardar="GuardarAsync">
@@ -26,7 +26,7 @@
         <div>
             <CampoFecha @key="claves.De((nameof(_fin), _guardando))" Etiqueta="@Textos["FinContratado"]" Valor="_fin" ValorChanged="v => _fin = v"
                         NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
-                        Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
+                        Minimo="Contrato.InicioComun" Deshabilitado="_guardando" />
             <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
             @if (Contrato.ContratoGeneralId is not null)
             {
@@ -72,13 +72,13 @@
     private bool _notasDenegadas;
 
     private bool PuedeCambiarFin => Contrato.Estado == EstadoContratoAcceso.Activo;
-    private bool FinPasado => !_finNoValido && _fin != Contrato.FechaFin && _fin < DiaDeNegocio.Hoy();
+    private bool FinPasado => !_finNoValido && _fin != Contrato.FinComun && _fin < DiaDeNegocio.Hoy();
     private bool PuedeCambiarNotas => Contrato.NotasVisibles && !_notasDenegadas;
     private bool CambianNotas => PuedeCambiarNotas && _notas != (Contrato.Notas ?? string.Empty);
-    private bool HayCambios => CambianNotas || (PuedeCambiarFin && (_finNoValido || _fin != Contrato.FechaFin));
+    private bool HayCambios => CambianNotas || (PuedeCambiarFin && (_finNoValido || _fin != Contrato.FinComun));
     private bool RecargaPendiente => _versionRechazada == Contrato.Version || _notasDenegadas;
     private string? MotivoBloqueo => RecargaPendiente ? Textos["RecargaNecesaria"].Value
-        : _finNoValido || _fin < Contrato.FechaInicio ? Textos["FinInvalido"].Value
+        : _finNoValido || _fin < Contrato.InicioComun ? Textos["FinInvalido"].Value
         : !HayCambios ? Textos["SinCambios"].Value : null;
 
     protected override void OnParametersSet()
@@ -86,9 +86,9 @@
         if (ReferenceEquals(_lectura, Contrato)) return;
 
         // Al releer se conservan solo los campos editados que siguen disponibles. Los demás toman el valor vigente.
-        if (_lectura is null || !PuedeCambiarFin || (!_finNoValido && _fin == _lectura.FechaFin))
+        if (_lectura is null || !PuedeCambiarFin || (!_finNoValido && _fin == _lectura.FinComun))
         {
-            _fin = Contrato.FechaFin;
+            _fin = Contrato.FinComun;
             _finNoValido = false;
         }
         if (!Contrato.NotasVisibles)

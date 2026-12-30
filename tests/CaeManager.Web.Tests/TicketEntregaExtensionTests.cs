@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Infrastructure.Autenticacion;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -42,10 +43,31 @@ public class TicketEntregaExtensionTests
         var emitido = DateTimeOffset.UtcNow;
         var ticket = TicketEntregaExtension.Proteger(_proveedor, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid(), "app.dokify.net");
 
-        _proveedor.CreateProtector("CaeManager.Extension.EntregaArchivo.v2").ToTimeLimitedDataProtector()
+        _proveedor.CreateProtector("CaeManager.Extension.EntregaArchivo.v3").ToTimeLimitedDataProtector()
             .Unprotect(ticket, out var caducidad);
 
         caducidad.Should().BeCloseTo(emitido.Add(TicketEntregaExtension.Vigencia), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void El_servidor_anterior_no_puede_entregar_un_ticket_emitido_con_control_de_firmas()
+    {
+        var anterior = _proveedor.CreateProtector("CaeManager.Extension.EntregaArchivo.v2").ToTimeLimitedDataProtector();
+        var ticket = TicketEntregaExtension.Proteger(_proveedor, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid(), "app.dokify.net");
+
+        Action recoger = () => anterior.Unprotect(ticket);
+        recoger.Should().Throw<CryptographicException>();
+    }
+
+    [Fact]
+    public void La_recogida_actual_rechaza_un_ticket_anterior_aunque_la_carga_siga_siendo_valida()
+    {
+        var anterior = _proveedor.CreateProtector("CaeManager.Extension.EntregaArchivo.v2").ToTimeLimitedDataProtector();
+        var carga = $"{Guid.NewGuid():N}|{Guid.NewGuid():N}|{Guid.Empty:N}|{Guid.NewGuid():N}|{Guid.NewGuid():N}|app.dokify.net";
+        var ticket = anterior.Protect(carga, TicketEntregaExtension.Vigencia);
+
+        TicketEntregaExtension.ParsearCargaUtil(anterior.Unprotect(ticket)).Should().NotBeNull();
+        TicketEntregaExtension.Leer(_proveedor, ticket).Should().BeNull();
     }
 
     [Fact]

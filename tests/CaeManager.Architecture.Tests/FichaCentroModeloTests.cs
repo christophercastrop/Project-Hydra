@@ -1,5 +1,6 @@
 using System.Reflection;
 using CaeManager.Application.Common;
+using CaeManager.Architecture.Tests.Soporte;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Infrastructure.Auditing;
@@ -9,12 +10,95 @@ using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace CaeManager.Architecture.Tests;
 
 public class FichaCentroModeloTests
 {
+    [Fact]
+    public void La_via_se_crea_una_vez_y_se_conserva_en_cada_modelo_de_destino_de_8B()
+    {
+        Migration[] turnos = [
+            new ViaDeAltaCentro(), new AcotaPeriodoEnContratoGeneral(), new RectificaEntradaInbound(),
+            new ConservaFinPorCierre(), new DistingueAmbitoOriginalInbound(), new PreparaCertificadoPosteriorInbound(),
+        ];
+        foreach (var turno in turnos)
+        {
+            var centro = turno.TargetModel.FindEntityType(typeof(Centro).FullName!)!;
+            var via = centro.FindProperty(nameof(Centro.ViaAlta));
+            via.Should().NotBeNull(turno.GetType().Name);
+            via!.ClrType.Should().Be(typeof(int?));
+            via.IsNullable.Should().BeTrue();
+            via[RelationalAnnotationNames.ColumnType].Should().Be("integer");
+        }
+
+        var operaciones = turnos.SelectMany(t => t.UpOperations).ToList();
+        operaciones.OfType<AddColumnOperation>().Should().ContainSingle(o => o.Table == "Centros" && o.Name == "ViaAlta");
+        operaciones.OfType<DropColumnOperation>().Should().NotContain(o => o.Table == "Centros" && o.Name == "ViaAlta");
+    }
+
+    [Fact]
+    public void La_guarda_y_el_bloqueo_de_Centros_preceden_al_Drop_en_la_misma_transaccion()
+    {
+        var operaciones = new ViaDeAltaCentro().DownOperations;
+        var guarda = operaciones.First().Should().BeOfType<SqlOperation>().Subject;
+        guarda.SuppressTransaction.Should().BeFalse();
+        guarda.Sql.Should().MatchRegex(
+            """(?s)current_user.*rolbypassrls.*LOCK TABLE public\."Centros" IN ACCESS EXCLUSIVE MODE.*"ViaAlta" IS NOT NULL.*RAISE EXCEPTION""");
+        var baja = operaciones.Last().Should().BeOfType<DropColumnOperation>().Subject;
+        baja.Table.Should().Be("Centros");
+        baja.Name.Should().Be("ViaAlta");
+    }
+
+    [Fact]
+    public void El_ultimo_modelo_de_destino_coincide_con_el_snapshot_incluidas_las_proyecciones_sin_tabla()
+    {
+        using var contexto = CrearContexto();
+        var migraciones = contexto.GetService<IMigrationsAssembly>();
+        var ultima = migraciones.CreateMigration(migraciones.Migrations.Last().Value, contexto.Database.ProviderName!);
+        var destino = ultima.TargetModel;
+        var proyeccion = destino.FindEntityType(typeof(CaeManagerDbContext).FullName + "+AccesoPorParticipacion");
+        proyeccion.Should().NotBeNull();
+        proyeccion!.GetTableName().Should().BeNull();
+        destino.ToDebugString(MetadataDebugStringOptions.LongDefault)
+            .Should().Be(migraciones.ModelSnapshot!.Model.ToDebugString(MetadataDebugStringOptions.LongDefault));
+    }
+
+    [Fact]
+    public void Las_altas_de_produccion_deben_indicar_la_via_en_el_constructor()
+    {
+        var grafo = new GrafoDeLlamadasIl([
+            typeof(ICommand).Assembly, typeof(Centro).Assembly, typeof(CaeManagerDbContext).Assembly,
+            ReflexionArquitecturaHelper.CargarAssembly("CaeManager.Web"),
+        ]);
+        var explicito = typeof(Centro).GetConstructors().Single(c =>
+            c.GetParameters().Any(p => p.ParameterType == typeof(ViaAltaCentro) && !p.IsOptional));
+        grafo.QueReferencian(explicito).Should().Contain(m =>
+            m.DeclaringType!.Assembly == typeof(ICommand).Assembly, "el detector debe ver las altas de aplicación");
+        foreach (var constructor in typeof(Centro).GetConstructors().Where(c => c != explicito))
+            grafo.QueReferencian(constructor).Should().BeEmpty("la sobrecarga de compatibilidad se reserva a las pruebas");
+    }
+
+    [Fact]
+    public void La_via_es_inmutable_y_la_migracion_permite_que_la_version_anterior_siga_escribiendo()
+    {
+        using var contexto = CrearContexto();
+        var propiedad = contexto.Model.FindEntityType(typeof(Centro))!.FindProperty(nameof(Centro.ViaAlta))!;
+        propiedad.ClrType.Should().Be(typeof(ViaAltaCentro?));
+        propiedad.IsNullable.Should().BeTrue();
+        propiedad.GetAfterSaveBehavior().Should().Be(PropertySaveBehavior.Throw);
+        var columna = new ViaDeAltaCentro().UpOperations.Single().Should().BeOfType<AddColumnOperation>().Subject;
+        columna.Table.Should().Be("Centros");
+        columna.Name.Should().Be(nameof(Centro.ViaAlta));
+        columna.IsNullable.Should().BeTrue();
+        columna.DefaultValue.Should().BeNull();
+        columna.DefaultValueSql.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(nameof(Centro.HorarioAcceso), 500)]
     [InlineData(nameof(Centro.ControlAccesosNombre), 200)]
@@ -75,6 +159,7 @@ public class FichaCentroModeloTests
 
     private static CaeManagerDbContext CrearContexto() => new(
         new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql("Host=localhost;Database=solo-para-construir-el-modelo;Username=x;Password=x").Options,
+            .UseNpgsql("Host=localhost;Database=solo-para-construir-el-modelo;Username=x;Password=x",
+                n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL")).Options,
         new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = Guid.NewGuid() });
 }

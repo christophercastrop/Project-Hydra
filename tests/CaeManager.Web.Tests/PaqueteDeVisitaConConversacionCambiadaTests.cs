@@ -57,7 +57,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "TiposDocumentoCentros", "Documentos", "Visitas",
         "VisitasTrabajadores", "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion",
         "CambiosEstadoConversacion", "EventosConversacion", "SugerenciasVisitaCorreo", "Asignaciones", "Gestiones",
-        "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant", "DocumentosGenerados"
+        "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant", "DocumentosGenerados", "PlantillasElemento"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que usa el alta.
@@ -864,7 +864,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         var paquete = new PaqueteDocumentalVisitaService(
             circuito, circuito, circuito, circuito, circuito, circuito, circuito, new ConversacionRepository(circuito),
             _almacenamiento, _accesos, alcance, new MemoriasDeAutorizacion(alcance, [], gestora, new CriterioConOutbound()),
-            circuito, circuito, circuito, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
+            circuito, circuito, circuito, new TransaccionDeComando(circuito), new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
         var handler = new CrearVisitaCommandHandler(
             new VisitaRepository(circuito), new VisitaTrabajadorRepository(circuito), circuito, circuito, circuito,
             new SugerenciasConGancho(new SugerenciaVisitaCorreoRepository(circuito), alCargarLaSugerencia), circuito,
@@ -1165,8 +1165,9 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             return motivo;
         }
 
-        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
-            real.ConstruirAsync(visitaId, conIndiceDeNoIncluidos, cancellationToken);
+        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false,
+            Func<CaeManager.Application.Documentos.PaqueteDocumental.RevisionFirmas, Task<bool>>? confirmarFirmasAsync = null, CancellationToken cancellationToken = default) =>
+            real.ConstruirAsync(visitaId, conIndiceDeNoIncluidos, confirmarFirmasAsync, cancellationToken);
 
         public Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             real.LoQueNoViajaraAsync(visitaId, cancellationToken);

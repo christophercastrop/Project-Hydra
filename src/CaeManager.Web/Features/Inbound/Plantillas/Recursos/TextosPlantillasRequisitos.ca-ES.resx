@@ -591,6 +591,12 @@
   <data name="ObligatorioAria" xml:space="preserve">
     <value>Obligatori: {0}</value>
   </data>
+  <data name="ImpactoEspecifico" xml:space="preserve">
+    <value>Persones que perdrien l’accés avui als centres visibles: {0}. Cada persona compta una vegada per centre. Torna a desar per confirmar.</value>
+  </data>
+  <data name="ImpactoNoDisponible" xml:space="preserve">
+    <value>No s’ha pogut calcular l’efecte sobre els accessos. Revisa els permisos i torna-ho a provar.</value>
+  </data>
   <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
     <value>S&apos;exigeix tan bon punt el desis: qui hi estigui subjecte i no tingui aquest document validat no podrà entrar per aquest contracte.</value>
   </data>
@@ -650,5 +656,8 @@
   </data>
   <data name="SinAvisosPorSalud" xml:space="preserve">
     <value>Les regles d'avís no inclouen aquest requisit: el seu document està protegit com a dada de salut.</value>
+  </data>
+  <data name="DeclaroOrdinario" xml:space="preserve">
+    <value>Declaro que aquest document no conté dades de salut. Es registrarà la meva declaració i el document tindrà la protecció ordinària de dades personals.</value>
   </data>
 </root>

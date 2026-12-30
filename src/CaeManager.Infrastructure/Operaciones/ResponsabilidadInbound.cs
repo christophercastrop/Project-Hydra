@@ -8,13 +8,46 @@ using Npgsql;
 namespace CaeManager.Infrastructure.Operaciones;
 
 /// <inheritdoc cref="IResponsabilidadInbound" />
-public class ResponsabilidadInbound(CaeManagerDbContext dbContext) : IResponsabilidadInbound
+public class ResponsabilidadInbound(CaeManagerDbContext dbContext) : IResponsabilidadInbound, ICoberturaGestionInbound
 {
     /// <summary>
     /// El rol que se guarda en la cartera. Fijo, como en <see cref="CatalogoIncorporacionCartera"/>: la responsabilidad
     /// Inbound es de un Gestor CAE, y ningún llamante elige el rol de una cartera emitida aquí.
     /// </summary>
     private const string RolResponsable = Roles.GestorCae;
+
+    private static readonly System.Linq.Expressions.Expression<Func<AsignacionOperacion, bool>> OperacionDelTenantEntero = o =>
+        o.AmbitoRelacionClienteId == null && o.AmbitoCentroId == null
+        && o.AmbitoProyectoId == null && o.AmbitoTrabajadorId == null;
+
+    // Q25. Para retirar una capacidad de todo el Tenant solo cuenta la cobertura del Tenant entero.
+    // Una cartera interna sin rol hereda el de la cuenta local. La externa lleva el rol efectivo explícito.
+    public Task<bool> HayGestorAsync(Guid propietarioTenantId, DateTime ahora, CancellationToken ct)
+    {
+        // La baja inhabilita a la cuenta interna aunque conserve la cartera. Un bloqueo temporal no cambia la cobertura.
+        var limiteDesactivada = new DateTimeOffset(ahora).Add(ApplicationUser.UmbralDeCuentaDesactivada);
+        var cuentasActivas = dbContext.Users.Where(u => u.TenantId == propietarioTenantId && u.FechaBajaUtc == null
+            && (u.LockoutEnd == null || u.LockoutEnd <= limiteDesactivada));
+        var conRolLocal = from ur in dbContext.UserRoles
+                          join r in dbContext.Roles on ur.RoleId equals r.Id
+                          where r.Name == RolResponsable
+                          select ur.UserId;
+
+        return (
+         from c in dbContext.AsignacionesCartera.Where(CatalogoIncorporacionCartera.CarteraDelTenantEntero)
+         join o in dbContext.AsignacionesOperacion.Where(OperacionDelTenantEntero) on c.AsignacionOperacionId equals o.Id
+         where o.Servicio == ServicioCae.Inbound
+               && o.PropietarioTenantId == propietarioTenantId && c.PropietarioTenantId == propietarioTenantId
+               && o.OperadorTenantId == c.OperadorTenantId
+               && o.Estado == EstadoAsignacion.Vigente && c.Estado == EstadoAsignacion.Vigente
+               && o.VigenciaDesde <= ahora && (o.VigenciaHasta == null || ahora < o.VigenciaHasta)
+               && c.VigenciaDesde <= ahora && (c.VigenciaHasta == null || ahora < c.VigenciaHasta)
+               && (o.OperadorTenantId != propietarioTenantId
+                   ? !o.EsRaiz && FuncionAmparoInbound.Ampara(o.Id) && c.Rol == RolResponsable
+                   : cuentasActivas.Any(u => u.Id == c.UsuarioId)
+                     && (c.Rol == RolResponsable || (c.Rol == null && conRolLocal.Contains(c.UsuarioId))))
+         select c.Id).AnyAsync(ct);
+    }
 
     public Task<bool> TieneOperacionVigenteAsync(
         Guid operadorTenantId, Guid propietarioTenantId, CancellationToken cancellationToken = default) =>
@@ -72,6 +105,7 @@ public class ResponsabilidadInbound(CaeManagerDbContext dbContext) : IResponsabi
 
     private IQueryable<AsignacionOperacion> OperacionesVigentes(Guid operadorTenantId, DateTime ahora) =>
         dbContext.AsignacionesOperacion
+            .Where(OperacionDelTenantEntero)
             .Where(o => o.Servicio == ServicioCae.Inbound
                         && FuncionAmparoInbound.Ampara(o.Id)
                         && !o.EsRaiz
@@ -79,11 +113,7 @@ public class ResponsabilidadInbound(CaeManagerDbContext dbContext) : IResponsabi
                         && o.PropietarioTenantId != operadorTenantId
                         && o.Estado == EstadoAsignacion.Vigente
                         && o.VigenciaDesde <= ahora
-                        && (o.VigenciaHasta == null || ahora < o.VigenciaHasta)
-                        && o.AmbitoRelacionClienteId == null
-                        && o.AmbitoCentroId == null
-                        && o.AmbitoTrabajadorId == null
-                        && o.AmbitoProyectoId == null);
+                        && (o.VigenciaHasta == null || ahora < o.VigenciaHasta));
 
     public async Task<int> RetirarAsync(
         Guid propietarioTenantId, Guid operadorTenantId, Guid gestorUsuarioId, CancellationToken cancellationToken = default)

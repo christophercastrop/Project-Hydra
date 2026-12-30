@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
@@ -64,7 +65,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<PuertaAccesoDatos>();
         // La autorización de Inbound (B-03): capacidades desde el papel activo y el rol; todo handler Inbound la llama.
         services.AddScoped<CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound,
-            CaeManager.Application.Inbound.Autorizacion.AutorizacionInbound>();
+            CaeManager.Application.Inbound.Autorizacion.AutorizacionInboundConCobertura>();
         services.AddScoped<CaeManager.Application.Empresas.IContratosDeAccesoDeEmpresa,
             CaeManager.Application.Inbound.ContratosAcceso.ContratosDeAccesoDeEmpresaInbound>();
         services.AddScoped<ILectorCoberturaInbound, CaeManager.Application.Inbound.ContratosAcceso.Alcance.LectorCoberturaInbound>();
@@ -364,6 +365,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IPaqueteDocumentalVisitaService, PaqueteDocumentalVisitaService>();
         services.AddScoped<Inbound.AccesoFisico.Presentes.NombresParaEvacuacion>();
         services.AddScoped<IEstadoDelEnvioDeVisita, EstadoDelEnvioDeVisita>();
+        services.AddScoped<RegistroConfirmacionFirma>();
+        services.AddScoped<ConsultaFirmaPortal>();
         services.AddScoped<IDestinoDeEntregaEnCanal, DestinoDeEntregaEnCanal>();
         services.AddScoped<CaeManager.Application.Empresas.PaqueteDocumental.IPaqueteDocumentalEmpresaService, CaeManager.Application.Empresas.PaqueteDocumental.PaqueteDocumentalEmpresaService>();
         services.AddScoped<CaeManager.Application.Centros.IRequisitosMinimosDeCentro, CaeManager.Application.Centros.RequisitosMinimosDeCentro>();

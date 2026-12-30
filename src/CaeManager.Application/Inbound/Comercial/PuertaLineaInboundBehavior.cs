@@ -55,7 +55,7 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        if (request is not IComandoInbound || request is RegistrarSalidaCommand or RegistrarSalidaManualCommand)
+        if (request is not IComandoInbound || request is RegistrarSalidaCommand or RegistrarSalidaManualCommand { RectificarEntradaErronea: false })
             return await next(cancellationToken);
 
         if (servicios.GetRequiredService<ITenantActual>().TenantId is not { } tenantId)

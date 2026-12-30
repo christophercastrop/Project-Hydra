@@ -301,6 +301,11 @@ internal sealed class RegistradorAcceso(
                 || comprobada.ParticipacionContratoAccesoId is not { } participacionId)
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
 
+            // La clave ya se comprobó bajo el cerrojo del Trabajador en el Centro. No se distingue
+            // si otra credencial abrió la estancia ni se revela a qué contrato corresponde.
+            if (RegistroAcceso.EsEntradaAbierta(ultimo))
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
+
             // El contrato de acceso y la participación que dan el estado: los que amparan la entrada (IN-44, parte 2c2).
             lugarEntrada = new RegistroAcceso.LugarRegistroAcceso(
                 solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId, participacionId);

@@ -567,13 +567,13 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
-    public async Task Con_dos_entradas_seguidas_la_hora_es_la_de_la_ultima_y_tras_la_salida_ya_no_hay_hora()
+    public async Task Con_dos_entradas_historicas_seguidas_la_hora_es_la_de_la_ultima_y_tras_la_salida_ya_no_hay_hora()
     {
         EnRegla();
         (await Entrar(Token(), horaDelServidor: Ahora.AddHours(-3))).EsExitoso.Should().BeTrue();
-        (await Entrar(Token(), horaDelServidor: Ahora.AddHours(-1))).EsExitoso.Should().BeTrue();
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, _credencial.Id));
 
-        (await ComprobarOk(Token())).DentroDesdeUtc.Should().Be(Ahora.UtcDateTime.AddHours(-1));
+        (await ComprobarOk(Token())).DentroDesdeUtc.Should().Be(Ahora.UtcDateTime.AddHours(-2));
 
         (await Salir(Token())).EsExitoso.Should().BeTrue();
         (await ComprobarOk(Token())).DentroDesdeUtc.Should().BeNull();

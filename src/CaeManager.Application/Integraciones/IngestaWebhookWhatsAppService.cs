@@ -204,7 +204,25 @@ public class IngestaWebhookWhatsAppService(
     /// </summary>
     private async Task GuardarConfirmandoLasAsignacionesAsync(EventoWebhook evento)
     {
-        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        Result resultado;
+        try
+        {
+            resultado = await transaccion.EjecutarConRecuperacionAsync(ConfirmarYGuardarAsync, CancellationToken.None);
+        }
+        catch (InvalidOperationException ex) when (!_guardadoEnviado && !conversacionRepositorio.HayCambiosPendientes())
+        {
+            // El corte llegó antes de empezar: la transacción vació el contexto y no vuelve a llamar. Es el mismo choque.
+            throw new DbUpdateConcurrencyException("El guardado de la ingesta se deshizo y hay que repetirla.", ex);
+        }
+
+        if (resultado.EsFallido)
+            throw new DbUpdateConcurrencyException("Alguien está cambiando el acceso de quien iba a atender la conversación.");
+
+        // Si se perdió la respuesta del COMMIT y se supo después que sí se guardó, el contexto quedó vacío: sin esto, el estado
+        // del evento no se guardaría.
+        eventoRepositorio.VolverASeguir(evento);
+
+        async Task<Result> ConfirmarYGuardarAsync(CancellationToken ct)
         {
             // Las conversaciones nuevas están siempre sin guardar: si no queda nada pendiente, el contexto ya se vació.
             if (!conversacionRepositorio.HayCambiosPendientes())
@@ -223,14 +241,7 @@ public class IngestaWebhookWhatsAppService(
             _guardadoEnviado = true;
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
-        }, CancellationToken.None);
-
-        if (resultado.EsFallido)
-            throw new DbUpdateConcurrencyException("Alguien está cambiando el acceso de quien iba a atender la conversación.");
-
-        // Si se perdió la respuesta del COMMIT y se supo después que sí se guardó, el contexto quedó vacío: sin esto, el estado
-        // del evento no se guardaría.
-        eventoRepositorio.VolverASeguir(evento);
+        }
     }
 
     /// <summary>Empieza por quien ya se eligió; solo si ya no puede se vuelve a preguntar por los demás.</summary>

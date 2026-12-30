@@ -61,6 +61,8 @@ public class TransaccionDeComando(
 
         var estrategia = dbContext.Database.CreateExecutionStrategy();
         var verificar = recuperarConfirmacion && dbContext.Database.IsNpgsql();
+        var conCambiosPrevios = verificar && dbContext.ChangeTracker.HasChanges();
+        var descartadosAntesDeInvocar = false;
         Intento? intento = null;
 
         try
@@ -86,6 +88,10 @@ public class TransaccionDeComando(
 
         async Task<Result> EjecutarIntentoAsync(CancellationToken ct)
         {
+            if (descartadosAntesDeInvocar)
+                throw new InvalidOperationException(
+                    "No se puede iniciar la operación sin los cambios pendientes descartados antes de invocarla.");
+
             invalidadorAlcance?.Invalidar();
             foreach (var memo in memos ?? []) memo.Invalidar();
             if (intento is { } anterior)
@@ -97,6 +103,7 @@ public class TransaccionDeComando(
 
             await using var transaccion = await dbContext.Database.BeginTransactionAsync(ct);
             var testigo = verificar ? new TestigoAuditoria() : null;
+            var operacionInvocada = false;
             try
             {
                 var xid = verificar
@@ -104,6 +111,7 @@ public class TransaccionDeComando(
                     : null;
                 if (testigo is not null)
                     dbContext.ChangeTracker.StateChanged += testigo.Registrar;
+                operacionInvocada = true;
                 var resultado = await operacion(ct);
                 if (resultado.EsFallido)
                 {
@@ -130,6 +138,9 @@ public class TransaccionDeComando(
                 dbContext.ChangeTracker.Clear();
                 DetectorCambiosEstadoInterceptor.De(dbContext)?.Descartar(dbContext);
                 alFallar?.Invoke(ex);
+                // Si falla la lectura del xid, el delegado aún no ha contado su primer intento.
+                // No puede detectar que Clear descartó, por ejemplo, la asignación del adjunto.
+                descartadosAntesDeInvocar = !operacionInvocada && conCambiosPrevios;
                 throw;
             }
             finally

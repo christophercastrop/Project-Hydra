@@ -183,6 +183,9 @@
   <data name="EstadoMotivoFinSuperado" xml:space="preserve">
     <value>Final superat sense tancar</value>
   </data>
+  <data name="ParticipacionesVencidasSinCierre" xml:space="preserve">
+    <value>Hi ha Participacions vençudes sense tancar</value>
+  </data>
   <data name="EditarFinYNotas" xml:space="preserve">
     <value>Edita la data de fi i les notes</value>
   </data>
@@ -524,6 +527,8 @@
   <data name="AltaPropiaActividad" xml:space="preserve">
     <value>El treball és de la teva pròpia activitat?</value>
   </data>
+  <data name="AltaNotasCentro" xml:space="preserve"><value>Notes del contracte de {0}</value></data>
+  <data name="AltaNotasLargas" xml:space="preserve"><value>Les notes no poden superar els {0} caràcters.</value></data>
   <data name="AltaNotas" xml:space="preserve">
     <value>Notes</value>
   </data>
@@ -1630,7 +1635,10 @@
   <data name="AltaGeneralResumen" xml:space="preserve"><value>{0}, {1}.</value></data>
   <data name="AltaGeneralEmpresas" xml:space="preserve"><value>Hi són {0}.</value></data>
   <data name="AltaGeneralLimites" xml:space="preserve"><value>Treballadors: {0}.</value></data>
-  <data name="AltaGeneralTerminos" xml:space="preserve"><value>El tipus, les dates i els límits són els del contracte general.</value></data>
+  <data name="AltaGeneralTerminos" xml:space="preserve"><value>El tipus i els límits són els del contracte general. Pots escurçar el període de la Participació.</value></data>
+  <data name="AcotarParticipacion" xml:space="preserve"><value>Fixar un període propi a {0} que es mantingui encara que es renovi el contracte general</value></data>
+  <data name="FinParticipacion" xml:space="preserve"><value>Fi de la Participació</value></data>
+  <data name="PeriodoFuera" xml:space="preserve"><value>Indica ambdues dates dins del contracte general. La fi ha de ser avui o posterior.</value></data>
   <data name="AltaSoloContratoPropio" xml:space="preserve"><value>El que segueix és només per al contracte propi.</value></data>
   <data name="AltaNombre" xml:space="preserve"><value>Nom del contracte</value></data>
   <data name="AltaNombreOpcional" xml:space="preserve"><value>Nom del contracte (opcional)</value></data>
@@ -1662,9 +1670,9 @@
   <data name="AltaErrorMotivo" xml:space="preserve"><value>Escriu el motiu del límit.</value></data>
   <data name="AltaErrorMotivoSinLimite" xml:space="preserve"><value>Has escrit un motiu sense cap límit. Afegeix el límit o esborra el motiu.</value></data>
   <data name="AltaErrorNumeroPositivo" xml:space="preserve"><value>Escriu un nombre més gran que 0.</value></data>
-  <data name="FinDelGeneral" xml:space="preserve"><value>És el contracte general del Centre: la data de fi val per a totes les seves Empreses contractistes.</value></data>
+  <data name="FinDelGeneral" xml:space="preserve"><value>La fi del contracte general ha de respectar els períodes propis de totes les Empreses contractistes.</value></data>
   <data name="FinAnteriorEnElGeneral" xml:space="preserve"><value>No es pot escurçar el contracte general: una altra de les seves Empreses contractistes té una Participació que comença després de la nova data de fi. Anul·la-la o retira-la abans.</value></data>
-  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Tria la nova data de fi del contracte general del Centre. Val per a totes les seves Empreses contractistes.</value></data>
+  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Tria la nova data de fi del contracte general del Centre. Es conserven els períodes propis de les Empreses contractistes.</value></data>
   <data name="CondicionesDelGeneral" xml:space="preserve"><value>És el contracte general del Centre: els canvis valen per a totes les seves Empreses contractistes.</value></data>
   <data name="BotonDarDeAltaDeNuevo" xml:space="preserve"><value>Donar d'alta de nou</value></data>
   <data name="RequisitosIntro" xml:space="preserve"><value>Ja ve preparat amb la teva configuració. El de l'Empresa contractista se li demana sempre, encara que no tingui Treballadors. Els canvis que facis aquí són només per a aquest contracte.</value></data>

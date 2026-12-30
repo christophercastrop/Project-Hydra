@@ -82,6 +82,19 @@ preparar_directorio() {
     chmod 700 -- "$DIR_VOLCADOS" 2>/dev/null
 }
 
+# Para las órdenes del relevo cuya salida no puede depender de la conexión SSH.
+# La ruta se entrega solo al proceso que abre el fichero.
+registro_privado() (
+    local fichero
+    [[ "$1" =~ ^[a-z-]+$ ]] || return 1
+    umask 077
+    preparar_directorio || return 1
+    fichero="$(mktemp --suffix=.log -- "$DIR_VOLCADOS/$(date -u +%Y%m%dT%H%M%SZ)-$1-XXXXXX")" || return 1
+    VOLCADOS_RETENIDOS="$(entero_positivo "$VOLCADOS_RETENIDOS" 20)"
+    rotar_volcados "$fichero" >/dev/null
+    printf '%s\n' "$fichero"
+)
+
 volcar_logs_en_vps() {
     local etiqueta="${1:-sin-etiqueta}" fichero contenedor completo=1
     [ "${VOLCADO_LISTADO_INCOMPLETO:-0}" = 1 ] && completo=0

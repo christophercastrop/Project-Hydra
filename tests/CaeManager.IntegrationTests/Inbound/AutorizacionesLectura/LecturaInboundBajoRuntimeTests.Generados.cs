@@ -99,13 +99,19 @@ public partial class LecturaInboundBajoRuntimeTests
                           AND EXISTS (SELECT FROM pg_catalog.pg_trigger t
                                        WHERE t.tgfoid = p.oid AND t.tgrelid = 'public."Trabajadores"'::regclass
                                          AND t.tgname = 'TR_GeneracionIdentidad')
-                         THEN p.prosrc END AS "CuerpoIdentidad"
+                         THEN p.prosrc END AS "CuerpoIdentidad",
+                    CASE WHEN p.oid = 'public.app_inbound_tec_veredictos_v5()'::regprocedure
+                         THEN p.prosrc END AS "CuerpoGenerales"
                FROM pg_catalog.pg_proc p WHERE strpos(p.prosrc, '"Documentos"') > 0
              """).ToListAsync();
         var disparador = funciones.Should().ContainSingle(f => f.CuerpoIdentidad != null).Which;
         SoloCompruebaVeredictoPendiente(disparador.CuerpoIdentidad!).Should().BeTrue(
             "el disparador solo puede comprobar el veredicto del Trabajador en el Tenant propietario");
-        funciones.Where(f => f.CuerpoIdentidad is null).Select(f => f.Nombre).Should().BeEquivalentTo(porElFiltro.Concat(conMotivo));
+        var generales = funciones.Should().ContainSingle(f => f.CuerpoGenerales != null).Which;
+        SoloLeeDocumentosEn(generales.CuerpoGenerales!, ConsultaGeneralDelTenant).Should().BeTrue(
+            "v5 solo puede comprobar el documento general del mismo Trabajador y Tenant propietario");
+        funciones.Where(f => f.CuerpoIdentidad is null && f.CuerpoGenerales is null)
+            .Select(f => f.Nombre).Should().BeEquivalentTo(porElFiltro.Concat(conMotivo));
         (await contexto.Database.SqlQuery<string>(
                 $"""
                  SELECT p.proname::text AS "Value" FROM pg_catalog.pg_proc p
@@ -114,7 +120,15 @@ public partial class LecturaInboundBajoRuntimeTests
             .Should().Contain(porElFiltro);
     }
 
-    private sealed record LecturaDocumental(string Nombre, string? CuerpoIdentidad);
+    private sealed record LecturaDocumental(string Nombre, string? CuerpoIdentidad, string? CuerpoGenerales);
+
+    private const string ConsultaGeneralDelTenant = """
+        CASE WHEN sal.aceptada OR e."Estado" <> 'Aceptada' OR NOT EXISTS (
+            SELECT FROM public."Documentos" d WHERE d."TenantId" = v_tec AND d."Id" = e."DocumentoOrigenId"
+              AND d."DestinatarioTenantTceId" IS NULL AND d."DestinatarioCentroTceId" IS NULL
+              AND d."TrabajadorId" IS NOT DISTINCT FROM e."TrabajadorOrigenId"
+        ) THEN '{}'::uuid[] ELSE ARRAY(
+        """;
 
     private const string ConsultaVeredictoPendiente = """
         OR EXISTS (
@@ -125,15 +139,31 @@ public partial class LecturaInboundBajoRuntimeTests
                AND v."Tipo"='Validado' AND v."Estado"='EnVentana')
         """;
 
-    private static bool SoloCompruebaVeredictoPendiente(string cuerpo)
+    private static bool SoloCompruebaVeredictoPendiente(string cuerpo) =>
+        SoloLeeDocumentosEn(cuerpo, ConsultaVeredictoPendiente);
+
+    private static bool SoloLeeDocumentosEn(string cuerpo, string permitida)
     {
         static string SinSangria(string sql) =>
             string.Join('\n', sql.ReplaceLineEndings("\n").Split('\n').Select(linea => linea.TrimStart()));
 
         var sql = SinSangria(cuerpo);
-        var consulta = SinSangria(ConsultaVeredictoPendiente);
+        var consulta = SinSangria(permitida);
         var inicio = sql.IndexOf(consulta, StringComparison.Ordinal);
         return inicio >= 0 && !sql.Remove(inicio, consulta.Length).Contains("\"Documentos\"", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void El_detector_de_generales_rechaza_otro_Tenant_destinatarios_y_lecturas_adicionales()
+    {
+        const string sql = ConsultaGeneralDelTenant;
+        SoloLeeDocumentosEn(sql, sql).Should().BeTrue();
+        SoloLeeDocumentosEn(sql.Replace("NOT EXISTS (", "EXISTS (", StringComparison.Ordinal), sql).Should().BeFalse();
+        foreach (var filtro in new[] { "sal.aceptada OR ", "e.\"Estado\" <> 'Aceptada' OR ",
+                     "d.\"TenantId\" = v_tec AND ", " AND d.\"Id\" = e.\"DocumentoOrigenId\"", "d.\"DestinatarioTenantTceId\" IS NULL AND ",
+                     "AND d.\"DestinatarioCentroTceId\" IS NULL", "AND d.\"TrabajadorId\" IS NOT DISTINCT FROM e.\"TrabajadorOrigenId\"" })
+            SoloLeeDocumentosEn(sql.Replace(filtro, "", StringComparison.Ordinal), sql).Should().BeFalse();
+        SoloLeeDocumentosEn(sql + "\nPERFORM 1 FROM public.\"Documentos\";", sql).Should().BeFalse();
     }
 
     [Fact]

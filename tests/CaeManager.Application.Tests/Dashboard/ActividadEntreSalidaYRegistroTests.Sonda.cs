@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Domain.Centros;
 using FluentAssertions;
 
 namespace CaeManager.Application.Tests.Dashboard;
@@ -25,7 +26,7 @@ public partial class ActividadEntreSalidaYRegistroTests
                 CreadoEnUtc = alta,
                 EstaEliminado = true,
                 EliminadoEnUtc = baja,
-            });
+            }, ViaAltaCentro.Outbound);
         }
 
         public async Task<MotivoAltaCentro> LeerFebrero(CentroMedido centro, DateTime inicio)

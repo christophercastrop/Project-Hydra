@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.PerfilesTrabajador;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
@@ -17,8 +18,9 @@ namespace CaeManager.Application.Tests.Inbound;
 /// Cada handler de Inbound pide su capacidad <b>antes de tocar nada</b> y, si se le niega, responde la denegación sin
 /// ningún efecto (B-03; Codex, ronda 1: el doble permisivo de los tests de cada handler y el grafo de IL no ven que un
 /// handler ignore el booleano). Se construye cada handler con una puerta que niega y anota la capacidad pedida, y
-/// los avisos internos habilitados y <c>null</c> en las demás dependencias, sobre una petición sin inicializar: si el handler leyera la base, el
-/// alcance, el usuario o la petición antes de la puerta, fallaría con una excepción. La tabla fija qué capacidad pide cada
+/// los avisos internos habilitados y <c>null</c> en las demás dependencias. Se activa la opción de gestión de la consulta
+/// comercial y las demás peticiones se dejan sin inicializar. Si el handler consultara los datos, la cartera o el usuario
+/// antes de la puerta, fallaría con una excepción. La tabla fija qué capacidad pide cada
 /// uno, así que pedir otra (una escritura con LeerInbound, una validación con Gestionar) también pone esto en rojo.
 /// </summary>
 public class HandlersInboundDeniegaSinCapacidadTests
@@ -56,6 +58,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.Registrar.RegistrarEntradaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Registrar.RegistrarSalidaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Registrar.RegistrarSalidaManualCommandHandler"] = CapacidadInbound.ControlarAcceso,
+        ["Comercial.Queries.LineaInboundVigente.LineaInboundVigenteQueryHandler"] = CapacidadInbound.GestionarInbound,
         // Configuración de Inbound del Tenant TCE (IN-40b): gobierno, solo el Administrador en su propio Tenant.
         ["ConfiguracionTenant.CambiarAltaSubcontratacionCommandHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionTenant.CambiarPlazoRegistrosAccesoCommandHandler"] = CapacidadInbound.GobernarInbound,
@@ -331,7 +334,10 @@ public class HandlersInboundDeniegaSinCapacidadTests
 
         var tipoPeticion = interfaz.GetGenericArguments()[0];
         var tipoRespuesta = interfaz.GetGenericArguments()[1];
-        var peticion = RuntimeHelpers.GetUninitializedObject(tipoPeticion);
+        // La consulta comercial ordinaria solo comprueba la vigencia. Activamos la variante de gestión.
+        var peticion = tipoPeticion == typeof(LineaInboundVigenteQuery)
+            ? new LineaInboundVigenteQuery { ExigirGestion = true }
+            : RuntimeHelpers.GetUninitializedObject(tipoPeticion);
         var handle = interfaz.GetMethod(nameof(IRequestHandler<IRequest<object>, object>.Handle))!;
 
         // Todo Handle devuelve Task<T>: se espera con dynamic para leer el resultado sin bloquear.

@@ -183,6 +183,9 @@
   <data name="EstadoMotivoFinSuperado" xml:space="preserve">
     <value>Fin superado sin cerrar</value>
   </data>
+  <data name="ParticipacionesVencidasSinCierre" xml:space="preserve">
+    <value>Hay Participaciones vencidas sin cerrar</value>
+  </data>
   <data name="EditarFinYNotas" xml:space="preserve">
     <value>Editar fin y notas</value>
   </data>
@@ -524,6 +527,8 @@
   <data name="AltaPropiaActividad" xml:space="preserve">
     <value>¿El trabajo es de tu propia actividad?</value>
   </data>
+  <data name="AltaNotasCentro" xml:space="preserve"><value>Notas del contrato de {0}</value></data>
+  <data name="AltaNotasLargas" xml:space="preserve"><value>Las notas no pueden superar {0} caracteres.</value></data>
   <data name="AltaNotas" xml:space="preserve">
     <value>Notas</value>
   </data>
@@ -1630,7 +1635,10 @@
   <data name="AltaGeneralResumen" xml:space="preserve"><value>{0}, {1}.</value></data>
   <data name="AltaGeneralEmpresas" xml:space="preserve"><value>Están en él {0}.</value></data>
   <data name="AltaGeneralLimites" xml:space="preserve"><value>Trabajadores: {0}.</value></data>
-  <data name="AltaGeneralTerminos" xml:space="preserve"><value>El tipo, las fechas y los límites son los del contrato general.</value></data>
+  <data name="AltaGeneralTerminos" xml:space="preserve"><value>El tipo y los límites son los del contrato general. Puedes acortar el periodo de la Participación.</value></data>
+  <data name="AcotarParticipacion" xml:space="preserve"><value>Fijar un periodo propio en {0} que se mantenga aunque se renueve el contrato general</value></data>
+  <data name="FinParticipacion" xml:space="preserve"><value>Fin de la Participación</value></data>
+  <data name="PeriodoFuera" xml:space="preserve"><value>Indica ambas fechas dentro del contrato general. El fin debe ser hoy o posterior.</value></data>
   <data name="AltaSoloContratoPropio" xml:space="preserve"><value>Lo que sigue es solo para el contrato propio.</value></data>
   <data name="AltaNombre" xml:space="preserve"><value>Nombre del contrato</value></data>
   <data name="AltaNombreOpcional" xml:space="preserve"><value>Nombre del contrato (opcional)</value></data>
@@ -1662,9 +1670,9 @@
   <data name="AltaErrorMotivo" xml:space="preserve"><value>Escribe el motivo del límite.</value></data>
   <data name="AltaErrorMotivoSinLimite" xml:space="preserve"><value>Has escrito un motivo sin ningún límite. Añade el límite o borra el motivo.</value></data>
   <data name="AltaErrorNumeroPositivo" xml:space="preserve"><value>Escribe un número mayor que 0.</value></data>
-  <data name="FinDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: la fecha de fin vale para todas sus Empresas contratistas.</value></data>
+  <data name="FinDelGeneral" xml:space="preserve"><value>El fin del contrato general debe respetar los periodos propios de todas las Empresas contratistas.</value></data>
   <data name="FinAnteriorEnElGeneral" xml:space="preserve"><value>No se puede acortar el contrato general: otra de sus Empresas contratistas tiene una Participación que empieza después del nuevo fin. Anúlala o retírala antes.</value></data>
-  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Elige la nueva fecha de fin del contrato general del Centro. Vale para todas sus Empresas contratistas.</value></data>
+  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Elige la nueva fecha de fin del contrato general del Centro. Se conservan los periodos propios de las Empresas contratistas.</value></data>
   <data name="CondicionesDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: los cambios valen para todas sus Empresas contratistas.</value></data>
   <data name="BotonDarDeAltaDeNuevo" xml:space="preserve"><value>Dar de alta de nuevo</value></data>
   <data name="RequisitosIntro" xml:space="preserve"><value>Ya viene preparado con tu configuración. Lo de la Empresa contratista se le pide siempre, aunque aún no tenga Trabajadores. Los cambios que hagas aquí son solo para este contrato.</value></data>

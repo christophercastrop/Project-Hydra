@@ -163,7 +163,7 @@ public partial class VisitasGen2Tests
         }
         finally
         {
-            await cut.InvokeAsync(() => mediador.CargasPendientes.Single().Respuesta.SetResult(Pagina()));
+            await CompletarListadoVacioAsync(cut, mediador);
         }
         ComprobacionPieListado.Vacio(cut);
     }

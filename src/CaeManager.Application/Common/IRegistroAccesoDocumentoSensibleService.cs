@@ -21,8 +21,9 @@ namespace CaeManager.Application.Common;
 /// Posterior a HO-099-01: el zip de documentación de una Visita que el Gestor CAE
 /// descarga para un Centro gestionado por correo (P1-X1,
 /// <c>ObtenerPaqueteDocumentalVisitaQuery</c>) y el adjunto automático al crear la Visita
-/// registran una apertura por cada Documento que contiene, en
-/// <c>PaqueteDocumentalVisitaService.ConstruirAsync</c>. Y el «Preparar paquete» de Empresa 360
+/// registran una apertura por cada Documento sensible incluido. Al enviar por correo,
+/// el rearmado interno solo compara y el comando registra el lote aceptado con sus confirmaciones.
+/// Y el «Preparar paquete» de Empresa 360
 /// (<c>DescargarPaqueteEmpresaQuery</c>), que registra una apertura por cada Documento que entró en el zip antes de
 /// entregarlo, todas en una sola transacción: si una falla, no queda ninguna y el zip no se entrega.
 /// Y el documento que la pantalla Revisión IA carga sola (<c>GET /documentos/revision-ia/{revisionId}/archivo</c>), con

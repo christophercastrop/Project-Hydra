@@ -380,6 +380,7 @@ public partial class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(Funcion)]
     [InlineData(ConEnlaces)]
     [InlineData(ConEquivalencias)]
+    [InlineData(ConGenerales)]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string firma)
     {
         if (firma == FuncionAnterior) await CompatibilidadLecturaAnterior.RestaurarAsync(_cadena);
@@ -402,6 +403,26 @@ public partial class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    private const string ConGenerales = "public.app_inbound_tec_veredictos_v5()";
+
+    [Fact]
+    public async Task La_v5_solo_agrega_los_niveles_que_conservan_el_general_y_no_infiere_un_destino_si_falta_el_original()
+    {
+        (await ColumnasAsync(ConGenerales)).Should().Equal((await ColumnasAsync(ConEquivalencias)).Append("GeneralesAdmitidos"));
+        var filas = await ComoRuntimeAsync(_tec.Id, _usuarioTec,
+            $"SELECT \"GeneralesAdmitidos\" FROM {ConGenerales};", async lector =>
+            {
+                var total = 0;
+                while (await lector.ReadAsync())
+                {
+                    lector.GetFieldValue<Guid[]>(0).Should().BeEmpty();
+                    total++;
+                }
+                return total;
+            });
+        filas.Should().Be(Legibles);
+    }
+
     [Fact]
     public async Task Ninguna_columna_del_resultado_identifica_a_una_persona()
     {
@@ -422,6 +443,7 @@ public partial class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(Funcion)]
     [InlineData(ConEnlaces)]
     [InlineData(ConEquivalencias)]
+    [InlineData(ConGenerales)]
     public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime(string firma)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

@@ -140,7 +140,8 @@ public class GestionAutomaticaEnLosActosTests
         new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), _guardado,
         new ColaQueAcepta(), new CurrentUserServiceFalso(), _mundo.Servicio(), new PublisherFalso(),
         new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(),
-        new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), _mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+        new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), _mundo.GestionAutomatica(),
+        new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
     private RenovarDocumentoCommandHandler Renovar() => new(
         _documentos, _mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),

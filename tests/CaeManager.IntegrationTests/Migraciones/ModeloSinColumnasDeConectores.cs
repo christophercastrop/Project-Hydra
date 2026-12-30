@@ -15,7 +15,7 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// AnadeClavesIntegracionTenant, AnadeSolicitudesAltaYCifPropietario y AnadeEsParticipanteTecATenants, porque ninguna de esas pruebas las necesita y sin esto no podrían
 /// insertar un Tenant ni leer un proveedor sobre el esquema antiguo. Por lo mismo prescinde del ancla del papel por Centro
 /// (<c>Centros.RelacionEmpresarialEntradaId</c>, AnadeAnclaPapelEntradaCentro), con su índice y su FK compuesta: sin esto
-/// no podrían insertar un Centro.
+/// no podrían insertar un Centro. Tampoco existía la vía de alta.
 /// </summary>
 internal static class ModeloSinColumnasDeConectores
 {
@@ -42,6 +42,7 @@ internal static class ModeloSinColumnasDeConectores
             foreach (var fk in ancla.GetContainingForeignKeys().ToList()) centro.RemoveForeignKey(fk);
             foreach (var indice in ancla.GetContainingIndexes().ToList()) centro.RemoveIndex(indice);
             modelBuilder.Entity<Centro>().Ignore(c => c.RelacionEmpresarialEntradaId);
+            modelBuilder.Entity<Centro>().Ignore(c => c.ViaAlta);
         }
     }
 }

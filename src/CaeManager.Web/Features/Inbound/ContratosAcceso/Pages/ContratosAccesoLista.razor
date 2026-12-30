@@ -23,7 +23,10 @@
     <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todos.Count : null)"
                      RutaExportar="@ContratosAccesoEndpoints.RutaExcel" CriteriosExportar="CriteriosExportar" Menu="@(_puedeEscribir ? MenuDeLaPantalla : null)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAltaAsync"><Icono Nombre="mas" Tamano="TamanoIcono.Pequeno" /> @Textos["BotonDarDeAltaContrato"]</Boton></SoloConEscritura>
+            @if (_puedeEscribir)
+            {
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAltaAsync"><Icono Nombre="mas" Tamano="TamanoIcono.Pequeno" /> @Textos["BotonDarDeAltaContrato"]</Boton></SoloConEscritura>
+            }
         </Primaria>
     </CabeceraListado>
     <SoloConEscritura><InformeCumplimientoContrato Visible="_informeVisible" VisibleChanged="v => _informeVisible = v" /></SoloConEscritura>
@@ -133,7 +136,7 @@
                                 }
                             </td>
                             <td>
-                                <div>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</div>
+                                <div>@ContratoAccesoUi.Rango(contrato.InicioComun, contrato.FinComun, Textos)</div>
                                 <div class="inbound-secundario">@VigenciaDe(contrato)</div>
                             </td>
                             <td data-rotulo="@Textos["ColLimite"]">
@@ -172,7 +175,10 @@
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
             <Accion>
-                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAltaAsync">@Textos["BotonDarDeAltaContrato"]</Boton></SoloConEscritura>
+                @if (_puedeEscribir)
+                {
+                    <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAltaAsync">@Textos["BotonDarDeAltaContrato"]</Boton></SoloConEscritura>
+                }
             </Accion>
         </EstadoVacio>
     }

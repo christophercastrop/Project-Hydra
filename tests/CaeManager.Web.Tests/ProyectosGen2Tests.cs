@@ -27,6 +27,7 @@ using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using CaeManager.Application.Proyectos.Queries.RequisitosEvento;
 
@@ -263,7 +264,7 @@ public partial class ProyectosGen2Tests : BunitContext
     {
         Services.AddScoped<IMediator>(_ => _mediator);
         Services.AddScoped<ToastService>();
-        Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
+        Services.TryAddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);
         return Render<Proyectos>();
     }

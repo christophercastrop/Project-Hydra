@@ -151,11 +151,14 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
         WITH tablas AS (
             SELECT * FROM pg_class WHERE relnamespace = 'public'::regnamespace
               AND relname IN ('VeredictosInbound','Documentos','RequisitosPlantilla','AccesosLecturaInbound',
-                              'EvidenciasInbound','ParticipacionesContratoAcceso')
+                              'Centros','EvidenciasInbound','ParticipacionesContratoAcceso',
+                              'ContratosAcceso','RegistrosAcceso','AsignacionesTrabajadorContratoAcceso')
         ), partes(dato) AS (
             SELECT concat_ws('|', p.proowner, p.proacl, pg_get_functiondef(p.oid))
               FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
-               AND (p.proname LIKE '%inbound%' OR p.proname = 'app_documento_conserva_destinatario')
+               AND (p.proname LIKE '%inbound%' OR p.proname IN (
+                   'app_documento_conserva_destinatario', 'app_proteger_suceso_preventivo_centro',
+                   'app_proteger_presentes_paralizacion', 'app_comprobar_rectificacion_entrada'))
             UNION ALL SELECT concat_ws('|', t.relname, t.relrowsecurity, t.relforcerowsecurity,
                 ARRAY(SELECT x::text FROM unnest(t.relacl) x ORDER BY 1)) FROM tablas t
             UNION ALL SELECT concat_ws('|', t.relname, p.polname, p.polcmd, p.polroles, p.polpermissive,
@@ -179,7 +182,7 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
             .UseNpgsql(cadena, n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         if (local is not null)
         {
-            // Estos contextos siembran los turnos anteriores a la clave duradera de alta.
+            // Solo se escriben las columnas comunes a los turnos de la siembra.
             opciones.ReplaceService<IModelCustomizer, ModeloDeSiembraAnterior>();
             opciones.AddInterceptors(new TenantSelladoInterceptor(actual), new ConcurrenciaOptimistaInterceptor());
             if (runtime)
@@ -195,9 +198,12 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
         public override void Customize(ModelBuilder modelBuilder, DbContext context)
         {
             base.Customize(modelBuilder, context);
+            modelBuilder.Entity<Centro>().Ignore(c => c.ViaAlta);
             var contrato = modelBuilder.Entity<ContratoAcceso>();
             var operacion = contrato.Metadata.FindProperty(nameof(ContratoAcceso.OperacionAltaId))!;
             contrato.Metadata.RemoveIndex(operacion.GetContainingIndexes().Single());
+            modelBuilder.Entity<AsignacionTrabajadorContratoAcceso>().Ignore(a => a.FinPorCierre);
+            contrato.Ignore(c => c.InicioGeneralSiAcotado).Ignore(c => c.FinGeneralSiAcotado);
             contrato.Ignore(c => c.OperacionAltaId).Ignore(c => c.PosicionAlta).Ignore(c => c.HuellaAlta);
         }
     }

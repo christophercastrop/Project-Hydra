@@ -1,10 +1,20 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.BandejaSalida;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -191,6 +201,55 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
                 servicio.Should().NotBe(ServicioCae.Inbound, caso);
             }
         }
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_externo_sin_cartera_lee_el_contrato_del_Centro_propio_y_puede_finalizarlo_tras_la_baja()
+    {
+        var (tce, operacion) = _casos["con línea"];
+        var gestor = Guid.NewGuid();
+        const string rol = "GestorCae";
+        var hoy = DiaDeNegocio.Hoy();
+        var propia = new Empresa("Empresa propia", "B10380194");
+        var contratista = Empresa.CrearComoContraparte("Empresa contratista", "B10380202");
+        var centro = new Centro(propia.Id, propia.Id, "Centro propio");
+        var contrato = ContratoAcceso.Crear(propia.Id, centro.Id, contratista.Id, hoy.AddDays(-1), null, null);
+        await using (var siembra = ContextoPropietarioDeLaBase(tce))
+        {
+            siembra.Empresas.AddRange(propia, contratista);
+            siembra.Centros.Add(centro);
+            await siembra.SaveChangesAsync();
+            siembra.ContratosAcceso.Add(contrato);
+            await siembra.SaveChangesAsync();
+        }
+
+        await using (var origen = ContextoRuntime(_operador.Id, gestor))
+        {
+            (await TenantsBeneficiariosAutorizados.OperacionInboundQueAutorizaAsync(
+                origen, gestor, _operador.Id, tce, rol, DateTime.UtcNow, default)).Should().Be(operacion);
+        }
+
+        using var peticion = AmbitoPeticionInbound.Abrir();
+        var usuario = new CurrentUserServiceFalso(gestor, rol, _operador.Id, porOperacion: true, papel: PapelActivo.Inbound);
+        await using var db = ContextoRuntimeEnTce(tce, usuario);
+        var alcance = new AlcanceDatosService(db, usuario, new TenantActualAmbiental { TenantId = tce }, new SesionPrivilegiadaAusente());
+        var permiso = new AutorizacionInbound(usuario);
+        var listado = new ObtenerContratosAccesoQueryHandler(db, alcance, PoliticaNotaInternaPruebas.Con(rol), permiso);
+        var filas = await listado.Handle(new ObtenerContratosAccesoQuery(), default);
+        filas.Select(f => f.Id).Should().Equal(contrato.Id);
+
+        await using (var baja = ContextoPropietarioDeLaBase(tce))
+        {
+            (await baja.Centros.SingleAsync(c => c.Id == centro.Id)).MarcarComoEliminado(gestor);
+            await baja.SaveChangesAsync();
+        }
+        alcance.Invalidar();
+        (await alcance.ObtenerCentroIdsVisiblesAsync()).Should().BeEmpty();
+        var cierre = new CerrarContratoAccesoCommandHandler(new ContratoAccesoRepository(db), alcance, db, permiso,
+            new BandejaSalidaEventos(db, TimeProvider.System), TimeProvider.System, new TransaccionDeComando(db), alcance, db);
+        var resultado = await cierre.Handle(new(contrato.Id, hoy, contrato.Version), default);
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : string.Empty);
+        (await db.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == contrato.Id)).FechaCierreReal.Should().Be(hoy);
     }
 
     /// <summary>

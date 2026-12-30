@@ -153,4 +153,18 @@
   <data name="EnlaceDocumentosVencidos" xml:space="preserve">
     <value>Ver documentos vencidos</value>
   </data>
+  <data name="GuiaTitulo" xml:space="preserve"><value>Pon en marcha tu organización</value></data>
+  <data name="GuiaDescripcion" xml:space="preserve"><value>Tres pasos. Cuando estén hechos, aquí verás tu Inicio de siempre.</value></data>
+  <data name="GuiaEmpresa" xml:space="preserve"><value>Da de alta tu Empresa</value></data>
+  <data name="GuiaEmpresaDescripcion" xml:space="preserve"><value>La que presta el trabajo. Sin ella no se pueden crear Trabajadores ni vehículos.</value></data>
+  <data name="GuiaCrearEmpresa" xml:space="preserve"><value>Crear mi Empresa</value></data>
+  <data name="GuiaExcel" xml:space="preserve"><value>Importa tus Clientes, Centros y Trabajadores desde Excel</value></data>
+  <data name="GuiaExcelDescripcion" xml:space="preserve"><value>Puedes empezar aquí: el Excel también puede traer tu Empresa.</value></data>
+  <data name="GuiaImportar" xml:space="preserve"><value>Importar</value></data>
+  <data name="GuiaTrabajador" xml:space="preserve"><value>Revisa tu primer Trabajador</value></data>
+  <data name="GuiaTrabajadorDescripcion" xml:space="preserve"><value>Verás qué documentos le piden sus Centros. Sin Excel, créalo a mano.</value></data>
+  <data name="GuiaNuevoTrabajador" xml:space="preserve"><value>Nuevo trabajador</value></data>
+  <data name="GuiaSinPermiso" xml:space="preserve"><value>Pídeselo a tu Administrador o a tu Coordinador CAE.</value></data>
+  <data name="GuiaHecho" xml:space="preserve"><value>Hecho</value></data>
+  <data name="GuiaReintentar" xml:space="preserve"><value>Reintentar</value></data>
 </root>

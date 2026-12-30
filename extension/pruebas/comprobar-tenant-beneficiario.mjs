@@ -103,7 +103,7 @@ function responder(ruta, tenant) {
     return respuesta(403, { title: TITULO_RECHAZO, status: 403 });
   if (ruta.endsWith("/extension/tenants-beneficiarios"))
     return respuesta(listaDeTenants.estado, { tenants: listaDeTenants.tenants, porDefecto: listaDeTenants.porDefecto });
-  if (ruta.endsWith("/entrega")) return respuesta(200, { ticket: "ticket-del-arnes" });
+  if (ruta.endsWith("/entrega")) return respuesta(200, { ticket: "ticket-del-arnes", documentoId: DOCUMENTO, compruebaFirmas: true });
   if (ruta.endsWith("/archivo")) return respuesta(200, {});
   if (ruta.endsWith("/subida/deshacer")) return respuesta(204, {});
   if (ruta.endsWith("/subida")) return respuesta(200, { cambioId: "c-1", version: "v-1" });

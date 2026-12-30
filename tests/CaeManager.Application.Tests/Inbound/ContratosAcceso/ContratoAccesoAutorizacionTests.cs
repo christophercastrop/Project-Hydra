@@ -297,7 +297,8 @@ public class ContratoAccesoAutorizacionTests
             contrato.EmpresaContratistaId.Should().Be(alta.Primero.EmpresaContratistaId);
             contrato.FechaInicio.Should().Be(alta.Primero.FechaInicio);
             contrato.FechaFin.Should().Be(alta.Primero.FechaFin);
-            contrato.Notas.Should().Be(alta.Primero.Notas);
+            // La nota pertenece al primer Centro de Trabajo elegido, aunque se guarde el último.
+            contrato.Notas.Should().Be(contrato.CentroId == alta.Primero.CentroId ? alta.Primero.Notas : null);
             contrato.Condiciones.Should().BeEquivalentTo(alta.Primero.Condiciones!.ADominio().Valor);
             contrato.ContactoNombre.Should().Be(ContactoNombre);
             contrato.ContactoCorreo.Should().Be(ContactoCorreo);
@@ -993,6 +994,45 @@ public class ContratoAccesoAutorizacionTests
         contrato.FechaCierreReal.Should().BeNull();
         bandeja.Registrados.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Solo_se_cuenta_la_Participacion_activa_del_contrato_visible_que_se_puede_gestionar()
+    {
+        var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id,
+            DiaDeNegocio.Hoy().AddDays(-10), null, null);
+        var activa = contrato.AnadirParticipacion(Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(-1));
+        var futura = contrato.AnadirParticipacion(Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(1));
+        var contexto = new ContratosAccesoQueryContextFalso();
+        contexto.ListaContratos.Add(TenantDeEntidad.Fijar(contrato, _tenant));
+
+        async Task<EfectoRetiradaParticipacionDto?> LeerAsync(Guid? id, AlcanceDatosServiceFalso? cartera = null,
+            CapacidadInbound? denegar = null)
+        {
+            var handler = new ObtenerContratoAccesoPorIdQueryHandler(contexto, cartera ?? AlcanceSinAcceso(_cliente.Id),
+                new PoliticaNotaInternaFalsa(false), new PermisoRetirada(denegar));
+            var ficha = await handler.Handle(new(contrato.Id) { ParticipacionARetirar = id }, CancellationToken.None);
+            return ficha?.EfectoRetirada;
+        }
+
+        (await LeerAsync(null)).Should().BeNull();
+        (await LeerAsync(Guid.NewGuid())).Should().BeNull();
+        (await LeerAsync(futura.Id)).Should().BeNull();
+        (await LeerAsync(activa.Id, denegar: CapacidadInbound.LeerInbound)).Should().BeNull();
+        (await LeerAsync(activa.Id, denegar: CapacidadInbound.GestionarInbound)).Should().BeNull();
+        (await LeerAsync(activa.Id, AlcanceSinAcceso(_otroCliente.Id))).Should().BeNull();
+        (await LeerAsync(activa.Id, new(false, [_cliente.Id], centroIdsVisibles: []))).Should().BeNull();
+        (await LeerAsync(activa.Id, new(false, [_cliente.Id], centroIdsVisibles: [_centro.Id], ladoDeGestion: false))).Should().BeNull();
+        contexto.RecuentosRetirada.Should().BeEmpty();
+
+        (await LeerAsync(activa.Id)).Should().Be(new EfectoRetiradaParticipacionDto(1, 1));
+        contexto.RecuentosRetirada.Should().ContainSingle().Which.Should().Be((contrato.Id, activa.Id));
+    }
+
+    private sealed class PermisoRetirada(CapacidadInbound? denegada) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad != denegada);
     }
 
     private sealed class PierdeGestionAlEsperar : IAutorizacionInbound

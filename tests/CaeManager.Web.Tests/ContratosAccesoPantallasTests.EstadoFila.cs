@@ -172,6 +172,31 @@ public partial class ContratosAccesoPantallasTests
         cut.Find("td.col-estado .estado-fila-motivo").TextContent.Should().Be("Fin superado sin cerrar");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_fin_de_una_Participacion_se_avisa_sin_dar_por_vencido_el_general(bool venceLaPrincipal)
+    {
+        var (primero, segundo) = GeneralDeDosEmpresas();
+        var inicio = DiaDeNegocio.Hoy().AddDays(-10);
+        ContratoAccesoDto Fila(ContratoAccesoDto contrato, bool vencida) => contrato with
+        {
+            FechaInicio = inicio,
+            FechaFin = vencida ? inicio.AddDays(1) : FinLejano,
+            InicioGeneralSiAcotado = vencida ? inicio : null,
+            FinGeneralSiAcotado = vencida ? FinLejano : null,
+            VencidoSinCierre = vencida
+        };
+        var mediador = Preparar(Fila(primero, venceLaPrincipal), Fila(segundo, !venceLaPrincipal));
+        mediador.NombresPorContrato[segundo.Id] = NombresDeAndamios(segundo.Id);
+
+        var fila = EstadoDe(Cargada(Render<ContratosAccesoLista>()), "Activo");
+
+        fila.Correcto.Should().BeFalse();
+        fila.Tono.Should().Be(TonoBadge.Advertencia);
+        fila.Motivo.Should().Be("Hay Participaciones vencidas sin cerrar");
+    }
+
     [Fact]
     public void Un_Activo_con_el_fin_contratado_por_delante_sigue_en_gris_aunque_venza_pronto()
     {

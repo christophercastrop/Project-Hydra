@@ -21,7 +21,7 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
 /// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato solo si la asignación está vigente y
 /// <see cref="EstadoAsignacionTrabajadorContrato.Confirmada"/> (C4); pendiente o rechazada, no le da lectura. Sin asignación
-/// Confirmada, solo los de la Empresa propia. Estando pendiente o Confirmada y sin retirar, el Tenant TEC ve los
+/// Confirmada, solo los de la Empresa propia. Estando pendiente o Confirmada, sin retirar y sin superar el día de cierre, el Tenant TEC ve los
 /// requerimientos del contrato y sube (D5); rechazada, ya no (C-1, DECISION_LOG 2026-12-12).
 /// <para>
 /// <see cref="TenantTceId"/>, <see cref="ContratoAccesoId"/> y <see cref="CentroId"/> son de otro Tenant: sin FK posible, y la
@@ -35,7 +35,8 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// Rechazada: puede rechazar después de confirmar, y la lectura C4 se corta en el acto), nunca de vuelta a pendiente, y una
 /// Rechazada no pasa a Confirmada: para reabrir la lectura hay que asignar otra vez. Lo escribe la función
 /// <c>app_inbound_tce_decidir_asignacion</c> (migración <c>AnadeDecisionAsignacionesTce</c>), que además comprueba el cupo
-/// de Trabajadores del contrato. Un índice único filtrado (una vigente y no Rechazada por contrato y Trabajador, así que
+/// de Trabajadores del contrato. Al finalizarlo, la base fija el último día incluido sin atribuir una retirada al Tenant TEC.
+/// El contrato no se reabre. Un índice único filtrado (una sin retirar y no Rechazada por contrato y Trabajador, así que
 /// una Rechazada no impide volver a asignar) y un disparador repiten las reglas en la base.
 /// </para>
 /// </summary>
@@ -83,7 +84,12 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
     /// <summary>Cuándo decidió el Tenant TCE; null mientras está pendiente (CHECK <c>CK_AsignacionesTrabajadorContrato_DecisionEntera</c>).</summary>
     public DateTime? DecididaEnUtc { get; private set; }
 
-    public bool EstaVigente => RetiradaEnUtc is null;
+    public bool EstaVigente => VigenteEn(DiaDeNegocio.Hoy());
+
+    /// <summary>Último día incluido por cierre del contrato. No es una retirada de la Empresa contratista.</summary>
+    public DateOnly? FinPorCierre { get; private set; }
+
+    public bool VigenteEn(DateOnly dia) => RetiradaEnUtc is null && (FinPorCierre is null || dia <= FinPorCierre);
 
     private AsignacionTrabajadorContratoAcceso()
     {
@@ -128,10 +134,10 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
     {
         if (retiradaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("La retirada debe tener un autor.", nameof(retiradaPorUsuarioId));
-        if (!EstaVigente)
-            throw new InvalidOperationException("La asignación ya estaba retirada.");
         if (ahoraUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
+        if (!VigenteEn(DiaDeNegocio.De(ahoraUtc)))
+            throw new InvalidOperationException("La asignación ya no está vigente.");
         if (ahoraUtc < AsignadaEnUtc)
             throw new ArgumentException("La retirada no puede ser anterior a la asignación.", nameof(ahoraUtc));
 

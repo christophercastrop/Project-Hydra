@@ -28,6 +28,9 @@ public sealed record VeredictoConEnlaceTec(VeredictoTecDto Veredicto, Guid? Docu
 {
     public OriginalDeBajaTec? Baja { get; init; }
 
+    /// <summary>Niveles específicos visibles para los que la aceptación previa respeta CA-16.</summary>
+    public IReadOnlyList<Guid> GeneralesAdmitidos { get; init; } = [];
+
     /// <summary>Niveles visibles del contrato que admiten el tipo adjudicado a este original.</summary>
     public IReadOnlyList<Guid> RequisitosPorEquivalencia { get; init; } = [];
 

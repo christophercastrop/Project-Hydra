@@ -17,6 +17,13 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_ContratistaDistintaDelCliente",
                 $"\"{nameof(ContratoAcceso.ClienteEmpresarialId)}\" <> \"{nameof(ContratoAcceso.EmpresaContratistaId)}\"");
+            t.HasCheckConstraint("CK_ContratosAcceso_PeriodoEnGeneral",
+                """
+                ("InicioGeneralSiAcotado" IS NULL AND "FinGeneralSiAcotado" IS NULL)
+                OR ("ContratoGeneralId" IS NOT NULL AND "InicioGeneralSiAcotado" IS NOT NULL
+                    AND "FechaInicio" >= "InicioGeneralSiAcotado" AND "FechaFin" IS NOT NULL
+                    AND ("FinGeneralSiAcotado" IS NULL OR "FechaFin" <= "FinGeneralSiAcotado"))
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_FinNoAnteriorAlInicio",
                 $"\"{nameof(ContratoAcceso.FechaFin)}\" IS NULL " +

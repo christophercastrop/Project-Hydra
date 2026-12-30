@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
@@ -12,6 +13,7 @@ using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelecto
 using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Commands.CancelarVisita;
 using CaeManager.Application.Visitas.Commands.CancelarVisitas;
+using CaeManager.Application.Visitas.Commands.CrearVisita;
 using CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisita;
 using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Application.Visitas.Commands.MarcarNotificadoCliente;
@@ -88,6 +90,7 @@ public partial class VisitasGen2Tests : BunitContext
         public IReadOnlyList<TrabajadorSelectorDto> TrabajadoresSelector { get; set; } = [];
 
         public IReadOnlyList<CentroSelectorDto> CentrosSelector { get; set; } = [];
+        public Task<IReadOnlyList<CentroSelectorDto>>? CentrosPendientes { get; set; }
 
         public Dictionary<Guid, Guid[]> AsignadosPorCentro { get; } = [];
 
@@ -178,6 +181,10 @@ public partial class VisitasGen2Tests : BunitContext
                     return Respuesta<TResponse>(new ResultadoPaginado<VisitaListaDto>(
                         filas.Skip((consulta.Pagina - 1) * consulta.TamanoPagina).Take(consulta.TamanoPagina).ToList(),
                         filas.Count, consulta.Pagina, consulta.TamanoPagina));
+
+                case CrearVisitaCommand alta:
+                    Comandos.Add(alta);
+                    throw new NotSupportedException("Esta prueba no espera que se envíe el alta de la Visita.");
 
                 case EditarVisitaCommand editar when AlEditar is not null:
                     {
@@ -281,6 +288,8 @@ public partial class VisitasGen2Tests : BunitContext
                         return Respuesta<TResponse>(Result.Exito());
                     }
 
+                case ObtenerCentrosParaSelectorQuery when CentrosPendientes is { } esperaCentros:
+                    return (Task<TResponse>)(object)esperaCentros;
                 case ObtenerCentrosParaSelectorQuery:
                     return Respuesta<TResponse>(CentrosSelector);
 
@@ -331,6 +340,17 @@ public partial class VisitasGen2Tests : BunitContext
 
     private static ResultadoPaginado<VisitaListaDto> Pagina(params VisitaListaDto[] visitas) =>
         new(visitas, visitas.Length, 1, 20);
+
+    private static async Task CompletarListadoVacioAsync(IRenderedComponent<Visitas> cut, MediatorVisitas mediador)
+    {
+        await cut.InvokeAsync(() => mediador.CargasPendientes.Single().Respuesta.SetResult(Pagina()));
+        cut.WaitForAssertion(() => mediador.CargasPendientes.Should().HaveCount(2));
+        var recuento = mediador.CargasPendientes[1];
+        recuento.Consulta.TamanoPagina.Should().Be(0);
+        recuento.Consulta.SoloActivas.Should().BeFalse();
+        ComprobacionPieDuranteCarga.SinFranjaVacia(cut);
+        await cut.InvokeAsync(() => recuento.Respuesta.SetResult(Pagina()));
+    }
 
     private IRenderedComponent<Visitas> Renderizar(MediatorVisitas mediator, string? url = null)
     {
@@ -433,6 +453,56 @@ public partial class VisitasGen2Tests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".drawer-panel [role=tab]").Should().Contain(t => t.TextContent.Trim() == etiqueta));
         await cut.FindAll(".drawer-panel [role=tab]").First(t => t.TextContent.Trim() == etiqueta).ClickAsync(new MouseEventArgs());
         cut.Find(".drawer-panel [role=tab][aria-selected=true]").TextContent.Trim().Should().Be(etiqueta);
+    }
+
+    [Fact]
+    public async Task La_visita_finalizada_aparece_al_quitar_el_filtro_de_fabrica()
+    {
+        var ayer = Hoy.AddDays(-1);
+        var visita = Visita("Centro Norte") with { FechaInicio = ayer, FechaFin = ayer };
+        var mediator = new MediatorVisitas { Visitas = { visita } };
+        var cut = Renderizar(mediator);
+
+        cut.Find(".estado-vacio").TextContent.Should().Contain("No hay visitas activas");
+        mediator.ConsultasDeLista.Should().ContainSingle(c => c.TamanoPagina == 0 && !c.SoloActivas);
+        await cut.FindAll(".estado-vacio button").Single(b => b.TextContent.Contains("Ver también las finalizadas"))
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Fila(cut, "Centro Norte").TextContent.Should().Contain("Centro Norte"));
+        mediator.ConsultasDeLista.Should().ContainSingle(c => c.TamanoPagina == 0);
+    }
+
+    [Fact]
+    public async Task El_recuento_de_finalizadas_que_llega_tarde_no_borra_la_pagina_del_filtro_nuevo()
+    {
+        var mediator = new MediatorVisitas { DiferirLista = true };
+        var cut = Renderizar(mediator);
+        await cut.InvokeAsync(() => mediator.CargasPendientes.Single().Respuesta.SetResult(Pagina()));
+        cut.WaitForAssertion(() => mediator.CargasPendientes.Should().HaveCount(2));
+        var recuento = mediator.CargasPendientes[1];
+        recuento.Consulta.TamanoPagina.Should().Be(0);
+        recuento.Consulta.SoloActivas.Should().BeFalse();
+
+        var cambio = FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo activas", "No");
+        cut.WaitForAssertion(() => mediator.CargasPendientes.Should().HaveCount(3));
+        await cut.InvokeAsync(() => mediator.CargasPendientes[2].Respuesta.SetResult(Pagina(Visita("Centro Norte"))));
+        await cambio.WaitAsync(TimeSpan.FromSeconds(5));
+        cut.Markup.Should().Contain("Centro Norte");
+
+        await cut.InvokeAsync(() => recuento.Respuesta.SetResult(Pagina()));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Centro Norte").And.NotContain("Todavía no hay visitas programadas"));
+    }
+
+    [Fact]
+    public async Task Un_recuento_fallido_no_se_presenta_como_ausencia_de_visitas()
+    {
+        var mediator = new MediatorVisitas { DiferirLista = true };
+        var cut = Renderizar(mediator);
+        await cut.InvokeAsync(() => mediator.CargasPendientes.Single().Respuesta.SetResult(Pagina()));
+        cut.WaitForAssertion(() => mediator.CargasPendientes.Should().HaveCount(2));
+        await cut.InvokeAsync(() => mediator.CargasPendientes[1].Respuesta.SetException(new InvalidOperationException("Recuento interrumpido")));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos cargar las visitas")
+            .And.NotContain("Todavía no hay visitas programadas").And.NotContain("Ver también las finalizadas"));
     }
 
     /// <summary>
@@ -553,6 +623,7 @@ public partial class VisitasGen2Tests : BunitContext
         var formulario = cut.Find(".drawer-panel").TextContent;
         formulario.Should().Contain("Planta Zaragoza");
         formulario.Should().NotContain("Centro Norte", "la respuesta tardía era de otra visita");
+        cut.FindAll(".aviso-requisito").Should().BeEmpty("el Centro del alta no condiciona la edición");
     }
 
     [Fact]
@@ -776,6 +847,24 @@ public partial class VisitasGen2Tests : BunitContext
         cut.Markup.Should().Contain("paquete-centro-norte.zip");
         mediator.ConsultasPaquete.Should().Be(1, "el paquete sale de ObtenerPaqueteDocumentalVisitaQuery, sin reimplementar qué viaja");
         mediator.Comandos.OfType<EnviarPaqueteAcreditacionVisitaCommand>().Should().BeEmpty("el correo lo envía el Gestor CAE tras revisar: abrir el compositor no envía nada");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_cajon_solo_envia_tras_confirmar_la_firma_de_esa_copia(bool aceptar)
+    {
+        JSInterop.Setup<bool>("confirm", _ => true).SetResult(aceptar);
+        var revision = new RevisionFirmas([new AvisoFirma(Guid.NewGuid(), "huella", "Varias firmas", "epi.pdf")]);
+        var (cut, mediator) = await AbrirCajonPorCorreoAsync(Result.Exito(
+            new PaqueteDocumentalDescargaDto("paquete.zip", new byte[1024]) { Revision = revision }));
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindAll(".drawer-pie button").Should().NotBeEmpty());
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+        JSInterop.Invocations["confirm"].Single().Arguments[0]!.ToString().Should().Contain("Varias firmas");
+        var comandos = mediator.Comandos.OfType<EnviarPaqueteAcreditacionVisitaCommand>().ToList();
+        comandos.Should().HaveCount(aceptar ? 1 : 0);
+        if (aceptar) comandos.Single().FirmasConfirmadas.Should().Be(revision.Referencia);
     }
 
     [Fact]
@@ -1309,8 +1398,10 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
     /// <summary>El Documento está vigente en general y el Centro deja de aceptarlo antes: la fila, el desplegable y el panel dicen cuál es.</summary>
-    [Fact]
-    public async Task Un_Documento_vigente_que_no_llega_al_ultimo_dia_segun_el_Centro_se_ve_en_la_fila_y_en_el_panel()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Documento_vigente_que_no_llega_al_ultimo_dia_segun_el_Centro_se_ve_en_la_fila_y_en_el_panel(bool dosCopias)
     {
         var visita = Visita("Centro Norte") with
         {
@@ -1322,14 +1413,15 @@ public partial class VisitasGen2Tests : BunitContext
         };
         var fecha = visita.FechaFin.AddDays(-1);
         var (ana, rosa) = (Guid.NewGuid(), Guid.NewGuid());
+        var copia = new DocumentoVisitaItemDto(Guid.NewGuid(), rosa, Guid.NewGuid(), "Aptitud médica",
+            EstadoDocumento.Vigente, visita.FechaFin.AddDays(90), null, CoberturaDeVisita.VenceAntes, fecha);
         var mediator = new MediatorVisitas
         {
             Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
             [
                 new(ana, "Ana", "Empresa Demo", new(EstadoDocumento.Vigente, [])),
                 new(rosa, "Rosa", "Empresa Demo", new(EstadoDocumento.Vigente,
-                    [new(Guid.NewGuid(), rosa, Guid.NewGuid(), "Aptitud médica", EstadoDocumento.Vigente, visita.FechaFin.AddDays(90), null,
-                        CoberturaDeVisita.VenceAntes, fecha)]))
+                    dosCopias ? [copia, copia with { DocumentoId = Guid.NewGuid() }] : [copia]))
             ])
         };
         mediator.Visitas.Add(visita);
@@ -1350,7 +1442,34 @@ public partial class VisitasGen2Tests : BunitContext
         secciones[1].TextContent.Should().Contain("Ana").And.Contain("Vigente");
 
         await secciones[0].ClickAsync(new MouseEventArgs());
+        cut.Render();
         cut.Find(".seccion-colapsable-contenido").TextContent.Should().Contain($"Plazo de este centro: {fecha:dd/MM/yyyy}");
+    }
+
+    [Fact]
+    public async Task El_panel_conserva_las_filas_de_Empresa_y_Trabajador_si_se_repite_la_misma_copia()
+    {
+        var visita = Visita("Centro Norte") with { TotalTrabajadores = 1 };
+        var rosa = Guid.NewGuid();
+        var seguro = new DocumentoVisitaItemDto(Guid.NewGuid(), null, Guid.NewGuid(), "Seguro RC",
+            EstadoDocumento.Vigente, visita.FechaFin.AddDays(90), null);
+        var aptitud = new DocumentoVisitaItemDto(Guid.NewGuid(), rosa, Guid.NewGuid(), "Aptitud médica",
+            EstadoDocumento.Vigente, visita.FechaFin.AddDays(90), null);
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, [seguro, seguro]),
+                [new(rosa, "Rosa", "Empresa Demo", new(EstadoDocumento.Vigente, [aptitud, aptitud]))])
+        };
+        mediator.Visitas.Add(visita);
+        var cut = Renderizar(mediator);
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        await cut.Find(".seccion-colapsable-cabecera").ClickAsync(new MouseEventArgs());
+        await cut.FindAll(".seccion-colapsable-cabecera").Single(s => s.TextContent.Contains("Rosa")).ClickAsync(new MouseEventArgs());
+        cut.Render();
+        cut.FindAll(".seccion-colapsable-contenido .workspace-fila-entidad-titulo")
+            .Select(fila => fila.TextContent.Trim()).Should().Equal("Seguro RC", "Seguro RC", "Aptitud médica", "Aptitud médica");
     }
 
     /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>
@@ -1641,10 +1760,11 @@ public partial class VisitasGen2Tests : BunitContext
         var trabajador = Guid.NewGuid();
         var mediator = new MediatorVisitas
         {
+            CentrosSelector = [new CentroSelectorDto(CentroSinAsignados, "Planta Norte", "Cliente A", "Empresa A")],
             TrabajadoresSelector = [TrabajadorSelectorFalso.Crear(trabajador, "Iker Zubiri Olano")],
         };
-        var cut = Renderizar(mediator);
-        await cut.FindAll(".acciones-cabecera button").First(b => b.TextContent.Contains("Nueva visita")).ClickAsync(new MouseEventArgs());
+        var cut = await AbrirNuevaVisitaAsync(mediator);
+        await ElegirCentroAsync(cut, CentroSinAsignados);
         cut.FindAll(".campo-mensaje-error").Should().BeEmpty("barrera: antes de guardar no hay error");
 
         await cut.FindAll(".drawer-panel button").Single(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());

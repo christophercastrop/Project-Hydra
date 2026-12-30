@@ -1,3 +1,5 @@
+using CaeManager.Application.Centros;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Integraciones;
@@ -31,13 +33,31 @@ public class ConexionPlataformaCaeRepository(CaeManagerDbContext dbContext) : IC
 
     // Proyecta: el canal lleva la contraseña del portal, y esto solo necesita la plataforma. Un documento
     // sustituido no se sube ni se consulta: su Acreditación se trata como no encontrada.
-    public Task<AcreditacionParaConector?> ObtenerAcreditacionAsync(Guid acreditacionId, CancellationToken cancellationToken = default) =>
-        (from a in dbContext.AcreditacionesDocumentoPlataforma
-         where a.Id == acreditacionId
-         join c in dbContext.CanalesGestionDocumental on a.CanalGestionDocumentalId equals c.Id
-         join d in dbContext.Documentos.Operativos() on a.DocumentoId equals d.Id
-         select new AcreditacionParaConector(a.Id, a.TenantId, a.DocumentoId, c.ProveedorPlataformaCaeId, d.ArchivoUrl))
-        .SingleOrDefaultAsync(cancellationToken);
+    public async Task<AcreditacionParaConector?> ObtenerAcreditacionAsync(Guid acreditacionId, CancellationToken cancellationToken = default)
+    {
+        var lectura = await (
+            from a in dbContext.AcreditacionesDocumentoPlataforma
+            where a.Id == acreditacionId
+            join c in dbContext.CanalesGestionDocumental on a.CanalGestionDocumentalId equals c.Id
+            join d in dbContext.Documentos.Operativos() on a.DocumentoId equals d.Id
+            select new
+            {
+                c.CentroId,
+                Fila = new AcreditacionParaConector(a.Id, a.TenantId, a.DocumentoId, c.ProveedorPlataformaCaeId, d.ArchivoUrl)
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (lectura is null) return null;
+        var fila = lectura.Fila;
+        var destino = await dbContext.Centros.Where(c => c.Id == lectura.CentroId && c.TenantId == fila.TenantId)
+            .ConSuClienteEmpresarial(dbContext.Empresas).SingleOrDefaultAsync(cancellationToken);
+        if (destino is null) return fila with { ArchivoUrl = null };
+        var control = await DocumentosHechosParaOtroCliente.FiltrarAsync(
+            dbContext, dbContext, dbContext, dbContext, fila.TenantId, [fila.DocumentoId], destino.ClienteEmpresarialId, cancellationToken);
+        // Leer el estado sigue siendo posible. Sin archivo, la puerta de subida registra la denegación.
+        if (control.Ajenos.Contains(fila.DocumentoId)) return fila with { ArchivoUrl = null };
+        return !control.Firmas.TryGetValue(fila.DocumentoId, out var firma) ? fila
+            : fila with { ArchivoUrl = firma is null ? null : fila.ArchivoUrl, HuellaFirma = firma?.Huella, MotivoRevisionFirma = firma?.Motivo };
+    }
 
     public Task<TrabajadorParaConector?> ObtenerTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
         dbContext.Trabajadores

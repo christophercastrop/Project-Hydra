@@ -1,3 +1,5 @@
+using CaeManager.Application.Documentos.PaqueteDocumental;
+
 namespace CaeManager.Application.Visitas.PaqueteDocumental;
 
 /// <summary>
@@ -15,11 +17,12 @@ namespace CaeManager.Application.Visitas.PaqueteDocumental;
 ///
 /// <para>
 /// El zip sale hacia el Cliente empresarial, así que solo lleva documentos
-/// <b>vigentes</b> y <b>uno por titular y tipo</b> (el de emisión más reciente): ni vencidos
+/// <b>vigentes</b> y <b>uno por titular y tipo</b> (primero cobertura hasta el fin y luego emisión): ni vencidos
 /// ni copias repetidas. «Vencido» es para el Centro de la Visita: si exige renovar un tipo
 /// antes, manda su plazo. Un tipo del que solo hay copias vencidas no se envía y
 /// queda registrado en el log. Tampoco viaja un tipo que ese Centro excluye, sea del titular que sea, ni un documento generado para
-/// otro Cliente empresarial. Detalle en <c>PaqueteDocumentalVisitaService</c>.
+/// otro Cliente empresarial o sin firma cuando es obligatoria. Cuando hay dudas se exige confirmación
+/// y se omite el adjunto automático. Detalle en <c>PaqueteDocumentalVisitaService</c>.
 /// </para>
 /// </summary>
 public interface IPaqueteDocumentalVisitaService
@@ -101,16 +104,23 @@ public interface IPaqueteDocumentalVisitaService
     /// </summary>
     /// <param name="visitaId">La Visita.</param>
     /// <param name="conIndiceDeNoIncluidos">
-    /// Lo que no se pudo abrir va además en un índice dentro del zip: para la descarga, que no tiene pantalla donde decirlo.
+    /// La descarga incluye los avisos de archivos ilegibles y de cobertura insuficiente dentro del ZIP.
     /// </param>
     /// <param name="cancellationToken">El de la petición.</param>
-    Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default);
+    /// <param name="confirmarFirmasAsync">En descarga HTTP se verifica la revisión antes de contar aperturas.
+    /// Si no se acepta, devuelve null sin entregar el ZIP.</param>
+    Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false,
+        Func<RevisionFirmas, Task<bool>>? confirmarFirmasAsync = null, CancellationToken cancellationToken = default);
+
+    // Solo para comparar dentro del comando de envío. La entrega exige registrar después el lote aceptado.
+    internal Task<PaqueteDocumentalZip?> RearmarParaCompararAsync(Guid visitaId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("El servicio no admite la comparación interna de paquetes.");
 
     /// <summary>
     /// Lo que <see cref="ConstruirAsync"/> deja fuera por tener solo copias vencidas, también para el plazo del Centro de la
     /// Visita, o solo copias hechas para otro Cliente empresarial, con la misma selección: quien envía el paquete lo ve antes (decisión de
-    /// Chris, 2026-12-26: «dejar fuera y señalar como vencido»). Las otras dos listas van vacías: las personas las sabe quien llama y los
-    /// archivos no se abren. Tampoco registra accesos. Quien lo llame comprueba antes la autorización sobre la
+    /// Chris, 2026-12-26: «dejar fuera y señalar como vencido»). También anticipa qué copias no acreditan cobertura hasta el fin.
+    /// No enumera personas ni archivos ilegibles. No abre archivos ni registra accesos. Quien lo llame comprueba antes la autorización sobre la
     /// Visita, como en <see cref="ConstruirAsync"/>.
     /// </summary>
     Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default);
@@ -129,7 +139,10 @@ public record PaqueteDocumentalZip(
     string CentroNombre,
     DateOnly FechaInicio,
     DateOnly FechaFin,
-    LoQueNoViaja Fuera);
+    LoQueNoViaja Fuera)
+{
+    public RevisionFirmas? Revision { get; init; }
+}
 
 /// <summary>Qué dejó fuera un paquete al armarlo, para decírselo a quien lo envía.</summary>
 /// <param name="Personas">Vinculados a la Visita que no son de la Empresa del Centro ni de una Subcontrata suya con relación vigente.</param>
@@ -138,4 +151,8 @@ public record PaqueteDocumentalZip(
 /// <param name="HechosParaOtroCliente">Lo que solo tiene copias generadas para otro Cliente empresarial: falta la del Centro de la Visita.</param>
 public sealed record LoQueNoViaja(
     IReadOnlyList<string> Personas, IReadOnlyList<DocumentoFueraDelPaquete> Vencidos, IReadOnlyList<DocumentoFueraDelPaquete> SinArchivo,
-    IReadOnlyList<DocumentoFueraDelPaquete> HechosParaOtroCliente);
+    IReadOnlyList<DocumentoFueraDelPaquete> HechosParaOtroCliente)
+{
+    /// <summary>Estas copias sí viajan, pero no consta que cubran hasta el último día.</summary>
+    public IReadOnlyList<DocumentoFueraDelPaquete> SinCoberturaHastaElFin { get; init; } = [];
+}

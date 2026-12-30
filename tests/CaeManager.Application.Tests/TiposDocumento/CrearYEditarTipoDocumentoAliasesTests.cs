@@ -21,6 +21,23 @@ public class CrearYEditarTipoDocumentoAliasesTests
             null, null, null, null, null, [], aliases);
 
     [Fact]
+    public async Task Sin_activacion_no_se_puede_forzar_la_declaracion_desde_el_comando()
+    {
+        DeclaracionOrdinariaDeAlta.Disponible.Should().BeFalse();
+        var repositorio = new TipoDocumentoRepositorioFalso();
+        var handler = new CrearTipoDocumentoCommandHandler(
+            repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(),
+            new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte(),
+            new ActorAuditoriaFijoFalso(CaeManager.Application.Common.ActorAuditoria.Normal(Guid.NewGuid())));
+        var alta = ComandoCrear(["RNT"]);
+        (await handler.Handle(alta with { DeclaroOrdinario = true }, default)).EsExitoso.Should().BeFalse();
+        repositorio.Tipos.Should().BeEmpty();
+
+        (await handler.Handle(alta, default)).EsExitoso.Should().BeTrue();
+        repositorio.Tipos.Single().RevelaSalud.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Crear_guarda_los_alias_indicados()
     {
         var repositorio = new TipoDocumentoRepositorioFalso();

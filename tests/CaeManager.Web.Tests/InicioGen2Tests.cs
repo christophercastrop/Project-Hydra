@@ -10,8 +10,11 @@ using Bunit.TestDoubles;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
+using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontratasParaSelector;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesSinRespuesta;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -27,6 +30,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Bandeja.Components;
+using CaeManager.Web.Features.Dashboard.Components;
 using CaeManager.Web.Features.Dashboard.Pages;
 using CaeManager.Web.Features.IncorporacionCartera.Components;
 using CaeManager.Web.Services;
@@ -39,6 +43,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using static CaeManager.Web.Tests.BandejaDatosDePrueba;
+using DobleDeServicio = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
 namespace CaeManager.Web.Tests;
 
@@ -86,20 +91,101 @@ public partial class InicioGen2Tests : BunitContext
         TrabajadoresActivos: 0, Centros: 0, DocumentosVencidos: 0, DocumentosUrgentes: 0,
         DocumentosProximos: 0, DocumentosVigentes: 0, VisitasProgramadas: 0, TasaCumplimientoDocumental: 0);
 
-    /// <summary>
-    /// Un panel de ceros a secas —0 trabajadores, 0 centros, «0 de 0 documentos
-    /// vigentes»— parece un producto vacío en la primera pantalla de una demo. Es lo que
-    /// ve un Operador CAE en su propio Tenant, donde el contenido está en los Tenants
-    /// propietarios que opera por delegación.
-    /// </summary>
     [Fact]
-    public void Un_contexto_sin_ningun_dato_explica_que_no_hay_nada_que_resumir_en_vez_de_pintar_ceros()
+    public void Sin_datos_el_Gestor_CAE_ve_los_tres_pasos_pero_no_puede_importar()
     {
+        RequisitosDeAltaTests.Registrar(this);
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() });
 
-        cut.Find(".estado-vacio h3").TextContent.Should().Be("Este contexto todavía no tiene datos");
-        cut.Find(".estado-vacio p").TextContent.Should().Contain("selector de arriba a la izquierda");
-        cut.FindAll(".dashboard-resumen").Should().BeEmpty("los ceros no se pintan cuando se explica que no hay nada");
+        cut.Find("#guia-titulo").TextContent.Should().Be("Pon en marcha tu organización");
+        cut.FindAll(".guia-inicio li").Should().HaveCount(3);
+        cut.Find(".guia-inicio a.boton-primario").GetAttribute("href").Should().Be("/empresas?accion=crear");
+        cut.FindAll(".guia-inicio a").Should().ContainSingle();
+        cut.Find(".guia-inicio .permiso").TextContent.Should().Contain("Coordinador CAE");
+        cut.Find(".guia-inicio button[disabled]").TextContent.Trim().Should().Be("Nuevo trabajador");
+        cut.FindAll(".dashboard-resumen, .guia-inicio .hecho").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Roles.Administrador)]
+    [InlineData(Roles.DireccionCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    public void Con_Empresa_propia_se_puede_importar_o_ir_al_alta_manual(string rol)
+    {
+        RequisitosDeAltaTests.Registrar(this);
+        var mediador = new MediadorDeInicio { Kpis = KpisACero(), Empresas = [new(Guid.NewGuid(), "Ebro")] };
+        var cut = Renderizar(mediador, rol: rol);
+
+        cut.Find(".guia-inicio .hecho").TextContent.Should().Contain("Da de alta tu Empresa");
+        cut.FindAll(".guia-inicio a").Select(a => a.GetAttribute("href")).Should()
+            .Equal("/importacion", "/trabajadores?accion=crear");
+        mediador.ConsultasSubcontratas.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Un_Administrador_sin_importacion_conserva_el_alta_manual(bool soloInbound, bool tecCerrado)
+    {
+        RequisitosDeAltaTests.Registrar(this);
+        Services.AddSingleton(DobleDeServicio.De<ICriterioDeOutbound>(!soloInbound));
+        Services.AddSingleton(DobleDeServicio.De<IOutboundCerradoTenantTec>(tecCerrado));
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero(),
+            Empresas = [new(Guid.NewGuid(), "Ebro")]
+        }, rol: Roles.Administrador);
+
+        cut.FindAll(".guia-inicio a").Select(a => a.GetAttribute("href")).Should().Equal("/trabajadores?accion=crear");
+        cut.Find(".guia-inicio .permiso").TextContent.Should().Contain("Coordinador CAE");
+    }
+
+    [Fact]
+    public void Con_Centro_y_Subcontrata_pero_sin_Empresa_propia_solo_se_marca_el_segundo_paso()
+    {
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero() with { Centros = 1 },
+            Subcontratas = [new(Guid.NewGuid(), "Ebro")]
+        }, rol: Roles.Administrador);
+
+        cut.Find(".guia-inicio .hecho").TextContent.Should().Contain("Importa tus Clientes");
+        cut.FindAll(".guia-inicio a").Select(a => a.GetAttribute("href")).Should()
+            .Equal("/empresas?accion=crear", "/trabajadores?accion=crear");
+        cut.FindAll(".guia-inicio .hecho a, .guia-inicio .hecho button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Consulta_no_recibe_acciones_y_la_guia_se_traduce_al_catalan()
+    {
+        RequisitosDeAltaTests.Registrar(this);
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() }, rol: Roles.Consulta, cultura: "ca-ES");
+
+        cut.Find("#guia-titulo").TextContent.Should().Be("Posa en marxa la teva organització");
+        cut.FindAll(".guia-inicio a, .guia-inicio button").Should().BeEmpty();
+        cut.FindAll(".guia-inicio .permiso").Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void La_guia_marca_el_tercer_paso_sin_accion_si_recibe_el_Trabajador()
+    {
+        Services.AddLocalization();
+        Services.AddScoped<IMediator>(_ => new MediadorDeInicio());
+        this.ConRolDeEscritura();
+        var guia = Render<PuestaEnMarcha>(p => p.Add(c => c.HayTrabajadores, true));
+        guia.Find(".hecho").TextContent.Should().Contain("Revisa tu primer Trabajador");
+        guia.FindAll(".hecho a, .hecho button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_error_del_selector_no_se_interpreta_como_ausencia_de_Empresa_y_se_puede_reintentar()
+    {
+        var mediador = new MediadorDeInicio { Kpis = KpisACero(), FallarEmpresas = true };
+        var cut = Renderizar(mediador);
+        cut.FindAll(".guia-inicio").Should().BeEmpty();
+        mediador.FallarEmpresas = false;
+        cut.Find(".estado-vacio button").Click();
+        cut.FindAll(".guia-inicio li").Should().HaveCount(3);
     }
 
     [Fact]
@@ -107,16 +193,16 @@ public partial class InicioGen2Tests : BunitContext
     {
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() }, cultura: "ca-ES");
 
-        cut.Find(".estado-vacio h3").TextContent.Should().Be("Aquest context encara no té dades");
-        cut.Find(".estado-vacio p").TextContent.Should().Contain("selector de dalt a l'esquerra");
+        cut.Find("#guia-titulo").TextContent.Should().Be("Posa en marxa la teva organització");
+        cut.Find(".guia-inicio > p").TextContent.Should().Contain("Tres passos. Quan estiguin fets, aquí veuràs el teu Inici de sempre.");
     }
 
     [Fact]
-    public void Con_cualquier_cifra_distinta_de_cero_el_panel_se_pinta_entero_y_no_se_dice_que_no_hay_datos()
+    public void Con_el_primer_Trabajador_se_recupera_el_panel()
     {
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
 
-        cut.Markup.Should().NotContain("Este contexto todavía no tiene datos");
+        cut.Markup.Should().NotContain("Pon en marcha tu organización");
         cut.FindAll(".dashboard-resumen").Should().NotBeEmpty();
     }
 
@@ -503,7 +589,7 @@ public partial class InicioGen2Tests : BunitContext
             ]
         });
 
-        cut.Markup.Should().NotContain("Este contexto todavía no tiene datos",
+        cut.Markup.Should().NotContain("Pon en marcha tu organización",
             "decir «no hay datos» sobre un contexto que tiene una visita sería peor que los ceros");
     }
 
@@ -1904,6 +1990,10 @@ public partial class InicioGen2Tests : BunitContext
     /// </summary>
     private sealed class MediadorDeInicio(params ItemBandejaDto[] items) : IMediator
     {
+        public IReadOnlyList<EmpresaSelectorDto> Empresas { get; init; } = [];
+        public IReadOnlyList<SubcontrataSelectorDto> Subcontratas { get; init; } = [];
+        public int ConsultasSubcontratas { get; private set; }
+        public bool FallarEmpresas { get; set; }
         public NombreCuentaDto? NombreCuenta { get; init; }
         /// <summary>La consulta del nombre falla en cerrado, como bajo una Sesión Privilegiada sin registro (#2001).</summary>
         public bool NombreNoRegistrado { get; init; }
@@ -1995,6 +2085,12 @@ public partial class InicioGen2Tests : BunitContext
                         return Task.FromException<TResponse>(
                             new CaeManager.Application.Common.LecturaPrivilegiadaNoRegistradaException(nameof(ObtenerNombreCuentaQuery)));
                     return Task.FromResult((TResponse)(object?)NombreCuenta!);
+                case ObtenerEmpresasParaSelectorQuery:
+                    if (FallarEmpresas) throw new InvalidOperationException("Selector no disponible");
+                    return Task.FromResult((TResponse)(object)Empresas);
+                case ObtenerSubcontratasParaSelectorQuery:
+                    ConsultasSubcontratas++;
+                    return Task.FromResult((TResponse)(object)Subcontratas);
                 case ObtenerPerfilVocabularioActualQuery:
                     return Task.FromResult((TResponse)(object)Perfil);
                 case ObtenerKpisDashboardQuery when FalloKpis is { } falloKpis:

@@ -49,9 +49,6 @@ public class LlamadaAIAutorizacionInboundTests
             "Plano de Plataforma (O0-2): el Actor de Plataforma TALVEG con AdminPlataforma global vigente, desde su propia " +
             "cuenta y fuera de Sesión Privilegiada, sin papel de negocio; lo autorizan IAutorizacionAdminPlataforma y la RLS " +
             "de RegistrosAuditoriaPlataforma",
-        ["CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente.LineaInboundVigenteQueryHandler"] =
-            "Lo pide el menú y la propia pantalla para saber si el Tenant activo tiene la línea Inbound: responde solo un " +
-            "booleano sobre su propio Tenant, sin datos de Inbound",
         ["CaeManager.Application.Inbound.CatalogoBase.Queries.ObtenerCatalogoBaseQueryHandler"] =
             "Catálogo de Plataforma (Actividades, riesgos y reglas) sin datos de ningún Tenant",
     };

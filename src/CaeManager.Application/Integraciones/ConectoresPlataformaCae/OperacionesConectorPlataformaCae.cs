@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Integraciones;
@@ -137,6 +138,13 @@ public class OperacionesConectorPlataformaCae(
         if (acreditacion is null)
             return Result.Fallo<ReferenciaEnPlataforma>(NoDisponible);
 
+        if (acreditacion.MotivoRevisionFirma is { } motivo)
+        {
+            await DenegarAsync(acceso.Conexion.Id, operacion, acreditacionId, null, MotivoUsoConector.DatosInsuficientes, cancellationToken);
+            return Result.Fallo<ReferenciaEnPlataforma>(Error.Crear("ConectorPlataformaCae.RevisarFirma",
+                $"{motivo} Revisa y confirma la copia desde la extensión antes de subirla."));
+        }
+
         if (string.IsNullOrWhiteSpace(acreditacion.ArchivoUrl) || !ClaveValida(claveIdempotencia))
         {
             await DenegarAsync(acceso.Conexion.Id, operacion, acreditacionId, null, MotivoUsoConector.DatosInsuficientes, cancellationToken);
@@ -146,6 +154,8 @@ public class OperacionesConectorPlataformaCae(
         return await EjecutarAsync(acceso, operacion, acreditacionId, trabajadorId: null, claveIdempotencia, cancellationToken, async (conector, credencial, ct) =>
         {
             await using var contenido = await archivos.AbrirAsync(acreditacion.ArchivoUrl, ct);
+            if (!await FirmaParaSalida.CoincideAsync(contenido, acreditacion.HuellaFirma, ct))
+                return ResultadoConector<ReferenciaEnPlataforma>.Falla(MotivoUsoConector.DatosInsuficientes);
             return await conector.SubirDocumentoAsync(
                 credencial, new SolicitudSubidaDocumento(acreditacion.Id, acreditacion.DocumentoId, contenido, claveIdempotencia), ct);
         });

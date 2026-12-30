@@ -21,6 +21,20 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class ControlAccesoMenuYAutorizacionTests
 {
+    [Fact]
+    public void La_cobertura_retira_solo_las_entradas_de_configuracion_al_Administrador_del_Tenant_propietario()
+    {
+        var antes = Contexto(Roles.Administrador);
+        var despues = antes with { ConfiguracionRetirada = true };
+        var rutas = CatalogoMenuLateral.Visibles(despues).SelectMany(g => g.Enlaces).Select(e => e.Ruta).ToList();
+        rutas.Should().Contain(RutaBitacora);
+        foreach (var ruta in new[] { "inbound/plantillas", "inbound/gobierno", "inbound/reglas-aviso" })
+        {
+            CatalogoMenuLateral.Visibles(antes).SelectMany(g => g.Enlaces).Select(e => e.Ruta).Should().Contain(ruta);
+            rutas.Should().NotContain(ruta);
+        }
+    }
+
     private const string Ruta = "inbound/control-acceso";
 
     private static ContextoMenuLateral Contexto(string rol, bool lineaInbound = true) => new(

@@ -48,6 +48,8 @@ public class FotoDelTrabajadorEnLaAsignacionAVisitaTests : IAsyncLifetime
             var hoy = DiaDeNegocio.Hoy();
             var visita = new Visita(centro.Id, hoy.AddDays(-20), hoy.AddDays(-19), null);
             contexto.Centros.Add(centro);
+            // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+            contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
             contexto.Visitas.Add(visita);
 
             var porDni = Trabajador.DeEmpresa(empresa.Id, "Dani", "Dni", "12345678Z");

@@ -5,10 +5,12 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Incidencias.Commands.CrearIncidencia;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
+using CaeManager.Domain.Incidencias;
 using CaeManager.Infrastructure.Dashboard;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -169,6 +171,49 @@ public class CierresMensualesAislamientoTests
             .Motivo.Should().Be(baja ? MotivoAltaCentro.SinActividad : MotivoAltaCentro.Ordinaria);
         await servicio.ProcesarAsync(limite.Token);
         (await LeerCierreAsync(arnes, tenant, mes)).FotoJson.Should().Be(cierre.FotoJson);
+    }
+
+    [Fact]
+    public async Task El_alta_de_Incidencia_espera_el_candado_del_cierre_y_relee_la_baja_antes_de_escribir()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await arnes.SembrarAsync(ArnesPilotoOutbound.Configurar(ArnesPilotoOutbound.FechaDemostracion()));
+        var id = await arnes.TenantIdAsync(CatalogoPilotoOutbound.NombreTenantA);
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        using var ambito = AmbitoTenantExplicito.Establecer(id);
+        using var baja = arnes.Servicios.CreateScope();
+        using var alta = arnes.Servicios.CreateScope();
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var db = baja.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var modelo = await db.Centros.FirstAsync(limite.Token);
+        var centro = new Centro(modelo.ClienteId, modelo.EmpresaId, "Baja mientras se registra una Incidencia");
+        db.Centros.Add(centro);
+        await db.SaveChangesAsync(limite.Token);
+        var otro = alta.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var handler = new CrearIncidenciaCommandHandler(alta.ServiceProvider.GetRequiredService<IIncidenciaRepository>(),
+            otro, otro, new AlcanceDatosServiceFalso(centroIds: [centro.Id]), otro,
+            alta.ServiceProvider.GetRequiredService<ITransaccionDeComando>(), new InvalidadorAlcanceInerte());
+
+        Task<Result<Guid>>? intento = null;
+        var resultado = await baja.ServiceProvider.GetRequiredService<ISerializacionAsignaciones>()
+            .EjecutarConRecuperacionAsync(async ct =>
+            {
+                intento = handler.Handle(new(centro.Id, null, TipoIncidencia.Accidente, GravedadIncidencia.Leve,
+                    DiaDeNegocio.Hoy(), "Caída"), ct);
+                while (!intento.IsCompleted && !await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS (SELECT 1 FROM pg_locks l
+                        WHERE l.locktype = 'advisory' AND NOT l.granted
+                        AND pg_backend_pid() = ANY(pg_blocking_pids(l.pid))) AS "Value"
+                    """).SingleAsync(ct))
+                    await Task.Delay(20, ct);
+                centro.MarcarComoEliminado(Guid.NewGuid());
+                await db.SaveChangesAsync(ct);
+                return Result.Exito();
+            }, limite.Token);
+
+        resultado.EsExitoso.Should().BeTrue();
+        (await intento!).Error.Codigo.Should().Be("Incidencia.CentroNoEncontrado");
+        (await db.Incidencias.AnyAsync(i => i.CentroId == centro.Id, limite.Token)).Should().BeFalse();
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentos;
 using CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendientes;
@@ -336,7 +337,7 @@ public static class DocumentosEndpoints
     internal static async Task<(Stream? Flujo, DocumentoDetalleDto? Documento, IResult? Rechazo)> AbrirConRegistroAsync(
         Guid id, TipoAccesoDocumentoSensible tipoAcceso, HttpContext contexto, IMediator mediator, IFileStorageService almacenamiento,
         IRegistroAccesoDocumentoSensibleService registroAcceso, ILoggerFactory fabricaRegistro,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, RevisionFirmas? revisionExtension = null)
     {
         DocumentoDetalleDto? documento;
         try
@@ -379,6 +380,38 @@ public static class DocumentosEndpoints
         // Falla en cerrado: ningún rechazo ni fallo de registro entrega contenido.
         try
         {
+            if (!await FirmaParaSalida.CoincideAsync(flujo, documento.HuellaFirma, cancellationToken))
+            {
+                await flujo.DisposeAsync();
+                return (null, null, Results.NotFound());
+            }
+            if (revisionExtension is not null)
+            {
+                if (!await CorrespondeAsync(revisionExtension.Avisos.Single().Huella))
+                {
+                    await flujo.DisposeAsync();
+                    return (null, null, Results.Conflict());
+                }
+                await contexto.RequestServices.GetRequiredService<RegistroConfirmacionFirma>()
+                    .RegistrarAsync(revisionExtension, RegistroConfirmacionFirma.ViaExtension, id, cancellationToken);
+            }
+            else if (documento.LecturaDePortal)
+            {
+                var control = await contexto.RequestServices.GetRequiredService<ConsultaFirmaPortal>().ConsultarAsync(id, cancellationToken);
+                if (control.FaltaFirma(id) || (control.Firmas.GetValueOrDefault(id) is { } firma && !await CorrespondeAsync(firma.Huella)))
+                {
+                    await flujo.DisposeAsync();
+                    return (null, null, Results.NotFound());
+                }
+
+                if (control.RevisionDe(id) is { } revision &&
+                    await ConfirmacionFirmaHttp.RevisarAsync(contexto, revision, RegistroConfirmacionFirma.ViaPortal, id, cancellationToken) is { } aviso)
+                {
+                    await flujo.DisposeAsync();
+                    return (null, null, RechazoIncrustable(contexto, aviso));
+                }
+            }
+
             await registroAcceso.RegistrarSiSensibleAsync(documento.Id, tipoAcceso, cancellationToken);
         }
         catch (Exception ex) when (ErroresLecturaSensible.EsMapeable(ex))
@@ -394,6 +427,11 @@ public static class DocumentosEndpoints
         }
 
         return (flujo, documento, null);
+
+        // La huella del acto en campo ya se ha comprobado arriba. La digital procede de la verificación oficial.
+        Task<bool> CorrespondeAsync(string huella) => documento.HuellaFirma is { } comprobada
+            ? Task.FromResult(string.Equals(huella, comprobada, StringComparison.OrdinalIgnoreCase))
+            : FirmaParaSalida.CoincideAsync(flujo, huella, cancellationToken);
     }
 
 }

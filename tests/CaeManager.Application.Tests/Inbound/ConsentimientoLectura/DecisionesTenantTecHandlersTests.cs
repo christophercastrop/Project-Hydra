@@ -1217,6 +1217,42 @@ public class DecisionesTenantTecHandlersTests
     }
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task El_cierre_entre_lecturas_no_resucita_el_rechazo_ni_mezcla_el_estado_del_contrato(int dias)
+    {
+        var ahora = new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(ahora));
+        var ana = NuevoTrabajador(_tenantPropio);
+        var anterior = Asignada(ana.Id, _tenantPropio, asignadaEnUtc: ahora.UtcDateTime.AddDays(-4));
+        ConEstado(anterior, EstadoAsignacionTrabajadorContrato.Rechazada);
+        var posterior = Asignada(ana.Id, _tenantPropio, asignadaEnUtc: ahora.UtcDateTime.AddDays(-3));
+        ConEstado(posterior, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var cierre = DiaDeNegocio.Hoy().AddDays(dias);
+        _lector.TrasPrimeraLectura = () =>
+        {
+            _lector.Contratos[0] = _activo with { FechaCierreReal = cierre, Estado = "Finalizado" };
+            _lector.Asignables = [];
+            typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.FinPorCierre))!
+                .SetValue(posterior, cierre);
+        };
+
+        var consulta = new ObtenerAsignacionesContratoTecQuery(_activo.ContratoAccesoId);
+        var handler = Detalle();
+        var durante = await handler.Handle(consulta, default);
+        var despues = await handler.Handle(consulta, default);
+
+        Guid[] esperadas = dias == 0 ? [posterior.Id] : [];
+        foreach (var detalle in new[] { durante, despues })
+        {
+            detalle.Should().NotBeNull();
+            detalle!.Asignaciones.Select(a => a.AsignacionId).Should().Equal(esperadas);
+            detalle.Estado.Should().Be("Finalizado");
+            detalle.PuedeAsignar.Should().BeFalse();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task El_detalle_no_resucita_un_rechazo_superado_por_una_asignacion_posterior(bool posteriorRetirada)
@@ -1621,10 +1657,17 @@ public class DecisionesTenantTecHandlersTests
     {
         public List<ContratoVinculadoTecDto> Contratos { get; } = [];
         public int Llamadas { get; private set; }
+        public Action? TrasPrimeraLectura { get; set; }
 
         public Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default)
         {
             Llamadas++;
+            if (Llamadas == 1 && TrasPrimeraLectura is { } cierre)
+            {
+                var leidos = Contratos.ToArray();
+                cierre();
+                return Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(leidos);
+            }
             return Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(Contratos);
         }
 

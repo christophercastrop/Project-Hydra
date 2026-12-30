@@ -109,6 +109,10 @@ public sealed record NivelExigido(
     /// ámbito. Nulo si no hay corte.
     /// </summary>
     public DateTime? AceptadaDesdeUtc { get; init; }
+
+    /// <summary>Ámbito que debe acreditar una decisión nueva, incluido un «Incluir» sin plantilla.</summary>
+    public AmbitoDocumentoRequisito AmbitoPedido { get; init; } =
+        Requisito?.AmbitoDocumento ?? AmbitoDocumentoRequisito.GeneralTec;
 }
 
 /// <summary>
@@ -470,13 +474,14 @@ public static class ResolucionRequisitosPorCapas
         var modo = inclusion.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento;
         var meses = modo == ModoVigenciaRequisito.Fija ? inclusion.VigenciaMeses : null;
         var tolerancia = modo == ModoVigenciaRequisito.SinVencimiento ? 0 : inclusion.ToleranciaDias ?? 0;
-        // El «Incluir» guarda su bloqueo de pago (decisión 6 del 2026-12-03); sin él, se da por cierto (falla cerrado). El ámbito no
-        // decide lo que se exige, solo desde cuándo cuenta lo aceptado; el criterio solo se copia para mostrarlo.
+        // El «Incluir» guarda su bloqueo de pago (decisión 6 del 2026-12-03); sin él, se da por cierto (falla cerrado). El ámbito se comprueba al validar
+        // y fija desde cuándo cuenta lo aceptado; el criterio solo se copia para mostrarlo.
         return new NivelExigido(
             null, null, inclusion.NivelOrigenRequisito, [new VigenciaNivel(modo, meses)], tolerancia,
             inclusion.BloqueaAcceso ?? true, inclusion.BloqueaPago ?? true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value })
         {
             Criterio = inclusion.Criterio,
+            AmbitoPedido = inclusion.AmbitoDocumento ?? default,
             AceptadaDesdeUtc = AceptadaDesde(inclusion, ajustes)
         };
     }

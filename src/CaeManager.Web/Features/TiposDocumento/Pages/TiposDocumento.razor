@@ -275,7 +275,7 @@
 
     @if (_editandoId is null)
     {
-        <CampoSelect Etiqueta="@Textos["EtiquetaAmbitoAplicacion"]" Valor="@_ambito.ToString()" ValorChanged="v => _ambito = Enum.Parse<AmbitoAplicacion>(v)">
+        <CampoSelect Etiqueta="@Textos["EtiquetaAmbitoAplicacion"]" Valor="@_ambito.ToString()" ValorChanged="v => { _ambito = Enum.Parse<AmbitoAplicacion>(v); _declaroOrdinario = false; }">
             <option value="@nameof(AmbitoAplicacion.Trabajador)">@Textos["AmbitoTrabajador"]</option>
             <option value="@nameof(AmbitoAplicacion.Cliente)">@Textos["AmbitoCliente"]</option>
             <option value="@nameof(AmbitoAplicacion.Empresa)">@Textos["AmbitoEmpresa"]</option>
@@ -290,6 +290,13 @@
             <span class="ambito-fijo-valor">@TextoAmbito(_ambito)</span>
             <span class="pista-campo">@Textos["PistaAmbitoFijo"]</span>
         </div>
+    }
+
+    @if (_editandoId is null && _ambito == AmbitoAplicacion.Empresa && DeclaracionOrdinariaDeAlta.Disponible)
+    {
+        <label class="campo-checkbox" data-pieza="declaracion-ordinaria">
+            <input type="checkbox" @bind="_declaroOrdinario" /> @Textos["DeclaroOrdinario"]
+        </label>
     }
 
     <div class="bloque-vencimiento">

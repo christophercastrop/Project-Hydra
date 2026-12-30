@@ -66,7 +66,9 @@ public static class ContratoVinculadoSinFinalizar
                 && p.Estado == EstadoParticipacionContrato.Activa));
 
     /// <summary>
-    /// Los contratos cuyo acceso se corta al dar de baja esas Empresas: con alguna de ellas en una participación Activa (la primera la
+    /// Contratos identificables por Participación. La portería comprueba además la empleadora por CIF en el Tenant TEC,
+    /// incluso si no participa. La vista previa advierte de ese caso sin atribuirlo a un contrato por el nombre de la Empresa.
+    /// Aquí se exige alguna de las Empresas en una participación Activa (la primera la
     /// crea el alta del contrato), esté o no vinculada con su Tenant TEC, y sin estado final. Un Activo con cierre real posterior a
     /// <paramref name="hoy"/> también cuenta: da acceso hasta ese día.
     /// </summary>

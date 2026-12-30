@@ -53,16 +53,24 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<object>? ListaRetenida { get; init; }
+        public Task<object>? EmpresasPendientes { get; set; }
+        public bool SinEmpresas { get; set; }
+        public bool SinSubcontratas { get; set; }
+        public PerfilVocabularioTenant Perfil { get; set; } = PerfilVocabularioTenant.Consultora;
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
+            if (request is ObtenerEmpresasParaSelectorQuery && EmpresasPendientes is not null)
+                return (TResponse)await EmpresasPendientes;
             if (request is ObtenerVehiculosQuery && ListaRetenida is not null)
                 return (TResponse)await ListaRetenida;
             return (TResponse)(object)(request switch
             {
                 ObtenerClientesAutorizadosQuery => (object)(IReadOnlyList<ClienteAutorizadoDto>)[],
-                ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
+                ObtenerPerfilVocabularioActualQuery => Perfil,
+                ObtenerEmpresasParaSelectorQuery when SinEmpresas => Array.Empty<EmpresaSelectorDto>(),
+                ObtenerSubcontratasParaSelectorQuery when SinSubcontratas => Array.Empty<SubcontrataSelectorDto>(),
                 ObtenerEmpresasParaSelectorQuery => (object)new[] { new EmpresaSelectorDto(EmpresaId, "Montajes Ebro S.L.") },
                 ObtenerSubcontratasParaSelectorQuery => new[] { new SubcontrataSelectorDto(SubcontrataId, "Aislamientos Nervión S.L.") },
                 ObtenerVehiculosQuery q => new ResultadoPaginado<VehiculoListaDto>(
@@ -107,6 +115,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     /// <summary>Parámetros de consulta adicionales (<c>empresa=…</c>), ya codificados. Se fija antes de renderizar.</summary>
     private string? _consultaExtra;
     private Task<object>? _listaRetenida;
+    private Task<object>? _empresasIniciales;
 
     // ------------------------------------- El empleador viaja en la URL (T20)
 
@@ -151,7 +160,13 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     private (IRenderedComponent<Vehiculos> Cut, MediatorPorTipo Mediador) RenderizarConMediador(
         string? busqueda = null, string? estado = null, params VehiculoListaDto[] vehiculos)
     {
-        var mediador = new MediatorPorTipo { Vehiculos = vehiculos, AlcanceCero = _alcanceCero, ListaRetenida = _listaRetenida };
+        var mediador = new MediatorPorTipo
+        {
+            Vehiculos = vehiculos,
+            AlcanceCero = _alcanceCero,
+            ListaRetenida = _listaRetenida,
+            EmpresasPendientes = _empresasIniciales
+        };
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());

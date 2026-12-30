@@ -41,7 +41,7 @@
 <div class="contenedor-pagina lista-design icn presentes" @ref="_raiz">
 <div data-zona="con-conexion">
     <CabeceraListado Grupo="@(_presentes?.Centro ?? Textos["Grupo"].Value)"
-                     Titulo="@(EnLista ? TituloLista : Textos["SalidaSinCarne"].Value)"
+                     Titulo="@(EnLista ? TituloLista : Textos[_rectificar ? "RectificarEntrada" : "SalidaSinCarne"].Value)"
                      Contador="@(EnLista && !_cargando && _presentes is { Total: > 0 } conEntradas ? conEntradas.Total : (int?)null)" />
 
     @if (_vista == Vista.YaNoConsta && !_cargando)
@@ -58,22 +58,30 @@
     }
     else if (_vista == Vista.Confirmar && _elegida is { } elegida)
     {
+        // El clic conserva la acción que se ofreció, aunque ya se esté pidiendo otra confirmación.
+        var rectificar = _rectificar;
         <section class="presentes-panel" @ref="_panel" tabindex="-1" aria-labelledby="presentes-pregunta" data-pieza="presentes-confirmar">
-            <h2 id="presentes-pregunta" class="presentes-pregunta">@Textos["SaleEstaPersona"]</h2>
+            <h2 id="presentes-pregunta" class="presentes-pregunta">@Textos[_rectificar ? "PreguntaRectificacion" : "SaleEstaPersona"]</h2>
             <div class="presentes-tarjeta">
                 <span class="presentes-nombre" data-dato="nombre">@elegida.Trabajador</span>
                 <span data-dato="empresa">@Empresa(elegida)</span>
                 <span class="presentes-hora" data-dato="entrada">@Entro(elegida.EntradaUtc)</span>
             </div>
-            <p class="presentes-texto">@Textos["SalidaSinCarneAyuda"]</p>
+            <p class="presentes-texto">@Textos[_rectificar ? "AyudaRectificacion" : "SalidaSinCarneAyuda"]</p>
             @if (_elegidaRepetida)
             {
                 <p class="presentes-texto presentes-entradas-iguales" role="alert" data-pieza="presentes-entradas-iguales">@Textos["SalidaEntradasIguales"]</p>
             }
             <div class="presentes-acciones">
                 <Boton Variante="VarianteBoton.Primario" FijarAlPintar="true" Cargando="_registrando"
-                       OnClick="() => ReferenceEquals(_elegida, elegida) ? RegistrarSalidaAsync() : Task.CompletedTask"
-                       data-accion="registrar-salida-sin-carne">@Textos["RegistrarSalida"]</Boton>
+                       OnClick="() => ReferenceEquals(_elegida, elegida) ? RegistrarSalidaAsync(rectificar) : Task.CompletedTask"
+                       data-accion="@(rectificar ? "confirmar-rectificacion" : "registrar-salida-sin-carne")">@Textos[rectificar ? "ConfirmarRectificacion" : "RegistrarSalida"]</Boton>
+                @if (!rectificar)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_registrando"
+                           OnClick="() => PedirRectificacion(elegida)"
+                           data-accion="rectificar-entrada">@Textos["RectificarEntrada"]</Boton>
+                }
                 <Boton Variante="VarianteBoton.Secundario" OnClick="VolverSinRegistrar" Deshabilitado="_registrando"
                        data-accion="volver-sin-registrar">@Textos["VolverALaLista"]</Boton>
             </div>
@@ -235,7 +243,12 @@
     </div>
     @if ((_vista is Vista.Confirmar or Vista.SinConfirmar ? _elegida : _sinConfirmar) is { } pendiente)
     {
-        <p class="presentes-texto presentes-pendiente" data-pieza="presentes-salida-pendiente">@Textos["SalidaPorComprobar", pendiente.Trabajador]</p>
+        var correccion = _vista is Vista.Confirmar or Vista.SinConfirmar ? _rectificar : _correccionSinConfirmar;
+        <p class="presentes-texto presentes-pendiente" data-pieza="presentes-salida-pendiente">@Textos[correccion ? "RectificacionPorComprobar" : "SalidaPorComprobar", pendiente.Trabajador]</p>
+    }
+    @if (_copia is not null && _copiaAnteriorALaRectificacion)
+    {
+        <p class="presentes-texto presentes-pendiente" data-pieza="copia-antes-de-rectificar">@Textos["CopiaAntesDeRectificar"]</p>
     }
     @if (_copia is not { } copia)
     {
@@ -331,9 +344,12 @@
     private PresenteAhoraDto? _elegida;
     // Salida enviada sin respuesta: el aviso sigue hasta que una lista pedida después diga quién está dentro.
     private PresenteAhoraDto? _sinConfirmar;
+    private bool _correccionSinConfirmar;
+    private bool _copiaAnteriorALaRectificacion;
     private int _lecturaSinConfirmar;
     private DateTime _salidaUtc;
     private bool _registrando;
+    private bool _rectificar;
     private bool _descargando;
     private string? _errorDescarga;
     private ElementReference _panel;
@@ -464,6 +480,7 @@
             if (!string.IsNullOrWhiteSpace(lista.Centro))
             {
                 _presentes = _copia = lista;
+                _copiaAnteriorALaRectificacion = false;
                 if (lectura > _lecturaSinConfirmar)
                     _sinConfirmar = null;
                 _totalAntesDeLaSalida = null;
@@ -685,10 +702,17 @@
         // El segundo no debe cambiar la persona que se está confirmando o cuya salida ya está en curso.
         if (!EnLista || _registrando)
             return;
+        _rectificar = false;
         _elegida = persona;
         // Se recuerda: que la otra entrada salga de la lista no dice cuál de las dos se eligió.
         _elegidaRepetida = HayOtraEntradaIgual(persona);
         Mostrar(Vista.Confirmar);
+    }
+
+    private void PedirRectificacion(PresenteAhoraDto elegida)
+    {
+        if (!_registrando && _vista == Vista.Confirmar && ReferenceEquals(_elegida, elegida))
+            _rectificar = true;
     }
 
     private void VolverSinRegistrar()
@@ -719,14 +743,15 @@
     private void QuedarSinConfirmar()
     {
         _sinConfirmar = _elegida;
+        _correccionSinConfirmar = _rectificar;
         _lecturaSinConfirmar = _lectura;
         Mostrar(Vista.SinConfirmar);
     }
 
-    private async Task RegistrarSalidaAsync()
+    private async Task RegistrarSalidaAsync(bool rectificar = false)
     {
         // El segundo toque no envía nada. Si dos puestos la registran a la vez, el servidor solo cierra la entrada una vez.
-        if (_registrando || _vista != Vista.Confirmar || _elegida?.EntradaParaSalidaManualId is not { } entradaId)
+        if (_registrando || _rectificar != rectificar || _vista != Vista.Confirmar || _elegida?.EntradaParaSalidaManualId is not { } entradaId)
             return;
 
         _registrando = true;
@@ -734,7 +759,7 @@
         var retiradas = _retiradas;
         try
         {
-            var resultado = await Mediator.Send(new RegistrarSalidaManualCommand(CentroId, entradaId), _ciclo.Token);
+            var resultado = await Mediator.Send(new RegistrarSalidaManualCommand(CentroId, entradaId) { RectificarEntradaErronea = rectificar }, _ciclo.Token);
             // Si la lista se retiró mientras tanto, no queda de quién decir nada.
             if (generacion != _generacion || retiradas != _retiradas)
                 return;
@@ -746,7 +771,11 @@
                 _lectura++;
                 if (_sinConfirmar?.EntradaParaSalidaManualId == entradaId)
                     _sinConfirmar = null;
-                if (_copia is { } copia && copia.Presentes.Any(p => p.EntradaParaSalidaManualId == entradaId))
+                // Rectificar la última de dos entradas históricas puede dejar abierta la anterior.
+                // No se resta una persona de la lista de evacuación ni se anuncia una salida.
+                if (rectificar)
+                    _copiaAnteriorALaRectificacion = true;
+                else if (_copia is { } copia && copia.Presentes.Any(p => p.EntradaParaSalidaManualId == entradaId))
                 {
                     var resto = copia.Presentes.Where(p => p.EntradaParaSalidaManualId != entradaId).ToList();
                     _totalAntesDeLaSalida = copia.Total;
@@ -874,13 +903,14 @@
 
     private string TituloDelResultado => _vista switch
     {
-        Vista.Registrada => Textos["SalidaSinCarneRegistrada"].Value,
-        _ => Textos["SalidaSinConfirmarTitulo"].Value,
+        Vista.Registrada => Textos[_rectificar ? "EntradaRectificada" : "SalidaSinCarneRegistrada"].Value,
+        _ => Textos[_rectificar ? "RectificacionIncierta" : "SalidaSinConfirmarTitulo"].Value,
     };
 
     private string DescripcionDelResultado => _vista switch
     {
         Vista.Registrada => $"{_elegida?.Trabajador} · {Hora(_salidaUtc)}",
+        _ when _rectificar => Textos["RevisarRectificacion"].Value,
         _ => Textos["SalidaSinConfirmarDescripcion", _elegida is { } entrada ? DescripcionDeLaEntrada(entrada) : string.Empty].Value,
     };
 

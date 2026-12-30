@@ -56,6 +56,13 @@ public interface IConsentimientoLecturaQueryContext
 
 internal static class RelacionesLecturaTec
 {
+    internal static IQueryable<AsignacionTrabajadorContratoAcceso> SinCierreEfectivo(
+        this IQueryable<AsignacionTrabajadorContratoAcceso> filas)
+    {
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        return filas.Where(a => a.FinPorCierre == null || hoy <= a.FinPorCierre);
+    }
+
     // Mismo criterio que IConsentimientoLecturaRepository.TieneRelacionPropiaConTenantTceAsync para revocar.
     // Incluso una confirmación sustituida o una asignación retirada identifica al Tenant TCE, sin darle lectura.
     internal static IQueryable<Guid> TenantsTceConRelacionPropia(this IConsentimientoLecturaQueryContext contexto) =>

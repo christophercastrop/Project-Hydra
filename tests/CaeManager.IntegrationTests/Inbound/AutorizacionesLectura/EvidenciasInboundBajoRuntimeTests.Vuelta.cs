@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Xunit;
 
@@ -13,6 +14,55 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class EvidenciasInboundBajoRuntimeTests
 {
+    // Los lectores de 8B necesitan el esquema completo. Primero comprobamos la vuelta
+    // con las columnas comunes y después repetimos el cierre para esos lectores.
+    private async Task CambiarCierreDeEscrituraAsync(bool abrir)
+    {
+        await using var contexto = ContextoDeMigracion();
+        var historial = (await contexto.Database.GetAppliedMigrationsAsync()).ToArray();
+        historial.Should().Equal(contexto.Database.GetMigrations());
+        if (!abrir)
+        {
+            await using var lector = Contexto(_lector.Id, _usuarioLector);
+            var evidencias = lector.EvidenciasInbound.Where(e => e.ContratoAccesoId == _contrato.Id)
+                .OrderBy(e => e.Id)
+                .Select(e => new { e.Id, e.Estado, e.ConclusionAptitud, e.CorrigeEvidenciaId });
+            var antes = await evidencias.ToListAsync();
+            var pendientes = await EnCorreccionAsync();
+
+            await MigrarEscrituraAsync(abrir: false);
+            (await evidencias.ToListAsync()).Should().Equal(antes);
+            (await EnCorreccionAsync()).Should().BeEquivalentTo(pendientes);
+            (await ErrorAlInsertarAsync(null)).Should().Be((PostgresErrorCodes.CheckViolation, "TR_EvidenciasInbound_04"));
+
+            await MigrarEscrituraAsync(abrir: true);
+            await contexto.GetService<IMigrator>().MigrateAsync();
+            (await contexto.Database.GetAppliedMigrationsAsync()).Should().Equal(historial);
+            (await evidencias.ToListAsync()).Should().Equal(antes);
+            (await EnCorreccionAsync()).Should().BeEquivalentTo(pendientes);
+        }
+
+        var apertura = new CaeManager.Migrations.PostgreSQL.Migrations.AbreEscrituraCertificadosInbound();
+        var operaciones = abrir ? apertura.UpOperations : apertura.DownOperations;
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        foreach (var comando in contexto.GetService<IMigrationsSqlGenerator>().Generate(operaciones))
+        {
+            comando.TransactionSuppressed.Should().BeFalse();
+            await using var orden = contexto.Database.GetDbConnection().CreateCommand();
+            orden.Transaction = transaccion.GetDbTransaction();
+            orden.CommandText = comando.CommandText;
+            await orden.ExecuteNonQueryAsync();
+        }
+        await transaccion.CommitAsync();
+        (await contexto.Database.GetAppliedMigrationsAsync()).Should().Equal(historial);
+        var cerrado = await contexto.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger
+                WHERE tgrelid = 'public."EvidenciasInbound"'::regclass
+                  AND tgname = 'TR_EvidenciasInbound_04' AND tgenabled IN ('O','A')) AS "Value"
+            """).SingleAsync();
+        cerrado.Should().Be(!abrir);
+    }
+
     private async Task MigrarEscrituraAsync(bool abrir)
     {
         await using var contexto = ContextoDeMigracion();
@@ -29,7 +79,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData(true)]
     public async Task Vuelta04_El_mismo_Trabajador_sigue_bloqueado_al_cerrar_la_escritura(bool desdeDevuelta)
     {
-        await MigrarEscrituraAsync(abrir: false);
+        await CambiarCierreDeEscrituraAsync(abrir: false);
         await ExigirElCertificadoAsync();
         var anterior = await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, meses: 3);
         (await EstadoAsync()).Should().Be(EstadoAptitudInbound.Apto);
@@ -41,7 +91,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await ErrorBajoRuntimeAsync($"UPDATE \"EvidenciasInbound\" SET \"Estado\"='Rechazada' WHERE \"Id\"='{anterior}'"))
             .Should().Be((PostgresErrorCodes.CheckViolation, freno));
 
-        await MigrarEscrituraAsync(abrir: true);
+        await CambiarCierreDeEscrituraAsync(abrir: true);
         Guid? devuelta = desdeDevuelta ? await InsertarDevueltaAsync() : null;
         var noApto = await ConclusionAsync(ConclusionAptitud.NoApto, rechazada: true, corrige: devuelta);
         var ultima = await ConclusionAsync(ConclusionAptitud.Apto, rechazada: true, corrige: noApto);
@@ -49,14 +99,14 @@ public partial class EvidenciasInboundBajoRuntimeTests
         abierto.Should().Be(EstadoAptitudInbound.NoApto);
 
         // El Down conserva los datos. Una corrección válida solo falla por el cierre de 04.
-        await MigrarEscrituraAsync(abrir: false);
+        await CambiarCierreDeEscrituraAsync(abrir: false);
         (await ErrorAlInsertarAsync(ultima)).Should().Be((PostgresErrorCodes.CheckViolation, freno));
         (await EstadoAsync()).Should().Be(abierto);
         (await EnCorreccionAsync()).Should().Equal(noApto);
 
-        await MigrarEscrituraAsync(abrir: true);
+        await CambiarCierreDeEscrituraAsync(abrir: true);
         var aceptada = await ConclusionAsync(ConclusionAptitud.Apto, rechazada: false, corrige: ultima, meses: 1);
-        await MigrarEscrituraAsync(abrir: false);
+        await CambiarCierreDeEscrituraAsync(abrir: false);
         (await EstadoAsync()).Should().Be(EstadoAptitudInbound.Apto, "la última corrección ya está aceptada");
 
         await using var destino = Contexto(_lector.Id);

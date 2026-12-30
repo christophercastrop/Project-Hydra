@@ -720,7 +720,8 @@ public static class DatosPruebaSeeder
             for (var n = aleatorio.Next(Math.Max(1, centrosMediosPorCliente - 1), centrosMediosPorCliente + 2); n > 0; n--)
             {
                 centros.Add(new Centro(
-                    clienteId: cliente.Id,
+                    ViaAltaCentro.Outbound,
+                    empresaTitularId: cliente.Id,
                     empresaId: propia.Id,
                     nombre: $"{ElementoAleatorio(aleatorio, NombresCentro)} {ElementoAleatorio(aleatorio, Ciudades)} {numeroCentro:D3}",
                     codigoCentro: $"CTR-{numeroCentro++:D4}",

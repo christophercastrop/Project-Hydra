@@ -33,6 +33,17 @@ public class LineaInboundVigenteGateTests
     }
 
     [Fact]
+    public async Task La_visibilidad_de_la_configuracion_exige_gestion_y_falla_cerrada()
+    {
+        var mediador = new MediadorDeLaLinea(_ => true);
+        var linea = new LineaInboundVigenteDelProductoContratado(mediador);
+        (await linea.ConfiguracionRetiradaAsync()).Should().BeFalse();
+        mediador.Enviadas.OfType<LineaInboundVigenteQuery>().Should().ContainSingle().Which.ExigirGestion.Should().BeTrue();
+        var denegada = new MediadorDeLaLinea(_ => throw new UnauthorizedAccessException());
+        (await new LineaInboundVigenteDelProductoContratado(denegada).ConfiguracionRetiradaAsync()).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Si_la_Query_falla_o_la_deniega_un_behavior_el_puerto_falla_cerrado()
     {
         var mediador = new MediadorDeLaLinea(_ => throw new UnauthorizedAccessException("denegada por un behavior"));

@@ -129,6 +129,8 @@ public partial class ObtenerInformeCumplimientoInboundTests
         var empresa = informe.TotalesPorEmpresaContratista.Should().ContainSingle().Which;
         empresa.EmpresaContratistaId.Should().Be(_montajes.Id);
         empresa.TrabajadoresConfirmados.Should().Be(2);
+        empresa.ParticipacionesValoradas.Should().BeEquivalentTo(
+            new[] { _contrato.Participaciones.Single().Id, segundo.Participaciones.Single().Id });
         empresa.Recuento.Should().Be(informe.Total);
         empresa.Recuento.RequisitosTrabajadorNoAlDia.Should().Be(3);
         informe.Centros.Single(c => c.CentroId == _centro.Id).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
@@ -138,6 +140,7 @@ public partial class ObtenerInformeCumplimientoInboundTests
             clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
         var visible = acotado.TotalesPorEmpresaContratista.Should().ContainSingle().Which;
         visible.TrabajadoresConfirmados.Should().Be(1);
+        visible.ParticipacionesValoradas.Should().Equal(_contrato.Participaciones.Single().Id);
         visible.Recuento.RequisitosTrabajadorNoAlDia.Should().Be(1);
     }
 

@@ -65,6 +65,7 @@ public class CentrosPropiosTests
 
         resultado.EsExitoso.Should().BeTrue();
         var centro = _repositorio.Centros.Should().ContainSingle().Subject;
+        centro.ViaAlta.Should().Be(ViaAltaCentro.PropioInbound);
         (centro.Id, centro.ClienteId, centro.EmpresaId).Should().Be((resultado.Valor, _propia.Id, _propia.Id));
         (centro.Nombre, centro.CodigoCentro, centro.Direccion, centro.Contacto).Should().Be(("Nave norte", "N-1", null, null));
         _unidad.VecesGuardado.Should().Be(1);

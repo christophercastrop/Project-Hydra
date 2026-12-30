@@ -67,23 +67,25 @@ internal static class AltaContratoE2E
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), inicio);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin (opcional)", new() { Exact = true }), fin);
         if (notas is not null)
-        {
-            await alta.GetByRole(AriaRole.Button, new() { Name = "Límites y subcontratas" }).ClickAsync();
-            await alta.GetByLabel("Notas", new() { Exact = true }).FillAsync(notas);
-        }
+            await alta.Locator($"[data-notas-centro='{centroId}']").GetByRole(AriaRole.Textbox).FillAsync(notas);
 
         await PulsarAsync(alta, "Revisar requisitos");
         await PulsarAsync(alta, "Dar de alta contrato");
         await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-        await CerrarVistaRapidaAsync(alta.Page);
+        await CerrarVistaRapidaAsync(alta.Page, notas);
         return centroId;
     }
 
-    /// <summary>Al dar de alta un solo contrato se abre su vista rápida, que tapa el final de las filas: se cierra para seguir en el listado.</summary>
-    private static async Task CerrarVistaRapidaAsync(IPage pagina)
+    /// <summary>Al dar de alta un solo contrato se abre su vista rápida, que tapa el final de las filas: se comprueban las notas guardadas y se cierra.</summary>
+    private static async Task CerrarVistaRapidaAsync(IPage pagina, string? notas)
     {
         var panel = pagina.GetByRole(AriaRole.Complementary, new() { Name = "Panel de contexto — Contrato de acceso", Exact = true });
         await Expect(panel).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        if (notas is not null)
+        {
+            var campo = panel.Locator(".campo-info").Filter(new() { Has = pagina.GetByText("Notas", new() { Exact = true }) });
+            await Expect(campo.Locator(".campo-info-valor")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
+        }
         await panel.GetByRole(AriaRole.Button, new() { Name = "Cerrar panel de contexto", Exact = true }).ClickAsync(new() { Timeout = EsperaMs });
         await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
     }

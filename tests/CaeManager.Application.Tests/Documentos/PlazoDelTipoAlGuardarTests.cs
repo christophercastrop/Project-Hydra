@@ -57,7 +57,8 @@ public class PlazoDelTipoAlGuardarTests
             _documentos, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, new VehiculosVacios(),
             new ProyectosQueryContextFalso(), empresas, _unidad,
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), _mundo.Servicio(),
-            new PublisherFalso(), _alcance, verificador, _candado, _mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            new PublisherFalso(), _alcance, verificador, _candado, _mundo.GestionAutomatica(),
+       new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(deEmpresa ? null : _mundo.Trabajador().Id, null, deEmpresa ? empresa.Id : null, null, null,

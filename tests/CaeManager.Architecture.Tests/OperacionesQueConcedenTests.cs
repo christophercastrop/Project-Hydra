@@ -167,7 +167,6 @@ public class OperacionesQueConcedenTests
         [
             "CaeManager.Application.Comunicaciones.Commands.GenerarRespuestaSugerida.GenerarRespuestaSugeridaCommandHandler.Handle",
             "CaeManager.Application.Comunicaciones.RegistroEnvioAceptado.IntentarAsync",
-            "CaeManager.Application.Empresas.Queries.PaqueteDocumentalEmpresa.DescargarPaqueteEmpresaQueryHandler.Handle",
             "CaeManager.Application.Exportacion.SolicitarExportacionCompletaCommandHandler.Handle",
             "CaeManager.Application.HerramientasPdf.UnirPdfQueryHandler.RegistrarAperturasAsync",
             "CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida.ProcesarConSuscriptorAsync",

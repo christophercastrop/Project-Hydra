@@ -685,6 +685,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Identificador, baja del Centro y cómputo de plazas de los contratos visibles para el Tenant TEC.
             ["app_inbound_tec_estado_centros"] = "",
             ["app_inbound_tec_veredictos_v4"] = "",
+            ["app_inbound_tec_veredictos_v5"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -773,9 +774,13 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
         };
         // Solo los disparadores consultan las aceptaciones sin depender de la visibilidad de quien edita.
-        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla" };
+        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla",
+            "app_inbound_proteger_fin_asignacion" };
         var disparadoresElevados = new Dictionary<string, string>
         {
+            // B095. Solo los disparadores cruzan la frontera para fijar el cierre y serializar el alta.
+            ["app_inbound_fin_asignaciones_por_cierre"] = "",
+            ["app_inbound_fin_al_asignar"] = "",
             ["app_inbound_enlazar_version"] = "",
             ["app_inbound_enlazar_evidencia"] = "",
             // Solo la invoca el disparador anterior, con su misma elevación.
@@ -811,6 +816,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "toda función app_inbound_* se clasifica aquí según sus privilegios y su modo de ejecución, " +
             "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
             "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
+        funciones["app_inbound_fin_asignaciones_por_cierre"].Propietario
+            .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
+        funciones["app_inbound_fin_al_asignar"].Propietario
+            .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
         funciones["app_inbound_tce_coteja_identidad"].Propietario
             .Should().Be(funciones["app_inbound_tce_asignaciones_confirmadas"].Propietario);
         funciones["app_inbound_tce_asignaciones_pendientes"].Propietario
@@ -945,6 +954,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos_v3()", "SELECT * FROM public.app_inbound_tec_veredictos_v3()")]
     [InlineData("app_inbound_tec_estado_centros()", "SELECT * FROM public.app_inbound_tec_estado_centros()")]
     [InlineData("app_inbound_tec_veredictos_v4()", "SELECT * FROM public.app_inbound_tec_veredictos_v4()")]
+    [InlineData("app_inbound_tec_veredictos_v5()", "SELECT * FROM public.app_inbound_tec_veredictos_v5()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]

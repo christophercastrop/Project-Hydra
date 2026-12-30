@@ -1,26 +1,83 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Operaciones;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound;
 
 /// <summary>
 /// La matriz de capacidades de <see cref="AutorizacionInbound"/> (B-03), con las decisiones de Chris del 2026-11-16: el
-/// Administrador del Tenant TCE gestiona y valida en su propio Tenant además de gobernar; los perfiles de organización del
+/// Administrador del Tenant TCE valida y solo gestiona y gobierna sin cobertura de Gestor CAE. Los perfiles de organización del
 /// Operador CAE externo con papel Inbound entran sin Asignación de Cartera; Consulta solo lee; el lado del Tenant TEC es
 /// de su Administrador, en su Tenant o con papel Outbound (DN-2). Todo lo demás falla cerrado.
 /// </summary>
 public class AutorizacionInboundTests
 {
+    private sealed record Propietario(Guid? TenantId) : ITenantActual;
+
+    private sealed class Cobertura(Guid propietario) : ICoberturaGestionInbound
+    {
+        public bool ConGestor { get; set; }
+        public Task<bool> HayGestorAsync(Guid propietarioTenantId, DateTime ahora, CancellationToken ct)
+        {
+            propietarioTenantId.Should().Be(propietario);
+            return Task.FromResult(ConGestor);
+        }
+    }
+
+    [Fact]
+    public async Task El_registro_de_produccion_resuelve_la_cobertura_del_Tenant_propietario_y_no_la_matriz_aislada()
+    {
+        var id = Guid.NewGuid();
+        var cobertura = new Cobertura(id) { ConGestor = true };
+        var servicios = new ServiceCollection().AddApplication();
+        servicios.AddSingleton<ICurrentUserService>(new Usuario(Admin, PapelActivo.TenantDeOrigen, id));
+        servicios.AddSingleton<ITenantActual>(new Propietario(id));
+        servicios.AddSingleton<ICoberturaGestionInbound>(cobertura);
+        servicios.AddSingleton(TimeProvider.System);
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var puerta = ambito.ServiceProvider.GetRequiredService<IAutorizacionInbound>();
+        (await puerta.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeFalse();
+        (await puerta.TieneAsync(CapacidadInbound.GobernarInbound, default)).Should().BeFalse();
+        (await puerta.TieneAsync(CapacidadInbound.LeerInbound, default)).Should().BeTrue();
+        (await puerta.TieneAsync(CapacidadInbound.ValidarInbound, default)).Should().BeTrue();
+        cobertura.ConGestor = false;
+        (await puerta.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_cobertura_se_relee_en_cada_permiso_sin_afectar_a_la_Empresa_contratista_ni_al_Operador_CAE()
+    {
+        var id = Guid.NewGuid();
+        var cobertura = new Cobertura(id);
+        var usuario = new Usuario(Admin, PapelActivo.TenantDeOrigen, id);
+        var puerta = new AutorizacionInboundConCobertura(usuario, new Propietario(id), cobertura, TimeProvider.System);
+        (await puerta.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeTrue();
+        cobertura.ConGestor = true;
+        (await puerta.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeFalse();
+        (await puerta.TieneAsync(CapacidadInbound.GobernarInbound, default)).Should().BeFalse();
+        (await puerta.TieneAsync(CapacidadInbound.ParticipanteTec, default)).Should().BeTrue();
+        (await puerta.TieneAsync(CapacidadInbound.ControlarAcceso, default)).Should().BeTrue();
+        var externa = new AutorizacionInboundConCobertura(new Usuario(Admin, PapelActivo.Inbound), new Propietario(id), cobertura, TimeProvider.System);
+        (await externa.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeTrue();
+        cobertura.ConGestor = false;
+        (await puerta.TieneAsync(CapacidadInbound.GobernarInbound, default)).Should().BeTrue();
+        var otro = new AutorizacionInboundConCobertura(usuario, new Propietario(Guid.NewGuid()), cobertura, TimeProvider.System);
+        (await otro.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeFalse();
+    }
+
     private const string Admin = "Administrador";
 
-    private sealed class Usuario(string? rol, PapelActivo papel) : ICurrentUserService
+    private sealed class Usuario(string? rol, PapelActivo papel, Guid? origen = null) : ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(rol);
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult(rol);
-        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(origen ?? Guid.NewGuid());
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }

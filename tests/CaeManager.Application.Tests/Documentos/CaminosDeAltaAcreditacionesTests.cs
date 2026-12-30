@@ -56,7 +56,7 @@ public class CaminosDeAltaAcreditacionesTests
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             new ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
             new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
-            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(trabajador.Id, null, null, null, null, tipo.Id, Hoy, null, null, null),
@@ -204,7 +204,8 @@ public class CaminosDeAltaAcreditacionesTests
             documentos, mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
             new ProyectosQueryContextFalso(), empresas, new UnitOfWorkFalso(),
             new ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
-            new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(),
+            new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(null, null, empresa.Id, null, null, tipo.Id, Hoy, null, null, null),
@@ -230,7 +231,8 @@ public class CaminosDeAltaAcreditacionesTests
             new DocumentoRepositorioFalso(), mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             new ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
-            new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(),
+            new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
         var crearAcceso = new CrearCanalGestionCommandHandler(
             new CanalesGestionEnMemoria(), new AlcanceDatosServiceFalso(), new ProveedoresPlataformaCaeQueryContextFalso(),
             mundo.CentrosContexto, mundo.Servicio(), new UnitOfWorkFalso(), serializacion);
@@ -919,7 +921,7 @@ public class CaminosDeAltaAcreditacionesTests
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             cola, new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
             new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
-            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(trabajador.Id, null, null, null, null, tipo.Id, Hoy, null, "apto.pdf", null),

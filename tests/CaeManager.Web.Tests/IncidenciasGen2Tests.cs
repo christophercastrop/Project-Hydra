@@ -102,6 +102,7 @@ public partial class IncidenciasGen2Tests : BunitContext
         public IReadOnlyList<TrabajadorSelectorDto> TrabajadoresSelector { get; set; } = [];
 
         public IReadOnlyList<CentroSelectorDto> CentrosSelector { get; set; } = [];
+        public Task<IReadOnlyList<CentroSelectorDto>>? CentrosPendientes { get; set; }
 
         /// <summary>Cuántas peticiones de Centros fallan antes de ceder el control, es decir, sin devolver tarea.</summary>
         public int FallosSincronosDeCentros { get; set; }
@@ -154,6 +155,8 @@ public partial class IncidenciasGen2Tests : BunitContext
 
                     return Task.FromResult((TResponse)(object)Detalles[q.Id]);
 
+                case ObtenerCentrosParaSelectorQuery when CentrosPendientes is { } esperaCentros:
+                    return (Task<TResponse>)(object)esperaCentros;
                 case ObtenerCentrosParaSelectorQuery:
                     if (FallosSincronosDeCentros > 0)
                     {
@@ -310,6 +313,7 @@ public partial class IncidenciasGen2Tests : BunitContext
         await cut.InvokeAsync(() => mediador.DetallesPendientes[IdAlfa].SetResult(Detalle(IdAlfa, "Centro Alfa", VersionAlfa, "Caída en la nave")));
         await clicAlfa;
 
+        cut.FindAll(".aviso-requisito").Should().BeEmpty("el Centro del alta no condiciona la edición");
         cut.Find(".drawer-panel .texto-vacio-seccion").TextContent.Should().Be("Centro Beta",
             "el formulario a la vista es el de la última fila en la que se pulsó «Editar»");
 

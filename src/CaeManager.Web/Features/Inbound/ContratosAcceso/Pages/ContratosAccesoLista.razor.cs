@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
@@ -19,6 +20,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 public partial class ContratosAccesoLista
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private ILineaInboundVigente Linea { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private ContextWorkspaceService WorkspaceService { get; set; } = default!;
@@ -89,7 +91,6 @@ public partial class ContratosAccesoLista
         _opcionesEstado = ContratoAccesoUi.Franja(Textos);
         _opcionesTipo = Enum.GetValues<TipoContratoAcceso>()
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
-        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         await CargarAsync();
         if (Alta == true && _puedeEscribir)
             await AbrirAltaAsync();
@@ -151,6 +152,8 @@ public partial class ContratosAccesoLista
                 {
                     _indicePendiente = false;
                     _indiceDisponible = false;
+                    _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion)
+                        && !await Linea.ConfiguracionRetiradaAsync();
                     await CargarIndiceAsync();
                     _indiceDisponible = true;
                 }
@@ -221,7 +224,7 @@ public partial class ContratosAccesoLista
         _visibles = ListadoContratosAcceso.FiltrarPorEstadoYOrdenar(sinEstado, _estado);
         _numeroPagina = Math.Min(_numeroPagina, TotalPaginas);
     }
-    private static ContratoAccesoVista Vista(ContratoAccesoDto c) => new(c.Estado, c.FechaInicio, c.FechaFin, c.FechaCierreReal);
+    private static ContratoAccesoVista Vista(ContratoAccesoDto c) => new(c.Estado, c.InicioComun, c.FinComun, c.FechaCierreReal);
 
     private string VigenciaDe(ContratoAccesoDto c) => ContratoAccesoUi.Vigencia(Vista(c), _hoy, Textos);
 
@@ -262,6 +265,8 @@ public partial class ContratosAccesoLista
     // La Vista rápida taparía el cajón del alta: se cierra antes.
     private async Task AbrirAltaAsync()
     {
+        if (!_puedeEscribir || await Linea.ConfiguracionRetiradaAsync())
+            return;
         await WorkspaceService.CerrarAsync();
         _altaVisible = true;
     }

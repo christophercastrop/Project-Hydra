@@ -3,6 +3,8 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -38,6 +40,10 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private IReadOnlyList<EmpresaContratistaOpcionDto> _opciones = [];
         private Accion? _accion;
         private ParticipacionContratoAccesoDto? _seleccion;
+        private EfectoRetiradaParticipacionDto? _efecto;
+        private Task? _calculo;
+        private bool _calculando;
+        private CancellationTokenSource? _cancelarCalculo;
         private ContratoAccesoDto? _leido;
         private (string Empresa, DateOnly? Fecha) _inicial;
         private string _empresa = string.Empty;
@@ -59,6 +65,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             // Un repintado de la ficha no cierra el diálogo; una lectura nueva del contrato parte de cero.
             if (ReferenceEquals(_leido, Contrato)) return;
             _leido = Contrato;
+            _cancelarCalculo?.Cancel();
             _accion = null;
             _seleccion = null;
             _aviso = null;
@@ -132,6 +139,63 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             ? Textos[_accion == Accion.Retirar ? "MensajeRetirar" : "MensajeAnular", Nombre(fila), ContratoAccesoUi.Fecha(fila.FechaAlta)]
             : Textos["MensajeAnadir"];
 
+        private string TextoEfecto => _efecto switch
+        {
+            _ when _calculando => Textos["EfectoRetirarCalculando"],
+            null => Textos["EfectoRetirarSinDato"],
+            { SinAcceso: 0 } => Textos["EfectoRetirarNinguno"],
+            { } efecto => Textos["EfectoRetirar", efecto.SinAcceso, efecto.Dentro],
+        };
+
+        // El recuento informa y no retrasa la retirada: el diálogo se abre ya y el recuento llega después.
+        private async Task AbrirSalidaAsync(Accion accion, ParticipacionContratoAccesoDto fila)
+        {
+            if (!PuedeAbrir) return;
+            var leido = Contrato;
+            await DetenerCalculoAsync();
+            // Otra pulsación o una relectura pudieron adelantarse durante la espera.
+            if (!PuedeAbrir || !ReferenceEquals(leido, _leido)) return;
+            Abrir(accion, fila);
+            if (accion != Accion.Retirar) return;
+            _efecto = null;
+            _calculando = true;
+            var cancelacion = new CancellationTokenSource();
+            _cancelarCalculo = cancelacion;
+            _calculo = CalcularEfectoAsync(leido, fila.Id, cancelacion);
+        }
+
+        private async Task CalcularEfectoAsync(ContratoAccesoDto leido, Guid participacionId, CancellationTokenSource cancelacion)
+        {
+            var cancellationToken = cancelacion.Token;
+            try
+            {
+                using var turno = await SerieDeLecturas.TomarSiHayAsync(Serie, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                var ficha = await Mediator.Send(
+                    new ObtenerContratoAccesoPorIdQuery(leido.Id) { ParticipacionARetirar = participacionId }, cancellationToken);
+                if (!cancellationToken.IsCancellationRequested && ficha is not null && ficha.Version == leido.Version)
+                    _efecto = ficha.EfectoRetirada;
+            }
+            catch (Exception)
+            {
+                // Sin recuento: el diálogo dice que no se ha podido calcular.
+            }
+            finally
+            {
+                _cancelarCalculo = null;
+                cancelacion.Dispose();
+                _calculando = false;
+            }
+            if (!cancellationToken.IsCancellationRequested) StateHasChanged();
+        }
+
+        // El DbContext del circuito no admite dos operaciones a la vez: lo que siga espera a que el recuento haya salido.
+        private async Task DetenerCalculoAsync()
+        {
+            _cancelarCalculo?.Cancel();
+            if (_calculo is { } calculo) await calculo;
+        }
+
         private async Task AbrirAltaAsync()
         {
             if (!PuedeAbrir) return;
@@ -140,6 +204,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             _aviso = null;
             try
             {
+                await DetenerCalculoAsync();
+                if (!ReferenceEquals(leido, _leido) || DialogoCabeceraAbierto) return;
                 using var turno = await SerieDeLecturas.TomarSiHayAsync(Serie, CancellationToken.None);
                 if (!ReferenceEquals(leido, _leido) || DialogoCabeceraAbierto) return;
                 var empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
@@ -182,7 +248,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 
         private void Cerrar(bool visible)
         {
-            if (!visible && !_ocupado) _accion = null;
+            if (visible || _ocupado) return;
+            _cancelarCalculo?.Cancel();
+            _accion = null;
         }
 
         private async Task ConfirmarAsync()
@@ -206,9 +274,12 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                 return;
             }
 
+            var leido = Contrato;
             _ocupado = true;
             try
             {
+                await DetenerCalculoAsync();
+                if (!ReferenceEquals(leido, _leido) || _accion != accion || !Editable) return;
                 Result resultado = accion switch
                 {
                     Accion.Anadir => await Mediator.Send(new AnadirParticipacionContratoAccesoCommand(
@@ -252,6 +323,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         public void Dispose()
         {
             _leido = null;
+            _cancelarCalculo?.Cancel();
             _accion = null;
             GC.SuppressFinalize(this);
         }

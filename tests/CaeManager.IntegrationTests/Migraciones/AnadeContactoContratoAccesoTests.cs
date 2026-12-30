@@ -55,6 +55,8 @@ public class AnadeContactoContratoAccesoTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
         var centro = new Centro(cliente.Id, cliente.Id, "Planta norte");
         contexto.Centros.Add(centro);
+        // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+        contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
         await contexto.SaveChangesAsync();
         (_cliente, _contratista, _centro) = (cliente.Id, contratista.Id, centro.Id);
 

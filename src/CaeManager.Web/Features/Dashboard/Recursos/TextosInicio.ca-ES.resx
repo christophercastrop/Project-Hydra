@@ -153,4 +153,18 @@
   <data name="EnlaceDocumentosVencidos" xml:space="preserve">
     <value>Veure documents vençuts</value>
   </data>
+  <data name="GuiaTitulo" xml:space="preserve"><value>Posa en marxa la teva organització</value></data>
+  <data name="GuiaDescripcion" xml:space="preserve"><value>Tres passos. Quan estiguin fets, aquí veuràs el teu Inici de sempre.</value></data>
+  <data name="GuiaEmpresa" xml:space="preserve"><value>Dona d’alta la teva Empresa</value></data>
+  <data name="GuiaEmpresaDescripcion" xml:space="preserve"><value>La que fa la feina. Sense ella no es poden crear Treballadors ni vehicles.</value></data>
+  <data name="GuiaCrearEmpresa" xml:space="preserve"><value>Crea la meva Empresa</value></data>
+  <data name="GuiaExcel" xml:space="preserve"><value>Importa els teus Clients, Centres i Treballadors des de l’Excel</value></data>
+  <data name="GuiaExcelDescripcion" xml:space="preserve"><value>Pots començar aquí: l’Excel també pot incloure la teva Empresa.</value></data>
+  <data name="GuiaImportar" xml:space="preserve"><value>Importa</value></data>
+  <data name="GuiaTrabajador" xml:space="preserve"><value>Revisa el teu primer Treballador</value></data>
+  <data name="GuiaTrabajadorDescripcion" xml:space="preserve"><value>Veuràs quins documents li demanen els seus Centres. Sense Excel, crea’l a mà.</value></data>
+  <data name="GuiaNuevoTrabajador" xml:space="preserve"><value>Nou treballador</value></data>
+  <data name="GuiaSinPermiso" xml:space="preserve"><value>Demana-ho al teu Administrador o al teu Coordinador CAE.</value></data>
+  <data name="GuiaHecho" xml:space="preserve"><value>Fet</value></data>
+  <data name="GuiaReintentar" xml:space="preserve"><value>Torna-ho a provar</value></data>
 </root>

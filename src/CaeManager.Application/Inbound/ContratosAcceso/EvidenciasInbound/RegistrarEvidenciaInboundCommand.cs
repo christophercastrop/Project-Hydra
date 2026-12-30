@@ -337,7 +337,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         // Solo se decide sobre lo que el contrato pide hoy a ese sujeto, o un equivalente. Vale para validar y para rechazar.
         if (!await TiposPedidosInbound.AdmiteDecisionAsync(contratosContext, plantillasContext, tiposContext, request.ContratoAccesoId,
-                original, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), cancellationToken))
+                original, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), cancellationToken, request.VeredictoId.HasValue))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
 
         EvidenciaInbound.Sujeto sujeto;
@@ -495,6 +495,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 {
                     if (listado is null || bloqueado is null)
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+                    if (listado.AmbitoOriginal != original.AmbitoOriginal
+                        || !await TiposPedidosInbound.AdmiteDecisionAsync(contratosContext, plantillasContext, tiposContext,
+                            request.ContratoAccesoId, listado, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), ct, request.VeredictoId.HasValue))
+                        return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
                     var vigente = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
                         request.ContratoAccesoId, request.DocumentoOrigenId, ct);
                     if (vigente.ImpideRegistro(listado.SubidoUtc))

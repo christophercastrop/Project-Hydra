@@ -52,6 +52,10 @@ public class Microsoft365GraphClient(
 
     private const string RaizGraph = "https://graph.microsoft.com/v1.0/";
 
+    // Un solo plazo para todas las continuaciones, equivalente a un intento HTTP y la lectura de su cuerpo.
+    // El sondeo atiende a los Tenants propietarios en serie y cada página puede traer un cursor distinto.
+    private static readonly TimeSpan PlazoContinuacionesAdjuntos = TimeSpan.FromMinutes(1);
+
     // Máximo permitido por Graph para suscripciones sobre mensajes de
     // correo (~2.94 días) — ver RenovacionSuscripcionWebhookHostedService,
     // que renueva bastante antes de que esto expire.
@@ -969,7 +973,8 @@ public class Microsoft365GraphClient(
         // ObtenerContenidoAdjuntoAsync es una llamada aparte: descargar el
         // contenido de todos los adjuntos de un mensaje que quizás nadie
         // vaya a abrir sería desperdiciar ancho de banda en el caso común.
-        var urlSinAdjuntos = $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeId)}" +
+        var urlMensaje = $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeId)}";
+        var urlSinAdjuntos = urlMensaje +
             "?$select=subject,from,replyTo,toRecipients,ccRecipients,body,receivedDateTime,conversationId,hasAttachments,internetMessageHeaders" +
             "&$expand=attachments($select=";
 
@@ -1017,11 +1022,15 @@ public class Microsoft365GraphClient(
 
             // Campos obligatorios (CodigosErrorMicrosoft365.MensajeIncompleto): sin ellos no se inventa remitente, fecha
             // ni hilo; el evento espera sin gastar intento y sin marcarse procesado.
-            // Una colección expandida con continuación solo trae la primera parte. Si se da por
-            // completa, la ingesta guarda esos archivos sin aviso y descarta las siguientes notificaciones.
-            var faltanAdjuntos = documento.RootElement.TryGetProperty("attachments@odata.nextLink", out var continuacion)
-                && continuacion.ValueKind != JsonValueKind.Null;
-            if ((faltanAdjuntos ? "attachments" : CampoObligatorioAusente(mensaje)) is { } campoAusente)
+            if (documento.RootElement.TryGetProperty("attachments@odata.nextLink", out var continuacion)
+                && continuacion.ValueKind != JsonValueKind.Null)
+            {
+                mensaje = mensaje with
+                {
+                    Attachments = await CompletarAdjuntosAsync(accessToken, urlMensaje, mensaje.Attachments, continuacion, cancellationToken)
+                };
+            }
+            if (CampoObligatorioAusente(mensaje) is { } campoAusente)
             {
                 logger.LogWarning(
                     "Microsoft Graph devolvió el mensaje {MensajeId} sin {Campo}: se reintentará sin darlo por procesado.",
@@ -1045,6 +1054,7 @@ public class Microsoft365GraphClient(
 
             var adjuntos = (mensaje.Attachments ?? [])
                 .Where(a => !string.IsNullOrWhiteSpace(a?.Id))
+                .DistinctBy(a => a.Id, StringComparer.Ordinal)
                 .Select(a => new AdjuntoGraphDto(a!.Id!, string.IsNullOrWhiteSpace(a.Name) ? NombreAdjuntoSinNombre : a.Name, a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline ?? false, a.ContentId))
                 .ToList();
 
@@ -1110,6 +1120,65 @@ public class Microsoft365GraphClient(
                 "Microsoft Graph rechazó con 400 la lectura del mensaje {MensajeId} pidiendo {Campos}: se repite con menos campos de adjunto.",
                 mensajeId, SelectsAdjuntos[nivel]);
             respuesta.Dispose();
+        }
+    }
+
+    // Solo se devuelve la colección entera. Un 404 de una página tampoco acredita que se haya borrado el mensaje.
+    private async Task<IReadOnlyList<AdjuntoDetalleGraph>?> CompletarAdjuntosAsync(
+        string accessToken, string urlMensaje, IReadOnlyList<AdjuntoDetalleGraph>? primera, JsonElement enlace,
+        CancellationToken cancellationToken)
+    {
+        if (primera is null) return null;
+        var coleccion = new Uri(urlMensaje + "/attachments");
+        var consultas = new HashSet<string>(StringComparer.Ordinal);
+        var adjuntos = primera.ToList();
+        using var plazo = new CancellationTokenSource(PlazoContinuacionesAdjuntos, _reloj);
+        using var lectura = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, plazo.Token);
+        var token = lectura.Token;
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                if (enlace.ValueKind != JsonValueKind.String
+                    || !Uri.TryCreate(enlace.GetString(), UriKind.Absolute, out var siguiente)
+                    || siguiente.Scheme != coleccion.Scheme || siguiente.Host != coleccion.Host || siguiente.Port != coleccion.Port
+                    || siguiente.UserInfo.Length != 0 || siguiente.Fragment.Length != 0
+                    || !siguiente.Segments.Select(Uri.UnescapeDataString).SequenceEqual(
+                        coleccion.Segments.Select(Uri.UnescapeDataString), StringComparer.Ordinal)
+                    || siguiente.Query.Length <= 1 || !consultas.Add(siguiente.Query))
+                    return null;
+
+                // La ruta y el destino proceden siempre de la petición original. Solo el cursor es opaco.
+                using var peticion = NuevaPeticionGraph(HttpMethod.Get, coleccion.AbsoluteUri + siguiente.Query, accessToken);
+                using var respuesta = await EnviarPeticionGraphAsync(peticion, token);
+                token.ThrowIfCancellationRequested();
+                if (respuesta.StatusCode != System.Net.HttpStatusCode.OK) return null;
+                using var pagina = await JsonDocument.ParseAsync(
+                    await respuesta.Content.ReadAsStreamAsync(token), cancellationToken: token);
+                var raiz = pagina.RootElement;
+                if (raiz.ValueKind != JsonValueKind.Object || !raiz.TryGetProperty("value", out var filas)
+                    || filas.ValueKind != JsonValueKind.Array)
+                    return null;
+                foreach (var fila in filas.EnumerateArray())
+                {
+                    token.ThrowIfCancellationRequested();
+                    var adjunto = fila.Deserialize<AdjuntoDetalleGraph>(OpcionesJsonWeb);
+                    if (adjunto is null || string.IsNullOrWhiteSpace(adjunto.Id)) return null;
+                    adjuntos.Add(adjunto);
+                }
+                token.ThrowIfCancellationRequested();
+                if (!raiz.TryGetProperty("@odata.nextLink", out var proxima) || proxima.ValueKind == JsonValueKind.Null)
+                    return adjuntos;
+                enlace = proxima.Clone();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or NotSupportedException
+            || ex is OperationCanceledException && plazo.IsCancellationRequested
+            || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
         }
     }
 

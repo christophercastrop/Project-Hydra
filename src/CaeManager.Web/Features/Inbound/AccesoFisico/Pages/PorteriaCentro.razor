@@ -231,14 +231,14 @@
                                 @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
                                 @* La salida solo se ofrece con una entrada abierta que esta credencial puede cerrar (decisión del
                                    2026-12-24), aunque ya no esté autorizado (D-4). Quien está dentro casi siempre sale: es la acción
-                                   principal, y «Registrar entrada» queda de secundaria. *@
+                                   disponible mientras esa entrada siga abierta. *@
                                 @if (PuedeSalir(c))
                                 {
                                     @BotonSalida(pintada)
                                 }
-                                @if (PuedeEntrar(c.Resultado))
+                                else if (PuedeEntrar(c.Resultado))
                                 {
-                                    <Boton Variante="@(PuedeSalir(c) ? VarianteBoton.Secundario : VarianteBoton.Primario)"
+                                    <Boton Variante="VarianteBoton.Primario"
                                            OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
                                            Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
                                 }
@@ -589,7 +589,7 @@
 
     // Un clic tardío tampoco puede enviar una entrada cuando la comprobación o el Centro ya no la permiten.
     private Task RegistrarEntradaAsync(Guid pintada) =>
-        !EsDeOtraComprobacion(pintada) && _centro is { SoloSalida: false } && _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
+        !EsDeOtraComprobacion(pintada) && _centro is { SoloSalida: false } && _comprobacion is { EntradaAbiertaId: null } comprobada && PuedeEntrar(comprobada.Resultado)
             ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
             : Task.CompletedTask;
 

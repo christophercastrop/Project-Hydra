@@ -41,6 +41,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     private readonly Guid _cliente = Guid.NewGuid();
     private readonly Guid _tenantContratista = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
+    private readonly Guid _tenantDeLaPrevia = Guid.NewGuid();
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
@@ -1514,16 +1515,82 @@ public class ObtenerReclamacionRequisitosInboundTests
         public void Invalidar() => visibles.Clear();
     }
 
+    [Theory]
+    [InlineData(AmbitoAplicacion.Trabajador)]
+    [InlineData(AmbitoAplicacion.Empresa)]
+    public async Task La_previa_de_alta_cuenta_solo_quien_perderia_el_acceso_y_no_toca_la_plantilla(AmbitoAplicacion ambito)
+    {
+        var version = _plantilla.Version;
+        var trabajador = Guid.NewGuid();
+        Dar(null, _montajes.RazonSocial, _seguro, Dia, venc: Dia.AddMonths(6));
+        Dar(trabajador, "Ana", _formacion, Dia);
+        Dar(Guid.NewGuid(), "Ya sin acceso", _formacion, Dia.AddYears(-2));
+        var alta = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento,
+            null, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro);
+
+        var impacto = await Impacto(alta: alta, ambito: ambito);
+        impacto!.PerdidasDeAcceso.Should().Be(1);
+        impacto.SelloDelImpacto.Should().NotBeNullOrEmpty();
+        (await Impacto(alta: alta, ambito: ambito))!.SelloDelImpacto.Should().Be(impacto.SelloDelImpacto);
+        impacto.TotalOriginalesEnContratos.Should().Be(0);
+        _plantilla.Version.Should().Be(version);
+        _plantilla.Requisitos.Should().HaveCount(2);
+        (await Impacto(version: Guid.NewGuid(), alta: alta, ambito: ambito)).Should().BeNull();
+        (await Impacto(alcance: new AlcanceDatosServiceFalso(ladoDeGestion: false), alta: alta, ambito: ambito)).Should().BeNull();
+        (await Impacto(puerta: new AutorizacionInboundSoloCon(CapacidadInbound.ValidarInbound), alta: alta, ambito: ambito)).Should().BeNull();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, trabajador).Retirar(_usuario, Ahora.UtcDateTime);
+        (await Impacto(alta: alta, ambito: ambito))!.PerdidasDeAcceso.Should().Be(0);
+        Dar(Guid.NewGuid(), "Otra persona", _formacion, Dia);
+        var nuevo = await Impacto(alta: alta, ambito: ambito);
+        nuevo!.PerdidasDeAcceso.Should().Be(1);
+        nuevo.SelloDelImpacto.Should().NotBe(impacto.SelloDelImpacto);
+    }
+
+    [Fact]
+    public async Task Si_pierde_la_gestion_durante_el_segundo_calculo_no_se_emite_el_sello_aunque_nadie_pierda_acceso()
+    {
+        var alta = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento,
+            null, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro);
+        (await Impacto(alta: alta, ambito: AmbitoAplicacion.Trabajador))!.PerdidasDeAcceso.Should().Be(0);
+
+        var puerta = new GestionRetiradaDuranteLaSegundaSimulacion();
+        (await Impacto(puerta: puerta, alta: alta, ambito: AmbitoAplicacion.Trabajador)).Should().BeNull();
+        puerta.Retirada.Should().BeTrue();
+    }
+
+    private sealed class GestionRetiradaDuranteLaSegundaSimulacion : IAutorizacionInbound
+    {
+        private int _consultasDeGestion;
+        public bool Retirada { get; private set; }
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+        {
+            if (capacidad == CapacidadInbound.GestionarInbound)
+            {
+                _consultasDeGestion++;
+                return Task.FromResult(!Retirada);
+            }
+            if (_consultasDeGestion == 2 && capacidad == CapacidadInbound.ValidarInbound)
+                Retirada = true;
+            return Task.FromResult(true);
+        }
+    }
+
     private Task<ImpactoRequisitoInboundDto?> Impacto(
         Guid? version = null, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
-        Guid? requisito = null, IInvalidadorAlcance? invalidador = null) =>
+        Guid? requisito = null, IInvalidadorAlcance? invalidador = null,
+        AtributosRequisito? alta = null, AmbitoAplicacion? ambito = null) =>
         new ObtenerImpactoRequisitoInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite(),
             new MediatorFalso { Respuesta = true }, new RelojFijo(Ahora),
             invalidador ?? new InvalidadorAlcanceInerte(), new CurrentUserServiceFalso(_usuario),
-            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuario)), new Configuracion.TenantActualFijo(Guid.NewGuid()))
-            .Handle(new(_plantilla.Id, requisito ?? _seguroDelCentro.Id, version ?? _plantilla.Version), CancellationToken.None);
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuario)), new Configuracion.TenantActualFijo(_tenantDeLaPrevia))
+            .Handle(new(_plantilla.Id, alta is null ? requisito ?? _seguroDelCentro.Id : Guid.Empty, version ?? _plantilla.Version)
+            {
+                AltaEspecifica = alta,
+                AmbitoDelAlta = ambito
+            }, CancellationToken.None);
 
     private Task<ReclamacionRequisitosInboundDto> Consultar(IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
         Pedir(Dia, puerta, alcance);

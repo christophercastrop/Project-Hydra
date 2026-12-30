@@ -5,6 +5,7 @@ using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 
@@ -15,6 +16,7 @@ public partial class ActividadEntreSalidaYRegistroTests
     private static readonly MesCuadroDireccion Enero = new(2027, 1);
     private static readonly Guid ClienteEmpresarial = Guid.NewGuid();
     internal static readonly Guid Centro = Guid.NewGuid();
+    private static readonly Guid PropioInbound = Guid.NewGuid();
     private static readonly Guid OtroCentro = Guid.NewGuid();
     private static readonly Guid OtroClienteEmpresarial = Guid.NewGuid();
 
@@ -39,10 +41,29 @@ public partial class ActividadEntreSalidaYRegistroTests
             var esperado = baja < salida ? MotivoAltaCentro.SinActividad
                 : conCentro && baja >= registro ? MotivoAltaCentro.ConActividad : MotivoAltaCentro.ActividadDesconocida;
             altas[Centro].Should().Be(esperado, "la baja fue a {0:O}", baja);
+            altas.Should().NotContainKey(PropioInbound);
             altas[OtroCentro].Should().Be(MotivoAltaCentro.SinActividad);
             altas[historia.Vecino].Should().Be(conCentro || baja < salida
                 ? MotivoAltaCentro.SinActividad : MotivoAltaCentro.ActividadDesconocida);
         }
+    }
+
+    [Theory]
+    [InlineData("Prioridad")]
+    [InlineData("Buzón")]
+    [InlineData("SMTP")]
+    public async Task La_salida_para_un_Centro_propio_Inbound_no_devenga_honorario_ni_afecta_a_los_de_Outbound(string via)
+    {
+        var historia = new Historia();
+        var salida = Enero.FinUtc.AddMinutes(-2);
+        historia.Enviar(via, salida, Enero.FinUtc.AddMinutes(1), PropioInbound, ClienteEmpresarial);
+
+        var altas = await historia.MedirAsync(salida);
+
+        altas.Should().NotContainKey(PropioInbound);
+        altas[Centro].Should().Be(MotivoAltaCentro.SinActividad);
+        altas[historia.Vecino].Should().Be(MotivoAltaCentro.SinActividad);
+        altas[OtroCentro].Should().Be(MotivoAltaCentro.SinActividad);
     }
 
     [Theory]
@@ -207,6 +228,7 @@ public partial class ActividadEntreSalidaYRegistroTests
                 var dudaEnCentro = duda && (intento <= baja || intento >= vuelta);
                 var dudaEnOtros = duda && via != "Prioridad";
                 var motivos = await fallo.MedirAsync(Instante(ultima));
+                motivos.Should().NotContainKey(PropioInbound);
                 var contexto = $"vía {via}, semilla {semilla}, caso {caso}, intento {intento}, incierto {incierto}, " +
                     $"baja {baja}, restauración {vuelta}, última baja {ultima}";
                 motivos[Centro].Should().Be(
@@ -234,6 +256,7 @@ public partial class ActividadEntreSalidaYRegistroTests
             }
 
             var motivos = await historia.MedirAsync(fecha.AddSeconds(bajaPosterior ? 30 : -30));
+            motivos.Should().NotContainKey(PropioInbound);
             var duda = incierta && bajaPosterior;
             motivos[Centro].Should().Be(duda ? MotivoAltaCentro.ActividadDesconocida : MotivoAltaCentro.SinActividad);
             motivos[historia.Vecino].Should().Be(duda && centroId is null
@@ -335,7 +358,7 @@ public partial class ActividadEntreSalidaYRegistroTests
 
         public async Task<Dictionary<Guid, MotivoAltaCentro>> MedirAsync(DateTime baja)
         {
-            CentroMedido Crear(Guid id, Guid clienteEmpresarial)
+            CentroMedido Crear(Guid id, Guid clienteEmpresarial, ViaAltaCentro via = ViaAltaCentro.Outbound)
             {
                 Anotar("Centro", id, Enero.InicioUtc, new { CreadoEnUtc = Enero.InicioUtc });
                 Anotar("Centro", id, baja, new { EliminadoEnUtc = baja }, true);
@@ -344,11 +367,11 @@ public partial class ActividadEntreSalidaYRegistroTests
                     CreadoEnUtc = Enero.InicioUtc,
                     EstaEliminado = true,
                     EliminadoEnUtc = baja,
-                });
+                }, via);
             }
 
             CentroMedido[] centros = [Crear(Centro, ClienteEmpresarial), Crear(Vecino, ClienteEmpresarial),
-                Crear(OtroCentro, OtroClienteEmpresarial)];
+                Crear(OtroCentro, OtroClienteEmpresarial), Crear(PropioInbound, ClienteEmpresarial, ViaAltaCentro.PropioInbound)];
             var actividad = await AltasDeCentro.LeerActividadAsync(this, tenant, centros,
                 Enero.InicioUtc, Enero.FinUtc, null, default);
             return AltasDeCentro.Resolver(new MesAMedir(Enero, Enero.FinUtc), centros, actividad)!

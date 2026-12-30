@@ -212,6 +212,10 @@
                             else if (_documentacion is { Trabajadores.Count: 0, TrabajadoresNoEncontrados: 0 })
                             {
                                 <Tarjeta>
+                                    @if (Visitas.AvisoSinArchivo(_documentacion, Textos) is { } avisoArchivo)
+                                    {
+                                        <p class="visita360-nota" role="status">@avisoArchivo</p>
+                                    }
                                     <EstadoVacio Titulo="@Textos["VacioTrabajadoresTitulo"]" Descripcion="@Textos["VacioTrabajadoresDescripcion"]">
                                         <Accion>
                                             @if (_puedeEscribir)
@@ -247,7 +251,7 @@
 
                                 <ListaRelaciones EnTarjeta="true" Etiqueta="@Textos["SubtituloComprobacionPrevia"]">
                                     <Encabezado>
-                                        @ResumenComprobacion(documentacion) @Visitas.AvisoEliminados(documentacion, Textos) @Textos["Visita360SoloLoExigido", _detalle!.CentroNombre]
+                                        @ResumenComprobacion(documentacion) @Visitas.AvisoEliminados(documentacion, Textos) @Visitas.AvisoSinArchivo(documentacion, Textos) @Textos["Visita360SoloLoExigido", _detalle!.CentroNombre]
                                         @if (HayFiltrosActivos)
                                         {
                                             <text> @Textos["Visita360Mostrando", visibles, total]</text>

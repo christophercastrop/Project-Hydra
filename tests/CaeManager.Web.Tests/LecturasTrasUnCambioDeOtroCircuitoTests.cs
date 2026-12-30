@@ -48,7 +48,8 @@ public partial class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
         "AcreditacionesDocumentoPlataforma", "RechazosAcreditacionDocumentoPlataforma", "CanalesGestionDocumental", "Centros", "Empresas", "Trabajadores", "Asignaciones",
         "ParametrosSistema", "ProveedoresPlataformaCae", "Proyectos", "ProyectosTecnicos", "ProyectosRequisitos",
         "DelegacionesEmpresa", "RelacionesEmpresariales", "VerificacionesExternaSubcontrata", "Vehiculos",
-        "AspNetUsers", "AsignacionesOperadorDelegado", "DelegacionesTenant", "AsignacionesOperacion", "Tenants"
+        "AspNetUsers", "AsignacionesOperadorDelegado", "DelegacionesTenant", "AsignacionesOperacion", "Tenants",
+        "FirmasEnCampoDocumento"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos cálculos.

@@ -11,6 +11,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenan
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
@@ -1231,6 +1232,58 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
             new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "la nueva, pendiente, sí ocupa el hueco");
+    }
+
+    [Fact]
+    public async Task El_detalle_tras_el_cierre_no_recupera_el_rechazo_anterior_a_la_confirmacion()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+
+        var primera = await AsignarAsync(_ana);
+        primera.EsExitoso.Should().BeTrue();
+        (await EjecutarAsync(_tce.Id, _adminTce, p => new DecisorAsignacionTrabajadorTceEnBase(p.C)
+            .DecidirAsync(_pendiente, primera.Valor, confirmar: false))).Should().Be(RespuestaDecisionAsignacion.Rechazada);
+        var trasRechazo = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Detalle().Handle(new(_pendiente), default));
+        var rechazo = trasRechazo!.Asignaciones.Should().ContainSingle().Which;
+        rechazo.AsignacionId.Should().Be(primera.Valor);
+        rechazo.Rechazada.Should().BeTrue();
+
+        var segunda = await AsignarAsync(_ana);
+        segunda.EsExitoso.Should().BeTrue();
+        (await EjecutarAsync(_tce.Id, _adminTce, p => new DecisorAsignacionTrabajadorTceEnBase(p.C)
+            .DecidirAsync(_pendiente, segunda.Valor, confirmar: true))).Should().Be(RespuestaDecisionAsignacion.Confirmada);
+        var antes = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Detalle().Handle(new(_pendiente), default));
+        var vigente = antes!.Asignaciones.Should().ContainSingle().Which;
+        vigente.AsignacionId.Should().Be(segunda.Valor);
+        vigente.Confirmada.Should().BeTrue();
+        vigente.Rechazada.Should().BeFalse();
+
+        var ayer = _hoy.AddDays(-1);
+        await using (var tce = Contexto(_tce.Id, _adminTce))
+        {
+            var contrato = await tce.ContratosAcceso.SingleAsync(c => c.Id == _pendiente);
+            contrato.Finalizar(ayer, _hoy);
+            await tce.SaveChangesAsync();
+        }
+
+        // El disparador conserva ambas decisiones y solo acota la segunda. El detalle se abre tras el commit.
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            var historial = await tec.AsignacionesTrabajadorContratoAcceso
+                .Where(a => a.ContratoAccesoId == _pendiente && a.TrabajadorId == _ana)
+                .ToDictionaryAsync(a => a.Id);
+            historial[primera.Valor].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Rechazada);
+            historial[primera.Valor].FinPorCierre.Should().BeNull();
+            historial[segunda.Valor].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Confirmada);
+            historial[segunda.Valor].FinPorCierre.Should().Be(ayer);
+        }
+
+        var despues = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Detalle().Handle(new(_pendiente), default));
+        despues.Should().NotBeNull();
+        despues!.Estado.Should().Be("Finalizado");
+        despues.PuedeAsignar.Should().BeFalse();
+        despues.Asignaciones.Should().BeEmpty("la confirmación dejó de estar vigente y ya había sustituido al rechazo");
     }
 
     [Theory]

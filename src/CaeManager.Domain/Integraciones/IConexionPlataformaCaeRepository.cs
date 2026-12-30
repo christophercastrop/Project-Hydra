@@ -4,7 +4,11 @@ namespace CaeManager.Domain.Integraciones;
 
 /// <summary>Lo que el conector necesita de una Acreditación: de quién es, en qué plataforma y qué Documento.</summary>
 public sealed record AcreditacionParaConector(
-    Guid Id, Guid TenantId, Guid DocumentoId, Guid? ProveedorPlataformaCaeId, string? ArchivoUrl);
+    Guid Id, Guid TenantId, Guid DocumentoId, Guid? ProveedorPlataformaCaeId, string? ArchivoUrl)
+{
+    public string? MotivoRevisionFirma { get; init; }
+    public string? HuellaFirma { get; init; }
+}
 
 /// <summary>Lo mínimo que una plataforma pide para dar de alta a un Trabajador (OWASP ASVS 4.0.3 V7.1.2: nunca entra en un registro).</summary>
 public sealed record TrabajadorParaConector(Guid Id, Guid TenantId, string Nombre, string Apellidos, string? Dni)

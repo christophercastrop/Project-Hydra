@@ -333,6 +333,32 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
         (await LeerAsync(_b)).Single(t => t.TrabajadorId == _ana).Corregible.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task La_marca_anterior_solo_consta_en_el_historial_del_Tenant_propietario(bool? marca)
+    {
+        if (marca.HasValue)
+            await EjecutarAsync("""UPDATE public."Trabajadores" SET "MarcaExtranjeroCobrable" = @marca WHERE "Id" = @ana""",
+                ("marca", marca.Value), ("ana", _ana));
+
+        (await CorregirAsync(_a, _ana, await VersionAsync(_ana), Ana() with { Dni = Nie }, []))
+            .Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
+
+        var propietario = (await RegistrosAsync(_tec.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Single();
+        using var antes = System.Text.Json.JsonDocument.Parse(propietario.Antes);
+        antes.RootElement.TryGetProperty("MarcaExtranjeroCobrable", out var anterior).Should().Be(marca.HasValue);
+        if (marca.HasValue)
+            anterior.GetBoolean().Should().Be(marca.Value);
+
+        var beneficiario = (await RegistrosAsync(_tce.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Single();
+        beneficiario.Antes.Should().BeEmpty();
+        using var despues = System.Text.Json.JsonDocument.Parse(beneficiario.Despues);
+        despues.RootElement.GetProperty("Campos").EnumerateArray().Select(c => c.GetString()).Should().Equal("Dni");
+        beneficiario.Despues.Should().NotContain("MarcaExtranjeroCobrable");
+    }
+
     [Fact]
     public async Task La_correccion_de_identidad_no_revela_la_marca_comercial_al_Tenant_beneficiario()
     {

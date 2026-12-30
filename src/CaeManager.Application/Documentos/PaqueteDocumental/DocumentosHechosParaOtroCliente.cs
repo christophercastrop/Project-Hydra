@@ -34,15 +34,15 @@ public static class DocumentosHechosParaOtroCliente
     /// de quién era y cuenta como de otro. El Tenant propietario procede de la misma consulta local que acota el
     /// paquete o el canal. No se vuelve a deducir de un Documento que puede haber pasado a la papelera.
     /// </summary>
-    internal static async Task<IReadOnlySet<Guid>> FiltrarAsync(
+    public static async Task<ControlSalidaDocumento> FiltrarAsync(
         IPlantillasQueryContext plantillasContext, ICentrosQueryContext centrosContext, ITrabajadoresQueryContext trabajadoresContext,
         IDocumentosQueryContext documentosContext, Guid tenantPropietarioId, IEnumerable<Guid> documentoIds,
         Guid? clienteEmpresarialId, CancellationToken cancellationToken)
     {
         var ids = documentoIds.ToHashSet();
-        if (ids.Count == 0) return ids;
+        if (ids.Count == 0) return new ControlSalidaDocumento(ids, new Dictionary<Guid, FirmaDeCopia?>());
 
-        // Hacia atrás: a qué Documento renovó cada uno, con su historial entero.
+        // Hacia atrás, incluidas las renovaciones cuyo original ya está en la papelera.
         var sustitutoDe = new Dictionary<Guid, Guid>();
         for (var nivel = ids.ToList(); nivel.Count > 0;)
         {
@@ -65,12 +65,14 @@ public static class DocumentosHechosParaOtroCliente
         }
 
         ajenos.IntersectWith(ids);
-        return ajenos;
+        var exigencias = await FirmaParaSalida.ExigenciasAsync(plantillasContext, tenantPropietarioId, conSuHistorial, cancellationToken);
+        var firmas = await FirmaParaSalida.ComprobarAsync(documentosContext, tenantPropietarioId, exigencias, sustitutoDe, ids, cancellationToken);
+        return new ControlSalidaDocumento(ajenos, firmas);
     }
 
     /// <summary>
     /// Todos los del Tenant hechos para un Cliente empresarial que no está en <paramref name="clienteEmpresarialIds"/>, con sus
-    /// renovaciones: los que no puede leer un usuario de esos Clientes empresariales.
+    /// renovaciones, y los que aún no tienen ninguna de las firmas obligatorias. Son los que no puede leer el Usuario de Cliente.
     /// </summary>
     public static async Task<IReadOnlyCollection<Guid>> TodosLosAjenosAsync(
         IPlantillasQueryContext plantillasContext, ICentrosQueryContext centrosContext, ITrabajadoresQueryContext trabajadoresContext,
@@ -79,16 +81,25 @@ public static class DocumentosHechosParaOtroCliente
         var ajenos = await GeneradosParaOtroAsync(
             plantillasContext, centrosContext, trabajadoresContext, plantillasContext.DocumentosGenerados, clienteEmpresarialIds, cancellationToken);
 
-        // Hacia delante: qué los renovó.
-        for (var nivel = ajenos.ToList(); nivel.Count > 0;)
+        // Un solo recorrido hacia delante para destino y firma. Una renovación puede aportar su propia firma.
+        var exigencias = await FirmaParaSalida.ExigenciasAsync(plantillasContext, tenantId, null, cancellationToken);
+        var historial = new Dictionary<Guid, Guid>();
+        for (var nivel = ajenos.Union(exigencias.Keys).ToList(); nivel.Count > 0;)
         {
-            var sustitutos = await Sustituciones(documentosContext, tenantId)
+            var siguientes = await Sustituciones(documentosContext, tenantId)
                 .Where(d => nivel.Contains(d.Id))
-                .Select(d => d.SustituidoPorDocumentoId!.Value)
-                .ToListAsync(cancellationToken);
-            nivel = sustitutos.Where(ajenos.Add).ToList();
+                .Select(d => new { d.Id, Siguiente = d.SustituidoPorDocumentoId!.Value }).ToListAsync(cancellationToken);
+            nivel = siguientes.Where(d => historial.TryAdd(d.Id, d.Siguiente)).Select(d => d.Siguiente).ToList();
         }
 
+        foreach (var origen in ajenos.ToList())
+        {
+            for (var id = origen; historial.TryGetValue(id, out var siguiente) && ajenos.Add(siguiente);)
+                id = siguiente;
+        }
+
+        var firmas = await FirmaParaSalida.ComprobarAsync(documentosContext, tenantId, exigencias, historial, null, cancellationToken);
+        ajenos.UnionWith(firmas.Where(f => f.Value is null).Select(f => f.Key));
         return ajenos;
     }
 

@@ -1260,17 +1260,41 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
             await RecargarAsync();
     }
 
+    private AvisoRequisitoAlta.Falta? FaltaEmpleador => _tipoEmpleador switch
+    {
+        "empresa" when _empresasDisponibles.Count == 0 => AvisoRequisitoAlta.Falta.Empresa,
+        "subcontrata" when _subcontratasDisponibles.Count == 0 => AvisoRequisitoAlta.Falta.Subcontrata,
+        _ => null
+    };
+
+    private string? MotivoFaltaEmpleador => FaltaEmpleador switch
+    {
+        AvisoRequisitoAlta.Falta.Empresa => Comunes["AltaMotivoTrabajador"].Value,
+        AvisoRequisitoAlta.Falta.Subcontrata => Comunes["AltaMotivoSubcontrata"].Value,
+        _ => null
+    };
+
     private async Task AbrirCrearAsync()
     {
-        _empresasDisponibles = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
-        _subcontratasDisponibles = await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery());
-
-        var perfil = await Mediator.Send(new ObtenerPerfilVocabularioActualQuery());
-        _resolverEmpresaEnSilencio = perfil == PerfilVocabularioTenant.ClienteDirecto && _empresasDisponibles.Count == 1;
+        try
+        {
+            var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
+            var subcontratas = await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery());
+            var perfil = await Mediator.Send(new ObtenerPerfilVocabularioActualQuery());
+            _empresasDisponibles = empresas;
+            _subcontratasDisponibles = subcontratas;
+            _resolverEmpresaEnSilencio = perfil == PerfilVocabularioTenant.ClienteDirecto && empresas.Count == 1;
+        }
+        catch (Exception)
+        {
+            ToastService.Mostrar(Comunes["AltaErrorOpciones"], TonoToast.Error);
+            return;
+        }
 
         // El filtro representa visibilidad de lectura; solo se prellena con un empleador
         // que siga disponible en el selector del alta recién cargado.
-        if (!string.IsNullOrWhiteSpace(_filtroSubcontrataId))
+        if (_subcontratasDisponibles.Count > 0
+            && (_empresasDisponibles.Count == 0 || !string.IsNullOrWhiteSpace(_filtroSubcontrataId)))
         {
             _tipoEmpleador = "subcontrata";
             _subcontrataId = _subcontratasDisponibles.FirstOrDefault(s => s.Id.ToString() == _filtroSubcontrataId)?.Id.ToString() ?? string.Empty;

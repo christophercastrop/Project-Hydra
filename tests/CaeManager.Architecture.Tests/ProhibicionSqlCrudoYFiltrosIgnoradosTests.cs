@@ -131,11 +131,13 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var bloqueados = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // B-23. Serializa la edición con altas y cambios de los contratos de la previa autorizada.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var permiso = await db.Database.SqlQuery<bool>($\"\"\"")] = 1,
-        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var filas = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // El alta propia retiene además las evidencias del lote. Cada rama se comprueba abajo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var filas = await db.Database.SqlQuery<Guid>(evidencias switch")] = 1,
         // Emitir una cartera y su fila heredada bloquea con FOR SHARE las DelegacionesTenant del par antes de decidir por
         // el amparo de origen (ronda 2 de Codex en la PR #2253): EF no expresa el bloqueo. Solo por el par y el propósito;
         // la tabla no lleva filtro global de EF y RLS sigue aplicando.
-        [("src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs", "await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // B053 retiene las Asignaciones de Operación y de Cartera Inbound del Tenant propietario.
+        [("src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs", "await dbContext.Database.SqlQuery<Guid>(bloqueo switch")] = 1,
         [("src/CaeManager.Application/Subcontratas/Commands/RestaurarSubcontrata/RestaurarSubcontrataCommand.cs", ".IgnoreQueryFilters()")] = 1,
         // Antes de borrar la copia de un adjunto comprueba que no haya fila con el Id reservado, tampoco entre las eliminadas,
         // que son restaurables y conservan su archivo. Solo Id y Tenant actual explícito; RLS sigue aplicando.
@@ -1204,6 +1206,50 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         var lectura = CSharpSyntaxTree.ParseText(fuente.Replace(original, cambio, StringComparison.Ordinal))
             .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "LeerAsync");
         ConservaLecturaDePerfil(lectura).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Los_bloqueos_del_alta_propia_solo_admiten_las_consultas_fijas_del_Tenant_propietario()
+    {
+        Comprobar("Operaciones/CatalogoIncorporacionCartera.cs", "RetenerAsync", "bloqueo",
+        [
+            """Bloqueo.Vinculos => SELECT "Id" AS "Value" FROM "DelegacionesTenant" WHERE "TenantClienteId" = {propietarioTenantId} AND "TenantConsultoraId" = {operadorTenantId} AND "Proposito" = 'OperadorExterno' ORDER BY "Id" FOR SHARE""",
+            """Bloqueo.Operaciones => SELECT "Id" AS "Value" FROM "AsignacionesOperacion" WHERE "PropietarioTenantId" = {propietarioTenantId} AND "Servicio" = 'Inbound' ORDER BY "Id" FOR UPDATE""",
+            """Bloqueo.Carteras => SELECT c."Id" AS "Value" FROM "AsignacionesCartera" c JOIN "AsignacionesOperacion" o ON o."Id" = c."AsignacionOperacionId" AND o."PropietarioTenantId" = c."PropietarioTenantId" WHERE c."PropietarioTenantId" = {propietarioTenantId} AND o."Servicio" = 'Inbound' ORDER BY c."Id" FOR SHARE OF c""",
+            "_ => throw new ArgumentOutOfRangeException(nameof(bloqueo))"
+        ]);
+        Comprobar("Inbound/Persistence/RevalidacionInboundRepository.cs", "BloquearFilasAsync", "evidencias",
+        [
+            """false => SELECT "Id" AS "Value" FROM public."ContratosAcceso" WHERE "TenantId" = {tenantId} AND "Id" = ANY({contratos}) ORDER BY "Id" FOR UPDATE""",
+            """true => SELECT "Id" AS "Value" FROM public."EvidenciasInbound" WHERE "TenantId" = {tenantId} AND "ContratoAccesoId" = ANY({contratos}) ORDER BY "Id" FOR SHARE"""
+        ]);
+
+        static void Comprobar(string ruta, string metodo, string selector, string[] permitidas)
+        {
+            var fuente = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src/CaeManager.Infrastructure", ruta));
+            bool Admite(string texto)
+            {
+                var llamadas = CSharpSyntaxTree.ParseText(texto).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+                    .Where(m => m.Identifier.ValueText == metodo).SelectMany(m => m.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    .Where(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SqlQuery" }).ToList();
+                if (llamadas is not [var llamada] || llamada.ArgumentList.Arguments is not [{ Expression: SwitchExpressionSyntax seleccion }]
+                    || seleccion.GoverningExpression.ToString() != selector)
+                    return false;
+                return seleccion.Arms.Select(rama =>
+                {
+                    var sql = rama.Expression is InterpolatedStringExpressionSyntax literal
+                        ? string.Concat(literal.Contents.Select(c => c.ToString())).Trim()
+                        : rama.Expression.ToString();
+                    return Regex.Replace($"{rama.Pattern}{rama.WhenClause} => {sql}", @"\s+", " ");
+                }).SequenceEqual(permitidas);
+            }
+
+            Admite(fuente).Should().BeTrue();
+            Admite(fuente.Replace("FOR UPDATE", "FOR SHARE", StringComparison.Ordinal)).Should().BeFalse();
+            Admite(fuente.Replace("WHERE ", "WHERE true OR ", StringComparison.Ordinal)).Should().BeFalse();
+            Admite(fuente.Replace(selector + " switch", "consultaExterna ?? " + selector + " switch", StringComparison.Ordinal))
+                .Should().BeFalse();
+        }
     }
 
     [Fact]

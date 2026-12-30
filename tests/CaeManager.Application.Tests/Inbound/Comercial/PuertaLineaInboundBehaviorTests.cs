@@ -123,6 +123,17 @@ public class PuertaLineaInboundBehaviorTests
     }
 
     [Fact]
+    public async Task Rectificar_no_es_salir_y_no_hereda_la_exencion_de_linea()
+    {
+        var exito = Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Rectificacion,
+            VeredictoRegistroAcceso.NoAutorizado, Ahora, false));
+        var (respuesta, llego) = await EjecutarAsync(
+            new RegistrarSalidaManualCommand(Guid.NewGuid(), Guid.NewGuid()) { RectificarEntradaErronea = true }, exito, TenantActivo);
+        llego.Should().BeFalse();
+        DebeSerLaDenegacionDeLaPuerta(respuesta);
+    }
+
+    [Fact]
     public async Task La_entrada_de_porteria_si_se_cierra_sin_la_linea()
     {
         var exito = Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Entrada,

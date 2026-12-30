@@ -366,7 +366,7 @@ src/CaeManager.Domain/ApiKeys/CriterioSoporteClaveApi.cs :: TenantClienteId = 1
 src/CaeManager.Domain/Blindaje42/SolicitudCertificacionTgss.cs :: ClienteId = 2
 src/CaeManager.Domain/Blindaje42/SolicitudCertificacionTgss.cs :: clienteId = 4
 src/CaeManager.Domain/Centros/Centro.cs :: ClienteId = 4
-src/CaeManager.Domain/Centros/Centro.cs :: clienteId = 4
+src/CaeManager.Domain/Centros/Centro.cs :: clienteId = 2
 src/CaeManager.Domain/Centros/ICentroRepository.cs :: clienteId = 1
 src/CaeManager.Domain/Comunicaciones/ContactoWhatsApp.cs :: ClienteId = 2
 src/CaeManager.Domain/Comunicaciones/ContactoWhatsApp.cs :: clienteId = 6
@@ -498,7 +498,6 @@ src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs :: Cl
 src/CaeManager.Infrastructure/Persistence/Seed/ComunicacionesDatosPruebaSeeder.cs :: ClienteId = 10
 src/CaeManager.Infrastructure/Persistence/Seed/ComunicacionesDatosPruebaSeeder.cs :: clienteId = 4
 src/CaeManager.Infrastructure/Persistence/Seed/DatosPruebaSeeder.cs :: ClienteId = 6
-src/CaeManager.Infrastructure/Persistence/Seed/DatosPruebaSeeder.cs :: clienteId = 1
 src/CaeManager.Infrastructure/Persistence/Seed/DelegacionDemoSeeder.cs :: ClienteId = 2
 src/CaeManager.Infrastructure/Persistence/Seed/DelegacionDemoSeeder.cs :: TenantClienteId = 4
 src/CaeManager.Infrastructure/Persistence/Seed/DelegacionDemoSeeder.cs :: tenantClienteId = 14

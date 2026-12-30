@@ -672,6 +672,12 @@
   <data name="RevisarPaqueteDocumental" xml:space="preserve">
     <value>Revisar el paquet</value>
   </data>
+  <data name="ExpedienteSinArchivo" xml:space="preserve">
+    <value>Falta un fitxer per a {0}. La seva absència no impedeix tancar l’expedient.</value>
+  </data>
+  <data name="PaqueteSinCobertura" xml:space="preserve">
+    <value>No consta que aquestes còpies cobreixin fins a l’últim dia de la visita: {0}.</value>
+  </data>
   <data name="PaqueteSinArchivoFuera" xml:space="preserve">
     <value>No van al paquet perquè el seu fitxer no es pot obrir; torna a pujar-los: {0}.</value>
   </data>
@@ -1064,5 +1070,11 @@
   </data>
   <data name="ConflictoMarcaVisita" xml:space="preserve">
     <value>Una altra persona ha modificat aquesta visita. Revisa la marca «Avisada» abans de tornar-la a canviar.</value>
+  </data>
+  <data name="ConfirmarEnvioCopias" xml:space="preserve">
+    <value>{0}&#xA;Confirmes que vols enviar aquestes còpies per correu?</value>
+  </data>
+  <data name="EnvioPaqueteCancelado" xml:space="preserve">
+    <value>No s’ha enviat el paquet.</value>
   </data>
 </root>

@@ -330,7 +330,8 @@ public partial class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
-        observador.LecturasPorLote.Should().Equal(2, 2, 2);
+        // La entrada y su salida descartan cada una la rectificada con un NOT EXISTS por índice: no crece con las filas.
+        observador.LecturasPorLote.Should().Equal(4, 4, 4);
     }
 
     [Fact]

@@ -189,6 +189,47 @@ public partial class VeredictosTecBajoRuntimeTests
         (await CoberturasAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_general_solo_conserva_la_aceptacion_si_se_decidio_cuando_ya_se_pedia_el_especifico(bool posterior)
+    {
+        await using var tce = Contexto(_tce.Id);
+        var contrato = await tce.ContratosAcceso.SingleAsync(c => c.Id == _activo);
+        var trabajador = await TrabajadorAsignadoAsync(tce);
+        var tipo = await tce.TiposDocumento.SingleAsync(t => t.Id == _formacion);
+        var plantilla = PlantillaRequisitos.ParaCentro(contrato.CentroId);
+        var nivel = plantilla.AnadirRequisito(tipo, null, DelNivel with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro });
+        tce.PlantillasRequisitos.Add(plantilla);
+        await tce.SaveChangesAsync();
+
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(_activo, _tec.Id, Guid.NewGuid(), Guid.NewGuid()), _formacion,
+            new EvidenciaInbound.Sujeto(trabajador, "Persona de prueba", "00000000T"), _hoy, null, false, null,
+            new EvidenciaInbound.ArchivoCopiado("general.pdf", HuellaFicticia), _gestorTce,
+            nivel.CreadoEnUtc.AddSeconds(posterior ? 1 : -1));
+        tce.EvidenciasInbound.Add(evidencia);
+        await tce.SaveChangesAsync();
+        await using var tec = Contexto(_tec.Id);
+        var propio = new TipoDocumento(tipo.Nombre, null, false, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tec.TiposDocumento.Add(propio);
+        await tec.SaveChangesAsync();
+        tec.Documentos.Add(Documento.DeTrabajador(trabajador, propio.Id, _hoy, VigenciaDocumento.NoCaduca,
+            "original.pdf", idReservado: evidencia.DocumentoOrigenId));
+        await tec.SaveChangesAsync();
+
+        var niveles = await ComoRuntimeAsync(_tec.Id, _usuarioTec,
+            $"SELECT \"DocumentoOrigenId\", \"GeneralesAdmitidos\" FROM {ConGenerales}", async lector =>
+            {
+                var filas = new Dictionary<Guid, Guid[]>();
+                while (await lector.ReadAsync()) filas.Add(lector.GetGuid(0), lector.GetFieldValue<Guid[]>(1));
+                return filas;
+            });
+        niveles[evidencia.DocumentoOrigenId].Should().Equal(posterior ? new[] { nivel.Id } : Array.Empty<Guid>());
+        niveles[_docRechazado].Should().BeEmpty();
+    }
+
     private async Task<(Guid DelCentro, Guid TipoPedido)> DeclararEquivalenciasAsync()
     {
         await using var tce = Contexto(_tce.Id);

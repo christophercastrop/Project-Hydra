@@ -31,21 +31,27 @@ internal static class TiposPedidosInbound
 
     /// <summary>
     /// ¿Admite el contrato una decisión, validar o rechazar, sobre este original con este tipo propio? Solo si hoy lo pide a
-    /// ese sujeto. El certificado de aptitud, el tipo con la marca «solo conclusión de aptitud», no se vuelve a mirar aquí: si la
-    /// base lo ha entregado, ya ha decidido que se puede leer, y ella es el único punto que dice si hace falta pedirlo
-    /// (<c>app_inbound_certificado_aptitud_sin_pedir</c>). El tipo ya se ha comprobado: existe, no está archivado y es del ámbito
-    /// del sujeto.
+    /// ese sujeto. Para un certificado de aptitud no exigido, la base comprueba la excepción en
+    /// <c>app_inbound_certificado_aptitud_sin_pedir</c> al leer, al bloquear el original y al aceptar la evidencia.
+    /// La excepción permanece cerrada hasta el visto bueno de protección de datos. Requiere un bloqueo actual
+    /// y una emisión posterior al último «No apto». Se conserva el filtro de destinatario del original y,
+    /// si hay niveles que lo piden, también se comprueba su ámbito. El tipo ya se ha comprobado.
     /// </summary>
     public static async Task<bool> AdmiteDecisionAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid contratoId, DocumentoInboundDto original, Guid tipoDocumentoId,
-        DateOnly hoy, CancellationToken cancellationToken)
+        DateOnly hoy, CancellationToken cancellationToken, bool materializaDecisionAnterior = false)
     {
-        if (original.SoloConclusionAptitud)
-            return true;
+        if (!Enum.IsDefined(original.AmbitoOriginal)) return false;
         var contrato = await contratosContext.ContratosAcceso.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == contratoId, cancellationToken);
-        return contrato is not null && (await NivelesQueLoPidenAsync(contratosContext, plantillasContext, tiposContext, contrato,
-            original.TrabajadorId, tipoDocumentoId, hoy, cancellationToken)).Count > 0;
+        if (contrato is null) return false;
+        var niveles = await NivelesQueLoPidenAsync(contratosContext, plantillasContext, tiposContext, contrato,
+            original.TrabajadorId, tipoDocumentoId, hoy, cancellationToken);
+        // La lectura ya comprobó la excepción del certificado. Si se pide, respeta también su ámbito.
+        if (niveles.Count == 0) return original.SoloConclusionAptitud;
+        // La materialización no vuelve a decidir. CA-16 contrasta la fecha del veredicto con el alta
+        // del específico, también bajo bloqueo. Una decisión nueva debe cubrir todos los niveles.
+        return materializaDecisionAnterior || niveles.All(n => AmbitoOriginalInbound.Cubre(original.AmbitoOriginal, n.AmbitoPedido));
     }
 }

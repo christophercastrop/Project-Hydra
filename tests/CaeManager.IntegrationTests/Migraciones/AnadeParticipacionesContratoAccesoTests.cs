@@ -80,7 +80,8 @@ public class AnadeParticipacionesContratoAccesoTests : IAsyncLifetime
 
     private async Task<(Guid Cliente, Guid Centro, Guid Contratista, Guid Otra)> SembrarEmpresasAsync(Guid tenantId)
     {
-        await using var contexto = Contexto(tenantId);
+        var ordenes = new List<string>();
+        await using var contexto = SiembraAnteriorAViaAlta.Crear(_cadena, tenantId, ordenes.Add);
         var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
         var contratista = new Empresa("Empresa contratista", "B10380194");
         var otra = new Empresa("Otra Empresa contratista", "B10380210");
@@ -88,6 +89,8 @@ public class AnadeParticipacionesContratoAccesoTests : IAsyncLifetime
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
         contexto.Centros.Add(centro);
         await contexto.SaveChangesAsync();
+        ordenes.Single(sql => sql.Contains("INSERT INTO \"Centros\"", StringComparison.Ordinal))
+            .Should().NotContain("\"ViaAlta\"");
         return (cliente.Id, centro.Id, contratista.Id, otra.Id);
     }
 

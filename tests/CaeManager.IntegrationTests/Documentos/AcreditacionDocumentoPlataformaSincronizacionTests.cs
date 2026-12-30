@@ -325,7 +325,8 @@ public class AcreditacionDocumentoPlataformaSincronizacionTests : IAsyncLifetime
             contexto, new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(),
             AltaAcreditacionesDePrueba.Con(contexto),
             new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(),
-            new SerializacionAltasSinBloqueo(), AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso());
+            new SerializacionAltasSinBloqueo(), AltaAcreditacionesDePrueba.GestionAutomatica(contexto),
+            new ActorAuditoriaFijoFalso(), new TransaccionDeComando(contexto));
 
     private CaeManagerDbContext CrearContexto()
     {

@@ -80,16 +80,16 @@ public partial class ContratosAccesoPantallasTests
     [Theory]
     [InlineData(EstadoContratoAcceso.Activo)]
     [InlineData(EstadoContratoAcceso.Suspendido)]
-    public void La_ficha_no_incluye_suspender_ni_reanudar_entre_las_acciones_que_calcula_para_Consulta(EstadoContratoAcceso estado)
+    public void La_ficha_no_construye_acciones_de_escritura_para_Consulta(EstadoContratoAcceso estado)
     {
         this.ConRolDeEscritura(Roles.Consulta);
         Preparar(ConPrincipal(estado, fin: FinLejano));
         var cabecera = AbrirFicha().FindComponent<CabeceraIdentidad>();
 
-        var acciones = Render(cabecera.FindComponent<SoloConEscritura>().Instance.ChildContent!);
-
-        acciones.FindAll("button").Select(b => b.TextContent.Trim()).Should()
-            .Contain("Finalizar").And.NotContain([Suspender, Reanudar]);
+        // La capacidad se comprueba antes de crear el bloque, incluso para «Finalizar».
+        var acciones = Render(cabecera.Instance.Acciones!);
+        acciones.FindComponents<SoloConEscritura>().Should().BeEmpty();
+        acciones.FindAll("button").Should().BeEmpty();
     }
 
     [Theory]

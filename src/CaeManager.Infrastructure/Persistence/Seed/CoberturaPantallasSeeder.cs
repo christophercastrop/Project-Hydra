@@ -387,6 +387,7 @@ public static class CoberturaPantallasSeeder
 
         protected Centro NuevoCentro(Empresa cliente, Empresa propia, string nombre, string codigo) =>
             Add(new Centro(
+                ViaAltaCentro.Outbound,
                 cliente.Id, propia.Id, nombre: nombre, codigoCentro: codigo, direccion: $"Polígono de cobertura, nave {codigo}",
                 contacto: null, contratoVigenteHasta: Hoy.AddDays(300)));
 

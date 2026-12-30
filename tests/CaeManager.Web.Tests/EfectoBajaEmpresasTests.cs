@@ -55,6 +55,27 @@ public class EfectoBajaEmpresasTests : BunitContext
         finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
+    [Theory]
+    [InlineData("es-ES", "desde el día siguiente", "aunque la empresa no figure", "subcontrata")]
+    [InlineData("ca-ES", "des de l'endemà", "encara que l'empresa no figuri", "subcontracta")]
+    public void Sin_participacion_ni_Centro_local_avisa_del_cotejo_de_la_empleadora_sin_afirmar_que_haya_contrato(
+        string idioma, string cuando, string sinParticipacion, string cadena)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            _mediador.Respuesta = _ => Task.FromResult(new EfectoBajaEmpresasDto([], [], false, false));
+            var cut = Render<EfectoBajaEmpresas>(p => p.Add(c => c.EmpresaIds, [Guid.NewGuid()]));
+
+            cut.FindAll("li").Should().BeEmpty();
+            cut.Find("[role=note]").TextContent.Should().Contain("Si el CIF").And.Contain(cuando)
+                .And.Contain(sinParticipacion).And.Contain(cadena);
+            cut.Markup.Should().NotContain("Hay contratos de acceso que tú no ves");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Fact]
     public void Resume_una_lista_larga()
     {
@@ -84,6 +105,7 @@ public class EfectoBajaEmpresasTests : BunitContext
         else
             lectura.SetResult(new EfectoBajaEmpresasDto([], [], false, false));
         cut.WaitForAssertion(() => avisos.Should().Equal(true, false));
+        cut.Find("[role=note]").TextContent.Should().Contain("CIF");
     }
 
     [Fact]

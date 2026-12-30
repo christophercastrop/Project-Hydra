@@ -101,12 +101,8 @@
     }
     else if (SinNingunDatoEnEsteContexto)
     {
-        @* Un panel de ceros a secas parece un producto vacío. Aquí no hay nada que resumir,
-           y decirlo —con qué salida, si esperabas ver datos— es lo que separa «no hay datos
-           en este contexto» de «esta pantalla no funciona». Mismo componente que «Sin
-           cartera asignada», la otra explicación de un panel sin nada que mostrar. *@
-        <EstadoVacio Titulo="@Textos["ContextoSinDatosTitulo"]"
-                     Descripcion="@Textos["ContextoSinDatosDescripcion"]" />
+        var clavesGuia = new ClavesDeHermanos();
+        <PuestaEnMarcha @key="clavesGuia.De(_kpis)" HayCentros="@(_kpis.Centros > 0)" HayTrabajadores="@(_kpis.TrabajadoresActivos > 0)" />
     }
     else
     {

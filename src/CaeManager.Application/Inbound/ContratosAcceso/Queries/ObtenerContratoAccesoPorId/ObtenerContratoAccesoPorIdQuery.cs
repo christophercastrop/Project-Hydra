@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContrato
 public record ObtenerContratoAccesoPorIdQuery(Guid Id) : IRequest<ContratoAccesoDto?>
 {
     public bool IncluirActividades { get; init; }
+    public Guid? ParticipacionARetirar { get; init; }
 }
 
 /// <summary>
@@ -37,6 +39,16 @@ public class ObtenerContratoAccesoPorIdQueryHandler(
         var hoy = DiaDeNegocio.Hoy();
 
         var ficha = ContratoAccesoDto.Desde(contrato, hoy, conNotaInterna);
+        if (request.ParticipacionARetirar is { } id
+            && contrato.EstaAbierto
+            && contrato.Participaciones.Any(p => p.Id == id && !p.EstaEliminado
+                && p.Estado == EstadoParticipacionContrato.Activa && p.FechaAlta <= hoy)
+            && await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+            && await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken)
+            && await alcanceDatos.CentroVisibleAsync(contrato.CentroId, cancellationToken))
+        {
+            ficha = ficha with { EfectoRetirada = await contratosContext.ContarEfectoRetiradaAsync(contrato, id, cancellationToken) };
+        }
         if (!request.IncluirActividades) return ficha;
 
         var actividades = await contratosContext.ActividadesContrato

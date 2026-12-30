@@ -18,7 +18,8 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// Zip con la documentación de una Visita para descargarlo y adjuntarlo a mano al
 /// correo de solicitud de acceso (P1-X1). Misma selección que el paquete que se adjunta
 /// a una conversación de buzón (<see cref="IPaqueteDocumentalVisitaService"/>): solo
-/// vigentes, uno por titular y tipo, el más reciente, nunca vencidos ni de un tipo que el Centro excluye.
+/// vigentes, uno por titular y tipo, primero cobertura hasta el último día y luego emisión.
+/// Se excluyen los vencidos, los pendientes de firma obligatoria y los tipos excluidos por el Centro.
 ///
 /// <para>
 /// Solo para una Visita a un Centro que requiere gestión CAE y se gestiona por correo
@@ -53,7 +54,8 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// sensible — lo hace <see cref="IPaqueteDocumentalVisitaService.ConstruirAsync"/> al construir el zip
 /// (el mismo punto que usa el adjunto automático), como el endpoint de un Documento suelto
 /// registra después de abrir el archivo: un documento cuyo archivo no se pudo abrir no
-/// entró y no deja registro.
+/// entró y no deja registro. Al comparar internamente para el envío, el comando registra
+/// las aperturas y confirmaciones solo si acepta el paquete reconstruido.
 /// </para>
 /// </summary>
 /// <param name="VisitaId">La Visita.</param>
@@ -62,11 +64,18 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// dice en el compositor y el zip sale sin él.
 /// </param>
 [AreaDelEncargo("Visitas")]
-public record ObtenerPaqueteDocumentalVisitaQuery(Guid VisitaId, bool ParaDescargar = false) : IRequest<Result<PaqueteDocumentalDescargaDto>>;
+public record ObtenerPaqueteDocumentalVisitaQuery(Guid VisitaId, bool ParaDescargar = false) : IRequest<Result<PaqueteDocumentalDescargaDto>>
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<RevisionFirmas, Task<bool>>? ConfirmarFirmasAsync { get; init; }
+    internal bool ParaCompararEnvio { get; init; }
+}
 
 public record PaqueteDocumentalDescargaDto(string NombreArchivo, byte[] Contenido, LoQueNoViaja? Fuera = null)
 {
+    public RevisionFirmas? Revision { get; init; }
     public DateOnly DiaPreparacion { get; init; }
+    internal IReadOnlyList<Guid> DocumentosParaEnvio { get; init; } = [];
 }
 
 public class ObtenerPaqueteDocumentalVisitaQueryHandler(
@@ -140,7 +149,10 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         PaqueteDocumentalZip? paquete;
         try
         {
-            paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, request.ParaDescargar, cancellationToken);
+            paquete = request.ParaCompararEnvio
+                ? await paqueteDocumental.RearmarParaCompararAsync(request.VisitaId, cancellationToken)
+                : await paqueteDocumental.ConstruirAsync(request.VisitaId, request.ParaDescargar,
+                    request.ConfirmarFirmasAsync, cancellationToken);
         }
         catch (PaqueteDocumentalDemasiadoGrandeException)
         {
@@ -158,8 +170,22 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         if (paquete is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(SinDocumentos);
 
+        // FS-11. Entre la lectura inicial y la entrega se han abierto archivos y confirmado
+        // el lote de auditoría. En la comparación interna revalida el comando de envío.
+        if (!request.ParaCompararEnvio)
+        {
+            var actual = await visitasContext.Visitas.Where(v => v.Id == request.VisitaId)
+                .Select(v => new { v.EstaCancelada }).FirstOrDefaultAsync(cancellationToken);
+            if (actual is null)
+                return Result.Fallo<PaqueteDocumentalDescargaDto>(ObtenerSolicitudAccesoCorreoQueryHandler.NoEncontrada);
+            if (actual.EstaCancelada)
+                return Result.Fallo<PaqueteDocumentalDescargaDto>(ObtenerSolicitudAccesoCorreoQueryHandler.VisitaCancelada);
+        }
+
         return Result.Exito(new PaqueteDocumentalDescargaDto(paquete.NombreArchivo, paquete.Contenido, paquete.Fuera)
         {
+            Revision = paquete.Revision,
+            DocumentosParaEnvio = request.ParaCompararEnvio ? paquete.Documentos.Select(d => d.DocumentoId).ToArray() : [],
             DiaPreparacion = diaPreparacion
         });
     }

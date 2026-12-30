@@ -2,6 +2,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CaeManager.Infrastructure.Persistence.Configurations;
@@ -12,6 +13,7 @@ public class CentroConfiguration : IEntityTypeConfiguration<Centro>
     {
         builder.ToTable("Centros");
         builder.HasKey(c => c.Id);
+        builder.Property(c => c.ViaAlta).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
 
         builder.Property(c => c.Nombre)
             .IsRequired()

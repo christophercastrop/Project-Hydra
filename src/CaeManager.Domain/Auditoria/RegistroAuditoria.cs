@@ -177,6 +177,7 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionEntradaRegistrada = "EntradaRegistrada";
 
     /// <inheritdoc cref="AccionEntradaRegistrada"/>
+    public const string AccionEntradaRectificada = "EntradaRectificada";
     public const string AccionSalidaRegistrada = "SalidaRegistrada";
 
     /// <summary>
@@ -248,6 +249,9 @@ public class RegistroAuditoria : EntidadConTenant
 
     /// <summary>Como <see cref="AccionDecisionCerrada"/>, porque el archivo no se pudo leer o copiar.</summary>
     public const string AccionDecisionCerradaSinArchivo = "CerradaSinArchivo";
+
+    /// <summary>Aceptación de la salida de una copia cuya firma no se puede comprobar por completo.</summary>
+    public const string AccionSalidaConfirmada = "SalidaConfirmada";
 
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }

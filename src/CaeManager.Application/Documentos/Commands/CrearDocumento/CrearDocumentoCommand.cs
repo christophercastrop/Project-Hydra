@@ -51,6 +51,9 @@ public record CrearDocumentoCommand(
     /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
     internal bool DifierePublicacion { get; init; }
 
+    /// <summary>Solo lo fija la subida del requerimiento tras cotejar los niveles con el contrato autorizado.</summary>
+    internal DestinatarioDocumento? DestinoInbound { get; init; }
+
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
 
@@ -97,6 +100,7 @@ public class CrearDocumentoCommandHandler(
     ISerializacionAltasAcreditacionEmpresa serializacionAltas,
     INacimientoGestionAutomaticaService gestionAutomatica,
     IActorAuditoria actorAuditoria,
+    ITransaccionDeComando transaccion,
     // Opcional solo mientras la PR #2104 cambia los tests que construyen este handler: el contenedor siempre lo resuelve
     // (InvalidadorAlcanceInerte por defecto, el AlcanceDatosService del circuito en la Web). Issue #2118.
     IInvalidadorAlcance? invalidadorAlcance = null)
@@ -104,17 +108,91 @@ public class CrearDocumentoCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CrearDocumentoCommand request, CancellationToken cancellationToken)
     {
+        var preparado = await PrepararAsync(request, cancellationToken);
+        if (preparado.EsFallido)
+            return Result.Fallo<Guid>(preparado.Error);
+        var (documento, tipoDocumento) = preparado.Valor;
+        var ambitoSolicitado = documento.Ambito;
+
+        // Un Documento de Empresa se acredita en los accesos de plataforma de los Centros de su Empresa (regla A-1):
+        // su alta se serializa con la de un acceso de plataforma para que ninguna de las dos se pierda el par por leer
+        // antes de que la otra confirme (ver ISerializacionAltasAcreditacionEmpresa). Con recuperación: si se pierde la
+        // respuesta del COMMIT, repetir chocaría con el mismo Id y daría por fallida un alta que se guardó.
+        Result guardado;
+        if (ambitoSolicitado == AmbitoAplicacion.Empresa)
+        {
+            guardado = await serializacionAltas.EjecutarConRecuperacionAsync(async ct =>
+            {
+                // Bajo el candado se vuelve a decidir la Asignación de Cartera: pudo revocarse mientras se esperaba, y el
+                // alcance memoizado (en Blazor Server, el del circuito) es de antes; se descarta, igual que en
+                // BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync (issue #2118).
+                invalidadorAlcance?.Invalidar();
+                if (!await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, ct))
+                    return Result.Fallo(PropietarioNoEncontrado(ambitoSolicitado));
+                return await GuardarAsync(request, tipoDocumento, ambitoSolicitado, documento, ct);
+            }, cancellationToken);
+        }
+        else if (ambitoSolicitado == AmbitoAplicacion.Trabajador)
+        {
+            // También puede completar una Visita. Recuperar la confirmación sin tomar el candado de Empresa.
+            var primerIntento = true;
+            guardado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+            {
+                if (primerIntento)
+                {
+                    // La propia revalidación puede fallar de forma transitoria y provocar una reversión.
+                    primerIntento = false;
+                    invalidadorAlcance?.Invalidar();
+                    if (!await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, ct))
+                        return Result.Fallo(PropietarioNoEncontrado(ambitoSolicitado));
+                }
+                else
+                {
+                    // El adjunto dejó su destino pendiente en el contexto. Una reversión lo descarta y repetir
+                    // solo el alta dejaría el Documento sin vincular. La subida Inbound tiene transacción exterior.
+                    if (request.DocumentoIdReservado is not null)
+                        throw new InvalidOperationException("No se puede repetir el alta sin los cambios de quien reservó el Documento.");
+
+                    invalidadorAlcance?.Invalidar();
+                    var actual = await PrepararAsync(request, ct);
+                    if (actual.EsFallido)
+                        return Result.Fallo(actual.Error);
+                    (documento, tipoDocumento) = actual.Valor;
+                }
+                return await GuardarAsync(request, tipoDocumento, ambitoSolicitado, documento, ct);
+            }, cancellationToken);
+        }
+        else
+        {
+            guardado = await GuardarAsync(request, tipoDocumento, ambitoSolicitado, documento, cancellationToken);
+        }
+
+        if (guardado.EsFallido)
+            return Result.Fallo<Guid>(guardado.Error);
+
+        // El alta confirmada puede completar el expediente de una Visita aunque se haya cancelado la petición.
+        // Si hay una transacción exterior que difiere la publicación, le corresponde hacerlo tras su COMMIT.
+        if (!request.DifierePublicacion)
+            await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id),
+                ambitoSolicitado is AmbitoAplicacion.Trabajador or AmbitoAplicacion.Empresa ? CancellationToken.None : cancellationToken);
+
+        return Result.Exito(documento.Id);
+    }
+
+    private async Task<Result<(Documento Documento, TipoDocumento Tipo)>> PrepararAsync(
+        CrearDocumentoCommand request, CancellationToken cancellationToken)
+    {
         // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
         var tipoDocumento = await tiposDocumentoContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == request.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null)
-            return Result.Fallo<Guid>(Error.Crear("Documento.TipoDocumentoNoEncontrado", "No encontramos este tipo de documento."));
+            return Result.Fallo<(Documento, TipoDocumento)>(Error.Crear("Documento.TipoDocumentoNoEncontrado", "No encontramos este tipo de documento."));
 
         // Un tipo archivado (catálogo revisado el 2026-10-17) ya no admite altas: lo conservan los Documentos que
         // lo usaban, y lo nuevo se sube con su sustituto. El selector de alta ya no lo ofrece; esto cierra la API.
         if (tipoDocumento.Archivado)
-            return Result.Fallo<Guid>(Error.Crear(
+            return Result.Fallo<(Documento, TipoDocumento)>(Error.Crear(
                 "Documento.TipoDocumentoArchivado",
                 $"\"{tipoDocumento.Nombre}\" está archivado y ya no admite documentos nuevos."));
 
@@ -125,7 +203,7 @@ public class CrearDocumentoCommandHandler(
             : AmbitoAplicacion.Empresa;
 
         if (tipoDocumento.AmbitoAplicacion != ambitoSolicitado)
-            return Result.Fallo<Guid>(Error.Crear(
+            return Result.Fallo<(Documento, TipoDocumento)>(Error.Crear(
                 "Documento.AmbitoIncorrecto",
                 $"\"{tipoDocumento.Nombre}\" es un tipo de documento de {DescribirAmbito(tipoDocumento.AmbitoAplicacion)}, no de {DescribirAmbito(ambitoSolicitado)}."));
 
@@ -145,15 +223,15 @@ public class CrearDocumentoCommandHandler(
         };
 
         if (!propietarioEncontrado)
-            return Result.Fallo<Guid>(PropietarioNoEncontrado(ambitoSolicitado));
+            return Result.Fallo<(Documento, TipoDocumento)>(PropietarioNoEncontrado(ambitoSolicitado));
 
         var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
             tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
             request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
         if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
-            return Result.Fallo<Guid>(fechasIncoherentes);
+            return Result.Fallo<(Documento, TipoDocumento)>(fechasIncoherentes);
         if (request.ErrorSiYaVencio is { } yaVencio && EdicionDocumento.YaVencio(vigencia))
-            return Result.Fallo<Guid>(yaVencio);
+            return Result.Fallo<(Documento, TipoDocumento)>(yaVencio);
 
         // D-12: la versión nace con quien la sube (AutorDeLaSubida); sin persona detrás queda sin autor (D-12.1).
         var autor = await AutorDeLaSubida.ResolverAsync(actorAuditoria);
@@ -161,7 +239,7 @@ public class CrearDocumentoCommandHandler(
         {
             AmbitoAplicacion.Trabajador => Documento.DeTrabajador(
                 request.TrabajadorId!.Value, request.TipoDocumentoId, request.FechaEmision, vigencia,
-                request.ArchivoUrl, request.Comentarios, request.DocumentoIdReservado, autor: autor),
+                request.ArchivoUrl, request.Comentarios, request.DocumentoIdReservado, autor: autor, destinatario: request.DestinoInbound),
             AmbitoAplicacion.Cliente => Documento.DeCliente(
                 request.ClienteId!.Value, request.TipoDocumentoId, request.FechaEmision, vigencia,
                 request.ArchivoUrl, request.Comentarios, request.DocumentoIdReservado, autor: autor),
@@ -173,7 +251,7 @@ public class CrearDocumentoCommandHandler(
                 request.ArchivoUrl, request.Comentarios, request.DocumentoIdReservado, autor: autor),
             _ => Documento.DeEmpresa(
                 request.EmpresaId!.Value, request.TipoDocumentoId, request.FechaEmision, vigencia,
-                request.ArchivoUrl, request.Comentarios, request.DocumentoIdReservado, autor: autor)
+                request.ArchivoUrl, request.Comentarios, request.DocumentoIdReservado, autor: autor, destinatario: request.DestinoInbound)
         };
 
         // Alcance de cartera: existir en el Tenant no basta. Un Gestor CAE solo
@@ -186,7 +264,7 @@ public class CrearDocumentoCommandHandler(
         // alcance. Lo heredan ConfirmarDocumentoPropuestoPorIa y
         // ActualizarDocumentoDesdeAdjunto, que delegan aquí la creación.
         if (!await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
-            return Result.Fallo<Guid>(PropietarioNoEncontrado(ambitoSolicitado));
+            return Result.Fallo<(Documento, TipoDocumento)>(PropietarioNoEncontrado(ambitoSolicitado));
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: la clave de archivo ya está almacenada, pero quien la manda al comando puede no
         // haber validado su contenido (el formulario web lo hace en el cliente, otros llamadores no). Se comprueba aquí
@@ -195,33 +273,9 @@ public class CrearDocumentoCommandHandler(
         if (!string.IsNullOrEmpty(request.ArchivoUrl)
             && (request.ArchivoUrl.All(c => char.IsWhiteSpace(c) || c == '\uFEFF')
                 || !await verificadorArchivo.EsDocumentoValidoAsync(request.ArchivoUrl, cancellationToken)))
-            return Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido));
+            return Result.Fallo<(Documento, TipoDocumento)>(Error.Crear("Documento.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido));
 
-        // Un Documento de Empresa se acredita en los accesos de plataforma de los Centros de su Empresa (regla A-1):
-        // su alta se serializa con la de un acceso de plataforma para que ninguna de las dos se pierda el par por leer
-        // antes de que la otra confirme (ver ISerializacionAltasAcreditacionEmpresa). Con recuperación: si se pierde la
-        // respuesta del COMMIT, repetir chocaría con el mismo Id y daría por fallida un alta que se guardó.
-        var guardado = ambitoSolicitado == AmbitoAplicacion.Empresa
-            ? await serializacionAltas.EjecutarConRecuperacionAsync(async ct =>
-            {
-                // Bajo el candado se vuelve a decidir la Asignación de Cartera: pudo revocarse mientras se esperaba, y el
-                // alcance memoizado (en Blazor Server, el del circuito) es de antes; se descarta, igual que en
-                // BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync (issue #2118).
-                invalidadorAlcance?.Invalidar();
-                if (!await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, ct))
-                    return Result.Fallo(PropietarioNoEncontrado(ambitoSolicitado));
-                return await GuardarAsync(request, tipoDocumento, ambitoSolicitado, documento, ct);
-            }, cancellationToken)
-            : await GuardarAsync(request, tipoDocumento, ambitoSolicitado, documento, cancellationToken);
-        if (guardado.EsFallido)
-            return Result.Fallo<Guid>(guardado.Error);
-
-        // Después del guardado: este documento puede ser el último que le faltaba al
-        // expediente de una visita pendiente (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 6.5).
-        if (!request.DifierePublicacion)
-            await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
-
-        return Result.Exito(documento.Id);
+        return Result.Exito((documento, tipoDocumento));
     }
 
     /// <summary>

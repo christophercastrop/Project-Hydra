@@ -20,7 +20,11 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
             t.HasCheckConstraint("CK_RegistrosAcceso_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
             // Repiten los enum TipoRegistroAcceso, MedioRegistroAcceso y VeredictoRegistroAcceso para una escritura que se salte el dominio.
             // Sin SalidaAutomatica: la base no la admite hasta que AF-10 fije su Medio y su actor y amplíe esta lista.
-            t.HasCheckConstraint("CK_RegistrosAcceso_TipoValido", "\"Tipo\" IN ('Entrada', 'Salida')");
+            t.HasCheckConstraint("CK_RegistrosAcceso_TipoValido", """
+                ("Tipo" IN ('Entrada', 'Salida') AND "EntradaRectificadaId" IS NULL)
+                OR ("Tipo" = 'Rectificacion' AND "Medio" = 'Manual' AND "EntradaRectificadaId" IS NOT NULL
+                    AND "RegistradoPorUsuarioId" IS NOT NULL AND "VeredictoAlRegistrar" = 'NoAutorizado')
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_RegistrosAcceso_MedioValido", "\"Medio\" IN ('PorteriaWeb', 'SinConexion', 'LectorTercero', 'Manual')");
             t.HasCheckConstraint(
                 "CK_RegistrosAcceso_VeredictoValido", "\"VeredictoAlRegistrar\" IN ('Autorizado', 'AutorizadoEnTolerancia', 'NoAutorizado')");
@@ -37,6 +41,10 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
             t.HasCheckConstraint("CK_RegistrosAcceso_ConParticipacion", "\"ParticipacionContratoAccesoId\" IS NOT NULL");
         });
         builder.HasKey(r => r.Id);
+        builder.HasIndex(r => new { r.TenantId, r.EntradaRectificadaId }).IsUnique()
+            .HasFilter("\"EntradaRectificadaId\" IS NOT NULL")
+            .HasDatabaseName("UX_RegistrosAcceso_Rectificacion");
+
 
         builder.Property(r => r.SujetoNombre).IsRequired().HasMaxLength(RegistroAcceso.LongitudMaximaSujetoNombre);
         builder.Property(r => r.Tipo).HasConversion<string>().HasMaxLength(20).IsRequired();

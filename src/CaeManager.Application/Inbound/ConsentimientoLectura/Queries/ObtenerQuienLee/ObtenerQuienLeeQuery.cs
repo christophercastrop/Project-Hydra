@@ -204,7 +204,7 @@ public class ObtenerQuienLeeQueryHandler(
             .ToListAsync(cancellationToken);
 
         // C4: solo una asignación Confirmada por el Tenant TCE le da lectura; una pendiente o rechazada no cuenta aquí.
-        var asignaciones = request.SoloEntrega ? [] : await contexto.AsignacionesTrabajadorContratoAcceso
+        var asignaciones = request.SoloEntrega ? [] : await contexto.AsignacionesTrabajadorContratoAcceso.SinCierreEfectivo()
             .Where(a => a.RetiradaEnUtc == null && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
             .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
             .ToListAsync(cancellationToken);

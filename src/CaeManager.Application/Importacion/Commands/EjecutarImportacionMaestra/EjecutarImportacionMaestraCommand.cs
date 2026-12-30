@@ -700,7 +700,9 @@ public class EjecutarImportacionMaestraCommandHandler(
 
             try
             {
-                var centro = new Centro(cliente.Id, gestionada.Id, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
+                var centro = new Centro(
+                    ViaAltaCentro.Outbound,
+                    cliente.Id, gestionada.Id, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
                 if (fila.SinGestionCae) centro.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
                 if (escribir)
                 {

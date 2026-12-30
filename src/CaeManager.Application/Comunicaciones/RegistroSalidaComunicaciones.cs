@@ -4,7 +4,7 @@ using CaeManager.Domain.Comunicaciones;
 
 namespace CaeManager.Application.Comunicaciones;
 
-/// <summary>Desde qué camino del producto salió un correo. Solo etiqueta la fila de auditoría: no autoriza nada.</summary>
+/// <summary>Vía que figura en la auditoría. No concede permisos. La del paquete de acreditación exige revalidar la Visita.</summary>
 public enum OrigenSalidaComunicacion
 {
     Redaccion,

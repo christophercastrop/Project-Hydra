@@ -57,6 +57,11 @@ if [ "$1" = "inspect" ]; then
   case " ${ESC_CONTENEDORES_APP-caemanager-app-azul caemanager-app-verde} " in *" $2 "*) exit 0 ;; *) exit 1 ;; esac
 fi
 if [ "$1" = "exec" ]; then
+  if [ "$3" = psql ]; then
+    echo "${ESC_SIN_PREVIA-t}"
+    exit 0
+  fi
+  if flock -n -x "$FICHERO_CERROJO_DESPLIEGUE" true; then exit 1; fi
   [ "${ESC_DUMP_VACIO:-0}" = "1" ] || echo "contenido-del-dump"
   exit 0
 fi
@@ -154,7 +159,8 @@ ejecutar() {
   export LOG_CURL="$TMP_ROOT/$nombre.curl" LOG_BORG="$TMP_ROOT/$nombre.borg" LOG_DOCKER="$TMP_ROOT/$nombre.docker" \
          LOG_ORDEN="$TMP_ROOT/$nombre.orden"
   : > "$LOG_CURL"; : > "$LOG_BORG"; : > "$LOG_DOCKER"; : > "$LOG_ORDEN"
-  SALIDA=$(env ENV_PRODUCCION="$ENV_FALSO" "$@" PATH="$MOCK_BIN:$PATH" BORG_REPO=repo-falso BORG_PASSPHRASE=x \
+  SALIDA=$(env ENV_PRODUCCION="$ENV_FALSO" FICHERO_CERROJO_DESPLIEGUE="$TMP_ROOT/cerrojo" \
+      "$@" PATH="$MOCK_BIN:$PATH" BORG_REPO=repo-falso BORG_PASSPHRASE=x \
       bash "$SCRIPT" 2>&1)
   CODIGO=$?
 }
@@ -185,6 +191,9 @@ comprobar "termina con 0" '[ "$CODIGO" -eq 0 ]'
 comprobar "curl no se llamó" '[ "$(llamadas_curl)" -eq 0 ]'
 
 echo "== dump vacío: falla, avisa /fail y NO manda el ping de éxito"
+ejecutar previa BETTERSTACK_HEARTBEAT_URL="$URL" ESC_SIN_PREVIA=f
+comprobar "una previa interrumpida impide el volcado y avisa" \
+  '[ "$CODIGO" -ne 0 ] && grep -q "$URL/fail" "$LOG_CURL" && ! grep -q "pg_dump" "$LOG_DOCKER" && ! grep -q "^borg create" "$LOG_BORG"'
 ejecutar dumpvacio BETTERSTACK_HEARTBEAT_URL="$URL" ESC_DUMP_VACIO=1
 comprobar "termina distinto de 0" '[ "$CODIGO" -ne 0 ]'
 comprobar "un único curl, el de /fail" '[ "$(llamadas_curl)" -eq 1 ] && grep -q "$URL/fail" "$LOG_CURL"'
@@ -413,6 +422,7 @@ if [ "$(uname -s)" = "Linux" ] && command -v unshare >/dev/null 2>&1 && sudo -n 
   export LOG_CURL="$TMP_ROOT/root.curl" LOG_BORG="$TMP_ROOT/root.borg" LOG_DOCKER="$TMP_ROOT/root.docker" LOG_ORDEN="$TMP_ROOT/root.orden"
   : > "$LOG_CURL"; : > "$LOG_BORG"; : > "$LOG_DOCKER"; : > "$LOG_ORDEN"
   SALIDA=$(sudo -n env PATH="$MOCK_BIN_ROOT:$PATH" ENV_PRODUCCION="$ENV_FALSO" BORG_REPO=repo-falso BORG_PASSPHRASE=x \
+      FICHERO_CERROJO_DESPLIEGUE="$TMP_ROOT/cerrojo" \
       LOG_CURL="$LOG_CURL" LOG_BORG="$LOG_BORG" LOG_DOCKER="$LOG_DOCKER" LOG_ORDEN="$LOG_ORDEN" \
       PUNTO_MONTAJE="$PUNTO_MONTAJE" ESC_PROBAR_RO=1 bash "$SCRIPT" 2>&1)
   CODIGO=$?

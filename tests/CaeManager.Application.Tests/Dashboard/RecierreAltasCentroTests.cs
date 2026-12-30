@@ -7,6 +7,7 @@ using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Facturacion;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
 using FluentAssertions;
@@ -25,14 +26,22 @@ public partial class RecierreAltasCentroTests
         var historia = new Historia();
         var enero = Inicio(1);
         var febrero = Inicio(2);
-        var centro = historia.Crear(1, enero.AddDays(1));
-        historia.Eliminar(centro, enero.AddDays(2));
-        historia.Restaurar(centro, enero.AddDays(19));
-        historia.Eliminar(centro, enero.AddDays(20));
+        var centro = historia.Crear(1, enero.AddDays(1), ViaAltaCentro.Outbound);
+        var propioInbound = historia.Crear(2, enero.AddDays(1), ViaAltaCentro.PropioInbound);
+        var sedes = new[] { centro, propioInbound };
+        foreach (var sede in sedes)
+        {
+            historia.Eliminar(sede, enero.AddDays(2));
+            historia.Restaurar(sede, enero.AddDays(19));
+            historia.Eliminar(sede, enero.AddDays(20));
+        }
         historia.ReclamarPorSmtp(enero.AddDays(diaReclamacion - 1).AddHours(12));
         await historia.CerrarAsync(1);
-        historia.Restaurar(centro, febrero);
-        historia.Usar(centro, febrero.AddDays(1));
+        foreach (var sede in sedes)
+        {
+            historia.Restaurar(sede, febrero);
+            historia.Usar(sede, febrero.AddDays(1));
+        }
         await historia.CerrarAsync(2);
         Comprobar();
 
@@ -45,9 +54,12 @@ public partial class RecierreAltasCentroTests
         void Comprobar()
         {
             var alta = historia.Altas(1).Single();
+            alta.CentroId.Should().Be(centro);
             alta.AltaUtc.Should().Be(enero.AddDays(1));
             alta.Motivo.Should().Be(unidadesEnero == 0 ? MotivoAltaCentro.SinActividad : MotivoAltaCentro.ActividadDesconocida);
             var altas = historia.Altas(1).Concat(historia.Altas(2)).ToList();
+            altas.Should().NotContain(a => a.CentroId == propioInbound,
+                "la vía propia Inbound queda fuera del honorario en cada intervalo y al recerrar");
             // Cambio de Operador CAE externo al empezar febrero.
             int Unidades(TramoDeVigencia tramo) => ValoracionOperadorCae.EnTramos(altas, [tramo])!.Count(a => a.Cobrable);
             Unidades(new(enero, febrero)).Should().Be(unidadesEnero);
@@ -59,7 +71,7 @@ public partial class RecierreAltasCentroTests
     public async Task Recerrar_febrero_tras_purgar_la_auditoria_conserva_la_restauracion_cobrada()
     {
         var historia = new Historia();
-        var centro = historia.Crear(1, Inicio(1));
+        var centro = historia.Crear(1, Inicio(1), ViaAltaCentro.Outbound);
         historia.Eliminar(centro, Inicio(1).AddDays(1));
         await historia.CerrarAsync(1);
         var restauracion = Inicio(2).AddDays(4);
@@ -96,7 +108,7 @@ public partial class RecierreAltasCentroTests
         bool entregado, bool enCopia, int? mesEnlace, bool otroTenant, int unidades)
     {
         var historia = new Historia();
-        var centro = historia.Crear(1, Inicio(1));
+        var centro = historia.Crear(1, Inicio(1), ViaAltaCentro.Outbound);
         historia.EnvioSmtp(Inicio(1).AddHours(1), entregado, enCopia, mesEnlace, otroTenant);
         historia.Eliminar(centro, Inicio(1).AddDays(1));
         await historia.CerrarAsync(1);
@@ -124,7 +136,7 @@ public partial class RecierreAltasCentroTests
     private static async Task RecerrarExencionAsync(int mesDeCobro)
     {
         var historia = new Historia();
-        var centro = historia.Crear(1, Inicio(1));
+        var centro = historia.Crear(1, Inicio(1), ViaAltaCentro.Outbound);
         historia.Eliminar(centro, Inicio(1).AddDays(1));
         await historia.CerrarAsync(1);
         for (var mes = 2; mes <= mesDeCobro; mes++)
@@ -173,6 +185,8 @@ public partial class RecierreAltasCentroTests
     {
         var azar = new Random(semilla);
         var historia = new Historia();
+        var propioInbound = historia.Crear(-1, Inicio(1), ViaAltaCentro.PropioInbound);
+        historia.Usar(propioInbound, Inicio(1).AddDays(1));
         var meses = Enumerable.Range(1, 8).ToArray();
         var esperado = new Dictionary<Guid, (int Mes, DateTime Alta)>();
         var altas = Enumerable.Range(1, 40).ToLookup(_ => azar.Next(1, 5));
@@ -185,7 +199,7 @@ public partial class RecierreAltasCentroTests
             if (conReclamaciones)
                 historia.ReclamarPorSmtp(Inicio(mes).AddHours(36));
             foreach (var numero in altas[mes])
-                centros.Add(numero, historia.Crear(numero, Inicio(mes)));
+                centros.Add(numero, historia.Crear(numero, Inicio(mes), numero % 2 == 0 ? ViaAltaCentro.Outbound : null));
             foreach (var (n, centro) in centros)
             {
                 var vivo = historia.Vivo(centro);
@@ -264,6 +278,8 @@ public partial class RecierreAltasCentroTests
 
         void ComprobarCobros()
         {
+            meses.SelectMany(historia.Altas).Should().NotContain(a => a.CentroId == propioInbound,
+                "un Centro propio Inbound queda fuera de la liquidación incluso con actividad");
             var cobros = meses.SelectMany(m => historia.Altas(m).Where(a => a.Cobrable)
                 .Select(a => (Centro: a.CentroId, Mes: m, Alta: a.AltaUtc)));
             cobros.OrderBy(c => c.Centro).Should().Equal(
@@ -323,10 +339,10 @@ public partial class RecierreAltasCentroTests
             registros.Add(registro);
         }
 
-        public Guid Crear(int numero, DateTime fecha)
+        public Guid Crear(int numero, DateTime fecha, ViaAltaCentro? viaAlta)
         {
             var id = new Guid(numero, 0, 0, new byte[8]);
-            centros.Add(id, new CentroMedido(id, ClienteEmpresarial, "Norte", new VidaDeRegistro { CreadoEnUtc = fecha }));
+            centros.Add(id, new CentroMedido(id, ClienteEmpresarial, "Norte", new VidaDeRegistro { CreadoEnUtc = fecha }, viaAlta));
             Registrar("Centro", id, fecha, new { CreadoEnUtc = fecha });
             return id;
         }

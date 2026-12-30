@@ -7,6 +7,7 @@ using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
 using CaeManager.Domain.Operaciones;
@@ -89,6 +90,33 @@ public class SerieValoracionEnVigenciaTests
         serie.Tenants.Single(t => t.TenantId == A).Meses[0].Cifras.AltasCentros.Valor
             .Should().Be(DeLaFoto.AltasCentros, "las cifras del Cuadro siguen saliendo de la foto");
         tramos.Should().ContainSingle(t => t.Tenant == A).Which.Tramos.Should().Equal(new TramoDeVigencia(QuinceSep, Septiembre.FinUtc));
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(10, 1)]
+    [InlineData(20, 0)]
+    public async Task La_serie_liquida_solo_Outbound_y_sin_via_dentro_de_la_vigencia(int diaInicio, int unidades)
+    {
+        var mes = new MesCuadroDireccion(2027, 1);
+        CentroMedido Sede(int dia, ViaAltaCentro? via) =>
+            new(Guid.NewGuid(), A, "Nave", new VidaDeRegistro { CreadoEnUtc = mes.InicioUtc.AddDays(dia) }, via);
+        var altas = AltasDeCentro.Resolver(new MesAMedir(mes, mes.FinUtc),
+            [Sede(1, null), Sede(10, ViaAltaCentro.Outbound), Sede(20, ViaAltaCentro.PropioInbound)],
+            new ActividadDeCentros([]));
+        var foto = new FotoCierreMensual(Medicion(3, 0, 0), []) { AltasParaCobro = altas };
+        var cierre = CierreMensualTenantBeneficiario.Crear(2027, 1, foto.Serializar(), false, mes.FinUtc.AddHours(1));
+        var handler = new ObtenerSerieCuadroDireccionQueryHandler(
+            new Autorizados([new ClienteAutorizadoDto(A, "A", EsOrigen: false)]),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: true), new MedicionPorTramos(),
+            new TarifasFalsas(), new OperacionesFalsas(mes.InicioUtc.AddDays(diaInicio)), new DireccionDelOperador(),
+            new PoliticaAccesoTotalFalsa(false), new RelojFijo(mes.FinUtc.AddDays(2)), new CierreDeSeptiembre(cierre));
+
+        var serie = await handler.Handle(new ObtenerSerieCuadroDireccionQuery(2027, 1, 1, ConFacturacion: true), default);
+        var linea = Mes(serie, A, mes).Single(l => l.Concepto == ConceptoTarifaOperadorCae.CentroNuevo);
+        linea.Unidades.Should().Be(unidades);
+        linea.Importe.Should().Be(unidades * 50m);
+        serie.Tenants.Single().Meses.Single().Cifras.AltasCentros.Valor.Should().Be(3);
     }
 
     [Fact]

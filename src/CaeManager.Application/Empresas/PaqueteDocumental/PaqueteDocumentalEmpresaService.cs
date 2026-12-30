@@ -44,14 +44,17 @@ public sealed record ResumenPaqueteEmpresaDto(
 
 /// <param name="NoIncluidos">Los documentos que debían ir y cuyo archivo no se pudo abrir («Tipo · titular»); van
 /// también en <see cref="PaqueteDocumentalEmpresaService.NombreLeeme"/> dentro del zip.</param>
-public sealed record PaqueteEmpresaZip(string NombreArchivo, byte[] Contenido, IReadOnlyList<Guid> DocumentoIds, IReadOnlyList<string> NoIncluidos);
+public sealed record PaqueteEmpresaZip(string NombreArchivo, byte[] Contenido, IReadOnlyList<Guid> DocumentoIds, IReadOnlyList<string> NoIncluidos)
+{
+    public RevisionFirmas? Revision { get; init; }
+}
 
 /// <summary>
 /// «Preparar paquete» de Empresa 360 (decisión de Chris del 2026-11-08, punto 5 de «Primera tanda de decisiones
 /// pendientes»; maqueta «Mapa Dia a Dia TALVEG.dc.html» § C, enlazada desde el botón de «Empresa 360 TALVEG.dc.html»).
 ///
 /// <para>
-/// <b>Qué entra.</b> La misma regla que el paquete de una Visita (<see cref="ArmadoPaqueteDocumental.Seleccionar"/>):
+/// <b>Qué entra.</b> Con el plazo más corto de los Centros de Trabajo que exigen el par (<see cref="ArmadoPaqueteDocumental.Seleccionar"/>):
 /// solo lo vigente, uno por titular y tipo, el de emisión más reciente, nunca un vencido. Los titulares son la Empresa
 /// (sus documentos de ámbito Empresa) y sus propios Trabajadores visibles para quien prepara el paquete
 /// (<see cref="IAlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync"/>), los mismos que lista la pestaña Trabajadores.
@@ -207,7 +210,10 @@ public class PaqueteDocumentalEmpresaService(
         var empresa = ArmadoPaqueteDocumental.SanearSegmento(universo.RazonSocial).Replace(' ', '-');
         var nombre = $"{empresa}_{destino}_{DiaDeNegocio.Hoy():yyyy-MM-dd}.zip";
 
-        return new PaqueteEmpresaZip(nombre, bytes, zip.Value.Documentos.Select(d => d.DocumentoId).ToList(), noIncluidos);
+        return new PaqueteEmpresaZip(nombre, bytes, zip.Value.Documentos.Select(d => d.DocumentoId).ToList(), noIncluidos)
+        {
+            Revision = zip.Value.Revision
+        };
     }
 
     /// <summary>El índice que el zip lleva en la raíz cuando algún archivo no se pudo abrir.</summary>
@@ -287,18 +293,25 @@ public class PaqueteDocumentalEmpresaService(
             .ToListAsync(cancellationToken);
 
         // Antes de elegir la copia: si no, la más reciente podría ser la de otro Cliente empresarial y taparía la buena.
-        var deOtro = await DocumentosHechosParaOtroCliente.FiltrarAsync(
+        var control = await DocumentosHechosParaOtroCliente.FiltrarAsync(
             plantillasContext, centrosContext, trabajadoresContext, documentosContext, empresa.TenantId,
             candidatos.Select(c => c.Id), clienteEmpresarialId, cancellationToken);
+        var deOtro = control.Ajenos;
+        candidatos = candidatos.Where(c => !control.FaltaFirma(c.Id))
+            .Select(c => c with { Firma = control.Firmas.GetValueOrDefault(c.Id) }).ToList();
         var hechosParaOtro = candidatos.Where(c => deOtro.Contains(c.Id)).Select(c => (c.TrabajadorId, c.TipoDocumentoId)).ToHashSet();
         candidatos.RemoveAll(c => deOtro.Contains(c.Id));
 
-        var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, DiaDeNegocio.Hoy());
+        IReadOnlySet<(Guid? TrabajadorId, Guid TipoDocumentoId)>? exigidos = null;
+        var hoy = DiaDeNegocio.Hoy();
+        if (clienteEmpresarialId is { } destinoId)
+        {
+            var plazos = await ExigidosPorClienteAsync(empresaId, destinoId, trabajadorIds, cancellationToken);
+            exigidos = plazos.Keys.ToHashSet();
+            candidatos = candidatos.Select(c => c.ParaDestino(plazos.GetValueOrDefault((c.TrabajadorId, c.TipoDocumentoId)), hoy)).ToList();
+        }
 
-        var exigidos = clienteEmpresarialId is { } destinoId
-            ? await ExigidosPorClienteAsync(empresaId, destinoId, trabajadorIds, cancellationToken)
-            : null;
-
+        var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, hoy);
         return new Universo(empresa.RazonSocial, trabajadores, candidatos, seleccion, exigidos, hechosParaOtro);
     }
 
@@ -306,10 +319,10 @@ public class PaqueteDocumentalEmpresaService(
     /// Lo que exige el Cliente empresarial: los pares de los Centros de ese Cliente donde un Trabajador de la Empresa tiene
     /// Asignación activa, solo los de sus Trabajadores visibles y los de la propia Empresa.
     /// </summary>
-    private async Task<IReadOnlySet<(Guid? TrabajadorId, Guid TipoDocumentoId)>> ExigidosPorClienteAsync(
+    private async Task<Dictionary<(Guid? TrabajadorId, Guid TipoDocumentoId), int?>> ExigidosPorClienteAsync(
         Guid empresaId, Guid clienteEmpresarialId, IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken)
     {
-        var exigidos = new HashSet<(Guid? TrabajadorId, Guid TipoDocumentoId)>();
+        var exigidos = new Dictionary<(Guid? TrabajadorId, Guid TipoDocumentoId), int?>();
         if (trabajadorIds.Count == 0) return exigidos;
 
         var centrosConActividad = await asignacionesContext.Asignaciones
@@ -324,14 +337,28 @@ public class PaqueteDocumentalEmpresaService(
             .ToListAsync(cancellationToken);
         if (centroIds.Count == 0) return exigidos;
 
+        var plazos = await tiposDocumentoContext.TiposDocumentoCentros
+            .Where(tc => centroIds.Contains(tc.CentroId) && tc.Incluido && tc.PeriodicidadEspecialMeses != null)
+            .Select(tc => new { tc.CentroId, tc.TipoDocumentoId, tc.PeriodicidadEspecialMeses })
+            .ToDictionaryAsync(tc => (tc.CentroId, tc.TipoDocumentoId), tc => tc.PeriodicidadEspecialMeses, cancellationToken);
+
+        // Solo compiten los Centros de Trabajo que exigen ese tipo a la misma persona o Empresa.
+        void Incluir(Guid centroId, Guid? trabajadorId, Guid tipoId)
+        {
+            var par = (trabajadorId, tipoId);
+            var meses = plazos.GetValueOrDefault((centroId, tipoId));
+            if (!exigidos.TryGetValue(par, out var anterior) || anterior is null || meses < anterior)
+                exigidos[par] = meses;
+        }
+
         var ids = trabajadorIds.ToHashSet();
         foreach (var par in await calculoEstadoCentro.ObtenerParesExigidosAsync(centroIds, cancellationToken))
             if (ids.Contains(par.TrabajadorId))
-                exigidos.Add((par.TrabajadorId, par.TipoDocumentoId));
+                Incluir(par.CentroId, par.TrabajadorId, par.TipoDocumentoId);
 
         foreach (var par in await calculoEstadoCentro.ObtenerParesDeEmpresaExigidosAsync(centroIds, cancellationToken))
             if (par.EmpresaId == empresaId)
-                exigidos.Add((null, par.TipoDocumentoId));
+                Incluir(par.CentroId, null, par.TipoDocumentoId);
 
         return exigidos;
     }

@@ -57,7 +57,14 @@ public record DocumentoDetalleDto(
     // precarga para poder corregirla o vaciarla.
     DateOnly? FechaVencimientoPropia = null,
     // TipoDocumento.SoloConclusionAptitud: al renovar, el formulario muestra el aviso del certificado de aptitud.
-    bool TipoDocumentoSoloConclusionAptitud = false);
+    bool TipoDocumentoSoloConclusionAptitud = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LecturaDePortal { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? HuellaFirma { get; init; }
+}
 
 public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerDocumentoPorIdQuery, DocumentoDetalleDto?>, IVisibilidadFichaDeAuditoria
@@ -195,6 +202,14 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
                 ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
                     documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses)
                 : null,
-            tipoDocumento.SoloConclusionAptitud);
+            tipoDocumento.SoloConclusionAptitud)
+        {
+            LecturaDePortal = !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken),
+            // Después de autorizar: una firma concurrente no puede hacer salir el archivo anterior.
+            HuellaFirma = await documentosContext.FirmasEnCampoDocumento
+                .Where(f => f.DocumentoId == documento.Id)
+                .OrderByDescending(f => f.FirmadoEnUtc).ThenByDescending(f => f.Id)
+                .Select(f => f.HashSha256Pdf).FirstOrDefaultAsync(cancellationToken)
+        };
     }
 }

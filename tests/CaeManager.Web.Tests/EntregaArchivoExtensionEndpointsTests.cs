@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using System.Net;
 using System.Reflection;
 using System.Security.Claims;
@@ -55,6 +56,7 @@ public class EntregaArchivoExtensionEndpointsTests
         { "Acreditacion.NoEncontrada", HttpStatusCode.NotFound },
         { ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo, HttpStatusCode.Conflict },
         { ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, HttpStatusCode.Conflict },
+        { PrepararEntregaArchivoExtensionQueryHandler.CodigoFirmaPendiente, HttpStatusCode.Conflict },
         { PrepararEntregaArchivoExtensionQueryHandler.CodigoHechoParaOtroCliente, HttpStatusCode.Conflict },
         { ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado, HttpStatusCode.BadRequest },
     };
@@ -85,9 +87,108 @@ public class EntregaArchivoExtensionEndpointsTests
 
         respuesta.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("compruebaFirmas").GetBoolean().Should().BeTrue();
+        json.RootElement.GetProperty("documentoId").GetGuid().Should().Be(Documento);
         TicketEntregaExtension.Leer(_proteccion, json.RootElement.GetProperty("ticket").GetString())
             .Should().Be(new CargaUtilTicketEntrega(Usuario, Tenant, null, Acreditacion, Documento, "app.dokify.net"));
         mediador.Preparaciones.Should().ContainSingle().Which.DominioPortal.Should().Be("app.dokify.net");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_extension_anterior_solo_necesita_actualizar_para_la_copia_caducada(bool caducada)
+    {
+        var accesos = new RegistroEspia();
+        await using var app = await ArrancarAsync(new Mediador(null) { CaducadaEl = caducada ? new DateOnly(2026, 1, 2) : null }, accesos);
+        using var cliente = Cliente(app);
+        using var entrega = await PedirEntregaAsync(cliente, antigua: true);
+        using var json = JsonDocument.Parse(await entrega.Content.ReadAsStringAsync());
+        entrega.StatusCode.Should().Be(caducada ? HttpStatusCode.Conflict : HttpStatusCode.OK);
+        if (caducada)
+        {
+            json.RootElement.TryGetProperty("ticket", out _).Should().BeFalse();
+            json.RootElement.GetProperty("detail").GetString().Should().Contain("Actualiza la extensión");
+            accesos.Accesos.Should().BeEmpty();
+            return;
+        }
+        using var archivo = await PedirArchivoAsync(cliente, json.RootElement.GetProperty("ticket").GetString());
+        archivo.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await archivo.Content.ReadAsByteArrayAsync()).Should().Equal(Pdf);
+        accesos.Accesos.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("otra")]
+    [InlineData("actual")]
+    public async Task Solo_la_confirmacion_de_la_misma_copia_entrega_y_registra_al_actor(string? aceptar)
+    {
+        var huella = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Pdf));
+        var revision = new RevisionFirmas([new AvisoFirma(Documento, huella, "Firma externa", null)]);
+        var accesos = new RegistroEspia();
+        await using var app = await ArrancarAsync(new Mediador(null) { HuellaFirma = huella, Revision = revision }, accesos);
+        using var cliente = Cliente(app);
+        using var entrega = await PedirEntregaAsync(cliente);
+        using var json = JsonDocument.Parse(await entrega.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("avisoFirma").GetString().Should().Contain("Firma externa");
+        if (aceptar is not null)
+            cliente.DefaultRequestHeaders.Add("X-Confirmar-Firmas", aceptar == "actual"
+                ? json.RootElement.GetProperty("referenciaFirma").GetString() : aceptar);
+        using var archivo = await PedirArchivoAsync(cliente, json.RootElement.GetProperty("ticket").GetString());
+        archivo.StatusCode.Should().Be(aceptar == "actual" ? HttpStatusCode.OK : HttpStatusCode.Conflict);
+        accesos.Accesos.Should().HaveCount(aceptar == "actual" ? 1 : 0);
+        if (aceptar == "actual")
+        {
+            var decision = _decisiones.Filas.Should().ContainSingle().Subject;
+            decision.EntidadId.Should().Be(Documento);
+            decision.ActorRealUsuarioId.Should().Be(Usuario);
+        }
+        else _decisiones.Filas.Should().BeEmpty();
+    }
+
+    private readonly Decisiones _decisiones = new();
+
+    private sealed class Decisiones : IRegistroAccesoDatoSensibleRepository, IActorAuditoria
+    {
+        public List<RegistroAuditoria> Filas { get; } = [];
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(ActorAuditoria.Normal(Usuario));
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => ActorAuditoria.Normal(Usuario);
+
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
+        {
+            Filas.Add(registro);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.Conflict)]
+    [InlineData("2026-01-01", HttpStatusCode.Conflict)]
+    [InlineData("2026-01-02", HttpStatusCode.OK)]
+    public async Task Solo_se_recoge_la_copia_caducada_tras_confirmar_su_fecha_actual(string? fecha, HttpStatusCode estado)
+    {
+        var registro = new RegistroEspia();
+        await using var app = await ArrancarAsync(new Mediador(null) { CaducadaEl = new DateOnly(2026, 1, 2) }, registro);
+        using var cliente = Cliente(app);
+        using var entrega = await PedirEntregaAsync(cliente);
+        using var json = JsonDocument.Parse(await entrega.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("caducadaEl").GetString().Should().Be("2026-01-02");
+        if (fecha != null) cliente.DefaultRequestHeaders.Add("X-Confirmar-Caducidad", fecha);
+        using var archivo = await PedirArchivoAsync(cliente, json.RootElement.GetProperty("ticket").GetString());
+        archivo.StatusCode.Should().Be(estado);
+        registro.Accesos.Should().HaveCount(estado == HttpStatusCode.OK ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Si_el_archivo_no_coincide_con_la_firma_no_se_entrega_ni_con_ticket()
+    {
+        var registro = new RegistroEspia();
+        await using var app = await ArrancarAsync(new Mediador(null) { HuellaFirma = new string('0', 64) }, registro);
+        using var cliente = Cliente(app);
+        using var respuesta = await PedirArchivoAsync(cliente, TicketDe(Usuario, Acreditacion));
+        respuesta.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        registro.Accesos.Should().BeEmpty();
     }
 
     [Fact]
@@ -242,8 +343,9 @@ public class EntregaArchivoExtensionEndpointsTests
         }
     }
 
-    private static Task<HttpResponseMessage> PedirEntregaAsync(HttpClient cliente) => cliente.PostAsync(RutaEntrega,
-        new StringContent("{\"dominioPortal\":\"app.dokify.net\"}", Encoding.UTF8, "application/json"));
+    private static Task<HttpResponseMessage> PedirEntregaAsync(HttpClient cliente, bool antigua = false) => cliente.PostAsync(RutaEntrega,
+        new StringContent(antigua ? """{"dominioPortal":"app.dokify.net"}"""
+            : """{"dominioPortal":"app.dokify.net","admiteConfirmaciones":true}""", Encoding.UTF8, "application/json"));
 
     private static Task<HttpResponseMessage> PedirArchivoAsync(HttpClient cliente, string? ticket)
     {
@@ -270,6 +372,7 @@ public class EntregaArchivoExtensionEndpointsTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddLogging();
+        builder.Services.AddLocalization();
         builder.Services.AddProblemDetails();
         builder.Services.AddAuthentication(ExtensionAuthenticationSchemeOptions.NombreEsquema)
             .AddScheme<AuthenticationSchemeOptions, ExtensionFalsa>(ExtensionAuthenticationSchemeOptions.NombreEsquema, _ => { });
@@ -283,6 +386,7 @@ public class EntregaArchivoExtensionEndpointsTests
                 LimitadorEntregaExtension.ParticionPorUsuario(contexto, limitePorMinuto, _proteccion));
         });
         builder.Services.AddSingleton(mediador);
+        builder.Services.AddSingleton(new RegistroConfirmacionFirma(_decisiones, _decisiones));
         builder.Services.AddSingleton<IDataProtectionProvider>(_proteccion);
         builder.Services.AddSingleton(DispatchProxy.Create<ICurrentUserService, UsuarioDelToken>());
         builder.Services.AddSingleton<ITenantActual>(new TenantDeLaPrueba());
@@ -379,6 +483,9 @@ public class EntregaArchivoExtensionEndpointsTests
 
     private sealed class Mediador(Error? error) : IMediator
     {
+        public RevisionFirmas? Revision { get; init; }
+        public string? HuellaFirma { get; init; }
+        public DateOnly? CaducadaEl { get; init; }
         public Guid DocumentoVigente { get; init; } = Documento;
         public List<PrepararEntregaArchivoExtensionQuery> Preparaciones { get; } = [];
 
@@ -387,7 +494,7 @@ public class EntregaArchivoExtensionEndpointsTests
             object? respuesta = request switch
             {
                 PrepararEntregaArchivoExtensionQuery consulta => Preparar(consulta),
-                ObtenerDocumentoPorIdQuery => DetalleDelDocumento(),
+                ObtenerDocumentoPorIdQuery => DetalleDelDocumento() with { HuellaFirma = HuellaFirma },
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
             return Task.FromResult((TResponse)respuesta!);
@@ -397,7 +504,7 @@ public class EntregaArchivoExtensionEndpointsTests
         {
             Preparaciones.Add(consulta);
             return error is null
-                ? Result.Exito(new EntregaArchivoExtensionDto(DocumentoVigente, consulta.DominioPortal!))
+                ? Result.Exito(new EntregaArchivoExtensionDto(DocumentoVigente, consulta.DominioPortal!) { CaducadaEl = CaducadaEl, Revision = Revision })
                 : Result.Fallo<EntregaArchivoExtensionDto>(error);
         }
 

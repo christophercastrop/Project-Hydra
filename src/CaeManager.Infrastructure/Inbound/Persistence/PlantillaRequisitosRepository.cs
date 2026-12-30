@@ -1,7 +1,9 @@
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Infrastructure.Operaciones;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
@@ -19,6 +21,27 @@ public class PlantillaRequisitosRepository(CaeManagerDbContext dbContext) : IPla
         if (plantilla is not null)
             await dbContext.RecargarColeccionAsync(plantilla, p => p.Requisitos, cancellationToken);
         return plantilla;
+    }
+
+    public async Task<bool> BloquearAltaPropiaAsync(PlantillaRequisitos plantilla, bool conPrevia, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted
+            || System.Transactions.Transaction.Current is not null || dbContext.TenantPropietarioId != plantilla.TenantId)
+            return false;
+
+        await CatalogoIncorporacionCartera.BloquearCoberturaInboundAsync(dbContext, plantilla.TenantId, cancellationToken);
+        // El alta del contrato y el alta del requisito toman la misma llave en sus disparadores.
+        // El permiso de insertar revalidaciones no interviene en la creación de un requisito.
+        _ = await RevalidacionInboundRepository.BloquearOrdenAltaAsync(dbContext, plantilla.TenantId, cancellationToken);
+        if (!conPrevia)
+            return true;
+
+        var contratos = dbContext.ContratosAcceso.Where(c => c.TenantId == plantilla.TenantId);
+        if (plantilla.CentroId is { } centro)
+            contratos = contratos.Where(c => c.CentroId == centro);
+        var ids = await contratos.Select(c => c.Id).ToArrayAsync(cancellationToken);
+        return await RevalidacionInboundRepository.BloquearContratosAsync(
+            dbContext, plantilla.TenantId, ids, cancellationToken, conEvidencias: true);
     }
 
     public async Task<bool> HayContratosAbiertosAsync(PlantillaRequisitos plantilla, DateOnly hoy, CancellationToken cancellationToken)

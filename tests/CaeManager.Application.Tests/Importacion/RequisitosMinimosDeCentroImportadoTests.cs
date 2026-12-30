@@ -28,6 +28,7 @@ public class RequisitosMinimosDeCentroImportadoTests
             [Fila("Centro Previo", yaExiste: true, 2), Fila("Centro A", yaExiste: false, 3), Fila("Centro B", yaExiste: false, 4)]));
 
         escenario.CentroRepositorio.Centros.Should().HaveCount(2);
+        escenario.CentroRepositorio.Centros.Should().OnlyContain(c => c.ViaAlta == ViaAltaCentro.Outbound);
         escenario.RequisitosDeCentro.Relaciones.Should().OnlyContain(r => r.Incluido)
             .And.Subject.Select(r => (r.CentroId, r.TipoDocumentoId)).Should().BeEquivalentTo(
                 escenario.CentroRepositorio.Centros.SelectMany(c => minimos.Select(t => (c.Id, t))));

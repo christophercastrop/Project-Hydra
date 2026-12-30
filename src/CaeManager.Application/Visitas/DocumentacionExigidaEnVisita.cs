@@ -217,6 +217,18 @@ public sealed class DocumentacionExigidaEnVisita
         var ordenados = items.OrderBy(i => SeveridadEstadoDocumento.Rango(i.Estado)).ThenBy(i => i.TipoDocumentoNombre).ToList();
         var peorEstado = ordenados.Count > 0 ? ordenados[0].Estado : EstadoDocumento.Vigente;
 
-        return new SeccionDocumentacionDto(peorEstado, ordenados);
+        // Aviso independiente del estado y del sello D-4. También cuenta «No caduca», oculto en la lista.
+        var sinArchivo = tipos.Values.Where(t =>
+        {
+            if (!t.Requerido || t.Archivado || coberturas[t.Id].Cobertura == CoberturaDeVisita.Falta) return false;
+            var conArchivo = documentosPorTipo[t.Id].Where(d => !string.IsNullOrWhiteSpace(d.ArchivoUrl));
+            var disponible = CoberturaDe(t, conArchivo, fechaFin).Cobertura;
+            // Una copia ya vencida no puede viajar en lugar de la que aún sirve hoy.
+            if (disponible == CoberturaDeVisita.VenceAntes && CoberturaDe(t, conArchivo, _hoy).Cobertura == CoberturaDeVisita.VenceAntes)
+                return CoberturaDe(t, documentosPorTipo[t.Id], _hoy).Cobertura != CoberturaDeVisita.VenceAntes;
+            return disponible == CoberturaDeVisita.Falta ||
+                (coberturas[t.Id].Cobertura == CoberturaDeVisita.Cubierto && disponible != CoberturaDeVisita.Cubierto);
+        }).Select(t => t.Nombre).Order().ToList();
+        return new SeccionDocumentacionDto(peorEstado, ordenados) { TiposSinArchivo = sinArchivo };
     }
 }

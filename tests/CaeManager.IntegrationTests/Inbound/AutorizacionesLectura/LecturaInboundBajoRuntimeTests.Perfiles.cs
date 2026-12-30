@@ -319,6 +319,8 @@ public partial class LecturaInboundBajoRuntimeTests
         servicios.AddSingleton<ICurrentUserService>(usuarioTec);
         servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _contratista.Id });
         servicios.AddSingleton(tec);
+        servicios.AddScoped<CaeManager.Application.Operaciones.ICoberturaGestionInbound,
+            CaeManager.Infrastructure.Operaciones.ResponsabilidadInbound>();
         servicios.AddSingleton<IUnitOfWork>(tec);
         // P-6 (#383): el comando declara dentro de su transacción, con el cerrojo por Tenant propietario y Trabajador.
         servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(tec));

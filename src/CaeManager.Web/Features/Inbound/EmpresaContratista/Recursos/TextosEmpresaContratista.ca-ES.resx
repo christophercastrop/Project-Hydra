@@ -64,4 +64,8 @@
   <data name="SinContratosEnVigor" xml:space="preserve"><value>Cap</value></data>
   <data name="UnContrato" xml:space="preserve"><value>1 contracte</value></data>
   <data name="VariosContratos" xml:space="preserve"><value>{0} contractes</value></data>
+  <data name="SinValoracion" xml:space="preserve"><value>Falta el recompte de requisits.</value></data>
+  <data name="CoberturaParcial" xml:space="preserve"><value>Falten dades d'alguns contractes. El recompte parcial inclou {0} requisits al dia i {1} pendents.</value></data>
+  <data name="SinExigibles" xml:space="preserve"><value>0 requisits exigibles</value></data>
+  <data name="RecuentoExacto" xml:space="preserve"><value>{0} de {1} requisits al dia</value></data>
 </root>

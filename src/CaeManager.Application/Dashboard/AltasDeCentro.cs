@@ -2,11 +2,16 @@ using CaeManager.Application.Auditoria;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Dashboard;
 
-internal sealed record CentroMedido(Guid Id, Guid ClienteEmpresarialId, string Nombre, VidaDeRegistro Vida);
+internal sealed record CentroMedido(Guid Id, Guid ClienteEmpresarialId, string Nombre, VidaDeRegistro Vida, ViaAltaCentro? ViaAlta)
+{
+    // Sin vía registrada se aplica la regla de Outbound, incluso si ambas Empresas coinciden.
+    internal bool EntraEnLiquidacion => ViaAlta != ViaAltaCentro.PropioInbound;
+}
 
 internal static class AltasDeCentro
 {
@@ -19,7 +24,7 @@ internal static class AltasDeCentro
         if (auditoria is null || inicio >= hasta)
             return new ActividadDeCentros([]);
 
-        var elegibles = centros.Where(c => c.Vida.CreadoEnUtc >= CorteDeMesDeNegocio.InicioAltasConActividadUtc
+        var elegibles = centros.Where(c => c.EntraEnLiquidacion && c.Vida.CreadoEnUtc >= CorteDeMesDeNegocio.InicioAltasConActividadUtc
             && c.Vida.CreadoEnUtc < hasta).ToList();
         var ultimoMes = CorteDeMesDeNegocio.MesDe(hasta.AddTicks(-1));
         var inicioUltimo = CorteDeMesDeNegocio.InicioEnUtc(ultimoMes.Anyo, ultimoMes.Mes);
@@ -225,7 +230,7 @@ internal static class AltasDeCentro
         var altas = new List<AltaCentroDelMes>();
         foreach (var centro in centros)
         {
-            if (actividad.AltaDelMes(centro, inicio, fin, periodo.CorteUtc) is not { } alta)
+            if (!centro.EntraEnLiquidacion || actividad.AltaDelMes(centro, inicio, fin, periodo.CorteUtc) is not { } alta)
                 continue;
             var motivo = actividad.Motivo(centro, periodo.CorteUtc, fin, alta);
             altas.Add(new AltaCentroDelMes(centro.ClienteEmpresarialId, centro.Nombre, alta, motivo) { CentroId = centro.Id });

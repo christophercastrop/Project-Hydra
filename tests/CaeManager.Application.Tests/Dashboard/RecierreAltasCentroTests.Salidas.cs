@@ -1,4 +1,5 @@
 using CaeManager.Application.Centros;
+using CaeManager.Domain.Centros;
 using FluentAssertions;
 
 namespace CaeManager.Application.Tests.Dashboard;
@@ -11,7 +12,7 @@ public partial class RecierreAltasCentroTests
     public async Task M2_otro_Cliente_empresarial_o_salida_durante_la_baja_conservan_la_exencion(bool otroDestino)
     {
         var historia = new Historia();
-        var centro = historia.Crear(1, Inicio(1));
+        var centro = historia.Crear(1, Inicio(1), ViaAltaCentro.Outbound);
         historia.Eliminar(centro, Inicio(1).AddMinutes(otroDestino ? 180 : 59));
         historia.EnvioSmtp(Inicio(1).AddHours(1), true, false, 1, false, otroDestino ? Guid.NewGuid() : null);
         await historia.CerrarAsync(1);
@@ -29,7 +30,7 @@ public partial class RecierreAltasCentroTests
     public async Task La_baja_entre_el_correo_y_el_apunte_smtp_solo_cuenta_si_hay_entrega(bool entregado, bool cruzaMes)
     {
         var historia = new Historia();
-        var centro = historia.Crear(1, Inicio(1));
+        var centro = historia.Crear(1, Inicio(1), ViaAltaCentro.Outbound);
         var salida = cruzaMes ? Inicio(2).AddSeconds(-45) : Inicio(1).AddHours(1);
         historia.EnvioSmtp(salida, entregado, enCopia: cruzaMes, mesEnlace: null, otroTenant: false);
         historia.Eliminar(centro, salida.AddSeconds(30));
@@ -47,7 +48,7 @@ public partial class RecierreAltasCentroTests
     public async Task Un_intento_de_prioridad_fallido_con_el_Centro_de_alta_no_cuenta()
     {
         var historia = new Historia();
-        var centro = historia.Crear(1, Inicio(1));
+        var centro = historia.Crear(1, Inicio(1), ViaAltaCentro.Outbound);
         historia.Intentar(centro, Inicio(1).AddHours(1));
         historia.Eliminar(centro, Inicio(1).AddHours(2));
         await historia.CerrarAsync(1);
@@ -62,12 +63,12 @@ public partial class RecierreAltasCentroTests
     public async Task P1_las_prioridades_de_otro_Centro_no_se_extienden_a_febrero(bool previa, bool tardia)
     {
         var h = new Historia();
-        var b = h.Crear(2, Inicio(1));
+        var b = h.Crear(2, Inicio(1), ViaAltaCentro.Outbound);
         var febrero = Inicio(2);
         if (previa) h.Prioridad(b, febrero.AddHours(-14));
         h.Prioridad(b, febrero.AddHours(9));
         if (tardia) h.Prioridad(b, febrero.AddDays(20));
-        var a = h.Crear(1, tardia ? febrero.AddDays(18) : febrero.AddHours(1));
+        var a = h.Crear(1, tardia ? febrero.AddDays(18) : febrero.AddHours(1), ViaAltaCentro.Outbound);
         h.Eliminar(a, febrero.AddDays(tardia ? 22 : 3));
         await h.CerrarAsync(1);
         await h.CerrarAsync(2);
@@ -80,13 +81,13 @@ public partial class RecierreAltasCentroTests
     public async Task P2_recerrar_febrero_antes_de_enero_conserva_las_altas(bool fallo)
     {
         var h = new Historia();
-        var b = h.Crear(2, Inicio(1));
-        var c = h.Crear(3, Inicio(1));
+        var b = h.Crear(2, Inicio(1), ViaAltaCentro.Outbound);
+        var c = h.Crear(3, Inicio(1), ViaAltaCentro.Outbound);
         h.Eliminar(c, Inicio(1).AddDays(1));
         if (fallo) h.Intentar(b, Inicio(1).AddDays(10));
         h.Restaurar(c, Inicio(2).AddDays(1));
         h.Usar(c, Inicio(2).AddDays(2));
-        var a = h.Crear(1, Inicio(2).AddDays(5));
+        var a = h.Crear(1, Inicio(2).AddDays(5), ViaAltaCentro.Outbound);
         h.Prioridad(b, Inicio(2).AddDays(6));
         h.Eliminar(a, Inicio(2).AddDays(8));
         await h.CerrarAsync(1);
@@ -107,9 +108,9 @@ public partial class RecierreAltasCentroTests
     public async Task P3_la_solicitud_de_febrero_no_justifica_una_salida_de_enero(bool siguiente)
     {
         var h = new Historia();
-        var b = h.Crear(2, Inicio(1));
-        var a = h.Crear(1, Inicio(1).AddDays(2));
-        var control = h.Crear(3, Inicio(1).AddDays(2));
+        var b = h.Crear(2, Inicio(1), ViaAltaCentro.Outbound);
+        var a = h.Crear(1, Inicio(1).AddDays(2), ViaAltaCentro.Outbound);
+        var control = h.Crear(3, Inicio(1).AddDays(2), ViaAltaCentro.Outbound);
         h.Prioridad(a, Inicio(2).AddHours(-10), anotar: false);
         h.Eliminar(a, Inicio(2).AddHours(-5));
         h.Eliminar(control, Inicio(2).AddHours(-5));

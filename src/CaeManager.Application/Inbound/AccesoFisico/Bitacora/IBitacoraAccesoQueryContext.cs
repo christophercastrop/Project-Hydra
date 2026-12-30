@@ -19,6 +19,13 @@ public sealed record DocumentoDeCredencial(Guid CredencialId, string? DocumentoI
 
 public static class OrdenRegistroAcceso
 {
+    /// <summary>Se aplica antes de acotar las fechas. Una rectificación posterior también corrige el histórico.</summary>
+    public static IQueryable<RegistroAcceso> MovimientosEfectivos(this IQueryable<RegistroAcceso> todos) =>
+        todos.Where(e => e.Tipo != TipoRegistroAcceso.Rectificacion
+            && !todos.Any(r => r.TenantId == e.TenantId && r.EntradaRectificadaId == e.Id
+                && r.CentroId == e.CentroId && r.TenantOrigenId == e.TenantOrigenId
+                && r.TrabajadorOrigenId == e.TrabajadorOrigenId && r.Tipo == TipoRegistroAcceso.Rectificacion));
+
     /// <summary>Orden total por Trabajador y Centro, también para los empates de las filas históricas.</summary>
     public static IOrderedQueryable<RegistroAcceso> MasRecientesPrimero(this IQueryable<RegistroAcceso> registros) =>
         registros.OrderByDescending(r => r.OcurridoEnUtc)

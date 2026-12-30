@@ -287,6 +287,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
         Services.AddScoped<ResolutorContratosAcceso>();
+        Services.AddSingleton<ILineaInboundVigente>(new LineaContratosDePrueba());
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgeryFalso());
         Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
         return mediador;
@@ -314,6 +315,34 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     // ------------------------------------------------------------ Listado (tarjeta 13)
+
+    [Fact]
+    public void La_cobertura_del_Gestor_CAE_deja_el_listado_y_la_ficha_del_Administrador_sin_acciones_de_configuracion()
+    {
+        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Services.AddSingleton<ILineaInboundVigente>(new LineaContratosDePrueba(retirada: true));
+        var lista = Cargada(Render<ContratosAccesoLista>());
+        lista.FindAll("tbody tr").Should().ContainSingle();
+        lista.Markup.Should().NotContain("Dar de alta contrato");
+        var ficha = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        ficha.FindAll("[data-pieza=vinculo-contrato]").Should().ContainSingle();
+        ficha.FindAll("button").Select(b => b.TextContent.Trim())
+            .Should().NotContain("Renovar").And.NotContain("Editar").And.NotContain("Finalizar");
+    }
+
+    [Fact]
+    public void El_listado_del_general_muestra_el_periodo_comun_incluso_con_una_unica_fila_acotada()
+    {
+        var contrato = GeneralDeDosEmpresas().Item1 with
+        {
+            FechaInicio = new DateOnly(2026, 1, 1),
+            InicioGeneralSiAcotado = new DateOnly(2025, 1, 1),
+            FinGeneralSiAcotado = new DateOnly(2100, 12, 30)
+        };
+        Preparar(contrato);
+        var fila = Cargada(Render<ContratosAccesoLista>()).Find("tbody tr");
+        fila.TextContent.Should().Contain("2025").And.Contain("2100").And.NotContain("2099");
+    }
 
     [Fact]
     public void El_listado_enseña_una_fila_por_contrato_con_su_Centro_su_Empresa_contratista_su_limite_y_su_ficha()

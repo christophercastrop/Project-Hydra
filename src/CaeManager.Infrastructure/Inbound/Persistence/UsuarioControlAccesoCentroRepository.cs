@@ -34,7 +34,7 @@ public class UsuarioControlAccesoCentroRepository(CaeManagerDbContext dbContext)
             return new Dictionary<Guid, string>();
 
         // El mismo último movimiento que decide la salida, por Centro y Trabajador de cada Tenant TEC.
-        var registros = dbContext.RegistrosAcceso;
+        var registros = dbContext.RegistrosAcceso.MovimientosEfectivos();
         var ordenados = registros.MasRecientesPrimero();
         var conEntrada = await registros
             .Where(e => centrosAsignados.Contains(e.CentroId) && e.Tipo == TipoRegistroAcceso.Entrada)

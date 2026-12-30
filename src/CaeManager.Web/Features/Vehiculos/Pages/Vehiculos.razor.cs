@@ -347,8 +347,21 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         if (_sinEmpresaSeleccionada)
             return;
 
-        _empresasDisponibles = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
-        _subcontratasDisponibles = await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery());
+        // El filtro comparte opciones con el alta, que vuelve a pedirlas al abrir.
+        // Una respuesta inicial tardía no debe cambiar la Empresa fija del formulario.
+        try
+        {
+            var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
+            var subcontratas = await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery());
+            if (_desechado || _aperturaAlta != 0) return;
+            _empresasDisponibles = empresas;
+            _subcontratasDisponibles = subcontratas;
+        }
+        catch (Exception)
+        {
+            if (!_desechado && _aperturaAlta == 0)
+                ToastService.Mostrar(Textos["ErrorFiltroEmpleador"], TonoToast.Error);
+        }
     }
 
     /// <summary>
@@ -837,17 +850,41 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         StateHasChanged();
     }
 
+    private AvisoRequisitoAlta.Falta? FaltaEmpleador => _tipoEmpleador switch
+    {
+        "empresa" when _empresasDisponibles.Count == 0 => AvisoRequisitoAlta.Falta.Empresa,
+        "subcontrata" when _subcontratasDisponibles.Count == 0 => AvisoRequisitoAlta.Falta.Subcontrata,
+        _ => null
+    };
+
+    private string? MotivoFaltaEmpleador => FaltaEmpleador switch
+    {
+        AvisoRequisitoAlta.Falta.Empresa => Comunes["AltaMotivoVehiculo"].Value,
+        AvisoRequisitoAlta.Falta.Subcontrata => Comunes["AltaMotivoSubcontrata"].Value,
+        _ => null
+    };
+
     private async Task AbrirCrearAsync()
     {
-        _empresasDisponibles = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
-        _subcontratasDisponibles = await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery());
-
-        var perfil = await Mediator.Send(new ObtenerPerfilVocabularioActualQuery());
-        _resolverEmpresaEnSilencio = perfil == PerfilVocabularioTenant.ClienteDirecto && _empresasDisponibles.Count == 1;
+        try
+        {
+            var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery());
+            var subcontratas = await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery());
+            var perfil = await Mediator.Send(new ObtenerPerfilVocabularioActualQuery());
+            _empresasDisponibles = empresas;
+            _subcontratasDisponibles = subcontratas;
+            _resolverEmpresaEnSilencio = perfil == PerfilVocabularioTenant.ClienteDirecto && empresas.Count == 1;
+        }
+        catch (Exception)
+        {
+            ToastService.Mostrar(Comunes["AltaErrorOpciones"], TonoToast.Error);
+            return;
+        }
 
         // Si la lista ya está filtrada por Empresa o Subcontrata, se presupone
         // que el vehículo que se va a dar de alta es de ese mismo empleador.
-        if (!string.IsNullOrWhiteSpace(_filtroSubcontrataId))
+        if (_subcontratasDisponibles.Count > 0
+            && (_empresasDisponibles.Count == 0 || !string.IsNullOrWhiteSpace(_filtroSubcontrataId)))
         {
             _tipoEmpleador = "subcontrata";
             _subcontrataId = _filtroSubcontrataId;

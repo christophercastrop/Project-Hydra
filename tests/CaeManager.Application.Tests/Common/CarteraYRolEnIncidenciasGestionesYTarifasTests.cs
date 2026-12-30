@@ -76,7 +76,8 @@ public class CarteraYRolEnIncidenciasGestionesYTarifasTests
 
         var codigo = operacion switch
         {
-            "crear" => (await new CrearIncidenciaCommandHandler(repositorio, centros, new TrabajadoresQueryContextFalso(), alcance, unitOfWork)
+            "crear" => (await new CrearIncidenciaCommandHandler(repositorio, centros, new TrabajadoresQueryContextFalso(), alcance, unitOfWork,
+                    new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
                 .Handle(new CrearIncidenciaCommand(centro.Id, null, default, default, Hoy, "Caída"), CancellationToken.None)).Error.Codigo,
             "editar" => (await new EditarIncidenciaCommandHandler(repositorio, new TrabajadoresQueryContextFalso(), alcance, unitOfWork)
                 .Handle(new EditarIncidenciaCommand(incidencia.Id, null, default, default, Hoy, "Texto nuevo"), CancellationToken.None)).Error.Codigo,
@@ -163,7 +164,8 @@ public class CarteraYRolEnIncidenciasGestionesYTarifasTests
         var repositorio = new IncidenciaRepositorioFalso();
         var handler = new CrearIncidenciaCommandHandler(
             repositorio, new CentrosQueryContextFalso(), new TrabajadoresQueryContextFalso(),
-            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new CrearIncidenciaCommand(Guid.NewGuid(), null, default, default, Hoy, "Caída"), CancellationToken.None);
@@ -201,6 +203,37 @@ public class CarteraYRolEnIncidenciasGestionesYTarifasTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task No_se_crea_la_incidencia_si_la_baja_o_la_revocacion_se_confirman_mientras_espera_el_candado(bool baja)
+    {
+        var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Nave 3");
+        var centros = new CentrosQueryContextFalso();
+        centros.ListaCentros.Add(centro);
+        var repositorio = new IncidenciaRepositorioFalso();
+        var guardado = new UnitOfWorkFalso();
+        var cartera = new AlcanceMemoizadoRevocableFalso(CarteraDe(centro.Id), CarteraDe());
+        (await cartera.ObtenerCentroIdsParaGestionAsync()).Should().Contain(centro.Id);
+        var transaccion = new TransaccionDeComandoFalsa();
+        repositorio.AlBloquearAlta = () =>
+        {
+            if (baja)
+                centros.ListaCentros.Clear(); // El filtro de bajas ya no devuelve el Centro de Trabajo.
+            else
+                cartera.Revocar();
+        };
+        var handler = new CrearIncidenciaCommandHandler(
+            repositorio, centros, new TrabajadoresQueryContextFalso(), cartera, guardado, transaccion, cartera);
+
+        var resultado = await handler.Handle(new(centro.Id, null, default, default, Hoy, "Caída"), default);
+
+        resultado.Error.Codigo.Should().Be("Incidencia.CentroNoEncontrado");
+        transaccion.Deshechas.Should().Be(1);
+        repositorio.Incidencias.Should().BeEmpty();
+        guardado.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Crear_una_incidencia_respeta_la_cartera_de_gestion_de_su_centro(bool enCartera)
     {
         var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Nave 3");
@@ -210,7 +243,8 @@ public class CarteraYRolEnIncidenciasGestionesYTarifasTests
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new CrearIncidenciaCommandHandler(
             repositorio, centros, new TrabajadoresQueryContextFalso(),
-            CarteraDe(enCartera ? centro.Id : Guid.NewGuid()), unitOfWork);
+            CarteraDe(enCartera ? centro.Id : Guid.NewGuid()), unitOfWork,
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new CrearIncidenciaCommand(centro.Id, null, default, default, Hoy, "Caída"), CancellationToken.None);

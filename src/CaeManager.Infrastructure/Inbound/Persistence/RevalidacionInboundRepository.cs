@@ -29,15 +29,36 @@ public sealed class RevalidacionInboundRepository(CaeManagerDbContext db) : IRev
         return permiso is [true];
     }
 
-    internal static async Task<bool> BloquearContratosAsync(CaeManagerDbContext db, Guid tenantId, Guid[] contratos, CancellationToken ct)
+    internal static async Task<bool> BloquearContratosAsync(CaeManagerDbContext db, Guid tenantId, Guid[] contratos, CancellationToken ct,
+        bool conEvidencias = false)
     {
-        // FOR UPDATE también espera las inserciones de evidencias que referencian el contrato por clave externa.
-        var filas = await db.Database.SqlQuery<Guid>($"""
-            SELECT "Id" AS "Value" FROM public."ContratosAcceso"
-            WHERE "TenantId" = {tenantId} AND "Id" = ANY({contratos})
-            ORDER BY "Id" FOR UPDATE
-            """).ToListAsync(ct);
-        return filas.Count == contratos.Length;
+        // La confirmación de una Asignación toma FOR NO KEY UPDATE del contrato. Las nuevas evidencias
+        // y participaciones lo referencian por FK. Releer en otra sentencia tras esperar esas altas.
+        var filas = await BloquearFilasAsync(db, tenantId, contratos, evidencias: false, ct);
+        if (filas != contratos.Length)
+            return false;
+        if (conEvidencias && filas > 0)
+            await BloquearFilasAsync(db, tenantId, contratos, evidencias: true, ct);
+        return true;
+    }
+
+    private static async Task<int> BloquearFilasAsync(CaeManagerDbContext db, Guid tenantId, Guid[] contratos,
+        bool evidencias, CancellationToken ct)
+    {
+        var filas = await db.Database.SqlQuery<Guid>(evidencias switch
+        {
+            false => $"""
+                SELECT "Id" AS "Value" FROM public."ContratosAcceso"
+                WHERE "TenantId" = {tenantId} AND "Id" = ANY({contratos})
+                ORDER BY "Id" FOR UPDATE
+                """,
+            true => $"""
+                SELECT "Id" AS "Value" FROM public."EvidenciasInbound"
+                WHERE "TenantId" = {tenantId} AND "ContratoAccesoId" = ANY({contratos})
+                ORDER BY "Id" FOR SHARE
+                """
+        }).ToListAsync(ct);
+        return filas.Count;
     }
 
     public async Task<bool> BloquearAjustesAsync(Guid contratoId, CancellationToken ct)

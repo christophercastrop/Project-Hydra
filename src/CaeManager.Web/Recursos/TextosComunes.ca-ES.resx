@@ -1072,4 +1072,25 @@
   <data name="AgendaIdiomaCorreos" xml:space="preserve"><value>Idioma dels correus</value></data>
   <data name="AgendaIdiomaEspanol" xml:space="preserve"><value>Castellà</value></data>
   <data name="AgendaIdiomaCatalan" xml:space="preserve"><value>Català</value></data>
+  <data name="AltaEmpresa" xml:space="preserve"><value>Abans necessites una Empresa.</value></data>
+  <data name="AltaSubcontrata" xml:space="preserve"><value>Abans necessites una Subcontracta.</value></data>
+  <data name="AltaCentro" xml:space="preserve"><value>Abans necessites un Centre.</value></data>
+  <data name="AltaCliente" xml:space="preserve"><value>Abans necessites un Client.</value></data>
+  <data name="AltaCentroCliente" xml:space="preserve"><value>Abans necessites un Centre del Client triat.</value></data>
+  <data name="AltaSinEmpresa" xml:space="preserve"><value>No tens cap Empresa disponible. Demana-la al teu Coordinador CAE.</value></data>
+  <data name="AltaSinSubcontrata" xml:space="preserve"><value>No tens cap Subcontracta disponible. Demana-la al teu Coordinador CAE.</value></data>
+  <data name="AltaSinCentro" xml:space="preserve"><value>No tens cap Centre disponible. Demana’l al teu Coordinador CAE.</value></data>
+  <data name="AltaSinCliente" xml:space="preserve"><value>No tens cap Client disponible. Demana’l al teu Coordinador CAE.</value></data>
+  <data name="AltaSinCentroCliente" xml:space="preserve"><value>No tens cap Centre disponible per a aquest Client. Demana’l al teu Coordinador CAE.</value></data>
+  <data name="AltaCrearEmpresa" xml:space="preserve"><value>Crea la meva Empresa</value></data>
+  <data name="AltaCrearSubcontrata" xml:space="preserve"><value>Crea una Subcontracta</value></data>
+  <data name="AltaCrearCentro" xml:space="preserve"><value>Crea un Centre</value></data>
+  <data name="AltaCrearCliente" xml:space="preserve"><value>Crea un Client</value></data>
+  <data name="AltaMotivoTrabajador" xml:space="preserve"><value>Cada Treballador pertany a una Empresa.</value></data>
+  <data name="AltaMotivoVehiculo" xml:space="preserve"><value>Cada vehicle pertany a una Empresa.</value></data>
+  <data name="AltaMotivoSubcontrata" xml:space="preserve"><value>Has triat una Subcontracta com a ocupadora.</value></data>
+  <data name="AltaMotivoVisita" xml:space="preserve"><value>Cada visita és a un Centre.</value></data>
+  <data name="AltaMotivoIncidencia" xml:space="preserve"><value>Cada incidència és d’un Centre.</value></data>
+  <data name="AltaMotivoProyecto" xml:space="preserve"><value>Cada projecte és d’un Client i un Centre.</value></data>
+  <data name="AltaErrorOpciones" xml:space="preserve"><value>No s’han pogut carregar les opcions del formulari. Torna-ho a provar.</value></data>
 </root>

@@ -24,9 +24,16 @@ public record ObtenerResumenPaqueteEmpresaQuery(Guid EmpresaId, Guid? ClienteEmp
 /// <c>/empresas/{id}/paquete-documental.zip</c>, nunca por una URL pública. Misma selección que el resumen.
 /// </summary>
 [AreaDelEncargo("Empresas")]
-public record DescargarPaqueteEmpresaQuery(Guid EmpresaId, Guid? ClienteEmpresarialId) : IRequest<Result<PaqueteEmpresaDescargaDto>>;
+public record DescargarPaqueteEmpresaQuery(Guid EmpresaId, Guid? ClienteEmpresarialId) : IRequest<Result<PaqueteEmpresaDescargaDto>>
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<RevisionFirmas, Task<bool>>? ConfirmarFirmasAsync { get; init; }
+}
 
-public record PaqueteEmpresaDescargaDto(string NombreArchivo, byte[] Contenido);
+public record PaqueteEmpresaDescargaDto(string NombreArchivo, byte[] Contenido)
+{
+    public RevisionFirmas? Revision { get; init; }
+}
 
 /// <summary>
 /// La misma puerta para el resumen y la descarga, con el criterio de las acciones vecinas de Empresa 360 y del paquete de
@@ -128,7 +135,7 @@ public class ObtenerResumenPaqueteEmpresaQueryHandler(
 /// <summary>
 /// DEC-36: el zip entrega el contenido de cada Documento que contiene, así que cada uno cuenta como una
 /// <see cref="TipoAccesoDocumentoSensible.Apertura"/> y se registra si es sensible, antes de entregar nada y solo los que de
-/// verdad entraron. El registro falla en cerrado: sin constancia no hay zip. Y es atómico: las aperturas del paquete se
+/// verdad entraron. Sin constancia no hay zip. Las confirmaciones de firma y las aperturas del paquete se
 /// guardan en una sola transacción (<see cref="ITransaccionDeComando"/>), todas o ninguna.
 /// </summary>
 public class DescargarPaqueteEmpresaQueryHandler(
@@ -173,26 +180,11 @@ public class DescargarPaqueteEmpresaQueryHandler(
         if (zip is null)
             return Result.Fallo<PaqueteEmpresaDescargaDto>(AutorizacionPaqueteEmpresa.SinDocumentos);
 
-        // Todas las aperturas o ninguna: cada registro guarda por su cuenta, así que van en una sola transacción. Si uno falla
-        // (la excepción de fallo en cerrado o cualquier otra), se deshacen los anteriores y la excepción sigue hacia arriba:
-        // no queda constancia de aperturas de un paquete cuyo registro no se completó, ni se entrega uno sin constancia. La confirmación
-        // ocurre antes de escribir la respuesta: si el cliente aborta después, quedan aperturas de un zip no recibido (lado
-        // conservador, inevitable).
-        //
-        // La señal de extracción masiva de DEC-36 es un contador en memoria que un rollback no deshace: se retiene en el lote
-        // y se emite solo después de confirmar. La transacción puede reintentar la operación, así que cada intento abre su
-        // lote y se emite el del intento que confirmó.
-        ILoteAccesosSensibles? lote = null;
-        var confirmada = await transaccion.EjecutarAsync(async ct =>
-        {
-            lote = registroAcceso.IniciarLote();
-            foreach (var documentoId in zip.DocumentoIds)
-                await lote.RegistrarSiSensibleAsync(documentoId, TipoAccesoDocumentoSensible.Apertura, ct);
-            return Result.Exito();
-        }, cancellationToken);
-        if (!confirmada.EsFallido && lote is not null)
-            await lote.EmitirSenalesAsync(CancellationToken.None);
+        if (!await RegistroSalidaPaquete.RegistrarAsync(transaccion, registroAcceso, zip.DocumentoIds,
+                zip.Revision, request.ConfirmarFirmasAsync, cancellationToken))
+            return Result.Fallo<PaqueteEmpresaDescargaDto>(Error.Crear("PaqueteEmpresa.RevisarFirmas",
+                "Confirma las firmas antes de descargar el paquete."));
 
-        return Result.Exito(new PaqueteEmpresaDescargaDto(zip.NombreArchivo, zip.Contenido));
+        return Result.Exito(new PaqueteEmpresaDescargaDto(zip.NombreArchivo, zip.Contenido) { Revision = zip.Revision });
     }
 }

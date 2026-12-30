@@ -47,6 +47,15 @@ public class PlantillasQueryContextFalso : IPlantillasQueryContext
         }
     }
 
+    public Guid ConFirmaObligatoria(RolFirmantePlantilla rol = RolFirmantePlantilla.Trabajador)
+    {
+        var version = AgregarExterna([FuenteDatoPlantilla.TrabajadorDni]);
+        ListaPlantillasElemento.RemoveAll(e => e.PlantillaDocumentoVersionId == version && e.Tipo == TipoElementoPlantilla.Firma);
+        ListaPlantillasElemento.Add(new PlantillaElemento(
+            version, TipoElementoPlantilla.Firma, 1, 0, 0, 10, 10, "Firma", obligatorio: true, rolFirmante: rol));
+        return version;
+    }
+
     /// <summary>Una plantilla con una versión cuyos campos salen de <paramref name="fuentes"/>. Devuelve la versión.</summary>
     public Guid AgregarExterna(
         FuenteDatoPlantilla[] fuentes, Guid? centroId = null, Guid? clienteId = null, OrigenPlantilla origen = OrigenPlantilla.Externa)

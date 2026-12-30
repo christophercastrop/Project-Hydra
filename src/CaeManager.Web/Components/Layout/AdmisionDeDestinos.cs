@@ -261,11 +261,13 @@ public static class AdmisionDeDestinos
         // Gate de los destinos de Inbound, el mismo que el de la sección del menú lateral (NavMenu): la línea Inbound del
         // Producto Contratado del Tenant beneficiario. Falla cerrado: sin sesión, sin el servicio registrado o si falla, no.
         var lineaInboundVigente = false;
+        var configuracionRetirada = false;
         if (usuario.Identity?.IsAuthenticated == true && servicios.GetService<ILineaInboundVigente>() is { } lineaInbound)
         {
             try
             {
                 lineaInboundVigente = await lineaInbound.EstaVigenteAsync(ct);
+                configuracionRetirada = lineaInboundVigente && await lineaInbound.ConfiguracionRetiradaAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
@@ -294,6 +296,7 @@ public static class AdmisionDeDestinos
             default(PerfilVocabularioTenant), VariosTenants: false,
             MiTrabajoOculto: MiTrabajoVisibilidad.EstaOculto(servicios),
             LineaInboundVigente: lineaInboundVigente,
+            ConfiguracionRetirada: configuracionRetirada,
             EsTenantTecInbound: esTenantTecInbound,
             ConPapelInbound: papel == PapelActivo.Inbound,
             OperacionQueYaNoAutoriza: papel == PapelActivo.OperacionQueYaNoAutoriza,

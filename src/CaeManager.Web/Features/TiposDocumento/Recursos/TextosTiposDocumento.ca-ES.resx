@@ -450,4 +450,7 @@
   <data name="TipoContratacionExtranjero" xml:space="preserve">
     <value>Estranger</value>
   </data>
+  <data name="DeclaroOrdinario" xml:space="preserve">
+    <value>Declaro que aquest document no conté dades de salut. Es registrarà la meva declaració i el document tindrà la protecció ordinària de dades personals.</value>
+  </data>
 </root>

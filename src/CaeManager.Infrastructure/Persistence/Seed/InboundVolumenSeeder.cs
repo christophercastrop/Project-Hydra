@@ -575,7 +575,9 @@ public static class InboundVolumenSeeder
             var centros = new List<Centro>();
             for (var i = 0; i < PerfilVolumenInbound.Centros; i++)
             {
+                // La demo simula altas Outbound del Cliente empresarial que después se usan en contratos Inbound.
                 var centro = new Centro(
+                    ViaAltaCentro.Outbound,
                     cliente.Id, cliente.Id, nombre: PerfilVolumenInbound.NombreDelCentro(i),
                     codigoCentro: PerfilVolumenInbound.CodigoDelCentro(i), direccion: PerfilVolumenInbound.DireccionDelCentro(i),
                     contacto: null, contratoVigenteHasta: null);

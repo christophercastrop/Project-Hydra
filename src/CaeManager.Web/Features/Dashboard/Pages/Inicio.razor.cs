@@ -552,20 +552,13 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     private bool MostrarDesglosePorCliente => _kpis is { ClientesEmpresarialesEnAlcance: > 1 };
 
     /// <summary>
-    /// Todo lo que el panel resume está a cero <b>y</b> nada espera en las colas:
-    /// ni trabajadores, centros, documentos ni visitas, ni cola de atención, ni
-    /// plataformas pendientes, ni reclamaciones sin respuesta. Solo entonces se
-    /// cambia el panel por una explicación; si cualquiera de esas fuentes trae
-    /// algo, el panel se pinta entero aunque el resto sea cero — decir «no hay
-    /// datos» sobre un contexto que sí los tiene sería peor que los ceros.
-    /// Es lo que ve, p. ej., un Operador CAE en su propio Tenant, donde todo el
-    /// contenido vive en los Tenants propietarios que opera por delegación.
-    /// Un pendiente declarado por un módulo también es algo que enseñar.
+    /// Los Centros de Trabajo cuentan como progreso en la guía. El primer Trabajador activo,
+    /// cualquier actividad documental o una cola con trabajo dan paso al panel habitual.
     /// </summary>
     private bool SinNingunDatoEnEsteContexto =>
         _kpis is { } k
         && PendientesDeModulos.Declarados.Count == 0
-        && k.TrabajadoresActivos == 0 && k.Centros == 0
+        && k.TrabajadoresActivos == 0
         && k.DocumentosVigentes == 0 && k.DocumentosVencidos == 0
         && k.DocumentosUrgentes == 0 && k.DocumentosProximos == 0
         && !k.TienePendientesDocumentales && k.DocumentosEmpresaProximos == 0

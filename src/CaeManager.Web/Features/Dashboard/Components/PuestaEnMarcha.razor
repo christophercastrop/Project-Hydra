@@ -1,0 +1,101 @@
+@using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector
+@using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontratasParaSelector
+@using CaeManager.Infrastructure.Identity
+@using CaeManager.Web.Features.Dashboard.Recursos
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Servicios
+@inject IStringLocalizer<TextosInicio> Textos
+@inject MediatR.IMediator Mediator
+
+@if (_error)
+{
+    <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDescripcion"]">
+        <Accion>
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["GuiaReintentar"]</Boton>
+        </Accion>
+    </EstadoVacio>
+}
+else if (_cargando)
+{
+    <Esqueleto Forma="FormaEsqueleto.Metricas" Cantidad="3" />
+}
+else
+{
+    <section class="guia-inicio" aria-labelledby="guia-titulo">
+        <h2 id="guia-titulo">@Textos["GuiaTitulo"]</h2>
+        <p>@Textos["GuiaDescripcion"]</p>
+        <ol>
+            @Paso(1, _hayEmpresa, "GuiaEmpresa", "GuiaEmpresaDescripcion", "GuiaCrearEmpresa", "/empresas?accion=crear", Roles.ConEscrituraCsv, VarianteBoton.Primario)
+            @Paso(2, HayCentros, "GuiaExcel", "GuiaExcelDescripcion", "GuiaImportar", "/importacion", Roles.ConCargaMasivaCsv, VarianteBoton.Secundario)
+            @Paso(3, HayTrabajadores, "GuiaTrabajador", "GuiaTrabajadorDescripcion", "GuiaNuevoTrabajador", "/trabajadores?accion=crear", Roles.ConEscrituraCsv, VarianteBoton.Secundario, !_hayEmpleador)
+        </ol>
+    </section>
+}
+
+@code {
+    [Parameter] public bool HayCentros { get; set; }
+    [Parameter] public bool HayTrabajadores { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? Autenticacion { get; set; }
+
+    private bool _hayEmpresa;
+    private bool _hayEmpleador;
+    private bool _admiteImportacion;
+    private bool _cargando;
+    private bool _error;
+
+    // Solo se monta tras responder los módulos y descartar las ramas de cartera.
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = false;
+        try
+        {
+            _hayEmpresa = (await Mediator.Send(new ObtenerEmpresasParaSelectorQuery())).Count > 0;
+            _hayEmpleador = _hayEmpresa || (await Mediator.Send(new ObtenerSubcontratasParaSelectorQuery())).Count > 0;
+            _admiteImportacion = !HayCentros && Autenticacion is { } estado
+                && Roles.ConCargaMasivaCsv.Split(',').Any((await estado).User.IsInRole)
+                && Servicios.GetService<PuertaAccesoDatos>() is { } puerta
+                && await puerta.EjecutarAsync(() => DisponibilidadPuestaEnMarcha.AdmiteClientesOImportacionAsync(Servicios));
+        }
+        catch (Exception)
+        {
+            _error = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private RenderFragment Paso(int numero, bool hecho, string titulo, string descripcion, string accion,
+        string ruta, string roles, VarianteBoton variante, bool bloqueado = false) => @<li class="@(hecho ? "hecho" : null)">
+        <span class="numero">@numero</span>
+        <div>
+            <strong>@Textos[titulo]</strong>
+            <p>@Textos[descripcion]</p>
+        </div>
+        @if (hecho)
+        {
+            <strong class="estado">@Textos["GuiaHecho"]</strong>
+        }
+        else if (roles == Roles.ConCargaMasivaCsv && !_admiteImportacion)
+        {
+            <p class="permiso">@Textos["GuiaSinPermiso"]</p>
+        }
+        else
+        {
+            <AuthorizeView Roles="@roles">
+                <Authorized>
+                    <Boton Variante="@variante" Href="@ruta" Deshabilitado="@bloqueado"
+                           title="@(bloqueado ? Textos["GuiaEmpresaDescripcion"].Value : null)">@Textos[accion]</Boton>
+                </Authorized>
+                <NotAuthorized>
+                    <p class="permiso">@Textos["GuiaSinPermiso"]</p>
+                </NotAuthorized>
+            </AuthorizeView>
+        }
+    </li>;
+}

@@ -412,6 +412,37 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_rectificacion_conserva_el_original_sin_inventar_una_salida_y_no_cruza_Tenants()
+    {
+        await SembrarEntradaAsync();
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var original = await puesto.RegistrosAcceso.AsNoTracking().SingleAsync();
+        var resultado = await SalidaManual(puesto, _asignado.CentroId, original.Id, rectificar: true);
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Tipo.Should().Be(TipoRegistroAcceso.Rectificacion);
+        (await SalidaManual(puesto, _asignado.CentroId, original.Id, rectificar: true)).EsFallido.Should().BeTrue();
+        await using var control = Contexto(_tceX.Id);
+        var filas = await control.RegistrosAcceso.ToListAsync();
+        filas.Should().HaveCount(2);
+        filas.Single(r => r.Id == original.Id).OcurridoEnUtc.Should().Be(original.OcurridoEnUtc);
+        var rectificacion = filas.Single(r => r.Tipo == TipoRegistroAcceso.Rectificacion);
+        rectificacion.EntradaRectificadaId.Should().Be(original.Id);
+        await ReversionInboundDePrueba.ExigirRechazoAsync(_cadena,
+            new CaeManager.Migrations.PostgreSQL.Migrations.RectificaEntradaInbound(),
+            "B037: la reversión perdería rectificaciones.");
+        rectificacion.RegistradoPorUsuarioId.Should().Be(_portero);
+        rectificacion.RegistradoEnUtc.Should().Be(rectificacion.OcurridoEnUtc);
+        var traza = await control.RegistrosAuditoria.SingleAsync(r => r.Accion == RegistroAuditoria.AccionEntradaRectificada);
+        traza.ActorRealUsuarioId.Should().Be(_portero);
+        traza.EntidadId.Should().Be(rectificacion.Id);
+        (await control.RegistrosAcceso.MovimientosEfectivos().AnyAsync()).Should().BeFalse();
+        (await new RegistroAccesoRepository(control).UltimoDelTrabajadorEnCentroAsync(
+            original.CentroId, original.TenantOrigenId, original.TrabajadorOrigenId)).Should().BeNull();
+        await using var ajeno = Contexto(_tecT.Id);
+        (await ajeno.RegistrosAcceso.AnyAsync(r => r.Id == original.Id || r.EntradaRectificadaId == original.Id)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Salida_manual_recupera_la_confirmacion_perdida_con_una_unica_traza_del_actor_real()
     {
         await SembrarEntradaAsync();
@@ -429,14 +460,53 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         traza.EntidadId.Should().Be(salida.Id);
     }
 
+    [Fact]
+    public async Task Rectificar_el_duplicado_historico_deja_la_entrada_anterior_abierta_hasta_la_salida_real()
+    {
+        await SembrarEntradaAsync();
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var original = await puesto.RegistrosAcceso.AsNoTracking().SingleAsync();
+        var duplicada = RegistroAcceso.RegistrarEnPorteria(original, TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            _asignado, new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, _portero, Guid.NewGuid(), null);
+        puesto.RegistrosAcceso.Add(duplicada);
+        await puesto.SaveChangesAsync();
+
+        (await SalidaManual(puesto, _asignado.CentroId, original.Id, rectificar: true))
+            .Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        (await SalidaManual(puesto, _asignado.CentroId, duplicada.Id, rectificar: true)).EsExitoso.Should().BeTrue();
+        var registros = new RegistroAccesoRepository(puesto);
+        var ultima = await registros.UltimoDelTrabajadorEnCentroAsync(_asignado.CentroId, _tecT.Id, _trabajador);
+        (ultima?.Id).Should().Be(original.Id);
+        (await SalidaManual(puesto, _asignado.CentroId, original.Id)).EsExitoso.Should().BeTrue();
+        (await puesto.RegistrosAcceso.MovimientosEfectivos().MasRecientesPrimero().Select(r => r.Tipo).ToListAsync())
+            .Should().Equal(TipoRegistroAcceso.Salida, TipoRegistroAcceso.Entrada);
+        (await puesto.RegistrosAcceso.CountAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task La_rectificacion_que_espera_a_una_salida_real_no_anula_la_entrada_cerrada()
+    {
+        await SembrarEntradaAsync();
+        await using var primero = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var entrada = await primero.RegistrosAcceso.AsNoTracking().SingleAsync();
+        await using var transaccion = await primero.Database.BeginTransactionAsync();
+        (await Salida(primero, _asignado.CentroId, Guid.NewGuid(), entradaId: entrada.Id)).EsExitoso.Should().BeTrue();
+        await using var segundo = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var pendiente = SalidaManual(segundo, _asignado.CentroId, entrada.Id, rectificar: true);
+        (await ConfirmarTrasEsperaAsync(primero, pendiente)).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        (await segundo.RegistrosAcceso.MasRecientesPrimero().Select(r => r.Tipo).ToListAsync())
+            .Should().Equal(TipoRegistroAcceso.Salida, TipoRegistroAcceso.Entrada);
+    }
+
     private Task<Result<RegistroAccesoDto>> SalidaManual(CaeManagerDbContext contexto, Guid centroId, Guid entradaId,
-        string rol = Roles.ControlAcceso)
+        string rol = Roles.ControlAcceso, bool rectificar = false)
     {
         var usuario = new CurrentUserServiceFalso(_portero, rol, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
         var handler = new RegistrarSalidaManualCommandHandler(contexto, new UsuarioControlAccesoCentroRepository(contexto),
             new AlcanceDatosServiceFalso(centroIds: []), usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(contexto),
             new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte(), TimeProvider.System);
-        return handler.Handle(new RegistrarSalidaManualCommand(centroId, entradaId), CancellationToken.None);
+        return handler.Handle(new RegistrarSalidaManualCommand(centroId, entradaId) { RectificarEntradaErronea = rectificar }, CancellationToken.None);
     }
 
     private sealed class LineaParaConciliacion : IRequestHandler<LineaInboundVigenteQuery, bool>
@@ -480,6 +550,17 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (await Empresas(salida.OcurridoEnUtc.AddMicroseconds(-1))).Should().Equal(_asignado.EmpresaContratistaId);
         (await Empresas(salida.OcurridoEnUtc)).Should().BeEmpty();
         (await contexto.RegistrosAcceso.CountAsync()).Should().Be(2);
+
+        await using var segundo = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var erronea = RegistroAcceso.RegistrarEnPorteria(salida, TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            _asignado, new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, _portero, Guid.NewGuid(), null);
+        segundo.RegistrosAcceso.Add(erronea);
+        await segundo.SaveChangesAsync();
+        (await SalidaManual(segundo, _asignado.CentroId, erronea.Id, rectificar: true)).EsExitoso.Should().BeTrue();
+        // El suceso se declara después de rectificar, pero ocurrió antes. El disparador comprueba el mismo corte.
+        var instanteErroneo = await contexto.RegistrosAcceso.Where(r => r.Id == erronea.Id).Select(r => r.OcurridoEnUtc).SingleAsync();
+        (await Empresas(instanteErroneo)).Should().BeEmpty();
     }
 
     [Fact]
@@ -705,8 +786,10 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (usuario is { } actor)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor))));
         if (perdida is not null)
-            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_portero))), perdida);
+            opciones.AddInterceptors(perdida);
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

@@ -365,6 +365,10 @@ public partial class CaeManagerDbContext(
     public DbSet<ProyectoRequisito> ProyectosRequisitos => Set<ProyectoRequisito>();
     IQueryable<ProyectoRequisito> IRequisitosEventoQueryContext.ProyectosRequisitos => ProyectosRequisitos;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();
+
+    // La FK compuesta conserva la titularidad incluso tras la baja del último Centro de Trabajo.
+    // La consulta del Núcleo solo necesita los identificadores, con el filtro del Tenant propietario.
+    internal IQueryable<Guid> TitularesConContratoDeAcceso => ContratosAcceso.Select(c => c.ClienteEmpresarialId);
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound> InvitacionesAltaTecInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
     // El filtro global ya quita los eliminados y los de otro Tenant; la condición explícita no depende de él.
@@ -1320,6 +1324,7 @@ public partial class CaeManagerDbContext(
         LectorVeredictosTecEnBase.Mapear(builder);
         MapearPerfilesAsignados(builder);
         builder.Entity<RevisionDeIdentidad>().HasNoKey().ToView("ColaRevisionIdentidad", "public");
+        MapearAccesoPorParticipacion(builder);
         builder.HasDbFunction(() => TestigoRevisionDiferida(default)).HasSchema("public").HasName("testigo_revision_diferida");
         builder.HasDbFunction(() => ContadorAsignacionesPendientesTceEnBase.Pendientes(default!))
             .HasSchema("public").HasName("app_inbound_tce_asignaciones_pendientes");

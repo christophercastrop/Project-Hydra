@@ -672,6 +672,26 @@ public partial class Proyectos : CaeManager.Web.Components.PaginaInteractiva, ID
 
     /// <summary>Número de la carga de centros vigente: la respuesta de un Cliente empresarial anterior no pinta sus centros bajo el nuevo.</summary>
     private int _versionCentrosAlta;
+    private bool _centrosAltaCargados;
+
+    private AvisoRequisitoAlta.Falta? RequisitoAlta
+    {
+        get
+        {
+            if (_cargando || _errorCarga) return null;
+            if (_clientes.Count == 0) return AvisoRequisitoAlta.Falta.ClienteEmpresarial;
+            return _centrosAltaCargados && _centrosDisponibles.Count == 0
+                ? AvisoRequisitoAlta.Falta.CentroDelCliente : null;
+        }
+    }
+
+    private Guid? ClienteEmpresarialParaCentros => Guid.TryParse(_nuevoClienteId, out var id) ? id : null;
+
+    private string? MotivoBloqueoAlta =>
+        RequisitoAlta is not null ? ComunesLista["AltaMotivoProyecto"].Value
+        : !_centrosAltaCargados && ClienteEmpresarialParaCentros is not null
+            ? _mensajeErrorFormulario ?? Textos["Cargando"].Value
+            : null;
 
     private string _nuevoCentroId = string.Empty;
     private string _nuevoNombre = string.Empty;
@@ -733,21 +753,24 @@ public partial class Proyectos : CaeManager.Web.Components.PaginaInteractiva, ID
     private async Task CargarCentrosDelAltaAsync()
     {
         var version = ++_versionCentrosAlta;
+        _centrosAltaCargados = false;
+        _mensajeErrorFormulario = null;
         _centrosDisponibles = [];
         _origenesRequisitos = OrigenesRequisitosEventoDto.Vacio;
         _nuevoOrigenRequisitos = string.Empty;
-        if (!Guid.TryParse(_nuevoClienteId, out var clienteId))
+        if (ClienteEmpresarialParaCentros is not { } clienteId)
             return;
 
         try
         {
             var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(ClienteId: clienteId));
             if (version != _versionCentrosAlta) return;
-            _centrosDisponibles = centros;
             // Plantillas y eventos del mismo Cliente empresarial de los que un evento nuevo puede copiar requisitos.
             var origenes = await Mediator.Send(new ObtenerOrigenesRequisitosEventoQuery(clienteId));
             if (version != _versionCentrosAlta) return;
             _origenesRequisitos = origenes;
+            _centrosDisponibles = centros;
+            _centrosAltaCargados = true;
         }
         catch (Exception ex)
         {

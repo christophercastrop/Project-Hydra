@@ -82,7 +82,7 @@ public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
                 contexto, new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(),
                 AltaAcreditacionesDePrueba.Con(contexto),
                 new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), new CaeManager.IntegrationTests.SerializacionAltasSinBloqueo(),
-                AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso());
+                AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso(), new TransaccionDeComando(contexto));
 
             var resultado = await handler.Handle(
                 new CrearDocumentoCommand(
@@ -396,7 +396,7 @@ public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
                 contexto, new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(),
                 AltaAcreditacionesDePrueba.Con(contexto),
                 new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), new CaeManager.IntegrationTests.SerializacionAltasSinBloqueo(),
-                AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso());
+                AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso(), new TransaccionDeComando(contexto));
 
             await handlerCrear.Handle(
                 new CrearDocumentoCommand(

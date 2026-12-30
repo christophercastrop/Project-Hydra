@@ -86,6 +86,7 @@ public class CrearCentroCommandHandler(
             return Result.Fallo<Guid>(Error.Crear("Centro.NombreDuplicado", "Este Cliente ya tiene un centro con este nombre."));
 
         var centro = new Centro(
+            ViaAltaCentro.Outbound,
             request.ClienteId, request.EmpresaId, request.Nombre,
             request.CodigoCentro, request.Direccion, request.Contacto, request.ContratoVigenteHasta);
 

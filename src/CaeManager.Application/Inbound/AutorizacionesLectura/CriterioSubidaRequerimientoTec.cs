@@ -57,18 +57,26 @@ public enum ProblemaTipoPropioTec
 
 internal static class CriterioSubidaRequerimientoTec
 {
+    // La apertura requiere retirar CK_Documentos_TodosGenerales en otro turno y haber retirado
+    // las versiones anteriores. No hay un ajuste del Tenant que permita adelantarla.
+    internal static bool SubidaEspecificaDisponible => false;
+
+    internal static bool ResolverDestinatario(IEnumerable<string> niveles, Guid tenant, Guid centro,
+        out DestinatarioDocumento? destinatario)
+    {
+        destinatario = null;
+        var pedidos = niveles.Select(AmbitoOriginalInbound.Pedido).ToArray();
+        if (pedidos.Length == 0 || pedidos.Contains(default)) return false;
+        if (pedidos.All(p => p == AmbitoDocumentoRequisito.GeneralTec)) return true;
+        if (tenant == Guid.Empty || centro == Guid.Empty) return false;
+        destinatario = new(tenant, pedidos.Contains(AmbitoDocumentoRequisito.EspecificoCentro) ? centro : null);
+        return true;
+    }
+
     // Lectura y subida comparten el mismo cierre. Sin niveles tampoco hay un destino acreditado.
     public static bool AdmiteDocumentoGeneral(IEnumerable<string> ambitosDocumento)
     {
-        var hayNivel = false;
-        foreach (var ambito in ambitosDocumento)
-        {
-            if (!string.Equals(ambito, nameof(AmbitoDocumentoRequisito.GeneralTec), StringComparison.Ordinal))
-                return false;
-            hayNivel = true;
-        }
-
-        return hayNivel;
+        return ResolverDestinatario(ambitosDocumento, Guid.Empty, Guid.Empty, out _);
     }
 
     /// <summary>La causa de que <see cref="ResolverTipoPropio"/> falle con esos candidatos, o nulo si hay un tipo utilizable.</summary>

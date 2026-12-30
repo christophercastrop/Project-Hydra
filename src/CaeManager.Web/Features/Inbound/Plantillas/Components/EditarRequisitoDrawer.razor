@@ -7,6 +7,7 @@
 @using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla
 @using CaeManager.Application.Inbound.Requisitos.Queries
 @using CaeManager.Application.Common
+@using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento
 @using CaeManager.Web.Services
 @using CaeManager.Domain.Documentos
 @using CaeManager.Domain.Inbound.Requisitos
@@ -136,7 +137,7 @@
             <div class="cfg-seg" role="group" aria-labelledby="e-ent">
                 @foreach (var ambito in AmbitosPropios)
                 {
-                    <button type="button" aria-pressed="@(_ambito == ambito ? "true" : "false")" @onclick="() => _ambito = ambito">@Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(ambito))]</button>
+                    <button type="button" aria-pressed="@(_ambito == ambito ? "true" : "false")" @onclick="() => { _ambito = ambito; _declaroOrdinario = false; }">@Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(ambito))]</button>
                 }
             </div>
         }
@@ -146,6 +147,13 @@
             <p class="cfg-ayuda">@Textos["EntidadAyuda"]</p>
         }
     </div>
+
+    @if (_propio && EsAlta && _ambito != AmbitoAplicacion.Vehiculo && DeclaracionOrdinariaDeAlta.Disponible)
+    {
+        <label class="campo-checkbox" data-pieza="declaracion-ordinaria">
+            <input type="checkbox" @bind="_declaroOrdinario" /> @Textos["DeclaroOrdinario"]
+        </label>
+    }
 
     <div class="campo" data-pieza="ambito-documento">
         <span class="cfg-etq" id="e-amb">@Textos["CampoAmbitoDocumento"]</span>
@@ -407,9 +415,11 @@
     private string _descripcionPropia = string.Empty;
     private bool _catalogoAbierto;
     private string _busca = string.Empty;
+    private CrearRequisitoPropioCommand? _previa;
     private string _nombrePropio = string.Empty;
     private Guid? _tipoId;
     private bool _propio;
+    private bool _declaroOrdinario;
     private AmbitoAplicacion _ambito = AmbitoAplicacion.Empresa;
     private AmbitoDocumentoRequisito? _ambitoDocumento;
     private DestinatarioRequisito _destinatario = DestinatarioRequisito.Todos;
@@ -468,7 +478,7 @@
 
     // El tipo de uno propio nace protegido (CrearRequisitoPropioCommand).
     private bool SinAvisosPorSalud => _propio
-        ? EntidadActual == EntidadRequisito.Empresa
+        ? EntidadActual == EntidadRequisito.Empresa && !_declaroOrdinario
         : PlantillaRequisitosUi.SinAvisosPorSalud(EntidadActual, _tipoId is { } id ? Referencias.Tipos.GetValueOrDefault(id) : null);
 
     private string? AvisoSiImpideEntrar => _obligatorio ? Textos["AmbitoDocumentoImpideEntrar"].Value : null;
@@ -531,6 +541,7 @@
         // Cada apertura parte de lo que el requisito tiene ahora (o de lo vacío), no de lo que quedó a medias.
         if (apertura)
         {
+            _previa = null;
             _errores.Clear();
             _mensajeError = null;
             _catalogoAbierto = false;
@@ -656,6 +667,7 @@
     private void ElegirPropio()
     {
         _nombrePropio = _busca.Trim();
+        _declaroOrdinario = false;
         _propio = true;
         _ambitoDocumento = null;
         _tipoId = null;
@@ -673,7 +685,7 @@
         : Plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? OrigenRequisito.ExigenciaN3
         : OrigenRequisito.PropioTenant; // sin requisito de base el dominio exige PropioTenant o ExigenciaN3 (ValidarOrigen)
 
-    private bool TryAtributos(out AtributosRequisito atributos)
+    private bool TryAtributos(out AtributosRequisito atributos, bool mostrarErrores = true)
     {
         atributos = default!;
         if (AmbitoDocumentoElegido is not { } ambitoDocumento)
@@ -683,7 +695,8 @@
         {
             if (!int.TryParse(_meses, out var meses))
             {
-                _errores[CampoVigencia] = Textos["VigenciaMesesInvalida"];
+                if (mostrarErrores)
+                    _errores[CampoVigencia] = Textos["VigenciaMesesInvalida"];
                 return false;
             }
             vigencia = meses;
@@ -694,7 +707,8 @@
             : [];
         if (EntidadActual == EntidadRequisito.Empresa && DestinatarioEnviado == DestinatarioRequisito.Nacionales && equivalencias.Count > 0)
         {
-            _errores[CampoEquivalencias] = Textos["EquivalenciasNacionales"];
+            if (mostrarErrores)
+                _errores[CampoEquivalencias] = Textos["EquivalenciasNacionales"];
             return false;
         }
         // Un «Nacionales» guardado no admite equivalencias en el dominio: si ahora las lleva (la máscara incluye Extranjero),
@@ -715,6 +729,24 @@
             AmbitoDocumento: ambitoDocumento);
         return true;
     }
+
+    private CrearRequisitoPropioCommand PropuestaDeAlta(AtributosRequisito atributos) =>
+        new(Plantilla.Id, _nombrePropio, _ambito, null, _descripcionPropia.Trim(), atributos, Plantilla.Version)
+        {
+            DeclaroOrdinario = _declaroOrdinario
+        };
+
+    private bool PreviaVigente(CrearRequisitoPropioCommand previa) =>
+        TryAtributos(out var atributos, mostrarErrores: false) && MismaPropuesta(PropuestaDeAlta(atributos), previa);
+
+    private static bool MismaPropuesta(CrearRequisitoPropioCommand actual, CrearRequisitoPropioCommand previa) =>
+        actual.Atributos.Equivalencias.SequenceEqual(previa.Atributos.Equivalencias)
+        && actual == (previa with
+        {
+            PerdidasConfirmadas = null,
+            SelloConfirmado = null,
+            Atributos = previa.Atributos with { Equivalencias = actual.Atributos.Equivalencias }
+        });
 
     private async Task GuardarAsync()
     {
@@ -739,8 +771,27 @@
                 if (Requisito is { } existente)
                     resultado = await Mediator.Send(new EditarRequisitoPlantillaCommand(Plantilla.Id, existente.Id, atributos, Plantilla.Version));
                 else if (_propio)
-                    resultado = await Mediator.Send(new CrearRequisitoPropioCommand(
-                        Plantilla.Id, _nombrePropio, _ambito, null, _descripcionPropia.Trim(), atributos, Plantilla.Version));
+                {
+                    var alta = PropuestaDeAlta(atributos);
+                    var anterior = _previa;
+                    _previa = null;
+                    if (alta.NecesitaPrevia)
+                    {
+                        if (anterior is null || !MismaPropuesta(alta, anterior))
+                        {
+                            var apertura = _apertura;
+                            var impacto = await Mediator.Send(alta.ConsultaDeImpacto());
+                            if (apertura != _apertura) return;
+                            if (impacto is not { PerdidasDeAcceso: int perdidas, SelloDelImpacto: { Length: > 0 } sello })
+                                _mensajeError = Textos["ImpactoNoDisponible"];
+                            else
+                                _previa = alta with { PerdidasConfirmadas = perdidas, SelloConfirmado = sello };
+                            return;
+                        }
+                        alta = anterior;
+                    }
+                    resultado = await Mediator.Send(alta);
+                }
                 else if (_tipoId is { } tipoId)
                     resultado = await Mediator.Send(new AnadirRequisitoAPlantillaCommand(Plantilla.Id, tipoId, null, atributos, Plantilla.Version));
                 else

@@ -533,7 +533,7 @@ public class VistaRecordadaEnListadosTests : BunitContext
 
         await RestablecerYOlvidarAsync(cut, PantallasConVistaRecordada.Visitas);
 
-        cut.WaitForAssertion(() => Ultima<ObtenerVisitasQuery>().Should().Match<ObtenerVisitasQuery>(q =>
+        cut.WaitForAssertion(() => FiltrosVisitasDePrueba.PaginaAntesDelRecuento(_mediador.Enviadas).Should().Match<ObtenerVisitasQuery>(q =>
             q.Busqueda == null && q.SoloActivas && !q.SoloUrgentes && q.NotificadoCliente == null
             && q.OrdenarPor != nameof(VisitaListaDto.PorGestionar) && SinEstados(q),
             "vuelven los valores de fábrica, «Solo activas» marcado incluido"));
@@ -548,7 +548,8 @@ public class VistaRecordadaEnListadosTests : BunitContext
         await cut.Find("button.restablecer-vista-barra").ClickAsync(new MouseEventArgs());
 
         ParametrosDeLaUrl().Should().BeEquivalentTo(AltaPrellenada, "la vista se restablece, la alta prellenada ni se guarda ni se pierde");
-        cut.WaitForAssertion(() => Ultima<ObtenerVisitasQuery>().Should().Match<ObtenerVisitasQuery>(q => q.SoloActivas && !q.SoloUrgentes));
+        cut.WaitForAssertion(() => FiltrosVisitasDePrueba.PaginaAntesDelRecuento(_mediador.Enviadas).Should()
+            .Match<ObtenerVisitasQuery>(q => q.SoloActivas && !q.SoloUrgentes));
     }
 
     [Fact]
@@ -558,7 +559,7 @@ public class VistaRecordadaEnListadosTests : BunitContext
 
         var cut = Renderizar<Visitas>($"visitas?{ParametrosDeAltaPrellenada}");
 
-        cut.WaitForAssertion(() => Ultima<ObtenerVisitasQuery>().Should().Match<ObtenerVisitasQuery>(q =>
+        cut.WaitForAssertion(() => FiltrosVisitasDePrueba.PaginaAntesDelRecuento(_mediador.Enviadas).Should().Match<ObtenerVisitasQuery>(q =>
             q.SoloActivas && !q.SoloUrgentes && q.Busqueda == null));
         _mediador.Enviadas.OfType<ObtenerVistaRecordadaQuery>().Should().BeEmpty("con cualquier parámetro manda la URL");
         ParametrosDeLaUrl().Should().BeEquivalentTo(AltaPrellenada);

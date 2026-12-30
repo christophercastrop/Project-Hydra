@@ -70,7 +70,7 @@ public class ActualizarContratoAccesoCommandHandler(
         // Solo el cambio del fin deja fila en el historial de vigencia, que registra quién lo hizo: editar solo las notas no
         // necesita usuario (el interceptor de auditoría ya identifica al autor por su cuenta).
         var usuarioId = Guid.Empty;
-        if (request.FechaFin != contrato.FechaFin)
+        if (request.FechaFin != contrato.FinComun)
         {
             if (actor is not { } usuario || usuario == Guid.Empty)
                 return Result.Fallo(ContratoAccesoErrores.SinUsuario);
@@ -80,7 +80,7 @@ public class ActualizarContratoAccesoCommandHandler(
         try
         {
             var ahora = reloj.GetUtcNow().UtcDateTime;
-            var cambiaElFin = request.FechaFin != contrato.FechaFin;
+            var cambiaElFin = request.FechaFin != contrato.FinComun;
             contrato.Actualizar(request.FechaFin, request.Notas, usuarioId, ahora);
             // Las notas son de esta Empresa contratista; el fin, de todo el contrato general.
             if (cambiaElFin)

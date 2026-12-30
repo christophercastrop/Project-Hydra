@@ -79,6 +79,7 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         resultado.EsExitoso.Should().BeTrue();
         _centros.Centros.Should().ContainSingle().Which.Id.Should().Be(resultado.Valor);
         _unidad.VecesGuardado.Should().Be(1);
+        _centros.Centros.Single().ViaAlta.Should().Be(ViaAltaCentro.Outbound);
     }
 
     [Fact]

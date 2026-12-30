@@ -1,6 +1,11 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
@@ -24,7 +29,8 @@ namespace CaeManager.IntegrationTests;
 ///
 /// Es autoridad de Operación, no de Propiedad: el alcance total del Tenant sigue sin concederse
 /// (<see cref="AlcanceDatosService.TieneAccesoTotalAsync"/> = false) y las listas son explícitas, no
-/// <c>null</c>. Sin cartera vigente, alcance cero; otro Tenant, nunca; el rol Cliente, sin cambios.
+/// <c>null</c>. En Outbound el Gestor CAE sin cartera vigente no alcanza datos. Con papel Inbound
+/// decide la Asignación de Operación sobre el Tenant TCE entero (Q25), sin Asignación de Cartera.
 ///
 /// Mide <see cref="AlcanceDatosService"/> contra PostgreSQL real, con el filtro global de Tenant del
 /// <see cref="CaeManagerDbContext"/>; la RLS no cambia en este incremento y no se prueba aquí.
@@ -168,6 +174,105 @@ public class AlcanceCarteraUniversalTenantCompletoTests : IAsyncLifetime
                      a.Subcontratas, a.SubcontratasGestion, a.Trabajadores, a.Vehiculos })
             lista.Should().NotBeNull("sin cartera el alcance es [] (falla cerrado), no null").And.BeEmpty();
         a.Triaje.Should().BeFalse("sin ámbito no se ve la cola de triaje");
+    }
+
+    [Theory]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    public async Task Inbound_por_operacion_incluye_a_la_Empresa_propia_titular_sin_convertirla_en_Cliente_empresarial(string rol)
+    {
+        var e = await SembrarAsync(_tenant, "A");
+        await SembrarAsync(_otroTenant, "B");
+        await using var db = CrearContexto(_tenant);
+        // Propia solo figura como ejecutora. OtraPropia es la titular del Centro propio.
+        // Una contraparte sin el discriminador histórico tampoco entra por ser titular.
+        var ajeno = new Centro(e.Subcontrata, e.Propia, "Centro de una contraparte");
+        db.Centros.Add(ajeno);
+        await db.SaveChangesAsync();
+        var usuario = Guid.NewGuid();
+        var actual = new TenantActualAmbiental { TenantId = _tenant };
+        var sesion = new CurrentUserServiceFalso(usuario, rol, _otroTenant, porOperacion: true, papel: PapelActivo.Inbound);
+        var alcance = new AlcanceDatosService(db, sesion, actual, new SesionPrivilegiadaAusente());
+
+        using (AmbitoPeticionInbound.Abrir())
+        {
+            (await alcance.TieneAccesoTotalAsync()).Should().BeFalse();
+            (await alcance.ObtenerCentroIdsVisiblesAsync()).Should().Contain(e.CentroSinClienteEmpresarial);
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEquivalentTo(new[] { e.Cliente, e.OtraPropia });
+            (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, default)).Should().BeTrue();
+            var equipo = new EquipoBloqueado(usuario, new HashSet<Guid>());
+            (await ContratoAccesoAutorizacion.VisibleAsync(e.OtraPropia, alcance, default, equipo)).Should().BeTrue();
+
+            var permisos = new AutorizacionInbound(sesion);
+            var selector = new ObtenerCentrosParaAltaContratoAccesoQueryHandler(db, db, alcance, permisos, actual);
+            var opciones = await selector.Handle(new ObtenerCentrosParaAltaContratoAccesoQuery(), default);
+            opciones.Select(c => c.Id).Should().BeEquivalentTo(new[] { e.CentroDelCliente, e.CentroSinClienteEmpresarial });
+            var ficha = new ObtenerCentroInboundPorIdQueryHandler(db, db, alcance, permisos, actual);
+            var detalle = await ficha.Handle(new(e.CentroSinClienteEmpresarial), default);
+            (detalle?.Id).Should().Be(e.CentroSinClienteEmpresarial);
+            (await ficha.Handle(new(ajeno.Id), default)).Should().BeNull();
+        }
+
+        // La misma instancia conserva la caché, pero fuera de una petición Inbound el papel no abre datos.
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty();
+        (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Inbound_sin_Clientes_empresariales_excluye_a_la_Empresa_propia_dada_de_baja_aunque_tenga_contrato()
+    {
+        await using var db = CrearContexto(_tenant);
+        var propia = new Empresa("Empresa propia", "B10380194");
+        var contraparte = Empresa.CrearComoContraparte("Empresa contratista", "B10380202");
+        db.Empresas.AddRange(propia, contraparte);
+        var centro = new Centro(propia.Id, propia.Id, "Centro propio");
+        db.Centros.Add(centro);
+        await db.SaveChangesAsync();
+        var contrato = ContratoAcceso.Crear(propia.Id, centro.Id, contraparte.Id, new DateOnly(2026, 1, 1), null, null);
+        db.ContratosAcceso.Add(contrato);
+        await db.SaveChangesAsync();
+
+        using var peticion = AmbitoPeticionInbound.Abrir();
+        var alcance = new AlcanceDatosService(db,
+            new CurrentUserServiceFalso(Guid.NewGuid(), Roles.GestorCae, _otroTenant, porOperacion: true, papel: PapelActivo.Inbound),
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(db.ContratosAcceso, alcance, default);
+        (await visibles.Select(c => c.Id).ToListAsync()).Should().Equal(contrato.Id);
+
+        propia.MarcarComoEliminado(Guid.NewGuid());
+        await db.SaveChangesAsync();
+        alcance.Invalidar();
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.Inbound, false)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza, true)]
+    public async Task Sin_operacion_Inbound_que_autorice_no_se_gestiona_el_Centro_propio(PapelActivo papel, bool porOperacion)
+    {
+        var e = await SembrarAsync(_tenant, "A");
+        await using var db = CrearContexto(_tenant);
+        var alcance = new AlcanceDatosService(db,
+            new CurrentUserServiceFalso(Guid.NewGuid(), Roles.GestorCae, _otroTenant, porOperacion: porOperacion, papel: papel),
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        using var peticion = AmbitoPeticionInbound.Abrir();
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty();
+        (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Una_peticion_Inbound_no_amplia_el_ambito_universal_de_Outbound()
+    {
+        var e = await SembrarAsync(_tenant, "A");
+        var gestor = Guid.NewGuid();
+        await OtorgarCarteraAsync(_tenant, gestor, AmbitoAsignacion.Universal);
+        await using var db = CrearContexto(_tenant);
+        var alcance = new AlcanceDatosService(db,
+            new CurrentUserServiceFalso(gestor, Roles.GestorCae, _tenant, papel: PapelActivo.Outbound),
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        using var peticion = AmbitoPeticionInbound.Abrir();
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Equal(e.Cliente);
+        (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, default)).Should().BeFalse();
     }
 
     [Fact]

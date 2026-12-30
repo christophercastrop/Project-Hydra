@@ -1,6 +1,7 @@
 using CaeManager.Domain.Common;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -11,6 +12,7 @@ using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -120,6 +122,78 @@ public class RegistroAccesoDocumentoSensibleServiceTests : IAsyncLifetime
 
     private async Task<List<RegistroAccesoDocumentoSensible>> RegistrosDeAsync(Guid documentoId) =>
         await _dbContext.RegistrosAccesoDocumentoSensible.AsNoTracking().Where(r => r.DocumentoId == documentoId).ToListAsync();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Las_confirmaciones_y_aperturas_del_zip_se_deshacen_juntas_y_no_se_duplican_al_perder_el_commit(bool fallarEnConfirmaciones)
+    {
+        var tipo = await TipoConSensibilidadAsync(SensibilidadDocumental.CategoriaEspecialSalud);
+        var uno = CrearDocumentoDeEmpresa(tipo.Id);
+        var dos = CrearDocumentoDeEmpresa(tipo.Id);
+        _dbContext.Documentos.AddRange(uno, dos);
+        await _dbContext.SaveChangesAsync();
+
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.EnableRetryOnFailure())
+            .AddInterceptors(new TenantSelladoInterceptor(_tenantActual), new FalloEnElSegundoRegistro(fallarEnConfirmaciones), perdida);
+        await using var contexto = new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), _tenantActual);
+        var actor = new ActorAuditoria(Guid.NewGuid(), Guid.NewGuid(), TipoViaAcceso.OperacionDelegada, Guid.NewGuid());
+        var identidad = new ActorAuditoriaFalso(actor);
+        var firmas = new RegistroConfirmacionFirma(identidad,
+            new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
+        var senales = new SenalesQueCuentan();
+        var aperturas = new RegistroAccesoDocumentoSensibleService(contexto, contexto, identidad,
+            new RegistroAccesoDocumentoSensibleRepository(contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance),
+            senales, _tenantActual);
+        var revision = new RevisionFirmas([new(uno.Id, "a", "Firma externa", null), new(dos.Id, "b", "Firma externa", null)]);
+        Task<bool> DescargarAsync() => RegistroSalidaPaquete.RegistrarAsync(new TransaccionDeComando(contexto),
+            aperturas, [uno.Id, dos.Id], revision, async revisada =>
+            {
+                await firmas.RegistrarAsync(revisada, RegistroConfirmacionFirma.ViaZipEmpresa, _empresa.Id, actor, default);
+                return true;
+            }, default);
+
+        var consultas = _dbContext.RegistrosAuditoria.AsNoTracking().Where(r =>
+            r.Accion == RegistroAuditoria.AccionSalidaConfirmada && (r.EntidadId == uno.Id || r.EntidadId == dos.Id));
+        Func<Task> descargar = () => DescargarAsync();
+        await descargar.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage(fallarEnConfirmaciones ? "Fallo en la segunda confirmación" : "Fallo en la segunda apertura");
+        (await consultas.CountAsync()).Should().Be(0);
+        (await RegistrosDeAsync(uno.Id)).Should().BeEmpty();
+        (await RegistrosDeAsync(dos.Id)).Should().BeEmpty();
+        senales.DocumentosSensiblesAbiertos.Should().Be(0);
+
+        (await DescargarAsync()).Should().BeTrue();
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        var filas = await consultas.ToListAsync();
+        filas.Select(f => f.EntidadId).Should().BeEquivalentTo(new[] { uno.Id, dos.Id });
+        filas.Should().OnlyContain(f => f.ActorRealUsuarioId == actor.ActorRealUsuarioId && f.UsuarioId == actor.UsuarioSimuladoId
+            && f.ViaAcceso == TipoViaAccesoAuditoria.OperacionDelegada && f.ViaAccesoId == actor.ViaAccesoId);
+        (await RegistrosDeAsync(uno.Id)).Should().ContainSingle();
+        (await RegistrosDeAsync(dos.Id)).Should().ContainSingle();
+        senales.DocumentosSensiblesAbiertos.Should().Be(2);
+    }
+
+    private sealed class FalloEnElSegundoRegistro(bool enConfirmaciones) : SaveChangesInterceptor
+    {
+        private int _registros;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var cambios = eventData.Context!.ChangeTracker;
+            var guarda = enConfirmaciones
+                ? cambios.Entries<RegistroAuditoria>().Any(e => e.State == EntityState.Added
+                    && e.Entity.Accion == RegistroAuditoria.AccionSalidaConfirmada)
+                : cambios.Entries<RegistroAccesoDocumentoSensible>().Any(e => e.State == EntityState.Added);
+            if (guarda && ++_registros == 2)
+                throw new InvalidOperationException(enConfirmaciones ? "Fallo en la segunda confirmación" : "Fallo en la segunda apertura");
+            return ValueTask.FromResult(result);
+        }
+    }
 
     /// <summary>
     /// D-49, opción C, contra la base: cada acceso del visor de Revisión IA a un Documento sensible deja una fila de tipo

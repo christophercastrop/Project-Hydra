@@ -395,4 +395,13 @@
   <data name="CarnesVerContratos" xml:space="preserve">
     <value>Ver contratos de acceso</value>
   </data>
+  <data name="PreguntaRectificacion" xml:space="preserve"><value>¿Se registró esta entrada por error?</value></data>
+  <data name="AyudaRectificacion" xml:space="preserve"><value>Confirma solo si la entrada fue un error. Se conservará el registro original y quedará constancia de quién lo rectificó y cuándo. Si la persona está saliendo, vuelve a la lista y registra su salida.</value></data>
+  <data name="RectificarEntrada" xml:space="preserve"><value>Rectificar una entrada errónea</value></data>
+  <data name="ConfirmarRectificacion" xml:space="preserve"><value>Confirmar que la entrada fue un error</value></data>
+  <data name="EntradaRectificada" xml:space="preserve"><value>Entrada rectificada</value></data>
+  <data name="RectificacionIncierta" xml:space="preserve"><value>No se pudo confirmar la rectificación</value></data>
+  <data name="RevisarRectificacion" xml:space="preserve"><value>Actualiza la lista antes de volver a intentarlo.</value></data>
+  <data name="CopiaAntesDeRectificar" xml:space="preserve"><value>Esta copia es anterior a una rectificación. Puede seguir abierta una entrada anterior. Actualiza la lista cuando recuperes la conexión.</value></data>
+  <data name="RectificacionPorComprobar" xml:space="preserve"><value>Comprueba la entrada de {0} antes de repetir la rectificación.</value></data>
 </root>

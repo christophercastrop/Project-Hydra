@@ -5,6 +5,7 @@ using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisita;
 using CaeManager.Application.Visitas.Commands.MarcarDocumentacionGestionada;
 using CaeManager.Application.Visitas.Commands.QuitarMarcaDocumentacionGestionada;
+using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -56,17 +57,31 @@ public class DocumentacionGestionadaVisitaTests
 
         public Task<Result<Guid>> EnviarPaqueteAsync(Guid? version = null) =>
             new EnviarPaqueteAcreditacionVisitaCommandHandler(
-                    Visitas, Centros, Alcance, Emisor, UnitOfWork, Registro, Descarte)
+                    Visitas, Centros, Alcance, Emisor, UnitOfWork, Registro, Descarte, null!,
+                    new TransaccionDeComandoFalsa(), new PaqueteDocumentalVisitaServiceTests.RegistroAccesoQueAnota())
                 .Handle(
                     new EnviarPaqueteAcreditacionVisitaCommand(
                         Visita.Id, version ?? Visita.Version, Guid.NewGuid(), ["titular@example.test"], "Acceso", "<p>Adjunto</p>",
-                        [new AdjuntoParaEnviarDto("paquete.zip", "application/zip", [1, 2, 3])]),
+                        [new AdjuntoParaEnviarDto("paquete.zip", "application/zip", ZipDePrueba)]),
                     CancellationToken.None);
 
         public static AlcanceDatosServiceFalso FueraDeAlcance() => new(tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()]);
     }
 
-    /// <summary>ISender mínimo: solo sabe «enviar» el mensaje, y apunta lo que le llega.</summary>
+    private static readonly byte[] ZipDePrueba = CrearZip();
+
+    private static byte[] CrearZip()
+    {
+        using var memoria = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(memoria, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var entrada = zip.CreateEntry("doc.pdf").Open();
+            entrada.WriteByte(1);
+        }
+        return memoria.ToArray();
+    }
+
+    /// <summary>La revalidación devuelve el mismo paquete y se registra lo que llega a enviar.</summary>
     private sealed class EmisorDeMensajes : ISender
     {
         public List<EnviarMensajeNuevoCommand> Enviados { get; } = [];
@@ -75,6 +90,13 @@ public class DocumentacionGestionadaVisitaTests
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is ObtenerPaqueteDocumentalVisitaQuery)
+                return Task.FromResult((TResponse)(object)Result.Exito(
+                    new PaqueteDocumentalDescargaDto("paquete.zip", ZipDePrueba)
+                    {
+                        DiaPreparacion = DiaDeNegocio.Hoy(),
+                        DocumentosParaEnvio = [Guid.NewGuid()]
+                    }));
             if (request is not EnviarMensajeNuevoCommand mensaje)
                 throw new NotSupportedException(request.GetType().Name);
 

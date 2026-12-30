@@ -67,7 +67,7 @@ public sealed class ObtenerConciliacionAccesoQueryHandler(
             var ids = visibles.Select(c => c.Id);
             var desde = DiaDeNegocio.InicioEnUtc(dia);
             var hasta = DiaDeNegocio.InicioEnUtc(dia.AddDays(1));
-            var denegadas = await bitacora.RegistrosAcceso.Where(r => r.CentroId == centro
+            var denegadas = await bitacora.RegistrosAcceso.MovimientosEfectivos().Where(r => r.CentroId == centro
                     && r.Tipo == TipoRegistroAcceso.Entrada && r.VeredictoAlRegistrar == VeredictoRegistroAcceso.NoAutorizado
                     && r.OcurridoEnUtc >= desde && r.OcurridoEnUtc < hasta && ids.Contains(r.ContratoAccesoId))
                 .OrderBy(r => r.OcurridoEnUtc).ThenBy(r => r.Id)

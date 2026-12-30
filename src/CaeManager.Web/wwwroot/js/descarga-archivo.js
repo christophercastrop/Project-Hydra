@@ -21,7 +21,17 @@ export async function descargar(ruta, nombrePorDefecto) {
 
     let respuesta;
     try {
-        respuesta = await fetch(ruta, { credentials: 'same-origin', redirect: 'manual' });
+        const headers = { 'X-Descarga-Talveg': '1' };
+        const pedir = () => fetch(ruta, { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', headers });
+        respuesta = await pedir();
+        const reto = respuesta.status === 409 && respuesta.headers.get('X-Revision-Firmas');
+        if (reto) {
+            if (!window.confirm(await respuesta.text())) {
+                return { ok: false, estado: 409, mensaje: 'Has cancelado la descarga.' };
+            }
+            headers['X-Confirmar-Firmas'] = reto;
+            respuesta = await pedir();
+        }
     } catch {
         return { ok: false, estado: 0, mensaje: null };
     }

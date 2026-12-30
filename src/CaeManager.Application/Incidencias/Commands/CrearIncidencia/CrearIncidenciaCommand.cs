@@ -28,10 +28,28 @@ public class CrearIncidenciaCommandValidator : AbstractValidator<CrearIncidencia
 
 public class CrearIncidenciaCommandHandler(
     IIncidenciaRepository repositorio, ICentrosQueryContext centrosContext, ITrabajadoresQueryContext trabajadoresContext,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearIncidenciaCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearIncidenciaCommand request, CancellationToken cancellationToken)
+    {
+        // El alta y su traza se confirman antes de la baja del Centro de Trabajo y del cierre mensual,
+        // o se comprueba el Centro de Trabajo después de que terminen, también al reintentar.
+        Result<Guid>? alta = null;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            if (!await repositorio.BloquearAltaAsync(ct))
+                return Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+
+            invalidadorAlcance.Invalidar();
+            alta = await CrearAsync(request, ct);
+            return alta;
+        }, cancellationToken);
+        return resultado.EsExitoso ? alta! : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearAsync(CrearIncidenciaCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md —, y
         // Asignación de Cartera: la Incidencia pertenece a su Centro, y fuera del alcance de gestión

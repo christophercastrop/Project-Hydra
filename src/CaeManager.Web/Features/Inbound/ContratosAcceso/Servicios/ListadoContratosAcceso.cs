@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -24,6 +25,9 @@ public sealed record ContratoAccesoGrupo(ContratoAccesoFila Principal, IReadOnly
     public IReadOnlyList<ContratoAccesoFila> Empresas { get; } = EmpresasDe(Filas);
 
     public int EmpresasSinVincular => Filas.Count(f => f.Contrato.EstaAbierto && !f.Contrato.Vinculado);
+
+    // La fila principal da las fechas comunes. Cada Participación conserva su propio fin.
+    internal bool HayVencimientosSinCierre => Filas.Any(f => f.Contrato.EstaAbierto && f.Contrato.VencidoSinCierre);
 
     /// <summary>
     /// El estado del conjunto y, en un contrato general, los de las Empresas contratistas que siguen en él y están en otro: por
@@ -102,7 +106,7 @@ public static class ListadoContratosAcceso
         var estados = SeleccionEstados.Separar(estado);
         return grupos.Where(g => estados.Count == 0 || g.Estados.Any(e => estados.Contains(e.ToString())))
             .OrderBy(g => ContratoAccesoUi.RangoDeOrden(g.Contrato.Estado))
-            .ThenBy(g => g.Contrato.FechaFin ?? DateOnly.MaxValue)
+            .ThenBy(g => g.Contrato.FinComun ?? DateOnly.MaxValue)
             .ThenBy(g => g.Empresas[0].EmpresaNombre, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
@@ -136,9 +140,11 @@ public static class ListadoContratosAcceso
     public static string? Motivo(ContratoAccesoGrupo grupo, IStringLocalizer<TextosContratosAcceso> textos)
     {
         var contrato = grupo.Contrato;
-        if (contrato.EstaAbierto && contrato.VencidoSinCierre)
+        if (grupo.HayVencimientosSinCierre && (!grupo.EsGeneral || contrato.FinComun < DiaDeNegocio.Hoy()))
             return textos["EstadoMotivoFinSuperado"].Value;
         List<string> motivos = [];
+        if (grupo.HayVencimientosSinCierre)
+            motivos.Add(textos["ParticipacionesVencidasSinCierre"].Value);
         if (EnOtroEstado(EstadoContratoAcceso.Suspendido) is > 0 and var suspendidas)
             motivos.Add(textos[suspendidas == 1 ? "GeneralUnaSuspendida" : "GeneralVariasSuspendidas", suspendidas].Value);
         if (EnOtroEstado(EstadoContratoAcceso.PendienteDeConfirmar) is > 0 and var pendientes)
@@ -160,7 +166,7 @@ public static class ListadoContratosAcceso
 
     /// <summary>Lo correcto va sin pastilla: un contrato Activo del que no hay nada pendiente.</summary>
     public static bool EsCorrecto(ContratoAccesoGrupo grupo) =>
-        grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !grupo.Contrato.VencidoSinCierre
+        grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !grupo.HayVencimientosSinCierre
         && grupo.EmpresasSinVincular == 0 && grupo.Estados.Count == 1;
 
     public static TonoBadge Tono(ContratoAccesoGrupo grupo) =>

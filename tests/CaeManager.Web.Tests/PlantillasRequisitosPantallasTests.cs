@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
@@ -124,6 +125,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
                 await EscrituraEquivalencia;
             return (TResponse)(request switch
             {
+                ObtenerImpactoRequisitoInboundQuery { AltaEspecifica: not null } => new ImpactoRequisitoInboundDto(DateTime.UtcNow, 0, 0) { PerdidasDeAcceso = 3, SelloDelImpacto = "previa" },
                 ObtenerPlantillasRequisitosQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
                 ObtenerPlantillasRequisitosQuery => new PaginaPlantillasRequisitos(Plantillas, Plantillas.Count, 1, 100, Altas),
                 ObtenerPlantillaRequisitosPorIdQuery => (object?)Detalle!,
@@ -1398,6 +1400,46 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     /// Quien escribe un requisito a mano dice para quién vale su documento: no se elige por él, y con uno específico se le avisa de
     /// que la Empresa contratista no lo puede subir y de que, si es obligatorio, impide la entrada.
     /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("e-ori")]
+    [InlineData("e-con")]
+    public void El_especifico_que_bloquea_avisa_antes_de_guardar_y_envia_el_recuento_confirmado(string? grupoModificado)
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with { Tipo = TipoPlantillaRequisitos.DeCentro };
+        var cut = AbrirAlta();
+        cut.Find("#cfg-elegir").Click();
+        cut.Find("input[type='search']").Input("Permiso local");
+        cut.WaitForElement("button[aria-label='Crear el requisito propio Permiso local']").Click();
+        cut.Find("[data-pieza=descripcion-propia] textarea").Input("Permiso para trabajar en este Centro");
+        if (grupoModificado == "e-con")
+            cut.FindAll("[role=dialog] [aria-labelledby='e-ent'] button").Single(b => b.TextContent == "Trabajador").Click();
+        BotonAmbito(cut, "Solo para este Centro").Click();
+        cut.FindAll("[data-pieza=declaracion-ordinaria]").Should().BeEmpty();
+
+        Guardar(cut);
+        cut.WaitForAssertion(() => cut.Find(AvisoPanel).TextContent.Should().Contain("visibles: 3").And.Contain("Vuelve a guardar para confirmar"));
+        mediador.Enviadas.OfType<CrearRequisitoPropioCommand>().Should().BeEmpty();
+        if (grupoModificado is not null)
+        {
+            var opcion = grupoModificado == "e-con" ? "[aria-pressed='true']" : "[aria-checked='false']";
+            cut.Find($"[aria-labelledby='{grupoModificado}'] button{opcion}").Click();
+            cut.FindAll(AvisoPanel).Should().BeEmpty();
+            Guardar(cut);
+            cut.WaitForAssertion(() => cut.Find(AvisoPanel).TextContent.Should().Contain("visibles: 3").And.Contain("Vuelve a guardar para confirmar"));
+            mediador.Enviadas.OfType<ObtenerImpactoRequisitoInboundQuery>().Where(q => q.AltaEspecifica is not null).Should().HaveCount(2);
+            mediador.Enviadas.OfType<CrearRequisitoPropioCommand>().Should().BeEmpty();
+        }
+        Guardar(cut);
+        cut.WaitForAssertion(() =>
+        {
+            var alta = mediador.Enviadas.OfType<CrearRequisitoPropioCommand>().Should().ContainSingle().Which;
+            alta.PerdidasConfirmadas.Should().Be(3);
+            alta.SelloConfirmado.Should().Be("previa");
+        });
+    }
+
     [Theory]
     [InlineData("General", AmbitoDocumentoRequisito.GeneralTec)]
     [InlineData("Solo para tu organización", AmbitoDocumentoRequisito.EspecificoTce)]

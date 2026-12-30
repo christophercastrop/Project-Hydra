@@ -14,6 +14,27 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// </summary>
 public partial class EvidenciasInboundTests
 {
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.GeneralTec, true)]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.EspecificoTce, false)]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.GeneralTec, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.EspecificoTce, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, AmbitoDocumentoRequisito.GeneralTec, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, AmbitoDocumentoRequisito.EspecificoTce, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, AmbitoDocumentoRequisito.EspecificoCentro, true)]
+    [InlineData((AmbitoDocumentoRequisito)0, AmbitoDocumentoRequisito.GeneralTec, false)]
+    public async Task La_decision_nueva_respeta_el_ambito_mas_estrecho_incluso_si_otra_capa_admite_un_general(
+        AmbitoDocumentoRequisito original, AmbitoDocumentoRequisito pedido, bool admite)
+    {
+        _lector.Documentos[0] = Documento(_documento, soloConclusion: false, deTrabajador: true) with { AmbitoOriginal = original };
+        PedirEnElCentro(_tipoFormacion, PedirSinBloquear with { AmbitoDocumento = pedido });
+        (await DecidirAsync(_tipoFormacion)).Should().Be(admite ? Admitido : NoSePide);
+        if (!admite)
+            _orden.Should().NotContain(["Archivo", "AbrirOriginal", "GuardarCopia", "SaveChanges"]);
+    }
+
     private static readonly DateOnly DiaDeLosRelojes = new(2026, 10, 23);
 
     // Las exigencias del Cliente empresarial de todas las pruebas: piden los dos tipos que no son el certificado, sin bloquear.

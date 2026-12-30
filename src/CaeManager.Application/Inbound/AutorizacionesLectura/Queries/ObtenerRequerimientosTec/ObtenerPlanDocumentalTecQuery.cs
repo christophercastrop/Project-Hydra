@@ -99,7 +99,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
                 : ParticipacionEnVigor(contrato, entrega);
             if (enVigor is null)
                 return null;
-            var asignaciones = await (from a in contexto.AsignacionesTrabajadorContratoAcceso.AsNoTracking()
+            var asignaciones = await (from a in contexto.AsignacionesTrabajadorContratoAcceso.SinCierreEfectivo().AsNoTracking()
                                       join t in trabajadores.Trabajadores.AsNoTracking() on a.TrabajadorId equals t.Id
                                       where a.TenantId == propietario && t.TenantId == propietario && !t.EstaEliminado
                                           && t.AnonimizadoEnUtc == null && a.TenantTceId == contrato.TenantTceId

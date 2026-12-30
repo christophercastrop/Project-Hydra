@@ -48,6 +48,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta => Tipo switch
     {
         TipoRegistroAcceso.Entrada => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada,
+        TipoRegistroAcceso.Rectificacion => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRectificada,
         TipoRegistroAcceso.Salida => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada,
         _ => null,
     };
@@ -81,6 +82,21 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     public string SujetoNombre { get; private set; } = string.Empty;
 
     public TipoRegistroAcceso Tipo { get; private set; }
+    public Guid? EntradaRectificadaId { get; private set; }
+
+    /// <summary>La entrada se conserva. La hora de esta fila es la de la rectificación, nunca una hora de salida.</summary>
+    public static RegistroAcceso Rectificar(RegistroAcceso entrada, DateTime ahoraUtc, Guid usuarioId, Guid clave)
+    {
+        if (!EsEntradaAbierta(entrada))
+            throw new InvalidOperationException("Solo se rectifica una entrada abierta.");
+        var registro = Crear(TipoRegistroAcceso.Rectificacion, MedioRegistroAcceso.Manual,
+            new LugarRegistroAcceso(entrada.CentroId, entrada.ContratoAccesoId, entrada.EmpresaContratistaId, entrada.ParticipacionContratoAccesoId),
+            new Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
+            VeredictoRegistroAcceso.NoAutorizado, ahoraUtc, ahoraUtc, usuarioId, null, clave, null);
+        registro.EntradaRectificadaId = entrada.Id;
+        return registro;
+    }
+
     public MedioRegistroAcceso Medio { get; private set; }
 
     /// <summary>Lo que decía la evaluación cuando se registró; no se recalcula después.</summary>
@@ -162,6 +178,8 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         Guid claveIdempotencia,
         DateTime? fechaDatosInstantaneaUtc = null)
     {
+        if (tipo == TipoRegistroAcceso.Rectificacion)
+            throw new ArgumentException("La rectificación necesita la entrada original.", nameof(tipo));
         if (tipo == TipoRegistroAcceso.Salida)
             throw new ArgumentException("Una salida se registra con RegistrarSalida, sobre la entrada abierta.", nameof(tipo));
         return Crear(tipo, medio, lugar, sujeto, veredictoAlRegistrar, ocurridoEnUtc, registradoEnUtc, registradoPorUsuarioId,
@@ -323,6 +341,7 @@ public enum TipoRegistroAcceso
 
     /// <summary>Cierre automático pasado un plazo por Centro (AF-10). Todavía no se crea: ver <see cref="RegistroAcceso"/>.</summary>
     SalidaAutomatica = 2,
+    Rectificacion = 3,
 }
 
 public enum MedioRegistroAcceso
