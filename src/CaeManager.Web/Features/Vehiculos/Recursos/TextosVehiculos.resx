@@ -36,6 +36,7 @@
   <data name="OpcionTodasSubcontratas" xml:space="preserve">
     <value>Todas las subcontratas</value>
   </data>
+  <data name="ErrorFiltroEmpleador" xml:space="preserve"><value>No se han podido cargar las opciones del filtro de Empresa.</value></data>
   <data name="ErrorCargaListaTitulo" xml:space="preserve">
     <value>No pudimos cargar los vehículos</value>
   </data>

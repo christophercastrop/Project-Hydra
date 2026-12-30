@@ -51,7 +51,7 @@
                                     @if (Salida(fila) is { } accion)
                                     {
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
-                                               aria-label="@($"{TextoAccion(accion)}: {Nombre(fila)}")" OnClick="() => Abrir(accion, fila)">@TextoAccion(accion)</Boton>
+                                               aria-label="@($"{TextoAccion(accion)}: {Nombre(fila)}")" OnClick="() => AbrirSalidaAsync(accion, fila)">@TextoAccion(accion)</Boton>
                                     }
                                     else if (fila.Estado == EstadoParticipacionContrato.Activa)
                                     {
@@ -82,6 +82,10 @@
                     <option value="@opcion.Id">@Comunes["AltaEmpresaOpcion", opcion.RazonSocial, opcion.Cif ?? "—"]</option>
                 }
             </CampoSelect>
+        }
+        @if (actual == Accion.Retirar)
+        {
+            <p role="status">@TextoEfecto</p>
         }
         @if (actual != Accion.Anular)
         {

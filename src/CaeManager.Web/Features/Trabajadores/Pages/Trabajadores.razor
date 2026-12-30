@@ -367,9 +367,15 @@
 <DrawerFormulario Visible="_drawerVisible" VisibleChanged="CerrarDrawerAsync" Titulo="@Textos["DrawerNuevoTitulo"]"
                  HayCambios="() => HayCambiosAlta" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                  HayErroresDeCampo="@HayErroresDelPasoVisible" OnGuardar="GuardarAsync"
+                 MotivoGuardarDeshabilitado="@MotivoFaltaEmpleador"
+                 MotivoSiguienteDeshabilitado="@MotivoFaltaEmpleador"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]"
                  Pasos="PasosAlta" PasoActual="@_pasoAlta" PasosCompletados="_pasosAltaVistos" EtiquetaPasos="@Textos["EtiquetaPasosAlta"]"
                  OnPasoSeleccionado="AltaIrAPaso" OnSiguiente="AltaSiguienteAsync" OnAtras="AltaAtras">
+    @if (FaltaEmpleador is { } requisito)
+    {
+        <AvisoRequisitoAlta Requisito="@requisito" Motivo="@MotivoFaltaEmpleador" />
+    }
     @if (_pasoAlta == PasoAltaBasico)
     {
     <div class="campo" role="group" aria-labelledby="trabajador-tipo-empleador">

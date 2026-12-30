@@ -355,6 +355,7 @@
                                             { <SoloConEscritura><button type="button" class="enlace-nombre-fila" data-accion="gestionar" @onclick="() => AbrirDetalleAsync(context.Id, PestanaDocumentacion)">@Textos["BotonGestionar"]</button></SoloConEscritura> }
                                         </div>
                                     }
+                                    @if (AvisoSinArchivo(preparacion, Textos) is { } sinArchivo) { <p class="visitas-celda-secundaria">@sinArchivo</p> }
                                     @if (AvisoEliminados(preparacion) is { } eliminados) { <p class="visitas-celda-secundaria">@eliminados</p> }
                                     else if (preparacion.Trabajadores.Count == 0) { <p class="visitas-celda-secundaria">@Textos["PreparacionSinTrabajadores"]</p> }
                                 }
@@ -395,11 +396,8 @@
                 </Accion>
             </EstadoVacio>
         }
-        else if (_totalElementos == 0 && !_cargando && _soloActivas)
+        else if (_totalElementos == 0 && !_cargando && _soloActivas && _hayVisitasSinFiltroDeActivas)
         {
-            @* Sin más filtros que el de fábrica: puede haber visitas finalizadas
-               detrás. Decir "crea la primera" aquí sería falso, y ofrecer
-               "quitar los filtros" señalaría algo que el usuario no puso. *@
             <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioActivasTitulo"]"
                          Descripcion="@Textos["VacioActivasDescripcion"]">
                 <Accion>
@@ -425,6 +423,10 @@
                  HayErroresDeCampo="@(_erroresCampo.Count > 0)" OnGuardar="GuardarAsync"
                  MotivoGuardarDeshabilitado="@MotivoGuardarDeshabilitadoAlta"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]">
+    @if (FaltaCentroAlta)
+    {
+        <AvisoRequisitoAlta Requisito="AvisoRequisitoAlta.Falta.Centro" Motivo="@Comunes["AltaMotivoVisita"]" />
+    }
     @if (_sugerenciaVisitaResumen is not null)
     {
         <div class="alerta-info">@Textos["AvisoPrellenado", _sugerenciaVisitaResumen]</div>
@@ -784,8 +786,8 @@
                 }
                 else
                 {
-                    <div class="visitas-aviso visitas-solicitud-correo">
-                        <p class="visitas-aviso-destinatarios">@Textos["SolicitudAccesoCorreoPara"] @_solicitudCorreo.Destinatarios</p>
+                    <div class="visitas-aviso visitas-solicitud-correo" data-testid="solicitud-correo">
+                        <p class="visitas-aviso-destinatarios" data-testid="solicitud-destinatarios">@Textos["SolicitudAccesoCorreoPara"] @_solicitudCorreo.Destinatarios</p>
                         <p class="visitas-aviso-asunto">@_solicitudCorreo.Asunto</p>
                         <pre class="visitas-aviso-cuerpo">@_solicitudCorreo.Cuerpo</pre>
                         @if (AvisoFueraDelPaquete(_solicitudCorreo, Textos) is { } vencidosFuera)
@@ -842,10 +844,11 @@
                         else
                         {
                             <ul class="workspace-lista-entidades">
+                                @{ var clavesEmpresa = new ClavesDeHermanos(); }
                                 @foreach (var item in _documentacion.Empresa.Documentos)
                                 {
                                     <FilaEntidadRelacionada
-                                        @key="item.TipoDocumentoId"
+                                        @key="clavesEmpresa.De((item.TipoDocumentoId, item.DocumentoId))"
                                         Titulo="@item.TipoDocumentoNombre"
                                         Subtitulo="@SubtituloDocumento(item)"
                                         OnClic="() => AbrirDocumento(item)">
@@ -858,6 +861,10 @@
                 </SeccionColapsable>
 
                 <h3 class="detalle-visita-subtitulo">@Textos["SubtituloTrabajadoresQueEntran", TotalTrabajadores(_documentacion)]</h3>
+                @if (AvisoSinArchivo(_documentacion, Textos) is { } avisoArchivo)
+                {
+                    <p class="visitas-celda-secundaria">@avisoArchivo</p>
+                }
                 @if (AvisoEliminados(_documentacion) is { } avisoEliminados)
                 {
                     <p class="visitas-celda-secundaria">@avisoEliminados</p>
@@ -882,10 +889,11 @@
                                 else
                                 {
                                     <ul class="workspace-lista-entidades">
+                                        @{ var clavesTrabajador = new ClavesDeHermanos(); }
                                         @foreach (var item in trabajador.Documentacion.Documentos)
                                         {
                                             <FilaEntidadRelacionada
-                                                @key="item.TipoDocumentoId"
+                                                @key="clavesTrabajador.De((item.TipoDocumentoId, item.DocumentoId))"
                                                 Titulo="@item.TipoDocumentoNombre"
                                                 Subtitulo="@SubtituloDocumento(item)"
                                                 OnClic="() => AbrirDocumento(item)">

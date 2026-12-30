@@ -506,6 +506,7 @@ public static class EscenariosDireccionDemoSeeder
             {
                 var ciudad = Ciudades[(indiceGlobal + i) % Ciudades.Length];
                 centros.Add(new Centro(
+                    ViaAltaCentro.Outbound,
                     cliente.Id, empresaPropiaId,
                     nombre: $"{NombresCentro[i]} {ciudad}",
                     codigoCentro: $"DIR-{indiceGlobal:D2}{i + 1}",

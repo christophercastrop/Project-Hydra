@@ -64,6 +64,8 @@ public class RequisitosOla1BajoRuntimeTests : IAsyncLifetime
         contexto.Empresas.AddRange(cliente, contratista);
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo");
         contexto.Centros.Add(centro);
+        // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+        contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
         var tipo = new TipoDocumento("Formación del puesto", null, false, 0, AmbitoAplicacion.Trabajador);
         var certificado = new TipoDocumento("Certificado que también cubre", null, false, 1, AmbitoAplicacion.Trabajador);
         var tipoRespaldo = new TipoDocumento("Respaldo de excepción", null, false, 2, AmbitoAplicacion.Empresa);

@@ -19,9 +19,9 @@ public sealed record CentroInboundDetalleDto(Guid Id, string Nombre, string? Dir
 /// Los Centros entre los que se elige al dar de alta un contrato de acceso. Es una consulta de Inbound, y no
 /// <c>ObtenerCentrosParaSelectorQuery</c> del Núcleo, para que corra dentro de <see cref="AmbitoPeticionInbound"/>: con papel
 /// Inbound, el alcance de datos solo se abre dentro de una petición de Inbound, y fuera de ella el selector salía vacío.
-/// También sin papel Inbound, el alta y la ficha excluyen los Centros cuyo Cliente empresarial tiene
-/// <c>EsCritico</c> nulo cuando la Asignación de Cartera cubre el Tenant propietario entero.
-/// Esa cartera solo incluye Empresas con <c>EsCritico</c> informado y el comando de alta ya rechazaba esos Centros.
+/// Con papel Inbound y ámbito efectivo sobre el Tenant TCE entero, el alta y la ficha incluyen los Centros
+/// de la Empresa propia titular aunque tenga <c>EsCritico</c> nulo. La Asignación de Cartera universal de
+/// Outbound sigue incluyendo solo Empresas con <c>EsCritico</c> informado.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCentrosParaAltaContratoAccesoQuery : IRequest<IReadOnlyList<CentroParaAltaContratoAccesoDto>>;
@@ -37,7 +37,7 @@ public sealed record ObtenerCentroInboundPorIdQuery(Guid Id) : IRequest<CentroIn
 /// <summary>
 /// Pide la misma capacidad que dar de alta el contrato de acceso (<see cref="CapacidadInbound.GestionarInbound"/>), como el
 /// selector de Empresas contratistas. Acota a los Centros sin baja del Tenant actual dentro del ámbito efectivo de Centros y,
-/// además, a los de un Cliente empresarial de la cartera con la que decide el alta
+/// además, a los de una Empresa titular incluida en la lista con la que decide el alta
 /// (<see cref="ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync"/>): un Centro que el alta rechazaría no se
 /// ofrece. El Tenant lo deciden el filtro global de EF y la RLS, y además se comprueba aquí contra <see cref="ITenantActual"/>
 /// en Centros y en Empresas: sin Tenant resuelto, la lista sale vacía. Como el selector del Núcleo, excluye además

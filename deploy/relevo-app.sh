@@ -22,7 +22,9 @@
 #   relevo-app.sh desplegar <staging|produccion> <sha>
 #       Con la imagen caemanager:<sha> ya cargada y el cerrojo de despliegue
 #       YA TOMADO por quien llama (ci-deploy.sh, volver-atras.sh):
-#         0. Exige EnvioCorreo__Modo con valor en el entorno efectivo de la
+#         0. Cada comprobación previa retira sus permisos antes de dar paso a la copia.
+#            Exige una historia compatible y, al avanzar, el SQL del SHA verificado y
+#            las condiciones de la versión. Después exige EnvioCorreo__Modo en la
 #            ranura nueva, y en staging que ese valor sea Cerrado o SoloPermitidos
 #            (este, con al menos una dirección exacta en
 #            EnvioCorreo__DestinatariosPermitidos__N y ninguna entrada que no lo
@@ -32,11 +34,11 @@
 #            contenedores.
 #            Antes del migrador se comprueba también la compatibilidad Inbound de
 #            todas las ranuras vivas. Si no consta, se aborta sin detenerlas.
-#            Única excepción, el paso de 02A a 04 (salto_con_parada): se comprueba
+#            Excepciones de salto_con_parada (02A a 04, 6 a 7 y 7 a 8B). Se comprueba
 #            que cabe una copia de la base y, justo antes del `up`, se paran esas
 #            ranuras, se hace la copia y se lee entera (parar_y_copiar). Si algo
-#            falla sin que conste ninguna migración nueva, vuelve a arrancar la que
-#            servía. Si consta, o no se puede saber, se queda parada y sale con 1:
+#            falla, solo se recupera la misma ranura con su historial exacto y sin
+#            sesiones ni transacciones preparadas. Si hay duda, queda parada y sale con 1:
 #            repetir el despliegue sigue desde ahí, y conserva la copia.
 #         1. Saca de Caddy y para las salientes de un relevo anterior que sigan
 #            en el fichero (la libre si aún drenaba, o una cuyo drenaje murió).
@@ -57,7 +59,7 @@
 #       Sale con 0 solo si la nueva ranura quedó sirviendo y no queda en marcha
 #       ninguna imagen que ignore la guarda con modo distinto de Abierto.
 #   relevo-app.sh comprobar-guarda <staging|produccion> <sha>
-#       Solo el paso 0 de `desplegar`, sobre la misma ranura, sin tocar nada más.
+#       Solo la guarda de correo, sobre la misma ranura, sin tocar nada más.
 #       volver-atras.sh la llama antes de restaurar el historial de migraciones.
 #   relevo-app.sh retirar-sin-guarda <staging|produccion> <sha>
 #       Con el cerrojo de despliegue tomado por quien llama, retira las imágenes
@@ -564,9 +566,16 @@ parada_estable() {
 # kill. El código de salida de esas órdenes no decide: decide lo que dice el
 # contenedor después.
 parar_con_tope() {
-    local contenedor="$1" intento
+    local contenedor="$1" intento politica
     for (( intento = 1; intento <= RELEVO_INTENTOS_PARADA; intento++ )); do
         timeout "$RELEVO_TOPE_KILL" docker update --restart=no "$contenedor" > /dev/null 2>&1 || true
+        # Durante el salto, dos lecturas de Running=false no descartan un
+        # reinicio tardío de 02A tras kill. Si update no surtió efecto,
+        # conservar la ranura en marcha y abortar antes de la parada.
+        if [ -n "${PARADA_ENTORNO:-}" ]; then
+            politica="$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$contenedor" 2>/dev/null)" || return 1
+            [ "$politica" = no ] || return 1
+        fi
         timeout "$RELEVO_TOPE_STOP" docker stop -t 30 "$contenedor" > /dev/null 2>&1 || true
         parada_estable "$contenedor" && return 0
         timeout "$RELEVO_TOPE_KILL" docker kill "$contenedor" > /dev/null 2>&1 || true
@@ -730,7 +739,7 @@ otros_lectores_inbound() {
     done <<< "$lista"
 }
 
-# Los dos únicos saltos que admiten parar la aplicación. Cada uno se nombra por su primera
+# Los saltos que admiten parar la aplicación se nombran por su primera
 # migración: con ella aplicada, la versión anterior ya no puede volver. Cualquier otra
 # pareja, o un inventario que no se puede leer, aborta. Con las dos versiones al otro lado
 # del salto no actúa.
@@ -741,10 +750,27 @@ MIGRACION_02A="20261229010300_AnadeCorreccionEvidenciasInbound"
 SALTO_04="20261229010310_LimitaAccesoAlPeriodoEnLaEmpresa"
 MIGRACION_04="20261229010335_AnadeSelloYControlDeAusenciaInbound"
 SALTO_7="20261229020100_AnadeProcedenciaSugerida"
+# De la tanda 7 a 8B. El relleno de FinPorCierre puede impedir
+# el Down de 8B incluso si la aplicación nueva nunca llega a arrancar.
+SALTO_8B="20261230010000_HistorialMarcaIdentidadInbound"
+APERTURA_7="20261229030000_AbreEscrituraCertificadosInbound"
+# Solo el lote completo y en orden permite retirar automáticamente la 7.
+# Un destino parcial o posterior conserva la exigencia de inventarios iguales.
+LOTE_8B="$SALTO_8B,20261230020000_ViaDeAltaCentro,20261230040000_AcotaPeriodoEnContratoGeneral"
+LOTE_8B+=",20261230050000_RectificaEntradaInbound,20261230060000_ConservaFinPorCierre"
+LOTE_8B+=",20261230070000_DistingueAmbitoOriginalInbound,20261230080000_PreparaCertificadoPosteriorInbound"
 # Imprime la primera migración del salto que separa al <contenedor> del destino.
 salto_con_parada() {
     local actual previas
     actual="$(inventario_inbound "$1")" || return 1
+    # Un destino posterior a la apertura que omita el primer turno de 8B
+    # tampoco puede acogerse a las paradas antiguas de 02A o de la tanda 6.
+    if [[ "$2" == *",$SALTO_8B,"* || "$2" == *",$APERTURA_7,"?* ]]; then
+        [[ "$actual" == *",$APERTURA_7," && "$actual" == *",$SALTO_7,"* &&
+           "$2" == "$actual$LOTE_8B," ]] || return 1
+        echo "$SALTO_8B"
+        return 0
+    fi
     if [[ "$actual" == *",$MIGRACION_02A,"* && "$actual" != *",$SALTO_04,"* \
         && "$2" == *",$SALTO_04,"* && "$2" == *",$MIGRACION_04,"* ]]; then
         echo "$SALTO_04"
@@ -782,6 +808,8 @@ admite_destino() {
     local actual turno
     actual="$(inventario_inbound "$1")" || return 1
     [[ "$actual" == *",$3,"* && "$actual" == *",$MIGRACION_02A,"* ]] || return 1
+    # Una ranura ya parada de la 7 tampoco puede reiniciarse durante 8B.
+    [[ "$2" != *",$APERTURA_7,$LOTE_8B," || "$actual" == "$2" ]] || return 1
     for turno in "${TURNOS_INCOMPATIBLES[@]}"; do
         [[ "$2" != *",$turno,"* || "$actual" == *",$turno,"* ]] || return 1
     done
@@ -795,7 +823,7 @@ exigir_lectores_inbound() {
     local pref destino contenedor actual minimo="" motivo=""
     local otros estado ranura_viva conocida turno primera
     local -a lectores
-    local apertura=20261229030000_AbreEscrituraCertificadosInbound
+    local apertura="$APERTURA_7"
     local corte3="$MIGRACION_02A" corte4="$MIGRACION_04"
     APERTURA_INBOUND=no
     INVENTARIO_INBOUND=""
@@ -887,6 +915,13 @@ exigir_lectores_inbound() {
                 return 1
             fi
         done
+        # La tanda 7 confunde los plazos del contrato general y la Participación
+        # (B032) y no puede materializar Rectificacion (B037). No mezclar
+        # inventarios al avanzar más allá de la apertura. La lista va ordenada.
+        if [[ "$destino" == *",$apertura,"?* && "$actual" != "$destino" ]]; then
+            echo "Retira $contenedor antes de migrar. Requiere parada y drenaje por B032 y B037." >&2
+            return 1
+        fi
         if [ "$ranura_viva" = si ]; then
             SALTO_SIN_ACREDITAR=no
         fi
@@ -904,41 +939,32 @@ contenedor_migrador() { [ "$1" = staging ] && echo caemanager-staging-migrador |
 dato_de_la_base() {
     timeout 60 docker exec "$(contenedor_db "$1")" psql -X -w -U postgres -d caemanager -v ON_ERROR_STOP=1 -Atc "$2" 2>/dev/null
 }
-# «f» si no consta la migración <primera> ni ninguna posterior, «t» si consta alguna, «n»
-# si la base aún no tiene historia. Otra cosa: no se sabe.
+# «f» si no consta la migración <primera> ni ninguna posterior y «t» si consta alguna.
+# Tras la previa, la ausencia de la base o de su historia interrumpe el relevo.
 salto_empezado() {
     local tabla
     tabla="$(dato_de_la_base "$1" "SELECT to_regclass('public.\"__EFMigrationsHistory\"') IS NOT NULL;")" || return 1
-    [ "$tabla" = f ] && { echo n; return 0; }
+    [ "$tabla" = t ] || return 1
     dato_de_la_base "$1" "SELECT EXISTS (SELECT FROM public.\"__EFMigrationsHistory\" WHERE \"MigrationId\" COLLATE \"C\" >= '$2');"
-}
-
-# 0 solo si consta que el entorno todavía no tiene base.
-sin_base() {
-    case "$(docker inspect -f '{{.Id}}' "$(contenedor_db "$1")" 2>&1 > /dev/null || true)" in
-        *[Nn]"o such object"*|*[Nn]"o such container"*) return 0 ;;
-    esac
-    return 1
 }
 
 # Decide si este relevo hace un salto: deja PARAR_Y_COPIAR en «si» o «no» y, con «si»,
 # PRIMERA_DEL_SALTO. Devuelve 1 si no se puede saber. También cuando no hay nada vivo que
 # parar: tras un corte del servidor o un fallo con la base caída, la anterior queda parada
-# y sin copia, y repetir el despliegue no puede migrar sin ella. Un entorno sin base
-# todavía no tiene qué copiar.
+# y sin copia, y repetir el despliegue no puede migrar sin ella.
 PARAR_Y_COPIAR=no
 salto_por_hacer() {
-    local entorno="$1" destino primera
+    local entorno="$1" destino primera empezado
     PARAR_Y_COPIAR=no
     [ "${#RANURAS_A_PARAR[@]}" -gt 0 ] && { PARAR_Y_COPIAR=si; return 0; }
     [ "$SALTO_SIN_ACREDITAR" = si ] || return 0
-    sin_base "$entorno" && return 0
+    docker inspect -f '{{.Id}}' "$(contenedor_db "$entorno")" >/dev/null 2>&1 || return 1
     destino="$(inventario_inbound "caemanager:$2")" || return 1
-    for primera in "$SALTO_04" "$SALTO_7"; do
+    for primera in "$SALTO_04" "$SALTO_7" "$SALTO_8B"; do
         [[ "$destino" == *",$primera,"* ]] || continue
-        case "$(salto_empezado "$entorno" "$primera")" in
+        empezado="$(salto_empezado "$entorno" "$primera")" || return 1
+        case "$empezado" in
             f) PARAR_Y_COPIAR=si; PRIMERA_DEL_SALTO="$primera"; return 0 ;;
-            n) return 0 ;;
             t) ;;
             *) return 1 ;;
         esac
@@ -961,12 +987,12 @@ CONTRATO_DE_SIEMBRA="c.\"Notas\" = 'Revisión de la instalación eléctrica de b
 # Con «salvo-siembra», en staging no cuenta ese contrato: lo resuelve
 # resolver_contrato_de_siembra. En producción no se escribe nunca, así que cuenta.
 contratos_con_duda() {
-    local columna filtro=""
+    local columna empezado filtro=""
     [ "$1" = staging ] && [ "${2:-}" = salvo-siembra ] && filtro=" AND ($CONTRATO_DE_SIEMBRA) IS NOT TRUE"
-    sin_base "$1" && { echo 0; return 0; }
-    case "$(salto_empezado "$1" "$MIGRACION_SIN_DUDA")" in
+    empezado="$(salto_empezado "$1" "$MIGRACION_SIN_DUDA")" || return 1
+    case "$empezado" in
         f) ;;
-        t|n) echo 0; return 0 ;;
+        t) echo 0; return 0 ;;
         *) return 1 ;;
     esac
     # Una instalación cortada antes de crear la tabla no tiene contratos.
@@ -1007,8 +1033,8 @@ resolver_contrato_de_siembra() {
 # Antes de parar nada: la base responde y queda sitio para una copia tan grande como
 # ella, más 1 GiB. Llenar el disco pararía también PostgreSQL, que comparte máquina.
 copia_posible() {
-    local base libre
-    [[ "$(salto_empezado "$1" "$PRIMERA_DEL_SALTO")" == [ft] ]] || return 1
+    local base libre empezado
+    empezado="$(salto_empezado "$1" "$PRIMERA_DEL_SALTO")" && [ "$empezado" = f ] || return 1
     base="$(dato_de_la_base "$1" 'SELECT pg_database_size(current_database());')" || return 1
     [[ "$base" =~ ^[0-9]+$ ]] || return 1
     ( umask 077; mkdir -p "$DIR_COPIAS_RELEVO" ) 2>/dev/null && chmod 700 "$DIR_COPIAS_RELEVO" || return 1
@@ -1037,17 +1063,30 @@ copiar_base() {
     return 1
 }
 
-# Parada en curso: el entorno, la ranura que servía y la primera migración del salto.
+# Parada en curso: el entorno, la ranura que servía y su identidad.
 # Vacíos fuera de ella. Los lee también la salida del guion, por si se corta a medias (main_relevo).
 PARADA_ENTORNO=""
 PARADA_SERVIA=""
-PARADA_PRIMERA=""
+PARADA_ID=""
+
+confirmar_parada_de_lectores() {
+    local entorno="$1" sha="$2"
+    exigir_lectores_inbound "$entorno" "$sha" && [ "$(( ${#RANURAS_A_PARAR[@]} + ${#RANURAS_CON_REINICIO[@]} ))" = 0 ] || {
+        echo "::error::sigue en marcha una versión incompatible de $entorno o no se pudo comprobar: no se migra." >&2
+        return 1
+    }
+}
 
 parar_y_copiar() {
     local entorno="$1" sha="$2" contenedor
-    PARADA_ENTORNO="$entorno"
     PARADA_SERVIA="$3"
-    PARADA_PRIMERA="$PRIMERA_DEL_SALTO"
+    if [ -n "$PARADA_SERVIA" ]; then
+        # Si conviven una 04 y otra 02A, nunca tratar la 04 como la que se para.
+        [[ " ${RANURAS_A_PARAR[*]} " == *" $PARADA_SERVIA "* ]] || return 1
+        PARADA_ID="$(id_de "$PARADA_SERVIA")"
+        [ -n "$PARADA_ID" ] || return 1
+    fi
+    PARADA_ENTORNO="$entorno"
     for contenedor in "${RANURAS_A_PARAR[@]}"; do
         echo "$contenedor no puede convivir con caemanager:$sha: se para antes de migrar. $entorno no responde hasta que termine el relevo."
         if ! parar_con_tope "$contenedor"; then
@@ -1062,11 +1101,7 @@ parar_y_copiar() {
             return 1
         fi
     done
-    # El inventario se midió antes de parar: cualquier otra viva desde entonces cuenta.
-    exigir_lectores_inbound "$entorno" "$sha" && [ "$(( ${#RANURAS_A_PARAR[@]} + ${#RANURAS_CON_REINICIO[@]} ))" = 0 ] || {
-        echo "::error::sigue en marcha, o puede reiniciarse, una versión incompatible de $entorno: no se migra." >&2
-        return 1
-    }
+    confirmar_parada_de_lectores "$entorno" "$sha" || return 1
     # Entre el recuento anterior y la parada se pudo aceptar otro contrato.
     exigir_sin_contratos_con_duda "$entorno" "$sha" salvo-siembra || return 1
     if ! copiar_base "$entorno" "$sha"; then
@@ -1078,35 +1113,55 @@ parar_y_copiar() {
     exigir_sin_contratos_con_duda "$entorno" "$sha"
 }
 
+# «f» únicamente si la historia sigue siendo exactamente la de la ranura
+# anterior. No basta con que falte la primera migración del salto.
+historia_distinta() {
+    local anterior
+    [ -n "$2" ] || return 1
+    anterior="$(inventario_inbound "$2")" || return 1
+    [[ "$anterior" == *",$MIGRACION_02A,"* ]] || return 1
+    dato_de_la_base "$1" "SELECT (',' || string_agg(\"MigrationId\", ',' ORDER BY \"MigrationId\" COLLATE \"C\") || ',') IS DISTINCT FROM '$anterior' FROM public.\"__EFMigrationsHistory\";"
+}
+
 # Tras un fallo con la aplicación parada. Solo vuelve a arrancar la que servía si
 # consta que no se aplicó ninguna migración del salto y ya nadie puede aplicarla: el
-# migrador parado, sus sesiones cerradas y la historia leída DESPUÉS de eso. PostgreSQL
-# no nota que el cliente murió mientras ejecuta una orden, así que se cierran aquí. Solo
-# las que llegan por red: con la aplicación parada son del migrador. Una copia nocturna
-# o un psql entran por el socket del contenedor y no se tocan.
+# migrador parado, sus sesiones cerradas y la historia leída DESPUÉS de eso. Que una
+# sesión llegue por red no prueba que sea del migrador. Esperamos sin matar sesiones
+# ajenas. Si sigue alguna o hay trabajo preparado, solo se puede avanzar.
 recuperar_parada() {
-    local entorno="$PARADA_ENTORNO" servia="$PARADA_SERVIA" primera="$PARADA_PRIMERA" intento limite sesiones="" empezado=""
+    local entorno="$PARADA_ENTORNO" servia="$PARADA_SERVIA" intento limite sesiones="" empezado=""
     [ -n "$entorno" ] || return 0
     trap '' HUP INT TERM PIPE   # una segunda señal no deja esto a medias
     PARADA_ENTORNO=""
     PARADA_SERVIA=""
     if parar_con_tope "$(contenedor_migrador "$entorno")"; then
         for (( intento = 1; intento <= RELEVO_INTENTOS_PARADA; intento++ )); do
-            sesiones="$(dato_de_la_base "$entorno" "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND client_addr IS NOT NULL;")" || sesiones=""
+            sesiones="$(dato_de_la_base "$entorno" "SELECT count(*) + (SELECT count(*) FROM pg_prepared_xacts WHERE database = current_database()) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid();")" || sesiones=""
             [ "$sesiones" = 0 ] && break
             sleep "$RELEVO_ESPERA_PARADA"
         done
-        [ "$sesiones" = 0 ] && { empezado="$(salto_empezado "$entorno" "$primera")" || empezado=""; }
-    fi
-    if [ "$empezado" != f ]; then
-        echo "::error::$entorno queda PARADO: consta alguna migración nueva, o no se puede descartar. La versión anterior no se arranca. Repite el despliegue o corrige hacia delante." >&2
-        return 1
+        [ "$sesiones" = 0 ] && { empezado="$(historia_distinta "$entorno" "$servia")" || empezado=""; }
     fi
     if [ -z "$servia" ]; then
-        echo "::error::$entorno queda PARADO: no servía ninguna versión antes del relevo." >&2
+        echo "::error::$entorno queda PARADO: no servía ninguna versión antes del relevo. Repite hacia delante." >&2
         return 1
     fi
-    docker update --restart=unless-stopped "$servia" > /dev/null 2>&1 || true
+    if [ "$(id_de "$servia")" != "$PARADA_ID" ]; then
+        echo "::error::La ranura de $entorno ha cambiado. Repite el despliegue hacia delante." >&2
+        return 1
+    fi
+    if [ "$empezado" != f ]; then
+        if en_marcha "$servia"; then
+            echo "::error::La anterior sigue en marcha. Comprueba el esquema y el reinicio antes de repetir." >&2
+            return 1
+        fi
+        echo "::error::$entorno queda PARADO: no consta el esquema anterior sin migraciones en curso. Repite el despliegue o corrige hacia delante." >&2
+        return 1
+    fi
+    docker update --restart=unless-stopped "$servia" > /dev/null 2>&1 || {
+        echo "::error::No se recuperó la política de reinicio de $servia." >&2
+        return 1
+    }
     docker start "$servia" > /dev/null 2>&1 || true
     limite=$(( SECONDS + RELEVO_ESPERA_SALUD ))
     while :; do
@@ -1119,6 +1174,32 @@ recuperar_parada() {
     done
     echo "::error::no se aplicó ninguna migración, pero $servia no volvió a estar sana: $entorno puede no responder." >&2
     return 1
+}
+
+registro_del_salto() (
+    source "$VOLCADO_LOGS_GUION" || return 1
+    registro_privado "salto-$1"
+)
+
+# Si ya no hay una ranura anterior, un fallo transitorio de Caddy no debe
+# obligar a repetir todo el despliegue. Solo se reintenta esta misma recarga.
+conmutar_ranura() {
+    recargar_caddy "$1" && return 0
+    [ "$SALTO_SIN_ACREDITAR" = si ] && sana "$2" &&
+        [ "$(docker inspect -f '{{.Config.Image}}' "$2" 2>/dev/null)" = "caemanager:$3" ] &&
+        recargar_caddy "$1"
+}
+
+comprobar_previa() {
+    local guion
+    guion="$(dirname "$GUION_RELEVO")/comprobacion-previa.sh"
+    if [ -f "$guion" ] && [ ! -L "$guion" ] &&
+        bash "$guion" "$1" "$2" 2>/dev/null | cmp -s - <(printf 'APTO\n'); then
+        echo APTO
+    else
+        echo 'NO APTO PREVIA' >&2
+        return 1
+    fi
 }
 
 # El contenedor migrador persiste después de up. No guardar en él una
@@ -1144,6 +1225,7 @@ desplegar() {
     local entorno="$1" sha="$2" activa_="" nueva cont_nueva id_activa servicios previas previa sin_guarda_viva=0
     # No heredar una declaración de otra ejecución, ni anticiparla al preparar Compose.
     local TALVEG_INBOUND_04=cerrada APERTURA_INBOUND=no INVENTARIO_INBOUND=""
+    comprobar_previa "$entorno" "$sha" || return 1
     local -a args
     args=(-f "docker-compose.$entorno.yml")
     [ "$entorno" = staging ] && args+=(--env-file .env.staging)
@@ -1155,7 +1237,7 @@ desplegar() {
 
     exigir_guarda_de_correo "$entorno" "$sha" "app-$nueva" || return 1
     exigir_lectores_inbound "$entorno" "$sha" || return 1
-    local inventario_previsto="$INVENTARIO_INBOUND"
+    local inventario_previsto="$INVENTARIO_INBOUND" apertura_prevista="$APERTURA_INBOUND"
     if ! salto_por_hacer "$entorno" "$sha" || { [ "$PARAR_Y_COPIAR" = si ] && ! copia_posible "$entorno"; }; then
         echo "::error::Relevo de $entorno abortado antes de parar nada: la base no responde o no hay sitio para su copia." >&2
         return 1
@@ -1209,32 +1291,52 @@ desplegar() {
         return 1
     fi
     mapfile -t servicios < <(printf '%s\n' "$lista_servicios")
+    # Compose y la recarga escriben incluso después de migrar. Un EPIPE en SSH
+    # no debe impedir la conmutación, tampoco al repetir con la base ya migrada.
+    local registro="" fd
+    if [ "$PARAR_Y_COPIAR" = si ] || [ "$SALTO_SIN_ACREDITAR" = si ]; then
+        registro="$(registro_del_salto "$entorno" 2>/dev/null)" && exec {fd}>>"$registro" || return 1
+    else
+        exec {fd}>&1
+    fi
     if [ "$PARAR_Y_COPIAR" = si ]; then
         if ! parar_y_copiar "$entorno" "$sha" "$activa_"; then
+            recuperar_parada || true
+            return 1
+        fi
+        # La anterior pudo modificar los datos entre la primera lectura y la
+        # parada. Repetir en frío antes del migrador bajo el mismo cerrojo.
+        if ! comprobar_previa "$entorno" "$sha"; then
             recuperar_parada || true
             return 1
         fi
         # Ya no sirve ni drena: Caddy no debe seguir anunciándola tras conmutar.
         activa_=""
     fi
-    # Tras preparar Caddy y, en su caso, parar y copiar, una 02A reaparecida
-    # ya no se puede dejar pendiente de parada. Comprobar antes del migrador.
-    if [ -n "$inventario_previsto" ]; then
-        if ! exigir_lectores_inbound "$entorno" "$sha" || [ "$INVENTARIO_INBOUND" != "$inventario_previsto" ] || [ "$(( ${#RANURAS_A_PARAR[@]} + ${#RANURAS_CON_REINICIO[@]} ))" != 0 ]; then
+    # La copia y su lectura pueden durar minutos. Tras la previa en frío y
+    # también en los turnos incompatibles sin parada se revalidan los lectores.
+    if [ "$PARAR_Y_COPIAR" = si ] || [ -n "$inventario_previsto" ] || [ "$apertura_prevista" = si ]; then
+        if ! confirmar_parada_de_lectores "$entorno" "$sha" ||
+            [ "$INVENTARIO_INBOUND" != "$inventario_previsto" ] || [ "$APERTURA_INBOUND" != "$apertura_prevista" ]; then
             echo "No se puede confirmar el relevo Inbound antes del migrador." >&2
             recuperar_parada || true
             return 1
         fi
-        if [ "$APERTURA_INBOUND" = si ]; then
-            TALVEG_INBOUND_04=sin_anteriores_al_corte_3:caemanager
-        fi
+    fi
+    # Bash procesa una señal pendiente justo al terminar el comando en primer
+    # plano. Si up ha tenido éxito, salir ahí dejaría Caddy apuntando a una ranura parada.
+    # Aplazar la salida, sin cambiar el resultado de Compose ni el de Caddy.
+    local interrumpido=0
+    if [ -n "$registro" ]; then
+        trap 'interrumpido=1' HUP INT TERM PIPE
     fi
     local fallo=0
-    if [ "$TALVEG_INBOUND_04" != cerrada ]; then
-        arrancar_con_relevo_inbound "${servicios[@]}" "app-$nueva" || fallo=1
+    if [ "$apertura_prevista" = si ]; then
+        TALVEG_INBOUND_04=sin_anteriores_al_corte_3:caemanager
+        arrancar_con_relevo_inbound "${servicios[@]}" "app-$nueva" >&"$fd" 2>&1 || fallo=1
     else
         TALVEG_INBOUND_04=cerrada docker compose "${args[@]}" up -d --wait --wait-timeout "$RELEVO_ESPERA_SALUD" --no-build \
-            "${servicios[@]}" "app-$nueva" || fallo=1
+            "${servicios[@]}" "app-$nueva" >&"$fd" 2>&1 || fallo=1
     fi
     if [ "$fallo" = 1 ]; then
         echo "La ranura nueva $cont_nueva no llegó a sana: Caddy sigue en ${activa_:-<ninguna>}." >&2
@@ -1251,13 +1353,19 @@ desplegar() {
     local -a antes
     mapfile -t antes < <(ranuras_en_fichero "$entorno")
     escribir_ranuras "$entorno" "$cont_nueva" "$activa_"
-    if ! recargar_caddy "$entorno"; then
+    if ! conmutar_ranura "$entorno" "$cont_nueva" "$sha" >&"$fd" 2>&1; then
         echo "Caddy no aceptó la conmutación a $cont_nueva: se restaura el fichero de ranuras anterior." >&2
         if [ "${#antes[@]}" -gt 0 ]; then
             escribir_ranuras "$entorno" "${antes[0]}" "${antes[1]:-}"
             recargar_caddy || echo "::warning::tampoco se pudo recargar Caddy con las ranuras anteriores: revisa 'docker logs $CONTENEDOR_CADDY'." >&2
         fi
         docker stop "$cont_nueva" > /dev/null 2>&1 || true
+        return 1
+    fi
+    exec {fd}>&-
+    trap 'exit 1' HUP INT TERM PIPE
+    if [ "$interrumpido" = 1 ]; then
+        echo "::error::Se interrumpió el despliegue. Caddy ya conmutó a $cont_nueva. Verifica el entorno y repite hacia delante." >&2
         return 1
     fi
     echo "Caddy conmutado: $entorno sirve $cont_nueva (caemanager:$sha)."

@@ -1620,6 +1620,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ViaAlta")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ClienteId");
@@ -8445,6 +8448,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("EmpresaContratistaId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("EntradaRectificadaId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("FechaDatosInstantaneaUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8505,6 +8511,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "EmpresaContratistaId");
 
+                    b.HasIndex("TenantId", "EntradaRectificadaId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RegistrosAcceso_Rectificacion")
+                        .HasFilter("\"EntradaRectificadaId\" IS NOT NULL");
+
                     b.HasIndex("TenantId", "CentroId", "OcurridoEnUtc")
                         .HasDatabaseName("IX_RegistrosAcceso_TenantId_CentroId_OcurridoEnUtc");
 
@@ -8529,7 +8540,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_RegistrosAcceso_SinConexionConFechaDeDatos", "\"Medio\" <> 'SinConexion' OR \"FechaDatosInstantaneaUtc\" IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_RegistrosAcceso_TipoValido", "\"Tipo\" IN ('Entrada', 'Salida')");
+                            t.HasCheckConstraint("CK_RegistrosAcceso_TipoValido", "(\"Tipo\" IN ('Entrada', 'Salida') AND \"EntradaRectificadaId\" IS NULL)\nOR (\"Tipo\" = 'Rectificacion' AND \"Medio\" = 'Manual' AND \"EntradaRectificadaId\" IS NOT NULL\n    AND \"RegistradoPorUsuarioId\" IS NOT NULL AND \"VeredictoAlRegistrar\" = 'NoAutorizado')");
 
                             t.HasCheckConstraint("CK_RegistrosAcceso_VeredictoValido", "\"VeredictoAlRegistrar\" IN ('Autorizado', 'AutorizadoEnTolerancia', 'NoAutorizado')");
                         });
@@ -9510,6 +9521,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateOnly?>("FinPorCierre")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("date");
+
                     b.Property<DateTime?>("RetiradaEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9962,9 +9977,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly>("FechaInicio")
                         .HasColumnType("date");
 
+                    b.Property<DateOnly?>("FinGeneralSiAcotado")
+                        .HasColumnType("date");
+
                     b.Property<string>("HuellaAlta")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateOnly?>("InicioGeneralSiAcotado")
+                        .HasColumnType("date");
 
                     b.Property<string>("MotivoCupo")
                         .HasMaxLength(500)
@@ -10065,6 +10086,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_ContratosAcceso_NombreNoEnBlanco", "\"Nombre\" IS NULL OR \"Nombre\" ~ '[^[:space:]]'");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_PaisEmpresaContratista", "\"PaisEmpresaContratista\" IS NULL OR \"PaisEmpresaContratista\" ~ '^[A-Z]{2}$'");
+
+                            t.HasCheckConstraint("CK_ContratosAcceso_PeriodoEnGeneral", "(\"InicioGeneralSiAcotado\" IS NULL AND \"FinGeneralSiAcotado\" IS NULL)\nOR (\"ContratoGeneralId\" IS NOT NULL AND \"InicioGeneralSiAcotado\" IS NOT NULL\n    AND \"FechaInicio\" >= \"InicioGeneralSiAcotado\" AND \"FechaFin\" IS NOT NULL\n    AND (\"FinGeneralSiAcotado\" IS NULL OR \"FechaFin\" <= \"FinGeneralSiAcotado\"))");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_PropiaActividad", "\"PropiaActividad\" IN ('Si', 'No', 'NoLoSe')");
 
@@ -17034,6 +17057,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaDocumentoContrato", b =>
                 {
+                    b.Property<int>("AmbitoOriginal")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("DocumentoId")
                         .HasColumnType("uuid");
 
@@ -17113,6 +17139,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("FechaVeredictoUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.PrimitiveCollection<Guid[]>("GeneralesAdmitidos")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
                     b.Property<string>("MotivoRechazo")
                         .HasColumnType("text");
 
@@ -17137,7 +17167,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable((string)null);
 
-                    b.ToFunction("app_inbound_tec_veredictos_v4");
+                    b.ToFunction("app_inbound_tec_veredictos_v5");
+                });
+
+            modelBuilder.Entity("CaeManager.Infrastructure.Persistence.CaeManagerDbContext+AccesoPorParticipacion", b =>
+                {
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajadorId")
+                        .HasColumnType("uuid");
+
+                    b.ToTable((string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>

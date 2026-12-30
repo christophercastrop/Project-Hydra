@@ -27,10 +27,31 @@ internal static class ArmadoPaqueteDocumental
     /// <summary>Un Documento operativo con archivo que puede viajar.</summary>
     internal sealed record Candidato(
         Guid Id, Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId, string ArchivoUrl, DateOnly FechaEmision,
-        EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateTime CreadoEnUtc, bool EsRenuncia);
+        EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateTime CreadoEnUtc, bool EsRenuncia)
+    {
+        internal FirmaDeCopia? Firma { get; init; }
+        internal DateOnly? VencimientoEnDestino { get; init; }
+
+        internal Candidato ParaDestino(int? meses, DateOnly hoy)
+        {
+            var documento = new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(EstadoVigencia, FechaVencimiento), FechaEmision);
+            var vence = ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, meses);
+            // Conservar la vigencia declarada para desempatar y avisar de las copias sin confirmar.
+            return vence < hoy
+                ? this with { EstadoVigencia = EstadoVigenciaDocumento.VenceEnFecha, FechaVencimiento = vence, VencimientoEnDestino = vence }
+                : this with { VencimientoEnDestino = vence };
+        }
+
+        internal bool CubreHasta(DateOnly fin) =>
+            EstadoVigencia == EstadoVigenciaDocumento.NoCaduca || (VencimientoEnDestino ?? FechaVencimiento) >= fin;
+    }
 
     /// <summary>Una copia vigente de un (titular, tipo), en orden de preferencia dentro de su grupo.</summary>
-    internal sealed record Copia(Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, Guid? EmpresaId = null);
+    internal sealed record Copia(Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, Guid? EmpresaId = null)
+    {
+        internal FirmaDeCopia? Firma { get; init; }
+        internal bool SinCoberturaHastaElFin { get; init; }
+    }
 
     /// <summary>
     /// Un grupo por (titular, tipo) con al menos una copia no vencida —sus copias en orden de preferencia, de las que viajará
@@ -43,10 +64,11 @@ internal static class ArmadoPaqueteDocumental
     /// <summary>
     /// Reglas del propietario (2026-09-20 y precisión del 2026-10-01): al Cliente empresarial se le envían los documentos
     /// vigentes, uno por (titular, tipo) y el de emisión más reciente; nunca los vencidos. El que viaja es el documento
-    /// efectivo (<see cref="DocumentoEfectivo"/>), si es vigente.
+    /// efectivo (<see cref="DocumentoEfectivo"/>) entre los vigentes de la primera prioridad disponible.
     ///
     /// <para>
-    /// Entre las copias vigentes de un (titular, tipo) viaja la de <c>FechaEmision</c> más reciente, aunque otra venza más
+    /// Para una Visita se anteponen las que acreditan cobertura hasta su último día inclusive.
+    /// Entre las copias vigentes de la misma prioridad de un (titular, tipo) viaja la de <c>FechaEmision</c> más reciente, aunque otra venza más
     /// tarde; el desempate es determinista y está en <see cref="DocumentoEfectivo"/>. «Sin confirmar» y
     /// <see cref="EstadoVigenciaDocumento.NoCaduca"/> (p. ej. Formación 60h) son vigentes y compiten por su emisión como
     /// cualquier otra copia.
@@ -66,20 +88,19 @@ internal static class ArmadoPaqueteDocumental
     /// nunca uno vencido—.
     /// </para>
     /// </summary>
-    internal static Seleccion Seleccionar(IReadOnlyList<Candidato> candidatos, DateOnly hoy)
+    internal static Seleccion Seleccionar(IReadOnlyList<Candidato> candidatos, DateOnly hoy, DateOnly? finVisita = null)
     {
         var enviar = new List<IReadOnlyList<Copia>>();
         var soloVencidos = new List<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)>();
 
         foreach (var grupo in candidatos.GroupBy(d => (d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId)))
         {
-            // El documento efectivo del grupo (entre los que tienen archivo: si el efectivo de las pantallas no lo tiene, viaja
-            // el siguiente) es el primero (DocumentoEfectivo, el mismo orden que el estado y el cumplimiento) y solo viaja si es
-            // vigente. Los válidos van antes que los vencidos, así que las copias vigentes son el prefijo del orden: el efectivo
-            // y, detrás, las de reserva por si su archivo no se puede abrir.
+            // Primero se descartan los vencidos. La ordenación estable por cobertura mantiene el orden
+            // de DocumentoEfectivo dentro de cada prioridad, incluidas las copias de reserva.
             var vigentes = DocumentoEfectivo.Ordenar(
                     grupo, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
                 .TakeWhile(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
+                .OrderByDescending(d => finVisita is { } fin && d.CubreHasta(fin))
                 .ToList();
 
             if (vigentes.Count == 0)
@@ -88,7 +109,11 @@ internal static class ArmadoPaqueteDocumental
                 continue;
             }
 
-            enviar.Add(vigentes.Select(d => new Copia(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl, d.EmpresaId)).ToList());
+            enviar.Add(vigentes.Select(d => new Copia(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl, d.EmpresaId)
+            {
+                Firma = d.Firma,
+                SinCoberturaHastaElFin = finVisita is { } fin && !d.CubreHasta(fin)
+            }).ToList());
         }
 
         return new Seleccion(enviar, soloVencidos);
@@ -110,7 +135,7 @@ internal static class ArmadoPaqueteDocumental
     /// no se pudo abrir ninguna copia y puede devolver un texto que se añade en la raíz del zip antes de cerrarlo.
     /// </para>
     /// </summary>
-    internal static async Task<(byte[] Bytes, IReadOnlyList<(Guid DocumentoId, Guid TipoDocumentoId)> Documentos)?> ConstruirZipAsync(
+    internal static async Task<(byte[] Bytes, IReadOnlyList<(Guid DocumentoId, Guid TipoDocumentoId)> Documentos, RevisionFirmas? Revision)?> ConstruirZipAsync(
         IReadOnlyList<IReadOnlyList<Copia>> grupos,
         Func<Copia, (string Carpeta, string Nombre)> ubicar,
         IFileStorageService almacenamiento,
@@ -123,6 +148,7 @@ internal static class ArmadoPaqueteDocumental
         using var memoria = new MemoryStream();
         // Sin distinguir mayúsculas: quien extrae el zip lo hace en Windows, donde «ANA» y «Ana» son el mismo fichero.
         var nombresUsados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var avisos = new List<AvisoFirma>();
         var agregados = new List<(Guid DocumentoId, Guid TipoDocumentoId)>();
 
         // Con tope, el zip se escribe a través de un flujo que corta en cuanto un byte lo pasaría: durante la copia de un
@@ -145,12 +171,13 @@ internal static class ArmadoPaqueteDocumental
         if (maximoBytes is { } tope && memoria.Length > tope)
             throw new PaqueteDocumentalDemasiadoPesadoException(tope);
 
-        return agregados.Count > 0 ? (memoria.ToArray(), agregados) : null;
+        return agregados.Count > 0 ? (memoria.ToArray(), agregados, avisos.Count == 0 ? null : new RevisionFirmas(avisos)) : null;
 
         async Task EscribirZipAsync(Stream salida)
         {
             using (var zip = new ZipArchive(salida, ZipArchiveMode.Create, leaveOpen: true))
             {
+                var sinCobertura = new List<string>();
                 foreach (var grupo in grupos)
                 {
                     var agregadosAntes = agregados.Count;
@@ -170,12 +197,23 @@ internal static class ArmadoPaqueteDocumental
 
                         await using (contenido)
                         {
+                            if (!await FirmaParaSalida.CoincideAsync(contenido, documento.Firma?.Huella, cancellationToken))
+                            {
+                                logger.LogWarning("El archivo del documento {DocumentoId} no coincide con la firma registrada.", documento.Id);
+                                continue;
+                            }
+
                             var (carpeta, nombre) = ubicar(documento);
                             var extension = Path.GetExtension(documento.ArchivoUrl);
                             var nombreEntrada = SanearNombreEntrada(carpeta, nombre, extension, nombresUsados);
 
+                            if (documento.Firma is { Motivo: { } motivo } firma)
+                                avisos.Add(new AvisoFirma(documento.Id, firma.Huella, motivo, nombreEntrada));
+
                             var entrada = zip.CreateEntry(nombreEntrada, CompressionLevel.Fastest);
                             await using var flujoEntrada = entrada.Open();
+                            if (documento.SinCoberturaHastaElFin)
+                                sinCobertura.Add(nombreEntrada);
                             await contenido.CopyToAsync(flujoEntrada, cancellationToken);
                         }
 
@@ -185,6 +223,16 @@ internal static class ArmadoPaqueteDocumental
 
                     if (agregados.Count == agregadosAntes)
                         omitidos.Add(grupo);
+                }
+
+                // En la descarga directa el aviso debe acompañar a la copia real, también si entró una reserva.
+                if (anexoOmitidos is not null && sinCobertura.Count > 0)
+                {
+                    var aviso = zip.CreateEntry("LEEME - vigencia de la visita.txt", CompressionLevel.Fastest);
+                    await using var texto = new StreamWriter(aviso.Open(), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                    await texto.WriteLineAsync("No consta que estos documentos cubran hasta el último día de la visita:");
+                    foreach (var archivo in sinCobertura)
+                        await texto.WriteLineAsync($"- {archivo}".AsMemory(), cancellationToken);
                 }
 
                 if (anexoOmitidos is not null && agregados.Count > 0 && omitidos.Count > 0

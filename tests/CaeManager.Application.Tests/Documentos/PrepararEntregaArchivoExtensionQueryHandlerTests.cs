@@ -3,6 +3,7 @@ using CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtension;
 using CaeManager.Application.Documentos.Queries.PrepararEntregaArchivoExtension;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -29,10 +30,23 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
             Manejador.Handle(new PrepararEntregaArchivoExtensionQuery(Acreditacion.Id, portal), CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task Una_copia_caducada_se_puede_preparar_con_aviso_y_la_que_vence_hoy_no_lo_necesita(int dias)
+    {
+        var escenario = Crear();
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        escenario.Documento.CorregirVigencia(hoy.AddDays(-30), VigenciaDocumento.VenceEl(hoy.AddDays(dias)));
+        var resultado = await escenario.PedirAsync();
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.CaducadaEl.Should().Be(dias < 0 ? hoy.AddDays(dias) : null);
+    }
+
     private static Escenario Crear(
         Action<AcreditacionDocumentoPlataforma>? preparar = null, bool proveedorActivo = true, Func<Guid, AlcanceDatosServiceFalso>? alcance = null,
         bool canalPorCorreo = false, ModalidadGestionCae? gestion = null, bool documentoOperativo = true,
-        GeneradoPara generadoPara = GeneradoPara.Nadie, DestinatarioDocumento? destinatario = null)
+        GeneradoPara generadoPara = GeneradoPara.Nadie, DestinatarioDocumento? destinatario = null, bool firmaObligatoria = false, int? plazoMeses = null, bool externaFirmada = false)
     {
         var documento = Documento.DeTrabajador(TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca,
             destinatario: destinatario);
@@ -60,6 +74,17 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
         if (documentoOperativo)
             documentosContext.ListaDocumentos.Add(documento);
         var plantillasContext = new PlantillasQueryContextFalso();
+        if (externaFirmada)
+        {
+            plantillasContext.ListaDocumentosGenerados.Add(new DocumentoGenerado(
+                plantillasContext.ConFirmaObligatoria(RolFirmantePlantilla.RepresentanteLegal), documento.Id, "{}", Guid.NewGuid(),
+                DateTime.UtcNow, trabajadorId: TrabajadorId));
+            documentosContext.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+                documento.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null, new string('a', 64)));
+        }
+        if (firmaObligatoria)
+            plantillasContext.ListaDocumentosGenerados.Add(new DocumentoGenerado(
+                plantillasContext.ConFirmaObligatoria(), documento.Id, "{}", Guid.NewGuid(), DateTime.UtcNow, trabajadorId: TrabajadorId));
         if (generadoPara != GeneradoPara.Nadie)
         {
             var hechoPara = generadoPara switch
@@ -75,10 +100,42 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
                 documento.Id, "{}", Guid.NewGuid(), DateTime.UtcNow, trabajadorId: TrabajadorId, centroId: hechoPara.Id));
         }
 
+        var tipos = new TiposDocumentoQueryContextFalso();
+        if (plazoMeses is not null)
+            tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(documento.TipoDocumentoId, centro.Id, periodicidadEspecialMeses: plazoMeses));
+
         return new Escenario(documento, acreditacion, new PrepararEntregaArchivoExtensionQueryHandler(
             acreditacionRepositorio, documentoRepositorio, alcance?.Invoke(centro.Id) ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
             centrosContext, proveedoresContext, documentosContext,
-            new DestinoDeEntregaEnCanal(centrosContext, plantillasContext, new TrabajadoresQueryContextFalso(), documentosContext)));
+            new DestinoDeEntregaEnCanal(centrosContext, plantillasContext, new TrabajadoresQueryContextFalso(), documentosContext, tipos)));
+    }
+
+    [Fact]
+    public async Task La_extension_avisa_tambien_si_solo_ha_vencido_para_el_Centro_del_canal()
+    {
+        var escenario = Crear(plazoMeses: 1);
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        var emision = hoy.AddDays(-60);
+        escenario.Documento.CorregirVigencia(emision, VigenciaDocumento.VenceEl(hoy.AddDays(90)));
+        (await escenario.PedirAsync()).Valor.CaducadaEl.Should().Be(emision.AddMonths(1));
+    }
+
+    [Fact]
+    public async Task La_extension_recibe_la_duda_de_firma_junto_con_la_caducidad_del_Centro()
+    {
+        var escenario = Crear(plazoMeses: 1, externaFirmada: true);
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        escenario.Documento.CorregirVigencia(hoy.AddDays(-60), VigenciaDocumento.VenceEl(hoy.AddDays(90)));
+        var resultado = await escenario.PedirAsync();
+        resultado.Valor.Revision!.Mensaje.Should().Contain("externa");
+        resultado.Valor.CaducadaEl.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task La_extension_no_recibe_ticket_para_un_generado_pendiente_de_firma()
+    {
+        var resultado = await Crear(firmaObligatoria: true).PedirAsync();
+        resultado.Error.Codigo.Should().Be(PrepararEntregaArchivoExtensionQueryHandler.CodigoFirmaPendiente);
     }
 
     public enum GeneradoPara { Nadie, SuCentro, OtroCentroSuyo, OtroCliente, OtroClienteSinSusDatos, CentroIlegible }

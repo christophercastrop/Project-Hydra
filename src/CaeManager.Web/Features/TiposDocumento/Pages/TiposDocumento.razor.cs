@@ -99,6 +99,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
     private bool _drawerVisible;
     private int _versionDrawer;
     private Guid? _editandoId;
+    private bool _declaroOrdinario;
     private string _nombre = string.Empty;
     private AmbitoAplicacion _ambito = AmbitoAplicacion.Trabajador;
     private TiposContratacion _tiposContratacionDeSerie = TiposContratacion.Todos;
@@ -686,6 +687,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
         _centrosDisponibles = centros;
         _editandoId = null;
+        _declaroOrdinario = false;
         _nombre = string.Empty;
         _ambito = AmbitoAplicacion.Trabajador;
         _tiposContratacionDeSerie = TiposContratacion.Todos;
@@ -744,6 +746,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
         _centrosDisponibles = centros;
         _editandoId = tipo.Id;
+        _declaroOrdinario = false;
         _nombre = tipo.Nombre;
         _ambito = tipo.AmbitoAplicacion;
         _tiposContratacionDeSerie = tipo.TiposContratacionDeSerie;
@@ -840,7 +843,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
     private object?[] ValoresFormulario() =>
     [
-        _nombre, _aliasNuevo, _aliasesSeleccionados, _ambito, _aplicaVencimientoAutomatico, _vigenciaMeses,
+        _nombre, _aliasNuevo, _aliasesSeleccionados, _ambito, _declaroOrdinario, _aplicaVencimientoAutomatico, _vigenciaMeses,
         _requerido, _naturaleza, _orden, _notas, _descripcion, _criteriosValidacion, _seSolicitaA,
         _observaciones, _centroIdsSeleccionados, _tiposContratacionDeSerie,
     ];
@@ -1058,7 +1061,10 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
                     new CrearTipoDocumentoCommand(
                         _nombre, vigenciaMeses, _aplicaVencimientoAutomatico, orden, _ambito, _requerido, _naturaleza, notas,
                         descripcion, criteriosValidacion, seSolicitaA, observaciones, CentroIdsQueSeEnvian(), _aliasesSeleccionados,
-                        SerieQueSeEnvia()));
+                        SerieQueSeEnvia())
+                    {
+                        DeclaroOrdinario = _declaroOrdinario && _ambito == AmbitoAplicacion.Empresa
+                    });
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
             }
             else

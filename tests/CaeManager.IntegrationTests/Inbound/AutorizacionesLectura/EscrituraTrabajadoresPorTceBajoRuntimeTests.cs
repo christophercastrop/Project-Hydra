@@ -82,6 +82,9 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetim
             var norte = new Centro(propia.Id, propia.Id, "Centro norte");
             var sur = new Centro(propia.Id, propia.Id, "Centro sur");
             contexto.Centros.AddRange(norte, sur);
+            // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+            foreach (var centro in new[] { norte, sur })
+                contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
 
@@ -107,6 +110,7 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetim
             contexto.Empresas.AddRange(propia, contratista);
             var centro = new Centro(propia.Id, propia.Id, "Centro de OTRO_TCE");
             contexto.Centros.Add(centro);
+            contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             var contrato = ContratoAcceso.Crear(propia.Id, centro.Id, contratista.Id, _hoy.AddDays(-10), null, null);

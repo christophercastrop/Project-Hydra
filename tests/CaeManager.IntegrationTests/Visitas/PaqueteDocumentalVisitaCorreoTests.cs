@@ -74,36 +74,70 @@ public class PaqueteDocumentalVisitaCorreoTests
 
     // Solo CI: requiere el arnés PostgreSQL real; no ejecutarlo en la suite local.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Un_fallo_del_segundo_registro_no_devuelve_ni_parte_del_paquete(bool transitorio)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Un_fallo_del_segundo_registro_solo_permite_entregar_si_se_repite_el_lote_completo(
+        bool transitorio, bool seRecupera)
     {
         await using var arnes = await PrepararAsync();
-        var registro = new RegistroQueFallaEnElSegundo(transitorio);
+        var registro = new RegistroQueFallaEnElSegundo(transitorio, seRecupera);
         var descargar = () => DescargarAsync(arnes, _gestora, "GestorCae", _tenantA, _visitaDentro,
             registroAlternativo: registro);
-        if (transitorio)
-            await descargar.Should().ThrowAsync<TimeoutException>();
+        if (seRecupera)
+        {
+            var resultado = await descargar();
+            resultado.EsExitoso.Should().BeTrue();
+            LeerZip(resultado.Valor.Contenido).Should().BeEquivalentTo(["reconocimiento-vigente", "poliza"]);
+            Assert.Same(registro.Lotes[^1], registro.Emitidos.Should().ContainSingle().Which);
+        }
         else
+        {
             await descargar.Should().ThrowAsync<AccesoDocumentoSensibleNoRegistradoException>();
-        // El doble no escribe en la base: lo que se comprueba es que el paquete real tiene dos
-        // Documentos y que el segundo rechazo propaga la excepción en vez de devolver el zip.
-        registro.Intentos.Should().Be(2, "se recorre el paquete real y no se devuelve tras el primer registro");
+            registro.Emitidos.Should().BeEmpty();
+        }
+        // El arnés usa la estrategia de producción. Un timeout reintenta toda la transacción.
+        registro.Lotes.Should().HaveCount(transitorio ? 2 : 1);
+        foreach (var lote in registro.Lotes)
+            lote.Should().BeEquivalentTo([_reconocimientoVigente, _poliza]);
     }
 
-    private sealed class RegistroQueFallaEnElSegundo(bool transitorio) : IRegistroAccesoDocumentoSensibleService
+    private sealed class RegistroQueFallaEnElSegundo(bool transitorio, bool seRecupera) : IRegistroAccesoDocumentoSensibleService
     {
-        public int Intentos { get; private set; }
-        public Task RegistrarSiSensibleAsync(Guid documentoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso,
-            CancellationToken cancellationToken = default)
+        public List<List<Guid>> Lotes { get; } = [];
+        public List<List<Guid>> Emitidos { get; } = [];
+
+        public ILoteAccesosSensibles IniciarLote()
         {
-            if (++Intentos == 2)
-            {
-                if (transitorio) throw new TimeoutException();
-                throw new AccesoDocumentoSensibleNoRegistradoException(documentoId);
-            }
-            return Task.CompletedTask;
+            var documentos = new List<Guid>();
+            Lotes.Add(documentos);
+            return new Lote(documentos, transitorio && Lotes.Count == 1, seRecupera, Emitidos);
         }
+
+        private sealed class Lote(List<Guid> documentos, bool timeout, bool recuperable, List<List<Guid>> emitidos)
+            : ILoteAccesosSensibles
+        {
+            public Task RegistrarSiSensibleAsync(Guid documentoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso,
+                CancellationToken cancellationToken = default)
+            {
+                documentos.Add(documentoId);
+                if (documentos.Count == 2)
+                {
+                    if (timeout) throw new TimeoutException();
+                    if (!recuperable) throw new AccesoDocumentoSensibleNoRegistradoException(documentoId);
+                }
+                return Task.CompletedTask;
+            }
+
+            public Task EmitirSenalesAsync(CancellationToken cancellationToken = default)
+            {
+                emitidos.Add(documentos);
+                return Task.CompletedTask;
+            }
+        }
+
+        public Task RegistrarSiSensibleAsync(Guid documentoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task RegistrarSiSensibleAsync(Guid recursoId, Guid tipoDocumentoId,
             CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default) =>
@@ -450,7 +484,7 @@ public class PaqueteDocumentalVisitaCorreoTests
         IServiceProvider servicios, CaeManagerDbContext contexto, IRegistroAccesoDocumentoSensibleService registro, AlcanceDatosService alcance) =>
         new(contexto, contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
             registro, alcance, new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(servicios)),
-            contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
+            contexto, contexto, contexto, new TransaccionDeComando(contexto), NullLogger<PaqueteDocumentalVisitaService>.Instance);
 
     private async Task<DetalleVisitaDto?> DetalleAsync(ArnesDeArranqueRuntime arnes, Guid visitaId)
     {

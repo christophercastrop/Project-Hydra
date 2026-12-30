@@ -64,7 +64,8 @@ public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
             var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
                 contratos, evidencias, plantillas, tipos, alcance, [centroId], hoy, dentro,
                 soloContrato: request.ContratoAccesoId, incluirAsignadosSinEvidencia: true);
-            if (centros is not [var datos] || datos.Contratos is not [var contrato]
+            // Una ampliación del general no prorroga una Participación con fechas propias.
+            if (centros is not [var datos] || datos.Contratos is not [var contrato] || contrato.InicioGeneralSiAcotado is not null
                 || contrato.FechaFin is not { } fin || request.NuevaFechaFin <= fin || contrato.FechaCierreReal is not null)
                 return null;
 

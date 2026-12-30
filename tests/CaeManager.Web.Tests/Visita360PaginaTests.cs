@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Integraciones;
@@ -95,6 +96,8 @@ public partial class Visita360PaginaTests : BunitContext
         public IReadOnlyList<DocumentoFueraDelPaquete> VencidosFueraDelPaquete { get; set; } = [];
         public IReadOnlyList<string> PersonasFueraDelPaquete { get; set; } = [];
         public IReadOnlyList<DocumentoFueraDelPaquete> HechosParaOtroCliente { get; set; } = [];
+        public RevisionFirmas? Revision { get; set; }
+        public IReadOnlyList<DocumentoFueraDelPaquete> SinCobertura { get; set; } = [];
         public IReadOnlyList<DocumentoFueraDelPaquete> SinArchivoEnElPaquete { get; set; } = [];
         public bool FallarSolicitudCorreo { get; set; }
         public ListaSegura<object> Enviadas { get; } = [];
@@ -133,12 +136,15 @@ public partial class Visita360PaginaTests : BunitContext
                     if (FallarSolicitudCorreo)
                         return Result.Fallo<SolicitudAccesoCorreoDto>(Error.Crear("Prueba.Fallo", "No se pudo leer la solicitud"));
                     return Result.Exito(new SolicitudAccesoCorreoDto(
-                        "accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días", VencidosFueraDelPaquete, PersonasFueraDelPaquete, HechosParaOtroCliente));
+                        "accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días", VencidosFueraDelPaquete, PersonasFueraDelPaquete, HechosParaOtroCliente)
+                    { SinCoberturaHastaElFin = SinCobertura });
                 case ObtenerAvisoVisitaQuery:
                     return Result.Exito(new AvisoVisitaDto("Aviso de visita — Sede Sevilla", "Mañana acuden dos técnicos."));
                 case ObtenerPaqueteDocumentalVisitaQuery:
                     return Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", [1, 2, 3],
-                        new LoQueNoViaja(PersonasFueraDelPaquete, VencidosFueraDelPaquete, SinArchivoEnElPaquete, HechosParaOtroCliente)));
+                        new LoQueNoViaja(PersonasFueraDelPaquete, VencidosFueraDelPaquete, SinArchivoEnElPaquete, HechosParaOtroCliente)
+                        { SinCoberturaHastaElFin = SinCobertura })
+                    { Revision = Revision });
                 case QuitarMarcaDocumentacionGestionadaCommand c:
                     Detalles[c.Id] = Detalles[c.Id] with { DocumentacionGestionadaEnUtc = null, Version = Guid.NewGuid() };
                     return Result.Exito();
@@ -591,6 +597,31 @@ public partial class Visita360PaginaTests : BunitContext
 
         cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Paquete de acreditación")).Click();
         cut.WaitForAssertion(() => cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should().Be(aviso));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void La_comprobacion_previa_avisa_del_archivo_ausente_sin_exigirlo_para_cerrar(bool conTrabajadores)
+    {
+        var datos = DocumentacionConIncidencias();
+        var (cut, _) = Montar(Detalle(), documentacion: datos with
+        {
+            Empresa = datos.Empresa with { TiposSinArchivo = ["Seguro RC"] },
+            Trabajadores = conTrabajadores ? datos.Trabajadores : []
+        });
+        cut.WaitForAssertion(() => cut.Markup.Should()
+            .Contain("Seguro RC").And.Contain("no impide cerrar el expediente"));
+    }
+
+    [Fact]
+    public async Task El_compositor_avisa_de_la_copia_que_viaja_sin_cobertura_hasta_el_fin()
+    {
+        var (cut, mediador) = Montar(Detalle());
+        mediador.SinCobertura = [new("Seguro RC", "Montajes Demo SL")];
+        await BotonEnviarDeCabecera(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto)
+            .Should().Contain("último día").And.Contain("Seguro RC - Montajes Demo SL"));
     }
 
     [Fact]
@@ -1125,6 +1156,26 @@ public partial class Visita360PaginaTests : BunitContext
         (enviado.VisitaId, enviado.VersionVisita, enviado.ConexionIntegracionId).Should().Be((VisitaId, detalle.Version, conexion));
         enviado.Adjuntos.Should().ContainSingle().Which.Should().BeSameAs(adjunto);
         mediador.Enviadas.OfType<EnviarMensajeNuevoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Visita_360_pregunta_por_la_firma_antes_del_envio(bool aceptar)
+    {
+        JSInterop.Setup<bool>("confirm", _ => true).SetResult(aceptar);
+        var (cut, mediador) = Montar(Detalle(), documentacion: DocumentacionConIncidencias());
+        mediador.Revision = new RevisionFirmas([new AvisoFirma(Guid.NewGuid(), "huella", "Firma externa", "epi.pdf")]);
+        cut.FindAll("[data-pieza=cabecera-identidad] button").Single(b => b.TextContent.Contains("Enviar por correo")).Click();
+        var enviar = cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(x => x.EnviarCon);
+        var resultado = await cut.InvokeAsync(() => enviar!(new EnviarMensajeNuevoCommand(
+            Guid.NewGuid(), ["accesos@centro.example"], "Solicitud", "<p>Hola</p>",
+            Adjuntos: [new AdjuntoParaEnviarDto("paquete.zip", "application/zip", [1, 2, 3])])));
+        JSInterop.Invocations["confirm"].Single().Arguments[0]!.ToString().Should().Contain("Firma externa");
+        resultado.EsExitoso.Should().Be(aceptar);
+        var comandos = mediador.Enviadas.OfType<EnviarPaqueteAcreditacionVisitaCommand>().ToList();
+        comandos.Should().HaveCount(aceptar ? 1 : 0);
+        if (aceptar) comandos.Single().FirmasConfirmadas.Should().Be(mediador.Revision.Referencia);
     }
 
     [Fact]

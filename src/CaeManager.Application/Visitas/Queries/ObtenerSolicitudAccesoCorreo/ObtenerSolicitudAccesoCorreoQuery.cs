@@ -50,7 +50,10 @@ public record ObtenerSolicitudAccesoCorreoQuery(Guid VisitaId) : IRequest<Result
 public record SolicitudAccesoCorreoDto(
     string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<DocumentoFueraDelPaquete>? VencidosFueraDelPaquete = null,
     IReadOnlyList<string>? PersonasFueraDelPaquete = null,
-    IReadOnlyList<DocumentoFueraDelPaquete>? HechosParaOtroClienteFueraDelPaquete = null);
+    IReadOnlyList<DocumentoFueraDelPaquete>? HechosParaOtroClienteFueraDelPaquete = null)
+{
+    public IReadOnlyList<DocumentoFueraDelPaquete> SinCoberturaHastaElFin { get; init; } = [];
+}
 
 public record DatosSolicitudAccesoCorreo(
     string CentroNombre,
@@ -135,7 +138,10 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
 
         var fuera = await paqueteDocumental.LoQueNoViajaraAsync(request.VisitaId, cancellationToken);
         return Result.Exito(new SolicitudAccesoCorreoDto(
-            canal.EmailsDestinatarios, asunto, cuerpo, fuera.Vencidos, personasFuera, fuera.HechosParaOtroCliente));
+            canal.EmailsDestinatarios, asunto, cuerpo, fuera.Vencidos, personasFuera, fuera.HechosParaOtroCliente)
+        {
+            SinCoberturaHastaElFin = fuera.SinCoberturaHastaElFin
+        });
     }
 
     /// <summary>

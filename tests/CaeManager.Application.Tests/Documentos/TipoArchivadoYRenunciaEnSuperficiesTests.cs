@@ -53,7 +53,7 @@ public class TipoArchivadoYRenunciaEnSuperficiesTests
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(),
             new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
-            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(trabajador.Id, null, null, null, null, tipo.Id, Hoy, null, null, null),

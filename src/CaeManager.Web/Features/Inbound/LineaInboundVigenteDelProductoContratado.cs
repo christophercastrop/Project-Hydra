@@ -18,11 +18,17 @@ namespace CaeManager.Web.Features.Inbound;
 /// </summary>
 public sealed class LineaInboundVigenteDelProductoContratado(IMediator mediador) : ILineaInboundVigente
 {
-    public async Task<bool> EstaVigenteAsync(CancellationToken cancellationToken = default)
+    public Task<bool> EstaVigenteAsync(CancellationToken cancellationToken = default) =>
+        ConsultarAsync(new LineaInboundVigenteQuery(), cancellationToken);
+
+    public async Task<bool> ConfiguracionRetiradaAsync(CancellationToken cancellationToken = default) =>
+        !await ConsultarAsync(new LineaInboundVigenteQuery { ExigirGestion = true }, cancellationToken);
+
+    private async Task<bool> ConsultarAsync(LineaInboundVigenteQuery consulta, CancellationToken cancellationToken)
     {
         try
         {
-            return await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken);
+            return await mediador.Send(consulta, cancellationToken);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {

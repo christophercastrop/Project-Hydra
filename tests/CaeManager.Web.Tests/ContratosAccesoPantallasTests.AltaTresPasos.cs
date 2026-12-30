@@ -235,6 +235,44 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public async Task Al_desmarcar_el_Centro_se_descartan_su_nota_y_su_periodo_incompleto()
+    {
+        var mediador = ConGeneral();
+        var cut = await AbrirAltaAsync(mediador);
+        await ElegirEmpresaYContactoAsync(cut);
+        await MarcarCentroAsync(cut, CentroId);
+        await cut.Find("[data-periodo-centro] input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find("[data-notas-centro] input").InputAsync(new ChangeEventArgs { Value = "Se descarta" });
+        await BotonPie(cut, "Revisar requisitos").ClickAsync(new MouseEventArgs());
+        cut.FindAll("[data-pieza=requisitos-del-alta]").Should().BeEmpty();
+        cut.Find("[data-periodo-centro] .campo-mensaje-error");
+        await MarcarCentroAsync(cut, CentroId, false);
+        await MarcarCentroAsync(cut, CentroId);
+        cut.FindAll("[data-periodo-centro] input[data-campo-fecha]").Should().BeEmpty();
+        await DarDeAltaAsync(cut, "Asignar Empresa contratista");
+        var alta = AltaEnviada(cut, mediador);
+        alta.Periodo.Should().BeNull();
+        alta.Notas.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Se_puede_acotar_la_Participacion_en_un_general_sin_cambiar_su_inicio_comun()
+    {
+        var mediador = ConGeneral();
+        var cut = await AbrirAltaAsync(mediador);
+        await ElegirEmpresaYContactoAsync(cut);
+        await MarcarCentroAsync(cut, CentroId);
+        await cut.Find("[data-periodo-centro] input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new ChangeEventArgs { Value = "01/03/2099" });
+        await cut.FindAll("input[data-campo-fecha]")[1].InputAsync(new ChangeEventArgs { Value = "30/04/2099" });
+        await DarDeAltaAsync(cut, "Asignar Empresa contratista");
+        var alta = AltaEnviada(cut, mediador);
+        alta.FechaInicio.Should().Be(new DateOnly(2020, 1, 1));
+        alta.Periodo!.Inicio.Should().Be(new DateOnly(2099, 3, 1));
+        alta.Periodo!.Fin.Should().Be(new DateOnly(2099, 4, 30));
+    }
+
+    [Fact]
     public async Task Con_contrato_general_en_el_Centro_se_asigna_a_el_sin_pedir_fechas_ni_condiciones()
     {
         var mediador = ConGeneral();
@@ -305,6 +343,8 @@ public partial class ContratosAccesoPantallasTests
         await RellenarSoloPropioAsync(cut);
 
         cut.Find("[data-pieza=solo-contrato-propio]");
+        await cut.Find($"[data-notas-centro='{CentroId}'] input").InputAsync(new ChangeEventArgs { Value = "Solo Norte" });
+        await cut.Find($"[data-notas-centro='{CentroSurId}'] input").InputAsync(new ChangeEventArgs { Value = "Solo Sur" });
         await DarDeAltaAsync(cut, "Dar de alta contrato y asignar Empresa contratista");
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
@@ -312,6 +352,9 @@ public partial class ContratosAccesoPantallasTests
         alta.PorCentro[CentroId].AsignarAContratoGeneralId.Should().Be(GeneralId);
         alta.PorCentro[CentroSurId].AsignarAContratoGeneralId.Should().BeNull();
         alta.PorCentro[CentroSurId].YaTieneContratoGeneral.Should().BeFalse();
+        alta.Primero.Notas.Should().BeNull();
+        alta.PorCentro[CentroId].Notas.Should().Be("Solo Norte");
+        alta.PorCentro[CentroSurId].Notas.Should().Be("Solo Sur");
     }
 
     private static async Task RellenarSoloPropioAsync(IRenderedComponent<ContratosAccesoLista> cut)

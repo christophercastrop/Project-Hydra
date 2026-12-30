@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Operaciones;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Application.Inbound.Autorizacion;
@@ -19,7 +20,7 @@ public enum CapacidadInbound
     /// <summary>G: validar y rechazar la documentación que llega de la Empresa contratista.</summary>
     ValidarInbound,
 
-    /// <summary>A-TCE: actos de gobierno del Tenant TCE (pantalla 20). Solo su Administrador, en su propio Tenant.</summary>
+    /// <summary>A-TCE: actos de gobierno del Tenant TCE. Solo su Administrador en origen y sin cobertura de Gestor CAE.</summary>
     GobernarInbound,
 
     /// <summary>
@@ -62,7 +63,7 @@ public static class AutorizacionInboundErrores
 /// #2293 y tres reglas de B-03):
 /// <list type="bullet">
 /// <item><b>Lado del Tenant TCE</b> (Leer, Gestionar, Validar): en su propio Tenant (papel de origen) o con papel Inbound.
-/// El Administrador del Tenant TCE conserva Gestionar y Validar en su propio Tenant, además de gobernar. Los perfiles de
+/// El Administrador del Tenant propietario configura solo sin un Gestor CAE efectivo. Los perfiles de
 /// organización de un Operador CAE externo con papel Inbound entran sin Asignación de Cartera. En una petición Inbound
 /// (Q25, opción B), el Gestor CAE y el Coordinador CAE externos alcanzan el Tenant TCE entero por la Asignación de
 /// Operación Inbound de su Operador CAE mientras siga autorizando, incluso sin Asignación de Cartera. La cartera
@@ -70,7 +71,7 @@ public static class AutorizacionInboundErrores
 /// Consulta solo lee.
 /// <see cref="CapacidadInbound.ControlarAcceso"/> la tienen además el rol de Control de
 /// acceso (portería) y los roles con escritura, y solo ella: el rol de Control de acceso no lee ni valida.</item>
-/// <item><b>Gobierno</b>: solo el Administrador, en su propio Tenant.</item>
+/// <item><b>Gobierno</b>: solo el Administrador en su propio Tenant sin cobertura de Gestor CAE.</item>
 /// <item><b>Lado del Tenant TEC</b> (ParticipanteTec): el rol efectivo Administrador, en su propio Tenant o con papel
 /// Outbound (el Operador CAE externo que lo opera, DN-2). Nunca con papel Inbound: un Tenant TCE no actúa como Tenant
 /// TEC de sí mismo. El marcador de Tenant TEC participante (EP-4) y sus límites no están aquí: los fija su propio
@@ -85,7 +86,12 @@ public sealed class AutorizacionInbound(ICurrentUserService currentUserService) 
     private const string Consulta = "Consulta";
     private const string ControlAcceso = "ControlAcceso";
 
-    public async Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+    // Matriz de papel y rol. El servicio registrado añade la comprobación de cobertura en cada petición.
+    public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+        ResolverAsync(capacidad, static _ => Task.FromResult(true), cancellationToken);
+
+    internal async Task<bool> ResolverAsync(CapacidadInbound capacidad, Func<CancellationToken, Task<bool>> sinGestor,
+        CancellationToken cancellationToken)
     {
         var papel = await currentUserService.ObtenerPapelActivoAsync();
         if (papel is PapelActivo.SinPapel or PapelActivo.OperacionQueYaNoAutoriza)
@@ -93,6 +99,11 @@ public sealed class AutorizacionInbound(ICurrentUserService currentUserService) 
 
         var rol = await currentUserService.ObtenerRolEfectivoAsync();
         if (rol is null)
+            return false;
+
+        if (papel == PapelActivo.TenantDeOrigen && rol == Administrador
+            && capacidad is CapacidadInbound.GestionarInbound or CapacidadInbound.GobernarInbound
+            && !await sinGestor(cancellationToken))
             return false;
 
         var ladoTce = papel is PapelActivo.TenantDeOrigen or PapelActivo.Inbound;
@@ -109,4 +120,18 @@ public sealed class AutorizacionInbound(ICurrentUserService currentUserService) 
             _ => false,
         };
     }
+}
+
+/// <summary>La cartera puede retirar la configuración al Administrador del Tenant propietario. Nunca otorga permisos.</summary>
+public sealed class AutorizacionInboundConCobertura(ICurrentUserService usuario, ITenantActual tenant,
+    ICoberturaGestionInbound cobertura, TimeProvider reloj) : IAutorizacionInbound
+{
+    private readonly AutorizacionInbound _papel = new(usuario);
+
+    public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+        _papel.ResolverAsync(capacidad, SinGestorAsync, cancellationToken);
+
+    private async Task<bool> SinGestorAsync(CancellationToken ct) =>
+        tenant.TenantId is { } id && id != Guid.Empty && id == await usuario.ObtenerTenantOrigenIdAsync()
+        && !await cobertura.HayGestorAsync(id, reloj.GetUtcNow().UtcDateTime, ct);
 }

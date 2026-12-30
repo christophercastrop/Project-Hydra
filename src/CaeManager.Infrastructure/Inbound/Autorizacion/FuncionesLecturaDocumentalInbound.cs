@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -71,6 +72,7 @@ public abstract class FuncionesLecturaDocumentalInbound
                   d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
                   d.SubidoPorQuienLee, d.SubidoUtc)
               {
+                  AmbitoOriginal = (AmbitoDocumentoRequisito)d.AmbitoOriginal,
                   EvidenciaAnteriorId = d.EvidenciaAnteriorId
               });
 
@@ -82,6 +84,7 @@ public abstract class FuncionesLecturaDocumentalInbound
                   d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
                   d.SubidoPorQuienLee, d.SubidoUtc)
               {
+                  AmbitoOriginal = (AmbitoDocumentoRequisito)d.AmbitoOriginal,
                   EvidenciaAnteriorId = d.EvidenciaAnteriorId
               });
 
@@ -106,6 +109,7 @@ public abstract class FuncionesLecturaDocumentalInbound
         public bool SoloConclusionAptitud { get; init; }
         public bool SubidoPorQuienLee { get; init; }
         public DateTime SubidoUtc { get; init; }
+        public int AmbitoOriginal { get; init; }
         public Guid? EvidenciaAnteriorId { get; init; }
     }
 }

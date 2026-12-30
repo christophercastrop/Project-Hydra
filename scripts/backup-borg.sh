@@ -128,10 +128,19 @@ esac
 # leen en el mismo instante. Cada fase deja su hora de inicio y fin en el registro, y
 # al final del paso 3/4 se resumen, para que una restauración pueda acotar la ventana.
 echo "==> 1/4 Volcando PostgreSQL (pg_dump --format=custom, dentro del contenedor db)..."
+# Compartir el cerrojo solo durante el volcado. Si el relevo murió sin
+# ejecutar su trap, tampoco archivar una copia que requiera roles transitorios.
+exec 8>>"${FICHERO_CERROJO_DESPLIEGUE:-/opt/talveg/deploy/.ci-deploy.lock}"
+flock -s -w 600 8
+sin_previa="$(docker exec caemanager-db psql -X -w -qAt -U postgres -d caemanager -v ON_ERROR_STOP=1 \
+    -c "SELECT NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname IN ('cae_previa','cae_recuento_previo'))
+               AND NOT EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname = 'comprobacion_previa')")"
+[ "$sin_previa" = t ] || { echo "ERROR: la comprobación previa sigue instalada"; exit 1; }
 T_VOLCADO_INICIO="$(ahora)"
 echo "    [$T_VOLCADO_INICIO] inicio del volcado de la BD"
 docker exec caemanager-db pg_dump -U postgres --format=custom caemanager \
     > "$DIR_TRABAJO/CaeManager.dump"
+exec 8>&-
 [ -s "$DIR_TRABAJO/CaeManager.dump" ] || { echo "ERROR: el dump salió vacío"; exit 1; }
 T_VOLCADO_FIN="$(ahora)"
 echo "    [$T_VOLCADO_FIN] fin del volcado de la BD"

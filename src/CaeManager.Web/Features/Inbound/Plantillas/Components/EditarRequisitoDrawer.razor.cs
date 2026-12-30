@@ -18,8 +18,21 @@ public partial class EditarRequisitoDrawer
     private string? _avisoDocumental;
     private bool _cambiandoEquivalencia;
     private bool EscrituraEnCurso => _guardando || _cambiandoEquivalencia;
-    private string? MensajeErrorPanel => _mensajeError is null ? _avisoDocumental
-        : _avisoDocumental is null ? _mensajeError : $"{_mensajeError} {_avisoDocumental}";
+
+    // La primera pulsación solo calcula el impacto. El aviso fijo impide anunciar «Hecho» antes de confirmar.
+    private string? MensajeErrorPanel
+    {
+        get
+        {
+            var mensaje = _mensajeError;
+            if (mensaje is null && EsAlta && _propio && _previa is { PerdidasConfirmadas: int perdidas } previa
+                && PreviaVigente(previa))
+                mensaje = Textos["ImpactoEspecifico", perdidas].Value;
+
+            return mensaje is null ? _avisoDocumental
+                : _avisoDocumental is null ? mensaje : $"{mensaje} {_avisoDocumental}";
+        }
+    }
 
     private RequisitoPlantillaDto? RequisitoEditable =>
         Visible && Plantilla.Activa && Plantilla.PuedeEditar && Requisito is { Activo: true } ? Requisito : null;

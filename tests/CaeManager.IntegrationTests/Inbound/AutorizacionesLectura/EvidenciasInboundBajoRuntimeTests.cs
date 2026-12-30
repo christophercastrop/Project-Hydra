@@ -17,6 +17,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidaci
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -43,6 +44,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Operaciones;
+using CaeManager.IntegrationTests.Inbound.Requisitos;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -143,6 +145,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contexto.Empresas.AddRange(cliente, contratistaLocal);
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del Cliente empresarial");
             contexto.Centros.Add(centro);
+            // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+            contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
             var formacionX = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
             var aptitudX = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, null, false, 2, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
             aptitudX.EstablecerSoloConclusionAptitud(true);
@@ -207,6 +211,67 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         // La asignación nace pendiente: el Tenant TCE la confirma para que dé lectura (C4).
         await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
+    }
+
+    [Fact]
+    public async Task El_cierre_solo_acota_las_Asignaciones_de_su_contrato_y_conserva_el_ultimo_dia()
+    {
+        var segundo = ContratoAcceso.Crear(_contrato.ClienteEmpresarialId, _contrato.CentroId,
+            _contrato.EmpresaContratistaId, _hoy.AddDays(-10), null, null, nombre: "Otra intervención");
+        segundo.VincularTenantContratista(_contratista.Id);
+        await using (var tce = Contexto(_lector.Id, _usuarioLector))
+        {
+            tce.ContratosAcceso.Add(segundo);
+            await tce.SaveChangesAsync();
+        }
+        await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            origen.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _lector.Id, segundo.Id, segundo.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+            await origen.SaveChangesAsync();
+        }
+        await using (var tce = Contexto(_lector.Id, _usuarioLector))
+        {
+            var contrato = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id);
+            contrato.Finalizar(_hoy.AddDays(-1), _hoy);
+            await tce.SaveChangesAsync();
+            (await tce.AsignacionesTrabajadorContratoAcceso.AnyAsync(a => a.TrabajadorId == _ana)).Should().BeFalse();
+        }
+        await using var control = Contexto(_contratista.Id, _usuarioContratista);
+        var filas = await control.AsignacionesTrabajadorContratoAcceso.Where(a => a.TrabajadorId == _ana).ToListAsync();
+        var anterior = filas.Single(a => a.ContratoAccesoId == _contrato.Id);
+        anterior.FinPorCierre.Should().Be(_hoy.AddDays(-1));
+        anterior.VigenteEn(_hoy.AddDays(-1)).Should().BeTrue();
+        anterior.EstaVigente.Should().BeFalse();
+        anterior.RetiradaPorUsuarioId.Should().BeNull();
+        filas.Single(a => a.ContratoAccesoId == segundo.Id).EstaVigente.Should().BeTrue();
+        (await control.Trabajadores.AnyAsync(t => t.Id == _ana)).Should().BeTrue();
+
+        // El segundo contrato aún tiene una Asignación pendiente. Un cierre futuro
+        // fija su día final sin confirmarla ni atribuir la retirada a la Empresa contratista.
+        var fin = _hoy.AddDays(3);
+        await using (var tce = Contexto(_lector.Id, _usuarioLector))
+        {
+            (await tce.ContratosAcceso.SingleAsync(c => c.Id == segundo.Id)).Finalizar(fin, _hoy);
+            await tce.SaveChangesAsync();
+        }
+        var pendiente = await control.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync(a => a.ContratoAccesoId == segundo.Id);
+        pendiente.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        pendiente.FinPorCierre.Should().Be(fin);
+        await ReversionInboundDePrueba.ExigirRechazoAsync(_cadena,
+            new CaeManager.Migrations.PostgreSQL.Migrations.ConservaFinPorCierre(),
+            "B095: la reversión perdería fechas de cierre de Asignaciones.");
+        var reabrir = FluentActions.Awaiting(() => control.AsignacionesTrabajadorContratoAcceso
+            .Where(a => a.Id == pendiente.Id)
+            .ExecuteUpdateAsync(cambios => cambios.SetProperty(a => a.FinPorCierre, (DateOnly?)null)));
+        (await reabrir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await control.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync(a => a.Id == pendiente.Id))
+            .FinPorCierre.Should().Be(fin);
+        pendiente.VigenteEn(fin).Should().BeTrue();
+        pendiente.VigenteEn(fin.AddDays(1)).Should().BeFalse();
+        pendiente.RetiradaEnUtc.Should().BeNull();
+        FluentActions.Invoking(() => pendiente.Retirar(_usuarioContratista, DiaDeNegocio.InicioEnUtc(fin.AddDays(1))))
+            .Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -565,7 +630,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task La_evidencia_de_la_version_anterior_solo_se_recupera_si_el_original_supera_el_corte(bool posterior, bool enCorreccion)
     {
         if (!enCorreccion)
-            await MigrarEscrituraAsync(abrir: false);
+            await CambiarCierreDeEscrituraAsync(abrir: false);
         DateTime subida;
         await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
             subida = await origen.Documentos.Where(d => d.Id == _formacion).Select(d => d.CreadoEnUtc).SingleAsync();
@@ -811,6 +876,79 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_alta_especifica_rechaza_el_sello_si_otra_sesion_valida_durante_la_consulta_del_nombre()
+    {
+        var vista = await RegistrarRechazadaAsync();
+        var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
+        await using (var db = Contexto(_lector.Id, _usuarioLector))
+        {
+            await PedidosDelCentroDePrueba.RetirarAsync(db, _contrato.CentroId);
+            var formacion = await db.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+            plantilla.AnadirRequisito(formacion, null, new(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija,
+                12, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            db.PlantillasRequisitos.Add(plantilla);
+            await db.SaveChangesAsync();
+        }
+
+        var alta = new CrearRequisitoPropioCommand(plantilla.Id, "Permiso del Centro", AmbitoAplicacion.Trabajador, null, null,
+            new(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro), plantilla.Version);
+        await using var escritura = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
+        var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        using var servicios = new ServiceCollection()
+            .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
+                new LineaInboundVigenteQueryHandler(escritura, tenant, TimeProvider.System))
+            .AddSingleton<MediatR.IRequestHandler<ObtenerImpactoRequisitoInboundQuery, ImpactoRequisitoInboundDto?>>(proveedor =>
+                new ObtenerImpactoRequisitoInboundQueryHandler(escritura, escritura, escritura, escritura, Alcance(),
+                    new AutorizacionInboundQuePermite(), new MediatR.Mediator(proveedor), TimeProvider.System,
+                    new InvalidadorAlcanceInerte(), Usuario(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), tenant))
+            .BuildServiceProvider();
+        var mediador = new MediatR.Mediator(servicios);
+        var previa = (await mediador.Send(alta.ConsultaDeImpacto()))!;
+        previa.PerdidasDeAcceso.Should().Be(0);
+        var tipos = new TiposDuranteAlta(escritura, async () =>
+        {
+            await using var otra = Contexto(_lector.Id, _usuarioLector);
+            (await otra.EvidenciasInbound.SingleAsync(e => e.Id == vista.Id)).Validar(_usuarioLector, DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        });
+        var crear = new CrearRequisitoPropioCommandHandler(new PlantillaRequisitosRepository(escritura), tipos, Alcance(),
+            escritura, new AutorizacionInboundQuePermite(), new TransaccionDeComando(escritura), new InvalidadorAlcanceInerte(), mediador);
+
+        var resultado = await crear.Handle(alta with { PerdidasConfirmadas = 0, SelloConfirmado = previa.SelloDelImpacto }, default);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        var actual = (await mediador.Send(alta.ConsultaDeImpacto()))!;
+        actual.PerdidasDeAcceso.Should().Be(1);
+        await using var lectura = Contexto(_lector.Id, _usuarioLector);
+        (await lectura.TiposDocumento.AnyAsync(t => t.Nombre == alta.Nombre)).Should().BeFalse();
+        (await lectura.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.Id == plantilla.Id))
+            .Requisitos.Should().ContainSingle();
+
+        // El sello de la consulta de pantalla sirve dentro de la transacción solo tras confirmar el nuevo conjunto.
+        await lectura.Database.OpenConnectionAsync();
+        var conexion = (NpgsqlConnection)lectura.Database.GetDbConnection();
+        var contratoRetenido = new SondaRetencionAlta(conexion, _contrato.Id,
+            """SELECT "Id" FROM public."ContratosAcceso" WHERE "Id" = @id FOR KEY SHARE NOWAIT""");
+        var evidenciaRetenida = new SondaRetencionAlta(conexion, vista.Id,
+            """SELECT "Id" FROM public."EvidenciasInbound" WHERE "Id" = @id FOR NO KEY UPDATE NOWAIT""");
+        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            // Una nueva evidencia y un cambio de veredicto deben esperar incluso después de comparar el sello.
+            await contratoRetenido.ComprobarBloqueoAsync();
+            await evidenciaRetenida.ComprobarBloqueoAsync();
+            return await escritura.SaveChangesAsync(ct);
+        });
+        var confirmado = new CrearRequisitoPropioCommandHandler(new PlantillaRequisitosRepository(escritura),
+            new TipoDocumentoRepository(escritura), Alcance(), unidad, new AutorizacionInboundQuePermite(),
+            new TransaccionDeComando(escritura), new InvalidadorAlcanceInerte(), mediador);
+        (await confirmado.Handle(alta with { PerdidasConfirmadas = 1, SelloConfirmado = actual.SelloDelImpacto }, default))
+            .EsExitoso.Should().BeTrue();
+        await contratoRetenido.ComprobarLiberacionAsync();
+        await evidenciaRetenida.ComprobarLiberacionAsync();
+    }
+
+    [Fact]
     public async Task La_previa_de_impacto_excluye_un_rechazo_posterior_sin_modificar_la_evidencia()
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
@@ -839,6 +977,24 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var consulta = new ObtenerImpactoRequisitoInboundQuery(plantilla.Id, plantilla.Requisitos.Single().Id, plantilla.Version);
         (await previa.Handle(consulta, CancellationToken.None))!.TotalOriginalesEnContratos.Should().Be(1);
         lectura.ChangeTracker.Entries().Should().BeEmpty();
+
+        var alta = new ObtenerImpactoRequisitoInboundQuery(plantilla.Id, Guid.Empty, plantilla.Version)
+        {
+            AmbitoDelAlta = AmbitoAplicacion.Trabajador,
+            AltaEspecifica = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento,
+                null, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro)
+        };
+        (await previa.Handle(alta, CancellationToken.None))!.PerdidasDeAcceso.Should().Be(1);
+        await using (var otro = Contexto(_otro.Id, _usuarioOtro))
+        {
+            // Mismas capacidades y línea de ensayo. El contexto firmado de otro Tenant propietario no ve la plantilla.
+            var ajena = new ObtenerImpactoRequisitoInboundQueryHandler(
+                otro, otro, otro, otro, Alcance(), new AutorizacionInboundQuePermite(),
+                new MediatR.Mediator(servicios), TimeProvider.System, new InvalidadorAlcanceInerte(),
+                new CurrentUserServiceFalso(_usuarioOtro, Roles.GestorCae, tenantOrigenId: _otro.Id),
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioOtro)), new TenantActualAmbiental { TenantId = _otro.Id });
+            (await ajena.Handle(alta, CancellationToken.None)).Should().BeNull();
+        }
 
         await using var gestion = Contexto(_lector.Id, _usuarioLector);
         var vista = await LeerEvidenciaAsync(evidencia);
@@ -1957,12 +2113,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task La_disponibilidad_sigue_al_disparador_y_un_cierre_con_la_ficha_abierta_devuelve_un_error()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
-        await MigrarEscrituraAsync(abrir: false);
+        await CambiarCierreDeEscrituraAsync(abrir: false);
         IDisponibilidadDevolucionCertificado disponibilidad = contexto;
         (await disponibilidad.EstaAbiertaAsync(default)).Should().BeFalse();
-        await MigrarEscrituraAsync(abrir: true);
+        await CambiarCierreDeEscrituraAsync(abrir: true);
         (await disponibilidad.EstaAbiertaAsync(default)).Should().BeTrue();
-        await MigrarEscrituraAsync(abrir: false);
+        await CambiarCierreDeEscrituraAsync(abrir: false);
 
         var comando = new RegistrarEvidenciaInboundCommand(
             _contrato.Id, _aptitudMarcada, _tipoAptitudX, null, Vistas(_aptitudMarcada),
@@ -1975,7 +2131,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         contexto.ChangeTracker.HasChanges().Should().BeFalse();
         (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
 
-        await MigrarEscrituraAsync(abrir: true);
+        await CambiarCierreDeEscrituraAsync(abrir: true);
         (await disponibilidad.EstaAbiertaAsync(default)).Should().BeTrue();
         (await registro.Handle(comando, default)).EsExitoso.Should().BeTrue();
         (await contexto.EvidenciasInbound.CountAsync()).Should().Be(1);
@@ -2446,7 +2602,20 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 .Should().Be(autorizado ? 1 : 0, porQue);
 
             await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
-            (await EntrarAsync(porteria, portero, credencial)).EsExitoso.Should().Be(autorizado, porQue);
+            var entrada = await EntrarAsync(porteria, portero, credencial);
+            entrada.EsExitoso.Should().Be(autorizado, porQue);
+            if (!autorizado)
+                return;
+
+            // Cada comprobación parte de fuera del Centro de Trabajo. B037 impide dos entradas seguidas.
+            var centro = _contrato.CentroId;
+            var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
+            var salir = new RegistrarSalidaCommandHandler(new FirmanteQueAcepta(credencial, centro),
+                new CredencialAccesoRepository(porteria), new UsuarioControlAccesoCentroRepository(porteria),
+                porteria, porteria, porteria, porteria, Alcance(), usuario, new AutorizacionInbound(usuario),
+                new RegistroAccesoRepository(porteria), new TransaccionDeComando(porteria), TimeProvider.System);
+            (await salir.Handle(new("token", centro, Guid.NewGuid(), entrada.Valor.RegistroId), default))
+                .EsExitoso.Should().BeTrue(porQue);
         }
     }
 

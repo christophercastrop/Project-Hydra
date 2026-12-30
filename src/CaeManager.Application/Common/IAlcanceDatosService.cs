@@ -164,7 +164,7 @@ public interface IAlcanceDatosService
 
     /// <summary>
     /// Documentos que quien mira NO puede leer aunque alcance a su titular: los generados desde una plantilla para un Cliente empresarial
-    /// que no es el suyo. Un Trabajador puede entrar en Centros de varios, y su ficha los reúne todos. Solo restringe al rol
+    /// que no es el suyo o sin ninguna firma cuando es obligatoria. La firma de cobertura dudosa exige confirmación al abrir el archivo. Un Trabajador puede entrar en Centros de varios, y su ficha los reúne todos. Solo restringe al rol
     /// Cliente, el único que es un tercero respecto a ellos; para el resto, vacía. Es la misma regla que decide qué sale en los paquetes.
     /// <para>
     /// Se resta después de comprobar el titular; no concede nada. La aplican <c>DocumentosLegiblesAsync</c>, la puerta de todo lo que

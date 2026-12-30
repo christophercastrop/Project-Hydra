@@ -1,5 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
+using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
 using Visitas = CaeManager.Web.Features.Visitas.Pages.Visitas;
 
@@ -13,6 +15,23 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 internal static class FiltrosVisitasDePrueba
 {
+    // Sin visitas activas y con los filtros de fábrica, tras la página se cuentan también las finalizadas.
+    public static ObtenerVisitasQuery PaginaAntesDelRecuento(IEnumerable<object> enviadas)
+    {
+        var consultas = enviadas.OfType<ObtenerVisitasQuery>().TakeLast(2).ToArray();
+        consultas.Should().HaveCount(2);
+        consultas[0].TamanoPagina.Should().BePositive();
+        consultas[1].Should().BeEquivalentTo(consultas[0] with
+        {
+            SoloActivas = false,
+            Pagina = 1,
+            TamanoPagina = 0,
+            ConRecuentosPorEstado = false,
+            AgruparPorCliente = false
+        });
+        return consultas[0];
+    }
+
     public static IElement Pastilla(IRenderedComponent<Visitas> cut, string etiqueta)
     {
         if (etiqueta is "Solo activas" or "Solo urgentes" or "Notificada al titular del Centro")

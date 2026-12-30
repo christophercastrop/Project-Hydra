@@ -100,7 +100,7 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
         var alta = mes.InicioUtc;
         var baja = alta.AddDays(1);
         var centro = new CentroMedido(Guid.NewGuid(), _cliente, "Norte",
-            new VidaDeRegistro { CreadoEnUtc = alta, EstaEliminado = true, EliminadoEnUtc = baja });
+            new VidaDeRegistro { CreadoEnUtc = alta, EstaEliminado = true, EliminadoEnUtc = baja }, ViaAltaCentro.Outbound);
         var envio = EnvioReclamacion.Iniciar(usuario, new string('a', EnvioReclamacion.LongitudHuella), alta);
         contexto.EnviosReclamacion.Add(envio);
         (await MotivoAsync()).Should().Be(MotivoAltaCentro.SinActividad);
@@ -366,6 +366,90 @@ public class EventosEnFacturacionYKpiPostgresTests : IAsyncLifetime
             revision.AltasParaCobro.Should().Equal(cerrada.AltasParaCobro!);
             (await lectura.LeerAsync(enero.FinUtc, marzo, [_cliente], default)).Should().Equal(segunda.AltasParaCobro!);
         }
+    }
+
+    [Fact]
+    public async Task La_via_persistida_separa_la_cuota_del_crecimiento_y_respeta_el_cierre_anterior()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var actual = new TenantActualPorAmbito();
+        var medicion = new MedicionMensualCuadroDireccion(actual, _contexto, _contexto, _contexto,
+            _contexto, _contexto, null!, empresasContext: _contexto, auditoria: _contexto);
+        var lectura = new AltasCentroConCierre(actual, _contexto, medicion);
+        var resumen = new ObtenerResumenFacturacionQueryHandler(_contexto, _contexto, _contexto, _contexto,
+            _contexto, _contexto, _contexto, _contexto, new AlcanceDatosServiceFalso(), lectura);
+        var catalogo = new ObtenerCatalogoKpisQueryHandler(
+            _contexto, _contexto, null!, _contexto, _contexto, new AlcanceDatosServiceFalso(), null!,
+            _contexto, _contexto, _contexto, _contexto, _contexto, _contexto, altasCentro: lectura);
+        var mes = new MesCuadroDireccion(2027, 1);
+        var alta = mes.InicioUtc.AddDays(2);
+        var existente = await _contexto.Centros.SingleAsync();
+        _contexto.Entry(existente).Property(c => c.CreadoEnUtc).CurrentValue = mes.InicioUtc.AddMonths(-2);
+        _contexto.TarifasCliente.Add(TarifaCliente.Crear(_cliente, ConceptoFacturable.AltaCentro, 25m, "EUR"));
+
+        // La misma pareja de Empresas en todas las vías, incluso en la fila que dejó la versión anterior.
+        Centro Crear(string nombre, ViaAltaCentro via, DateTime fecha)
+        {
+            var centro = new Centro(via, _cliente, _cliente, nombre);
+            _contexto.Centros.Add(centro);
+            _contexto.Entry(centro).Property(c => c.CreadoEnUtc).CurrentValue = fecha;
+            return centro;
+        }
+
+        Crear("Diciembre", ViaAltaCentro.PropioInbound, mes.InicioUtc.AddHours(-1));
+        var propio = Crear("Nave propia", ViaAltaCentro.PropioInbound, alta);
+        Crear("Nave Outbound", ViaAltaCentro.Outbound, alta);
+        var anterior = Crear("Nave anterior", ViaAltaCentro.Outbound, alta.AddDays(1));
+        _contexto.Entry(anterior).Property(c => c.ViaAlta).CurrentValue = null;
+        await _contexto.SaveChangesAsync();
+        _contexto.ChangeTracker.Clear();
+
+        var recargado = await _contexto.Centros.SingleAsync(c => c.Id == propio.Id);
+        recargado.ViaAlta.Should().Be(ViaAltaCentro.PropioInbound);
+        recargado.MarcarComoEliminado(Guid.NewGuid());
+        await _contexto.SaveChangesAsync();
+        recargado.Restaurar();
+        await _contexto.SaveChangesAsync();
+        _contexto.ChangeTracker.Clear();
+        (await _contexto.Centros.SingleAsync(c => c.Id == propio.Id)).ViaAlta.Should().Be(ViaAltaCentro.PropioInbound);
+        (await _contexto.Centros.SingleAsync(c => c.Id == anterior.Id)).ViaAlta.Should().BeNull();
+
+        var diciembre = new MesCuadroDireccion(2026, 12);
+        var serie = await medicion.MedirMesesAsync([
+            new MesAMedir(diciembre, diciembre.FinUtc), new MesAMedir(mes, mes.FinUtc),
+        ], default, medirDocumental: false);
+        serie[0].AltasParaCobro.Should().BeNull();
+        serie[0].Medida.AltasCentros.Should().Be(1);
+        var (medida, altas) = serie[1];
+        medida.AltasCentros.Should().Be(3);
+        medida.CentrosNuevosPorCliente!.Single().Centros.Should().Be(3);
+        altas!.Select(a => a.Nombre).Should().BeEquivalentTo(new[] { "Nave Outbound", "Nave anterior" });
+        var tarifa = new TarifaOperadorCaeDto(_tenant, ConceptoTarifaOperadorCae.CentroNuevo, 25m, "EUR", true, alta);
+        decimal Cuota(IReadOnlyList<AltaCentroDelMes>? decisiones) =>
+            ValoracionOperadorCae.Valorar(medida, _tenant, [tarifa], mes.FinUtc, decisiones).Single().Importe;
+        Cuota(altas).Should().Be(50m);
+        Cuota(ValoracionOperadorCae.EnTramos(altas, [new(alta, alta.AddDays(1))])).Should().Be(25m);
+
+        var consulta = new ObtenerResumenFacturacionQuery(_cliente, 2027, 1);
+        var enero = PeriodoKpi.DeFechas(new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31));
+        async Task ComprobarAsync(decimal esperado)
+        {
+            var resultado = (await resumen.Handle(consulta, default))!;
+            resultado.Lineas.Single(l => l.Concepto == ConceptoFacturable.AltaCentro).Subtotal.Should().Be(esperado);
+            (await catalogo.CalcularFacturacionEstimadaAsync(enero, default)).Should().Be(esperado);
+        }
+
+        await ComprobarAsync(50m);
+        // Un cierre anterior que incluyó el Centro de Trabajo propio conserva su decisión.
+        var foto = new FotoCierreMensual(medida, [])
+        {
+            AltasParaCobro = [.. altas!, new AltaCentroDelMes(_cliente, propio.Nombre, alta, MotivoAltaCentro.Ordinaria)],
+        };
+        _contexto.CierresMensualesTenantBeneficiario.Add(CierreMensualTenantBeneficiario.Crear(
+            2027, 1, foto.Serializar(), false, mes.FinUtc.AddHours(1)));
+        await _contexto.SaveChangesAsync();
+        await ComprobarAsync(75m);
+        Cuota(await lectura.LeerAsync(mes.InicioUtc, mes.FinUtc, [_cliente], default)).Should().Be(75m);
     }
 
     [Fact]

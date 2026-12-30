@@ -231,7 +231,12 @@
                  Titulo="@(_editandoId is null ? Textos["DrawerTituloNueva"].Value : Textos["DrawerTituloEditar"].Value)"
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                  HayErroresDeCampo="@(_erroresCampo.Count > 0)" OnGuardar="GuardarAsync"
+                 MotivoGuardarDeshabilitado="@(FaltaCentroAlta ? ComunesListados["AltaMotivoIncidencia"].Value : null)"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]">
+    @if (FaltaCentroAlta)
+    {
+        <AvisoRequisitoAlta Requisito="AvisoRequisitoAlta.Falta.Centro" Motivo="@ComunesListados["AltaMotivoIncidencia"]" />
+    }
     @if (_editandoId is null)
     {
         <CampoSelect Etiqueta="@Textos["EtiquetaCentro"]" Valor="@_centroId" ValorChanged="v => _centroId = v">

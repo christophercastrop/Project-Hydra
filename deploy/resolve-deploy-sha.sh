@@ -13,6 +13,19 @@
 # Uso: resolve-deploy-sha.sh <ruta-repo> <sha>
 set -euo pipefail
 
+# El historial solo registra relevos completados. Si el migrador avanzó pero
+# Caddy no conmutó, todavía figura 02A. Ni un reintento de ese SHA ni el
+# despliegue del otro entorno deben retirar la previa del checkout compartido.
+# La vuelta con inventario idéntico usa volver-atras.sh, sin cambiar el checkout.
+exigir_previa_en_destino() {
+  local ruta
+  for ruta in comprobacion-previa.sh previa/generica.sql previa/corte-cuatro.sql; do
+    git cat-file -e "$1:deploy/$ruta" || return 1
+  done
+  git show "$1:deploy/relevo-app.sh" | grep -Fx '    comprobar_previa "$entorno" "$sha" || return 1' >/dev/null || return 1
+  git show "$1:deploy/resolve-deploy-sha.sh" | grep -Fx 'if ! exigir_previa_en_destino "$SHA"; then' >/dev/null
+}
+
 # Todo el cuerpo va dentro de una función, llamada al final — mismo motivo
 # que ci-deploy.sh (ver su comentario): el `git checkout --detach` de más
 # abajo puede cambiar el contenido de ESTE MISMO fichero en pleno vuelo,
@@ -50,6 +63,11 @@ fi
 # que de verdad forma parte de la historia aprobada de main.
 if ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
   echo "El commit $SHA no es ancestro de origin/main — rechazado" >&2
+  exit 1
+fi
+
+if ! exigir_previa_en_destino "$SHA"; then
+  echo "El destino no conserva la comprobación previa del relevo. Se mantiene el checkout actual." >&2
   exit 1
 fi
 

@@ -271,8 +271,8 @@ public class PorteriaCentroTests : BunitContext
     // Decisión del 2026-12-24: la salida solo se ofrece con una entrada abierta que la credencial puede cerrar, y se dice desde
     // cuándo está dentro. El veredicto no cambia nada de esto (D-4); «Registrar entrada» tampoco depende de la entrada abierta.
     [Theory]
-    [InlineData(ResultadoComprobacionCredencial.Autorizado, false, true, "registrar-salida,registrar-entrada")]
-    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, false, true, "registrar-salida,registrar-entrada")]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, false, true, "registrar-salida")]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, false, true, "registrar-salida")]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado, false, true, "registrar-salida")]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado, true, true, "registrar-salida")]
     [InlineData(ResultadoComprobacionCredencial.Autorizado, false, false, "registrar-entrada")]
@@ -297,10 +297,10 @@ public class PorteriaCentroTests : BunitContext
             "sin la hora no se asegura nada: la entrada puede ser de una credencial que esta no cierra");
     }
 
-    // Quien está dentro casi siempre sale: con la salida en pantalla es la acción principal, y la entrada queda de secundaria.
+    // Quien está dentro casi siempre sale: con la salida en pantalla es la única acción.
     [Theory]
-    [InlineData(ResultadoComprobacionCredencial.Autorizado, true, "registrar-salida:primario,registrar-entrada:secundario")]
-    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, true, "registrar-salida:primario,registrar-entrada:secundario")]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, true, "registrar-salida:primario")]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, true, "registrar-salida:primario")]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado, true, "registrar-salida:primario")]
     [InlineData(ResultadoComprobacionCredencial.Autorizado, false, "registrar-entrada:primario")]
     public async Task La_accion_principal_es_la_salida_si_hay_entrada_abierta_y_si_no_la_entrada(
@@ -958,7 +958,7 @@ public class PorteriaCentroTests : BunitContext
     public async Task Con_otro_codigo_escrito_sin_comprobar_no_se_registra_a_la_persona_anterior(
         ResultadoComprobacionCredencial anterior, string manejador)
     {
-        _mediador.Comprobacion = Result.Exito(Dto(anterior, dentroDesde: EntroEnUtc));
+        _mediador.Comprobacion = Result.Exito(Dto(anterior, dentroDesde: manejador == "RegistrarSalidaAsync" ? EntroEnUtc : null));
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
@@ -996,7 +996,7 @@ public class PorteriaCentroTests : BunitContext
     {
         var dto = boton == BotonDeRegistro.SoloSalida
             ? ComprobacionCredencialDto.NoValida with { SoloSalida = true, EntradaAbiertaId = EntradaId, Nombre = "Lucía Ferrer Gil" }
-            : Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc);
+            : Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: boton == BotonDeRegistro.Salida ? EntroEnUtc : null);
         var accion = boton == BotonDeRegistro.Entrada ? "registrar-entrada" : "registrar-salida";
         _mediador.Comprobacion = Result.Exito(dto);
         var cut = await AbrirAsync();
@@ -1064,17 +1064,20 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
-    public async Task En_una_misma_comprobacion_la_entrada_y_la_salida_llevan_claves_distintas()
+    public async Task Tras_un_corte_la_entrada_y_la_salida_llevan_claves_distintas()
     {
         // Una entrada que llegó a escribirse pero volvió con un corte, seguida de «Registrar salida»: con la misma clave, el
         // backend respondería ClaveYaUsada a la salida para siempre, porque el tipo es distinto.
-        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc));
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado));
         _mediador.FallosDeRedPendientes = 1;
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
         cut.Find("[data-accion=registrar-entrada]").Click();
         cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudo completar"), Plazo);
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc));
+        await LeerAsync(cut);
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
         cut.Find("[data-accion=registrar-salida]").Click();
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-confirmacion]").Should().ContainSingle(), Plazo);
 

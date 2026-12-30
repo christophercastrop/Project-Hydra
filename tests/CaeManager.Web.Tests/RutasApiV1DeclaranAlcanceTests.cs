@@ -31,6 +31,14 @@ public class RutasApiV1DeclaranAlcanceTests
         var rutas = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
 
         rutas.Should().HaveCount(9, "control positivo: dos por Cliente, Centro, Trabajador y Documento, y uno de Asignaciones");
+        var centros = rutas.Where(r => r.RoutePattern.RawText?.StartsWith("/centros", StringComparison.Ordinal) == true).ToList();
+        centros.Should().HaveCount(2);
+        foreach (var centro in centros)
+        {
+            centro.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().Equal(HttpMethods.Get);
+            centro.Metadata.GetMetadata<AlcanceIntegracionRequerido>()!.Alcance.Should().Be(AlcancesIntegracion.CentrosLeer);
+        }
+
         foreach (var ruta in rutas)
         {
             var declarados = ruta.Metadata.GetOrderedMetadata<AlcanceIntegracionRequerido>();

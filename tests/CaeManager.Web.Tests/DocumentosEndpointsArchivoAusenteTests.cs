@@ -1,3 +1,11 @@
+using CaeManager.Domain.Plantillas;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Documentos;
+using Microsoft.AspNetCore.DataProtection;
+using CaeManager.Web.Features.Empresas;
+using CaeManager.Application.Empresas.Queries.PaqueteDocumentalEmpresa;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Subcontratas.Queries.ObtenerEvidenciaVerificacionParaDescarga;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
@@ -478,6 +486,181 @@ public class DocumentosEndpointsArchivoAusenteTests
         EmpresaId: null,
         NombreArchivoDescarga: "formacion-prl.pdf");
 
+    private sealed class IdentidadDeSalida : IActorAuditoria, ITenantActual, IRegistroAccesoDatoSensibleRepository
+    {
+        public Guid? TenantId { get; init; } = Guid.NewGuid();
+        public Guid Usuario { get; set; } = Guid.NewGuid();
+        public Guid? UsuarioTrasLaLectura { get; set; }
+        public bool Fallar { get; set; }
+        public List<RegistroAuditoria> Filas { get; } = [];
+        public Task<ActorAuditoria> ObtenerAsync()
+        {
+            var actual = ActorAuditoria.Normal(Usuario);
+            if (UsuarioTrasLaLectura is { } siguiente)
+            {
+                Usuario = siguiente;
+                UsuarioTrasLaLectura = null;
+            }
+            return Task.FromResult(actual);
+        }
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => ActorAuditoria.Normal(Usuario);
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
+        {
+            if (Fallar) throw new InvalidOperationException("Fallo al registrar la confirmación");
+            Filas.Add(registro);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_zip_exige_confirmar_las_copias_revisadas_por_el_mismo_actor(bool empresa)
+    {
+        var identidad = new IdentidadDeSalida();
+        using var servicios = new ServiceCollection().AddLogging().AddLocalization()
+            .AddSingleton<IActorAuditoria>(identidad).AddSingleton<ITenantActual>(identidad)
+            .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
+            .AddSingleton(new RegistroConfirmacionFirma(identidad, identidad)).BuildServiceProvider();
+        var avisos = new FabricaDeRegistroEspia();
+        var actor = identidad.Usuario;
+        var destino = Guid.NewGuid();
+        async Task<DefaultHttpContext> Pedir(string? aceptacion, string huella = "uno", bool enlace = false, Action? alDeshacer = null)
+        {
+            var revision = new RevisionFirmas([new AvisoFirma(DocumentoId, huella, "Hay varias firmas", "alta.pdf")]);
+            var contexto = new DefaultHttpContext { RequestServices = servicios };
+            contexto.Response.Body = new MemoryStream();
+            if (!enlace) contexto.Request.Headers["X-Descarga-Talveg"] = "1";
+            if (aceptacion is not null) contexto.Request.Headers["X-Confirmar-Firmas"] = aceptacion;
+            var bytes = Encoding.UTF8.GetBytes("archivo del paquete");
+            var mediador = new MediatorFalso(empresa
+                ? Result.Exito(new PaqueteEmpresaDescargaDto("empresa.zip", bytes) { Revision = revision })
+                : Result.Exito(new PaqueteDocumentalDescargaDto("visita.zip", bytes) { Revision = revision }))
+            {
+                Revision = revision,
+                DeshacerAntesDeReintentar = alDeshacer
+            };
+            var resultado = empresa
+                ? await EmpresasEndpoints.ServirPaqueteAsync(DocumentoId, contexto, mediador, avisos, default, destino.ToString())
+                : await VisitasEndpoints.ServirPaqueteAsync(DocumentoId, contexto, mediador, avisos, default);
+            await resultado.ExecuteAsync(contexto);
+            return contexto;
+        }
+
+        var directo = await Pedir(null, enlace: true);
+        directo.Response.StatusCode.Should().Be(409);
+        LeerCuerpo(directo).Should().Contain("varias firmas").And.Contain("Confirmar y continuar").And.NotContain("archivo del paquete");
+        if (empresa) LeerCuerpo(directo).Should().Contain(destino.ToString());
+        using (new CulturaTemporal("ca-ES"))
+        {
+            var enlace = await Pedir(null, enlace: true);
+            enlace.Response.StatusCode.Should().Be(409);
+            LeerCuerpo(enlace).Should().Contain("Revisar les signatures").And.Contain("Confirma i continua");
+        }
+        var primero = await Pedir(null);
+        primero.Response.StatusCode.Should().Be(409);
+        LeerCuerpo(primero).Should().Contain("alta.pdf").And.Contain("varias firmas");
+        var reto = primero.Response.Headers["X-Revision-Firmas"].ToString();
+        reto.Should().NotBeEmpty();
+        (await Pedir(reto, "otra")).Response.StatusCode.Should().Be(409);
+        identidad.Usuario = Guid.NewGuid();
+        (await Pedir(reto)).Response.StatusCode.Should().Be(409);
+        identidad.Filas.Should().BeEmpty();
+        identidad.Usuario = actor;
+        // El reto coincide al leerlo, pero al escribir ya figura otro Actor real.
+        identidad.UsuarioTrasLaLectura = Guid.NewGuid();
+        var conCambioDeActor = () => Pedir(reto);
+        await conCambioDeActor.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("No se pudo identificar a quien confirma la salida.");
+        identidad.Filas.Should().BeEmpty();
+        identidad.Usuario = actor;
+        identidad.Fallar = true;
+        var sinRegistro = () => Pedir(reto);
+        await sinRegistro.Should().ThrowAsync<InvalidOperationException>().WithMessage("Fallo al registrar la confirmación");
+        identidad.Filas.Should().BeEmpty();
+        identidad.Fallar = false;
+        using var cambioDeIdioma = new CulturaTemporal("ca-ES");
+        var aceptado = await Pedir(reto);
+        aceptado.Response.StatusCode.Should().Be(200);
+        LeerCuerpo(aceptado).Should().Be("archivo del paquete");
+        identidad.Filas.Should().ContainSingle().Which.ActorRealUsuarioId.Should().Be(actor);
+        using var datos = System.Text.Json.JsonDocument.Parse(identidad.Filas.Single().DatosDespues!);
+        datos.RootElement.GetProperty("via").GetString().Should().Be(empresa ? "ZIP de Empresa" : "ZIP de Visita");
+
+        identidad.Filas.Clear();
+        (await Pedir(reto, alDeshacer: identidad.Filas.Clear)).Response.StatusCode.Should().Be(200);
+        identidad.Filas.Should().ContainSingle("el intento deshecho no deja una aceptación reutilizable sin auditoría");
+
+        identidad.Filas.Clear();
+        var segundoIntento = await Pedir(reto, alDeshacer: () =>
+        {
+            identidad.Filas.Should().ContainSingle().Which.ActorRealUsuarioId.Should().Be(actor);
+            identidad.Filas.Clear();
+            identidad.Usuario = Guid.NewGuid();
+        });
+        segundoIntento.Response.StatusCode.Should().Be(409);
+        LeerCuerpo(segundoIntento).Should().NotContain("archivo del paquete");
+        identidad.Filas.Should().BeEmpty("el reto del primer Actor real no autoriza el segundo intento");
+    }
+
+    public class DocumentosDelPortal : DispatchProxy
+    {
+        public FirmaEnCampoDocumento Firma { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        {
+            "get_Documentos" => new TestAsyncQueryable<CaeManager.Domain.Documentos.Documento>(
+                Array.Empty<CaeManager.Domain.Documentos.Documento>().AsQueryable()),
+            "get_FirmasEnCampoDocumento" => new TestAsyncQueryable<FirmaEnCampoDocumento>(new[] { Firma }.AsQueryable()),
+            _ => throw new NotSupportedException(targetMethod?.Name)
+        };
+    }
+
+    [Fact]
+    public async Task El_visor_del_portal_exige_confirmar_y_solo_entonces_registra_y_entrega_el_PDF()
+    {
+        var huella = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(AlmacenConElFichero.Contenido)));
+        var documentos = DispatchProxy.Create<IDocumentosQueryContext, DocumentosDelPortal>();
+        ((DocumentosDelPortal)documentos).Firma = new FirmaEnCampoDocumento(
+            DocumentoId, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null, huella);
+        var plantillas = new PlantillasQueryContextFalso();
+        plantillas.ListaDocumentosGenerados.Add(new DocumentoGenerado(
+            plantillas.ConFirmaObligatoria(RolFirmantePlantilla.Otro), DocumentoId, "{}", Guid.NewGuid(),
+            DateTime.UtcNow, trabajadorId: Guid.NewGuid()));
+        var identidad = new IdentidadDeSalida { TenantId = plantillas.ListaDocumentosGenerados.Single().TenantId };
+        using var servicios = new ServiceCollection().AddLogging().AddLocalization()
+            .AddSingleton<IActorAuditoria>(identidad).AddSingleton<ITenantActual>(identidad)
+            .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
+            .AddSingleton(new RegistroConfirmacionFirma(identidad, identidad))
+            .AddSingleton(new ConsultaFirmaPortal(plantillas, new CentrosQueryContextFalso(),
+                new TrabajadoresQueryContextFalso(), documentos, identidad)).BuildServiceProvider();
+        var registro = new RegistroDeAccesosEspia();
+        var mediator = new MediatorFalso(Documento() with { LecturaDePortal = true, HuellaFirma = huella });
+        async Task<DefaultHttpContext> Abrir(string? respuesta)
+        {
+            var contexto = new DefaultHttpContext { RequestServices = servicios };
+            contexto.Response.Body = new MemoryStream();
+            if (respuesta is not null) contexto.Request.QueryString = QueryString.Create("confirmarFirmas", respuesta);
+            var resultado = await DocumentosEndpoints.ServirArchivoAsync(DocumentoId, contexto, mediator,
+                new AlmacenConElFichero(), registro, new FabricaDeRegistroEspia(), default);
+            await resultado.ExecuteAsync(contexto);
+            return contexto;
+        }
+
+        var aviso = await Abrir(null);
+        aviso.Response.StatusCode.Should().Be(409);
+        var html = LeerCuerpo(aviso);
+        html.Should().Contain("rol").And.NotContain(AlmacenConElFichero.Contenido);
+        registro.Accesos.Should().BeEmpty();
+        identidad.Filas.Should().BeEmpty();
+        var reto = html.Split("name=\"confirmarFirmas\" value=\"")[1].Split('"')[0];
+        var confirmado = await Abrir(reto);
+        LeerCuerpo(confirmado).Should().Be(AlmacenConElFichero.Contenido);
+        registro.Accesos.Should().ContainSingle();
+        identidad.Filas.Should().ContainSingle().Which.ActorRealUsuarioId.Should().Be(identidad.Usuario);
+    }
+
     /// <summary><c>RequestServices</c> con registro y un <c>Body</c> escribible: lo que un <c>IResult</c> necesita para ejecutarse de verdad.</summary>
     private static DefaultHttpContext Contexto()
     {
@@ -642,15 +825,35 @@ public class DocumentosEndpointsArchivoAusenteTests
     private sealed class MediatorFalso(object? respuesta, object? documentoVisible = null) : IMediator
     {
         public List<Guid> DocumentosConsultados { get; } = [];
+        public RevisionFirmas? Revision { get; init; }
+        public Action? DeshacerAntesDeReintentar { get; init; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (Revision is { } revision)
+                return EntregarAsync<TResponse>(request, revision);
             if (request is ObtenerDocumentoPorIdQuery consulta && respuesta is RegistroAuditoriaDto)
             {
                 DocumentosConsultados.Add(consulta.Id);
                 return documentoVisible is Exception fallo ? Task.FromException<TResponse>(fallo) : Task.FromResult((TResponse)documentoVisible!);
             }
             return respuesta is Exception ex ? Task.FromException<TResponse>(ex) : Task.FromResult((TResponse)respuesta!);
+        }
+
+        private async Task<TResponse> EntregarAsync<TResponse>(object request, RevisionFirmas revision)
+        {
+            var confirmar = request switch
+            {
+                DescargarPaqueteEmpresaQuery empresa => empresa.ConfirmarFirmasAsync!,
+                ObtenerPaqueteDocumentalVisitaQuery visita => visita.ConfirmarFirmasAsync!,
+                _ => throw new NotSupportedException()
+            };
+            if (await confirmar(revision) && DeshacerAntesDeReintentar is { } deshacer)
+            {
+                deshacer();
+                await confirmar(revision);
+            }
+            return (TResponse)respuesta!;
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default)

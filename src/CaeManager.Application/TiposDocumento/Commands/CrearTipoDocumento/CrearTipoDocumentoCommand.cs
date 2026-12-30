@@ -27,7 +27,10 @@ public record CrearTipoDocumentoCommand(
     IReadOnlyList<Guid> CentroIds,
     IReadOnlyList<string>? Aliases = null,
     // Serie por tipo de contratación (solo Ámbito Trabajador). Null = todos, el comportamiento anterior.
-    TiposContratacion? TiposContratacionDeSerie = null) : ICommand<Guid>;
+    TiposContratacion? TiposContratacionDeSerie = null) : ICommand<Guid>
+{
+    public bool DeclaroOrdinario { get; init; }
+}
 
 public class CrearTipoDocumentoCommandValidator : AbstractValidator<CrearTipoDocumentoCommand>
 {
@@ -70,7 +73,8 @@ public class CrearTipoDocumentoCommandValidator : AbstractValidator<CrearTipoDoc
 public class CrearTipoDocumentoCommandHandler(
     ITipoDocumentoRepository repositorio, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
     ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService, IInvalidadorAlcance invalidadorAlcance)
+    ICurrentUserService currentUserService, IInvalidadorAlcance invalidadorAlcance,
+    IActorAuditoria? actor = null)
     : IRequestHandler<CrearTipoDocumentoCommand, Result<Guid>>
 {
     // Application no puede referenciar Infrastructure.Identity.Roles — mismo motivo que en AutorizacionEscrituraBehavior.
@@ -114,6 +118,12 @@ public class CrearTipoDocumentoCommandHandler(
         if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
             return Result.Fallo<Guid>(SoloAdministrador);
 
+        if (request.DeclaroOrdinario && (request.AmbitoAplicacion != AmbitoAplicacion.Empresa
+            || !await AltaManualTipoDocumento.AdmiteDeclaracionAsync(actor, request.AmbitoAplicacion,
+                request.Nombre, request.Aliases, [request.Descripcion, request.CriteriosValidacion, request.Notas,
+                    request.Observaciones, request.SeSolicitaA])))
+            return Result.Fallo<Guid>(AltaManualTipoDocumento.DeclaracionDenegada);
+
         var tipoDocumento = AltaManualTipoDocumento.Crear(request);
         repositorio.Agregar(tipoDocumento);
 
@@ -129,12 +139,37 @@ public class CrearTipoDocumentoCommandHandler(
     }
 }
 
-/// <summary>El alta decide la protección inicial a partir del nombre y de todos los alias. La vista previa
-/// solo anticipa el resultado de un alta sin alias. Para un tipo existente manda su sensibilidad guardada.</summary>
+public static class DeclaracionOrdinariaDeAlta
+{
+    // Pendiente del delegado de protección de datos. Ningún ajuste de explotación puede activarla.
+    public static bool Disponible => false;
+}
+
+/// <summary>La declaración y los indicios se comprueban en el alta. Para un tipo existente manda su sensibilidad guardada.</summary>
 internal static class AltaManualTipoDocumento
 {
-    private static SensibilidadDocumental SensibilidadInicial(string nombre, AmbitoAplicacion ambito, IReadOnlyList<string>? aliases) =>
-        IndiciosDeDatoDeSalud.SensibilidadAlCrear(ambito, [nombre, .. aliases ?? []]);
+    internal static readonly Error DeclaracionDenegada = Error.Crear(
+        "TipoDocumento.DeclaracionDenegada", "No se puede declarar este documento como ordinario. Se mantiene la protección.");
+
+    internal static async Task<bool> AdmiteDeclaracionAsync(IActorAuditoria? actor, AmbitoAplicacion ambito,
+        string nombre, IReadOnlyList<string>? aliases, IEnumerable<string?> detalles)
+    {
+        if (!DeclaracionOrdinariaDeAlta.Disponible || actor is null) return false;
+        return AdmiteDeclaracion(await actor.ObtenerAsync(), ambito, nombre, aliases, detalles);
+    }
+
+    internal static bool AdmiteDeclaracion(ActorAuditoria identidad, AmbitoAplicacion ambito,
+        string nombre, IReadOnlyList<string>? aliases, IEnumerable<string?> detalles) =>
+        identidad.ResolverTipoActor() == TipoActor.Persona
+        && identidad.ActorRealUsuarioId is { } autor && autor != Guid.Empty && identidad.UsuarioSimuladoId is null
+        && identidad.Via is TipoViaAcceso.Normal or TipoViaAcceso.OperacionDelegada or TipoViaAcceso.EncargoAdministracion
+        && ambito is AmbitoAplicacion.Empresa or AmbitoAplicacion.Trabajador
+        && SensibilidadInicial(nombre, ambito, aliases, detalles) == SensibilidadDocumental.DatosPersonales;
+
+    private static SensibilidadDocumental SensibilidadInicial(string nombre, AmbitoAplicacion ambito,
+        IReadOnlyList<string>? aliases, IEnumerable<string?>? declaracion = null) =>
+        IndiciosDeDatoDeSalud.SensibilidadAlCrear(ambito, [nombre, .. aliases ?? [], .. declaracion ?? []],
+            declaracionOrdinaria: declaracion is not null);
 
     internal static bool NaceriaProtegidoSinAlias(string nombre, AmbitoAplicacion ambito) =>
         SensibilidadInicial(nombre, ambito, null) == SensibilidadDocumental.CategoriaEspecialSalud;
@@ -154,7 +189,13 @@ internal static class AltaManualTipoDocumento
             request.CriteriosValidacion,
             request.SeSolicitaA,
             request.Observaciones,
-            SensibilidadInicial(request.Nombre, request.AmbitoAplicacion, request.Aliases));
+            request.DeclaroOrdinario && DeclaracionOrdinariaDeAlta.Disponible
+                ? SensibilidadInicial(request.Nombre, request.AmbitoAplicacion, request.Aliases,
+                    [request.Descripcion, request.CriteriosValidacion, request.Notas, request.Observaciones, request.SeSolicitaA])
+                : SensibilidadInicial(request.Nombre, request.AmbitoAplicacion, request.Aliases));
+
+        if (request.DeclaroOrdinario && DeclaracionOrdinariaDeAlta.Disponible)
+            tipoDocumento.RegistrarDeclaracionOrdinariaDeAlta();
 
         tipoDocumento.EstablecerLecturaIaActiva(false);
         tipoDocumento.EstablecerAliases(request.Aliases ?? []);

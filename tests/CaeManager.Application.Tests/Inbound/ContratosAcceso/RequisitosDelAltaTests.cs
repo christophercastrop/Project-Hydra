@@ -150,6 +150,58 @@ public class RequisitosDelAltaTests
     public void Dejar_de_exigir_pide_motivo_y_quien_lo_autoriza(string motivo, string autoriza, bool vale) =>
         new RequisitosDelAltaValidator().Validate(new RequisitosDelAlta { NoExigidos = [new(Propio, motivo, autoriza)] }).IsValid.Should().Be(vale);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void La_nota_del_contrato_propio_no_se_copia_al_general(bool primeroGeneral)
+    {
+        var norte = Guid.NewGuid();
+        var sur = Guid.NewGuid();
+        var general = Guid.NewGuid();
+        var alta = new CrearContratosAccesoCommand(
+            new CrearContratoAccesoCommand(Guid.NewGuid(), primeroGeneral ? norte : sur, Guid.NewGuid(),
+                new DateOnly(2027, 1, 1), null, "Solo Sur"), [primeroGeneral ? sur : norte])
+        {
+            PorCentro = new Dictionary<Guid, EleccionDelCentro> { [norte] = new(general), [sur] = new() }
+        };
+        alta.ParaElCentro(norte).Notas.Should().BeNull();
+        alta.ParaElCentro(sur).Notas.Should().Be("Solo Sur");
+
+        var separada = alta with
+        {
+            PorCentro = new Dictionary<Guid, EleccionDelCentro> { [norte] = new(general) { Notas = "Solo Norte" }, [sur] = new() }
+        };
+        separada.ParaElCentro(norte).Notas.Should().Be("Solo Norte");
+        separada.ParaElCentro(sur).Notas.Should().Be("Solo Sur");
+        IdentidadAltaContrato.HuellaDelGrupo(separada).Should().NotBe(IdentidadAltaContrato.HuellaDelGrupo(alta));
+    }
+
+    [Fact]
+    public void Las_fechas_y_notas_del_primer_Centro_no_se_heredan_y_cambiar_el_periodo_cambia_la_identidad()
+    {
+        Guid norte = Guid.NewGuid(), sur = Guid.NewGuid();
+        var inicio = new DateOnly(2027, 1, 1);
+        var primero = new CrearContratoAccesoCommand(Guid.NewGuid(), norte, Guid.NewGuid(), inicio, null, "Norte",
+            ContactoNombre: "Ana Ruiz", ContactoCorreo: "ana@example.com")
+        {
+            ComoContratoGeneral = true,
+            Periodo = new(inicio, inicio.AddDays(1))
+        };
+        var grupo = new CrearContratosAccesoCommand(primero, [sur]);
+        grupo.ParaElCentro(norte).Periodo.Should().Be(primero.Periodo);
+        grupo.ParaElCentro(sur).Periodo.Should().BeNull();
+        grupo.ParaElCentro(sur).Notas.Should().BeNull();
+        var modificado = grupo with { Primero = primero with { Periodo = new(inicio, inicio.AddDays(2)) } };
+        IdentidadAltaContrato.HuellaDelGrupo(modificado).Should().NotBe(IdentidadAltaContrato.HuellaDelGrupo(grupo));
+        var validador = new CrearContratosAccesoCommandValidator();
+        validador.Validate(grupo).IsValid.Should().BeTrue();
+        validador.Validate(grupo with { PorCentro = new Dictionary<Guid, EleccionDelCentro> { [sur] = null! } })
+            .IsValid.Should().BeFalse();
+        var larga = new string('x', ContratoAcceso.LongitudMaximaNotas + 1);
+        validador.Validate(grupo with { PorCentro = new Dictionary<Guid, EleccionDelCentro> { [sur] = new() { Notas = larga } } })
+            .IsValid.Should().BeFalse();
+    }
+
     [Fact]
     public void Varios_Centros_solo_crean_el_general_donde_no_lo_hay_y_cada_uno_lleva_sus_requisitos()
     {

@@ -37,6 +37,7 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
         Services.AddScoped<ResolutorContratosAcceso>();
+        Services.AddSingleton<CaeManager.Web.Components.Layout.ILineaInboundVigente>(new LineaContratosDePrueba());
     }
 
     private static string Fecha(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
@@ -118,7 +119,7 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
 
     [Theory]
     [InlineData(false, "Elige, para el contrato de Montajes, la nueva fecha de fin.")]
-    [InlineData(true, "Elige la nueva fecha de fin del contrato general del Centro. Vale para todas sus Empresas contratistas.")]
+    [InlineData(true, "Elige la nueva fecha de fin del contrato general del Centro. Se conservan los periodos propios de las Empresas contratistas.")]
     public void Renovar_dice_a_quien_alcanza_la_nueva_fecha(bool general, string mensaje)
     {
         Preparar(new MediadorPorFuncion(_ => Result.Exito()));

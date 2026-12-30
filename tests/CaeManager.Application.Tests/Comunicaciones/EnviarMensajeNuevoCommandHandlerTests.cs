@@ -20,7 +20,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
 {
     private readonly RegistroQueCapturaTodo<EnviarMensajeNuevoCommandHandler> _trazas = new();
 
-    private (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
+    internal (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
         ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
         IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null,
         CredencialIntegracionRepositorioFalso? credenciales = null, RegistroArchivosPendientesFalso? apuntes = null, IFileStorageService? almacen = null)

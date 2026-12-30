@@ -45,11 +45,19 @@ public class VisitasTresEstadosVaciosTests : BunitContext
 
         /// <summary>Lo que la pantalla pidió, para poder afirmar QUÉ filtro viajó.</summary>
         public ObtenerVisitasQuery? UltimaConsulta { get; private set; }
+        public ObtenerVisitasQuery? Recuento { get; private set; }
+        public int Finalizadas { get; init; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerVisitasQuery consulta)
             {
+                if (consulta.TamanoPagina == 0)
+                {
+                    Recuento = consulta;
+                    return Task.FromResult((TResponse)(object)new ResultadoPaginado<VisitaListaDto>(
+                        [], consulta.SoloActivas ? 0 : Finalizadas, consulta.Pagina, consulta.TamanoPagina));
+                }
                 UltimaConsulta = consulta;
                 return Task.FromResult((TResponse)(object)new ResultadoPaginado<VisitaListaDto>(
                     Visitas, Visitas.Count, consulta.Pagina, consulta.TamanoPagina));
@@ -140,9 +148,35 @@ public class VisitasTresEstadosVaciosTests : BunitContext
         _mediator.UltimaConsulta!.SoloActivas.Should().BeTrue();
     }
 
+    // Si hay finalizadas al contar, pueden desaparecer entre el recuento y el clic.
+    private int _finalizadasAlContar = 1;
+
+    [Fact]
+    public void Sin_ninguna_Visita_el_filtro_de_fabrica_ya_muestra_el_vacio_inicial()
+    {
+        _finalizadasAlContar = 0;
+        var cut = Renderizar();
+
+        _mediator.Recuento.Should().NotBeNull();
+        _mediator.Recuento!.SoloActivas.Should().BeFalse();
+        _mediator.Recuento.TamanoPagina.Should().Be(0);
+        _mediator.Recuento.ConRecuentosPorEstado.Should().BeFalse();
+        cut.Markup.Should().Contain("Todavía no hay visitas programadas")
+            .And.NotContain("Puede haber visitas ya finalizadas").And.NotContain("Ver también las finalizadas");
+        cut.Find(".estado-vacio button").TextContent.Should().Contain("Nueva visita");
+    }
+
+    [Fact]
+    public void Con_filtro_explicito_no_se_consulta_el_total_de_Visitas()
+    {
+        var cut = Renderizar(notificado: "si");
+        cut.Markup.Should().Contain("Ninguna visita con estos filtros");
+        _mediator.Recuento.Should().BeNull();
+    }
+
     private IRenderedComponent<Visitas> Renderizar(string? notificado = null, params VisitaListaDto[] visitas)
     {
-        _mediator = new MediatorPorTipo { Visitas = visitas };
+        _mediator = new MediatorPorTipo { Visitas = visitas, Finalizadas = _finalizadasAlContar };
         Services.AddScoped<IMediator>(_ => _mediator);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
@@ -170,6 +204,8 @@ public class VisitasTresEstadosVaciosTests : BunitContext
         _mediator.UltimaConsulta!.SoloActivas.Should().BeTrue(
             "el filtro de fábrica tiene que haber viajado en la consulta; si no, este test mediría otra cosa");
 
+        _mediator.Recuento.Should().NotBeNull();
+        _mediator.Recuento!.SoloActivas.Should().BeFalse();
         cut.Markup.Should().Contain("No hay visitas activas");
         cut.Markup.Should().Contain("Ver también las finalizadas");
         cut.Markup.Should().NotContain("Todavía no hay visitas programadas",

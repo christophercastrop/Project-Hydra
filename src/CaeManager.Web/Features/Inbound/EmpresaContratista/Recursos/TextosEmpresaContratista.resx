@@ -64,4 +64,8 @@
   <data name="SinContratosEnVigor" xml:space="preserve"><value>Ninguno</value></data>
   <data name="UnContrato" xml:space="preserve"><value>1 contrato</value></data>
   <data name="VariosContratos" xml:space="preserve"><value>{0} contratos</value></data>
+  <data name="SinValoracion" xml:space="preserve"><value>Falta el recuento de requisitos.</value></data>
+  <data name="CoberturaParcial" xml:space="preserve"><value>Faltan datos de algunos contratos. El recuento parcial incluye {0} requisitos al día y {1} pendientes.</value></data>
+  <data name="SinExigibles" xml:space="preserve"><value>0 requisitos exigibles</value></data>
+  <data name="RecuentoExacto" xml:space="preserve"><value>{0} de {1} requisitos al día</value></data>
 </root>

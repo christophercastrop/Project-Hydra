@@ -18,8 +18,13 @@ public class TipoDocumentoRepositorioFalso : ITipoDocumentoRepository
         return ObtenerPorIdAsync(id, cancellationToken);
     }
 
-    public Task<bool> ExisteConNombreAsync(string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Tipos.Any(t => CaeManager.Domain.Documentos.TipoDocumento.EsMismoNombre(t.Nombre, nombre) && t.Id != excluirId));
+    public Action? AlConsultarNombre { get; set; }
+
+    public Task<bool> ExisteConNombreAsync(string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default)
+    {
+        AlConsultarNombre?.Invoke();
+        return Task.FromResult(Tipos.Any(t => CaeManager.Domain.Documentos.TipoDocumento.EsMismoNombre(t.Nombre, nombre) && t.Id != excluirId));
+    }
 
     public void Agregar(CaeManager.Domain.Documentos.TipoDocumento tipoDocumento) => Tipos.Add(tipoDocumento);
 }

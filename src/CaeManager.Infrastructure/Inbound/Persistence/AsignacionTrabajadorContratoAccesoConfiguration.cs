@@ -41,6 +41,7 @@ public class AsignacionTrabajadorContratoAccesoConfiguration : IEntityTypeConfig
                 $"(\"{nameof(AsignacionTrabajadorContratoAcceso.AsignadaPorUsuarioId)}\" = '{Guid.Empty}')");
         });
         builder.HasKey(a => a.Id);
+        builder.Property(a => a.FinPorCierre).ValueGeneratedOnAddOrUpdate();
         // Sin valor por defecto en el modelo: el DEFAULT 'PendienteDeConfirmar' de la columna lo pone la migración
         // AnadeEstadoConfirmacionAsignaciones, para el INSERT de la ranura anterior, que no conoce la columna.
         builder.Property(a => a.Estado).HasConversion<string>().HasMaxLength(20);

@@ -109,6 +109,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(2));
         var conContrato = cut.Find($"tr[data-empresa='{ConContrato}']");
         conContrato.TextContent.Should().Contain("Planta Zaragoza Norte").And.Contain("—");
+        conContrato.QuerySelector("[data-cumplimiento]")!.TextContent.Should().Contain("Falta el recuento de requisitos").And.NotContain("%");
         conContrato.QuerySelector(".col-estado")!.TextContent.Trim().Should().Be("—");
         cut.Find($"tr[data-empresa='{SinContrato}']").QuerySelector(".col-estado")!.TextContent.Should().Contain("Sin contratos en vigor");
     }
@@ -127,6 +128,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
                 new CumplimientoEmpresaContratistaDto(ConContrato, "Montajes Moncayo S.L.", new RecuentoCumplimientoInbound(2, noAlDia, 0, 0))
                 {
                     TrabajadoresConfirmados = 3,
+                    ParticipacionesValoradas = [_participacion.Id],
                 },
             ],
         };
@@ -136,6 +138,53 @@ public class EmpresasContratistasPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
         cut.Find("td.col-estado").TextContent.Should().Contain(estado);
         cut.Find("[data-trabajadores]").TextContent.Trim().Should().Be(trabajadores);
+        if (!vinculado)
+            cut.Find("[data-cumplimiento]").TextContent.Should().Contain($"2 requisitos al día y {noAlDia} pendientes").And.NotContain("%");
+    }
+
+    [Theory]
+    [InlineData(0, 0, "0 requisitos exigibles", "—")]
+    [InlineData(0, 3, "0 %", "Pendiente")]
+    [InlineData(2, 1, "67 %", "Pendiente")]
+    [InlineData(999, 1, "999 de 1000 requisitos al día", "Pendiente")]
+    [InlineData(2, 0, "100 %", "Al día")]
+    public void La_fila_cuenta_lo_exigido_a_Empresa_y_Trabajador_sin_dar_un_cien_por_cien_por_redondeo(
+        int alDia, int pendientes, string detalle, string estado)
+    {
+        var informe = InformeCumplimientoInboundDto.Vacio with
+        {
+            TotalesPorEmpresaContratista =
+            [
+                new CumplimientoEmpresaContratistaDto(ConContrato, "Montajes", new RecuentoCumplimientoInbound(alDia, 0, 0, pendientes))
+                {
+                    ParticipacionesValoradas = [_participacion.Id],
+                },
+            ],
+        };
+        var cut = Pintar(true, informe, Empresa(ConContrato, "Montajes"));
+        cut.WaitForAssertion(() => cut.Find("[data-cumplimiento]").TextContent.Should().Contain(detalle));
+        cut.Find("td.col-estado").TextContent.Should().Contain(estado);
+        if (!detalle.Contains('%')) cut.Find("[data-cumplimiento]").TextContent.Should().NotContain("%");
+    }
+
+    [Fact]
+    public void El_informe_de_otra_Participacion_con_igual_recuento_no_completa_el_listado()
+    {
+        var informe = InformeCumplimientoInboundDto.Vacio with
+        {
+            TotalesPorEmpresaContratista =
+            [
+                new CumplimientoEmpresaContratistaDto(ConContrato, "Montajes", new RecuentoCumplimientoInbound(2, 0, 0, 0))
+                {
+                    ParticipacionesValoradas = [Guid.NewGuid()],
+                    TrabajadoresConfirmados = 3,
+                },
+            ],
+        };
+        var cut = Pintar(true, informe, Empresa(ConContrato, "Montajes"));
+        cut.WaitForAssertion(() => cut.Find("[data-cumplimiento]").TextContent.Should().Contain("Falta el recuento").And.NotContain("%"));
+        cut.Find("td.col-estado").TextContent.Trim().Should().Be("—");
+        cut.Find("[data-trabajadores]").TextContent.Trim().Should().Be("—");
     }
 
     [Theory]
@@ -148,7 +197,10 @@ public class EmpresasContratistasPantallaTests : BunitContext
         var informe = InformeCumplimientoInboundDto.Vacio with
         {
             TotalesPorEmpresaContratista =
-                [new CumplimientoEmpresaContratistaDto(ConContrato, "Montajes Moncayo S.L.", new RecuentoCumplimientoInbound(2, 0, 0, 0))],
+                [new CumplimientoEmpresaContratistaDto(ConContrato, "Montajes Moncayo S.L.", new RecuentoCumplimientoInbound(2, 0, 0, 0))
+                {
+                    ParticipacionesValoradas = [_participacion.Id],
+                }],
         };
 
         var cut = Pintar(vinculado: true, informe, vigente, principal, centroVisible ? "Planta Zaragoza Norte" : null,

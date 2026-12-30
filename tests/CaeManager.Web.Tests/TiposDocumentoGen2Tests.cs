@@ -1221,11 +1221,13 @@ public class TiposDocumentoGen2Tests : BunitContext
         await Escribir(cut, "Nombre", "Póliza de responsabilidad civil");
         await MarcarCentro(cut, "Planta Zaragoza", true);
         await Elegir(cut, "Ámbito de aplicación", nameof(AmbitoAplicacion.Empresa));
+        cut.FindAll("[data-pieza=declaracion-ordinaria]").Should().BeEmpty();
         await PulsarGuardar(cut);
 
         cut.FindAll(".modal-contenido").Should().BeEmpty("sin centros que viajen y con «No se pide», ningún centro lo pide");
         var creado = mediador.Enviados.OfType<CrearTipoDocumentoCommand>().Should().ContainSingle().Subject;
         creado.AmbitoAplicacion.Should().Be(AmbitoAplicacion.Empresa);
+        creado.DeclaroOrdinario.Should().BeFalse();
         creado.CentroIds.Should().BeEmpty("los centros solo se eligen para el ámbito Trabajador y ya no se ven");
     }
 

@@ -70,7 +70,10 @@ public enum CoberturaDeVisita
     Falta
 }
 
-public record SeccionDocumentacionDto(EstadoDocumento PeorEstado, IReadOnlyList<DocumentoVisitaItemDto> Documentos);
+public record SeccionDocumentacionDto(EstadoDocumento PeorEstado, IReadOnlyList<DocumentoVisitaItemDto> Documentos)
+{
+    public IReadOnlyList<string> TiposSinArchivo { get; init; } = [];
+}
 
 public record TrabajadorDocumentacionDto(
     Guid TrabajadorId, string NombreCompleto, string EmpleadorNombre, SeccionDocumentacionDto Documentacion);
@@ -85,7 +88,11 @@ public record TrabajadorDocumentacionDto(
 /// </param>
 public record DocumentacionVisitaDto(
     Guid EmpresaId, SeccionDocumentacionDto Empresa, IReadOnlyList<TrabajadorDocumentacionDto> Trabajadores,
-    bool RequiereGestionCae = true, int TrabajadoresNoEncontrados = 0);
+    bool RequiereGestionCae = true, int TrabajadoresNoEncontrados = 0)
+{
+    public IEnumerable<string> SinArchivo => Empresa.TiposSinArchivo.Concat(Trabajadores.SelectMany(t =>
+        t.Documentacion.TiposSinArchivo.Select(tipo => $"{tipo} - {t.NombreCompleto}")));
+}
 
 public class ObtenerDocumentacionVisitaQueryHandler(
     IVisitasQueryContext visitasContext,

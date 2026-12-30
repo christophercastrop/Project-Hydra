@@ -1,0 +1,74 @@
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosComunes> Textos
+@inject IServiceProvider Servicios
+
+@if (_puedeCrear is { } puedeCrear)
+{
+    var (titulo, sinAcceso, enlace, ruta) = Requisito switch
+    {
+        Falta.Empresa => ("AltaEmpresa", "AltaSinEmpresa", "AltaCrearEmpresa", "/empresas?accion=crear"),
+        Falta.Subcontrata => ("AltaSubcontrata", "AltaSinSubcontrata", "AltaCrearSubcontrata", "/subcontratas?accion=crear"),
+        Falta.Centro => ("AltaCentro", "AltaSinCentro", "AltaCrearCentro", "/centros?accion=crear"),
+        Falta.ClienteEmpresarial => ("AltaCliente", "AltaSinCliente", "AltaCrearCliente", "/clientes?accion=crear"),
+        Falta.CentroDelCliente => ("AltaCentroCliente", "AltaSinCentroCliente", "AltaCrearCentro", "/centros?accion=crear"),
+        _ => throw new InvalidOperationException(nameof(Requisito))
+    };
+
+    <div class="aviso-requisito" role="status">
+        @if (puedeCrear)
+        {
+            <strong>@Textos[titulo]</strong>
+            <span>@Motivo</span>
+            <a href="@ruta">@Textos[enlace]</a>
+        }
+        else
+        {
+            @Textos[sinAcceso]
+        }
+    </div>
+}
+
+@code {
+    public enum Falta { Empresa, Subcontrata, Centro, ClienteEmpresarial, CentroDelCliente }
+
+    [Parameter, EditorRequired] public Falta Requisito { get; set; }
+    [Parameter, EditorRequired] public string? Motivo { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? Autenticacion { get; set; }
+
+    private bool? _puedeCrear;
+    private Task<AuthenticationState>? _estadoComprobado;
+    private Falta _requisitoComprobado;
+    private int _version;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Una lista vacía solo dice qué puede elegir esta persona. Ante la duda, pedir ayuda.
+        var estado = Autenticacion;
+        var requisito = Requisito;
+        if (_version != 0 && _estadoComprobado == estado && _requisitoComprobado == requisito) return;
+        var version = ++_version;
+        _estadoComprobado = estado;
+        _requisitoComprobado = requisito;
+        _puedeCrear = null;
+        bool puedeCrear;
+        try
+        {
+            puedeCrear = await SoloConEscritura.PuedeEscribirAsync(estado)
+                && Servicios.GetService<IAlcanceDatosService>() is { } visibilidad
+                && Servicios.GetService<PuertaAccesoDatos>() is { } puerta
+                && await puerta.EjecutarAsync(async () =>
+                    await visibilidad.AlcanzaElTenantEnteroAsync()
+                    && await DisponibilidadPuestaEnMarcha.PermiteAltaAsync(Servicios, requisito));
+        }
+        catch (Exception)
+        {
+            // La lista ya llegó vacía. Si falla la comprobación, solo podemos afirmar que
+            // no hay opciones disponibles para esta persona. El formulario sigue utilizable.
+            puedeCrear = false;
+        }
+        if (version == _version)
+            _puedeCrear = puedeCrear;
+    }
+}

@@ -1,4 +1,6 @@
+using CaeManager.Web.Features.Documentos;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
@@ -27,16 +29,23 @@ public static class VisitasEndpoints
 {
     public static async Task<IResult> ServirPaqueteAsync(Guid id, HttpContext contexto, IMediator mediator, ILoggerFactory fabricaRegistro, CancellationToken cancellationToken)
     {
+        var descarga = new ConfirmacionFirmaHttp.Descarga(contexto, RegistroConfirmacionFirma.ViaZipVisita, id, cancellationToken);
         Result<PaqueteDocumentalDescargaDto> resultado;
         try
         {
-            resultado = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(id, ParaDescargar: true), cancellationToken);
+            resultado = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(id, ParaDescargar: true)
+            {
+                ConfirmarFirmasAsync = descarga.ConfirmarAsync
+            }, cancellationToken);
         }
         catch (Exception ex) when (ErroresLecturaSensible.EsMapeable(ex))
         {
             return ErroresLecturaSensible.Responder(contexto, ex, id,
                 fabricaRegistro.CreateLogger(typeof(VisitasEndpoints).FullName!));
         }
+
+        if (descarga.Aviso is { } pendiente)
+            return pendiente;
 
         if (resultado.EsFallido)
         {
@@ -52,6 +61,8 @@ public static class VisitasEndpoints
         }
 
         CabecerasArchivoSensible.ProhibirCache(contexto);
+        if (resultado.Valor.Revision is { } revision && !descarga.Aceptada(revision))
+            return Results.Conflict();
         return Results.File(resultado.Valor.Contenido, "application/zip", resultado.Valor.NombreArchivo);
     }
 

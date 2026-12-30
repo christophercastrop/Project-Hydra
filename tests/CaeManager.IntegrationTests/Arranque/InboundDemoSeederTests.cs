@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContrato
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -284,6 +285,17 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     }
 
     [Fact]
+    public async Task Los_centros_del_Cliente_empresarial_de_la_demo_conservan_la_via_Outbound()
+    {
+        var vias = await EnTenantAsync(InboundDemoSeeder.NombreTenantTce, async db =>
+        {
+            var titular = await db.Empresas.SingleAsync(e => !e.EsPropia && e.RazonSocial == InboundDemoSeeder.ClienteEmpresarial);
+            return await db.Centros.Where(c => c.ClienteId == titular.Id).Select(c => c.ViaAlta).ToListAsync();
+        });
+        vias.Should().HaveCount(3).And.OnlyContain(via => via == ViaAltaCentro.Outbound);
+    }
+
+    [Fact]
     public async Task El_Tenant_TCE_tiene_un_contrato_de_acceso_en_cada_estado()
     {
         var porEstado = await EnTenantAsync(InboundDemoSeeder.NombreTenantTce, async db =>
@@ -501,6 +513,9 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
 
             var alFinalizado = asignaciones.Single(a => a.ContratoAccesoId == finalizado.Id);
             alFinalizado.EstaVigente.Should().BeFalse("la obra del contrato Finalizado terminó");
+            alFinalizado.RetiradaPorUsuarioId.Should().Be(usuarioId);
+            alFinalizado.RetiradaEnUtc.Should().NotBeNull();
+            alFinalizado.FinPorCierre.Should().BeNull("B095 conserva la retirada anterior al cierre");
             alFinalizado.CentroId.Should().Be(finalizado.CentroId);
             alActivo.Select(a => a.TrabajadorId).Should().NotContain(alFinalizado.TrabajadorId);
 
@@ -915,6 +930,47 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
             db, sp.GetRequiredService<UserManager<ApplicationUser>>(),
             sp.GetRequiredService<IUserStore<ApplicationUser>>(), _almacen, _configuracion, EntornoDePrueba.Desarrollo, logger ?? NullLogger.Instance,
             cancellationToken);
+    }
+
+    [Fact]
+    public async Task Un_corte_tras_la_retirada_permite_finalizar_la_obra_sin_repetir_la_Asignacion()
+    {
+        using (var ambito = _arnes.Servicios.CreateScope())
+        {
+            var sp = ambito.ServiceProvider;
+            var db = sp.GetRequiredService<CaeManagerDbContext>();
+            db.SavingChanges += (_, _) =>
+            {
+                if (db.ChangeTracker.Entries<ContratoAcceso>().Any(e =>
+                        e.Entity.Notas == InboundDemoSeeder.Contratos.MoncayoFinalizado && e.Entity.FechaCierreReal != null))
+                    throw new InvalidOperationException("Corte antes de guardar el cierre.");
+            };
+            var sembrar = () => InboundDemoSeeder.SeedAsync(
+                db, sp.GetRequiredService<UserManager<ApplicationUser>>(), sp.GetRequiredService<IUserStore<ApplicationUser>>(),
+                _almacen, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+            await sembrar.Should().ThrowAsync<InvalidOperationException>().WithMessage("Corte antes de guardar el cierre.");
+        }
+
+        var moncayoId = await IdDeMoncayoAsync();
+        async Task<AsignacionTrabajadorContratoAcceso> RetiradaAsync()
+        {
+            using var ambito = _arnes.Servicios.CreateScope();
+            using var tenant = AmbitoTenantExplicito.Establecer(moncayoId);
+            var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            return await db.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.RetiradaEnUtc != null);
+        }
+
+        var retirada = await RetiradaAsync();
+        await SembrarAsync();
+        (await RetiradaAsync()).Id.Should().Be(retirada.Id);
+
+        using var lectura = _arnes.Servicios.CreateScope();
+        using var tce = AmbitoTenantExplicito.Establecer(retirada.TenantTceId);
+        var contexto = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var obra = await contexto.ContratosAcceso.SingleAsync(c => c.Id == retirada.ContratoAccesoId);
+        obra.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
+        obra.FechaCierreReal.Should().Be(DateOnly.FromDateTime(retirada.RetiradaEnUtc!.Value));
+        obra.FechaCierreReal.Should().Be(obra.FechaFin);
     }
 
     private async Task<Guid> IdDeMoncayoAsync()

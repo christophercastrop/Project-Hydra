@@ -385,7 +385,7 @@ public class RenovarDocumentoConcurrenciaTests : IAsyncLifetime
             new DocumentoRepository(contexto), contexto, contexto, contexto, contexto, contexto, contexto,
             new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(), AltaAcreditacionesDePrueba.Con(contexto),
             new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), serializacion,
-            AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso());
+            AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso(), new TransaccionDeComando(contexto));
 
     private CaeManagerDbContext CrearContexto(PerdidaDeRespuestaDelCommit? perdida = null)
     {

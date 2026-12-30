@@ -124,7 +124,7 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
         // Todos los datos de las filas proceden del Tenant TEC.
         var visibles = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
             .Select(c => c.ContratoAccesoId).ToArray();
-        var asignaciones = await consentimientoContext.AsignacionesTrabajadorContratoAcceso
+        var asignaciones = await consentimientoContext.AsignacionesTrabajadorContratoAcceso.SinCierreEfectivo()
             .Where(a => a.TenantId == tenantPropio && a.TenantTceId != tenantPropio && a.RetiradaEnUtc == null
                         && !visibles.Contains(a.ContratoAccesoId)
                         && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
@@ -161,13 +161,28 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
         if (contrato is null || contrato.TenantTceId == tenantPropio)
             return null;
 
-        // También las retiradas: dicen si un rechazo anterior sigue siendo lo último que le pasó a ese Trabajador.
+        // Las retiradas y las finalizadas por cierre también pueden haber sustituido a un rechazo anterior.
         var delContrato = await consentimientoContext.AsignacionesTrabajadorContratoAcceso
             .Where(a => a.ContratoAccesoId == request.ContratoAccesoId && a.TenantId == tenantPropio)
-            .Select(a => new { a.Id, a.TrabajadorId, a.Estado, a.AsignadaEnUtc, a.DecididaEnUtc, a.RetiradaEnUtc })
+            .Select(a => new { a.Id, a.TrabajadorId, a.Estado, a.AsignadaEnUtc, a.DecididaEnUtc, a.RetiradaEnUtc, a.FinPorCierre })
             .ToListAsync(cancellationToken);
+
+        // El disparador fija el fin en la misma transacción del cierre. Si ya lo vemos en las
+        // Asignaciones, la ficha también debe reflejarlo y seguir vinculada al mismo Tenant TCE.
+        if (contrato.FechaCierreReal is null && delContrato.Any(a => a.FinPorCierre is not null))
+        {
+            var actual = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
+                .FirstOrDefault(c => c.ContratoAccesoId == contrato.ContratoAccesoId
+                    && c.TenantTceId == contrato.TenantTceId && c.CentroId == contrato.CentroId);
+            if (actual?.FechaCierreReal is null)
+                return null;
+            contrato = actual;
+        }
+
+        var hoy = DiaDeNegocio.Hoy();
         var vigentes = delContrato
-            .Where(a => a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada)
+            .Where(a => a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada
+                && (a.FinPorCierre == null || hoy <= a.FinPorCierre))
             .ToList();
         var asignadosIds = vigentes.Select(a => a.TrabajadorId).ToHashSet();
         // A igualdad de fecha de asignación manda la que tiene el hecho registrado más reciente (decisión o retirada). Si tampoco
@@ -240,7 +255,7 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
             && vigentes.SingleOrDefault(a => a.Id == idCotejo) is { } seleccion
             && porId.TryGetValue(seleccion.TrabajadorId, out var persona)
             && !string.IsNullOrWhiteSpace(persona.Dni)
-            && await consentimientoContext.AsignacionesTrabajadorContratoAcceso.AnyAsync(a =>
+            && await consentimientoContext.AsignacionesTrabajadorContratoAcceso.SinCierreEfectivo().AnyAsync(a =>
                 a.Id == idCotejo && a.TenantId == tenantPropio && a.TenantTceId == contrato.TenantTceId
                 && a.ContratoAccesoId == contrato.ContratoAccesoId && a.CentroId == contrato.CentroId
                 && a.TrabajadorId == persona.Id && a.RetiradaEnUtc == null

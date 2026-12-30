@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
@@ -68,6 +69,13 @@ public class PlantillaRequisitosHandlersTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: [_centro.Id]);
 
     private static AlcanceDatosServiceFalso Total() => new(tieneAccesoTotal: true);
+
+    private CrearRequisitoPropioCommandHandler CrearPropio(IAlcanceDatosService alcance,
+        IAutorizacionInbound? autorizacion = null, MediatorFalso? mediador = null)
+    {
+        return new(_plantillas, _tipos, alcance, _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite(),
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), mediador);
+    }
 
     private static AlcanceDatosServiceFalso Portal() => new(tieneAccesoTotal: false, ladoDeGestion: false, centroIdsParaGestion: []);
 
@@ -440,7 +448,7 @@ public class PlantillaRequisitosHandlersTests
                 new RetirarRequisitoPlantillaCommand(plantilla.Id, requisito.Id), CancellationToken.None),
             await RetirarPlantilla(alcance).Handle(
                 new RetirarPlantillaRequisitosCommand(plantilla.Id), CancellationToken.None),
-            await new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, alcance, _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+            await CrearPropio(alcance).Handle(
                 new CrearRequisitoPropioCommand(plantilla.Id, "Permiso de trabajo propio", AmbitoAplicacion.Trabajador, null, null, Basicos),
                 CancellationToken.None),
         };
@@ -568,9 +576,21 @@ public class PlantillaRequisitosHandlersTests
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
 
-        var resultado = await new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
-            new CrearRequisitoPropioCommand(plantilla.Id, "Permiso de trabajo propio", AmbitoAplicacion.Trabajador, null, null,
-                Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro }, plantilla.Version), CancellationToken.None);
+        var mediador = new MediatorFalso { Respuesta = new ImpactoRequisitoInboundDto(DateTime.UtcNow, 0, 0) { PerdidasDeAcceso = 2, SelloDelImpacto = "actual" } };
+        var crear = CrearPropio(Acotado(), mediador: mediador);
+        var alta = new CrearRequisitoPropioCommand(plantilla.Id, "Permiso de trabajo propio", AmbitoAplicacion.Trabajador, null, null,
+            Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro }, plantilla.Version);
+
+        (await crear.Handle(alta, CancellationToken.None)).EsExitoso.Should().BeFalse();
+        (await crear.Handle(alta with { PerdidasConfirmadas = 1, SelloConfirmado = "actual" }, CancellationToken.None)).EsExitoso.Should().BeFalse();
+        plantilla.Requisitos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        var mismoTotal = alta with { PerdidasConfirmadas = 2 };
+        (await crear.Handle(mismoTotal, default)).EsExitoso.Should().BeFalse();
+        (await crear.Handle(mismoTotal with { SelloConfirmado = "otro grupo" }, default)).EsExitoso.Should().BeFalse();
+        plantilla.Requisitos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        var resultado = await crear.Handle(mismoTotal with { SelloConfirmado = "actual" }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         plantilla.Requisitos.Should().ContainSingle().Which.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
@@ -703,11 +723,57 @@ public class PlantillaRequisitosHandlersTests
     // ── Requisito propio ────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task El_alta_general_se_detiene_si_empieza_la_cobertura_al_consultar_el_nombre()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var autorizacion = new GestionSinCobertura();
+        _tipos.AlConsultarNombre = () => autorizacion.HayGestorCae = true;
+        var alta = new CrearRequisitoPropioCommand(plantilla.Id, "Permiso", AmbitoAplicacion.Trabajador, null, null,
+            Basicos, plantilla.Version);
+
+        var resultado = await CrearPropio(Acotado(), autorizacion).Handle(alta, default);
+
+        autorizacion.HayGestorCae.Should().BeTrue();
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        plantilla.Requisitos.Should().BeEmpty();
+        _tipos.Tipos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    private sealed class GestionSinCobertura : IAutorizacionInbound
+    {
+        public bool HayGestorCae { get; set; }
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.GestionarInbound && !HayGestorCae);
+    }
+
+    [Fact]
+    public async Task El_alta_especifica_rechaza_la_previa_si_cambian_las_perdidas_al_consultar_el_nombre()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var previa = new ImpactoRequisitoInboundDto(DateTime.UtcNow, 0, 0) { PerdidasDeAcceso = 0, SelloDelImpacto = "antes" };
+        var mediador = new MediatorFalso { Respuesta = previa };
+        _tipos.AlConsultarNombre = () => mediador.Respuesta = previa with { PerdidasDeAcceso = 1, SelloDelImpacto = "después" };
+        var alta = new CrearRequisitoPropioCommand(plantilla.Id, "Permiso", AmbitoAplicacion.Trabajador, null, null,
+            Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro }, plantilla.Version)
+        { PerdidasConfirmadas = 0, SelloConfirmado = "antes" };
+
+        var resultado = await CrearPropio(Acotado(), mediador: mediador).Handle(alta, default);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<ObtenerImpactoRequisitoInboundQuery>();
+        plantilla.Requisitos.Should().BeEmpty();
+        _tipos.Tipos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Un_requisito_propio_crea_su_tipo_de_documento_con_sus_alias_y_fuerza_el_origen()
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
 
-        var resultado = await new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+        var resultado = await CrearPropio(Acotado()).Handle(
             new CrearRequisitoPropioCommand(plantilla.Id, "Permiso de trabajo en caliente", AmbitoAplicacion.Trabajador,
                 ["Permiso de soldadura"], "Lo pide el Centro", Basicos with { Origen = OrigenRequisito.LegalN1 }),
             CancellationToken.None);
@@ -728,7 +794,7 @@ public class PlantillaRequisitosHandlersTests
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaExigenciasDe(_cliente.Id));
 
-        var resultado = await new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+        var resultado = await CrearPropio(Acotado()).Handle(
             new CrearRequisitoPropioCommand(plantilla.Id, "Curso interno del Cliente empresarial", AmbitoAplicacion.Trabajador, null, null, Basicos),
             CancellationToken.None);
 
@@ -741,7 +807,7 @@ public class PlantillaRequisitosHandlersTests
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
         var existente = TipoGuardado();
-        var handler = new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, Total(), _unitOfWork, new AutorizacionInboundQuePermite());
+        var handler = CrearPropio(Total());
 
         (await handler.Handle(new CrearRequisitoPropioCommand(plantilla.Id, existente.Nombre.ToUpperInvariant(), AmbitoAplicacion.Trabajador, null, null, Basicos),
                 CancellationToken.None))

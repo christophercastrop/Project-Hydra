@@ -175,6 +175,34 @@ public class IdiomaPorCuentaTests(WebAppFixtureConCatalan fixture)
     }
 
     [Fact]
+    public async Task PuestaEnMarcha_Consulta_ve_los_tres_pasos_sin_acciones_en_ambos_idiomas()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var pagina = await contexto.NewPageAsync();
+        const string cuenta = Ayudas.EmailOperadorConsultaConsultora;
+        await Ayudas.IniciarSesionAsync(pagina, fixture.BaseUrl, cuenta, Ayudas.ContrasenaUsuariosPrueba);
+        await Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/");
+
+        // En su Tenant de origen, sin entrar en ninguno de los Tenants beneficiarios de la demo.
+        var guia = pagina.Locator(".guia-inicio");
+        await Assertions.Expect(guia.Locator("h2")).ToHaveTextAsync("Pon en marcha tu organización");
+        await Assertions.Expect(guia.Locator(".permiso")).ToHaveCountAsync(3);
+        await Assertions.Expect(guia.Locator("a, button")).ToHaveCountAsync(0);
+        try
+        {
+            await CambiarIdiomaAsync(pagina, "ca-ES");
+            await Assertions.Expect(guia.Locator("h2")).ToHaveTextAsync("Posa en marxa la teva organització");
+            await Assertions.Expect(guia.Locator(".permiso")).ToHaveCountAsync(3);
+            await Assertions.Expect(guia).ToContainTextAsync("Demana-ho al teu Administrador");
+            await Assertions.Expect(guia.Locator("a, button")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await RestaurarEspanolAsync(pagina, cuenta);
+        }
+    }
+
+    [Fact]
     public async Task El_login_con_2FA_proyecta_el_idioma_de_la_cuenta_en_la_cookie()
     {
         await using var contexto = await fixture.Browser.NewContextAsync();

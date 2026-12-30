@@ -288,6 +288,34 @@ public class PresentesEnPorteriaTests : BunitContext
     }
 
     [Fact]
+    public async Task Rectificar_exige_confirmar_la_entrada_exacta_y_no_anuncia_una_salida()
+    {
+        _mediador.Salida = () => Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Rectificacion,
+            VeredictoRegistroAcceso.NoAutorizado, SalioEnUtc, false));
+        var cut = await ElegirAsync(await AbrirAsync());
+        var confirmarSalida = cut.FindComponents<Boton>()
+            .Single(b => b.Instance.AtributosAdicionales?.GetValueOrDefault("data-accion") is "registrar-salida-sin-carne")
+            .Instance.OnClick;
+        await cut.Find("[data-accion=rectificar-entrada]").ClickAsync(new());
+        await cut.InvokeAsync(() => confirmarSalida.InvokeAsync());
+        Enviadas<RegistrarSalidaManualCommand>().Should().BeEmpty();
+        cut.FindAll("[data-accion=registrar-salida-sin-carne]").Should().BeEmpty();
+        cut.FindAll(".boton-primario").Select(b => b.GetAttribute("data-accion")).Should().Equal("confirmar-rectificacion");
+        await cut.Find("[data-accion=confirmar-rectificacion]").ClickAsync(new());
+        Enviadas<RegistrarSalidaManualCommand>().Should().Equal(
+            new RegistrarSalidaManualCommand(CentroId, EntradaLucia) { RectificarEntradaErronea = true });
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent
+            .Should().Contain("Entrada rectificada").And.NotContain("Salida registrada"), Plazo);
+        cut.Find("h1").TextContent.Should().NotContain("Salida");
+        NombresDeLaCopia(cut).Should().Equal("Lucía Ferrer Gil", "Pau Serra Vidal");
+        cut.Find("[data-pieza=copia-antes-de-rectificar]").TextContent.Should().Contain("entrada anterior");
+        _mediador.Presentes = _ => Lista(Pau());
+        await cut.Find("[data-accion=volver-a-la-lista]").ClickAsync(new());
+        NombresDeLaCopia(cut).Should().Equal("Pau Serra Vidal");
+        cut.FindAll("[data-pieza=copia-antes-de-rectificar]").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Tocar_a_la_persona_pide_confirmacion_y_la_salida_lleva_el_Centro_de_la_ruta_y_su_entrada()
     {
         var cut = await ElegirAsync(await AbrirAsync());
@@ -387,7 +415,7 @@ public class PresentesEnPorteriaTests : BunitContext
         _mediador.Retener = (r => r is RegistrarSalidaManualCommand, suelta);
         var cut = await ElegirAsync(await AbrirAsync());
         var manejador = typeof(PresentesEnPorteria).GetMethod("RegistrarSalidaAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        Task Tocar() => cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [])!);
+        Task Tocar() => cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [false])!);
 
         // El segundo toque puede llegar al servidor antes de que el navegador reciba el botón deshabilitado: se invoca el manejador.
         var primero = cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());

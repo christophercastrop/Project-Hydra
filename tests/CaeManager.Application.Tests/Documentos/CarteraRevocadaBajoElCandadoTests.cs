@@ -16,6 +16,7 @@ using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
 using CaeManager.Application.Vehiculos;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Vehiculos;
@@ -36,6 +37,60 @@ namespace CaeManager.Application.Tests.Documentos;
 public class CarteraRevocadaBajoElCandadoTests
 {
     private static readonly DateOnly Hoy = new(2026, 1, 15);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_alta_del_documento_de_trabajador_relee_la_cartera_en_cada_intento(bool deshacerPrimero)
+    {
+        var mundo = new MundoAcreditaciones();
+        var trabajador = mundo.Trabajador();
+        var tipo = mundo.Tipo(RequisitoDocumental.Si);
+        var documentos = new DocumentoRepositorioFalso();
+        var unidad = new UnitOfWorkFalso();
+        var eventos = new PublisherFalso();
+        // En este doble, null significa todos los Trabajadores incluso sin acceso total.
+        var alcance = new AlcanceMemoizadoRevocableFalso(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [trabajador.Id]),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: []));
+        var candado = new SerializacionAltasAcreditacionEmpresaFalsa();
+        var transaccion = new RevocarAntesDeGuardar(() =>
+        {
+            documentos.Documentos.Clear();
+            alcance.Revocar();
+        }, deshacerPrimero);
+        var handler = new CrearDocumentoCommandHandler(
+            documentos, mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
+            new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), unidad,
+            new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), eventos,
+            alcance, new VerificadorArchivoAlmacenadoPermisivo(), candado, mundo.GestionAutomatica(),
+            new ActorAuditoriaFijoFalso(), transaccion, alcance);
+
+        var resultado = await handler.Handle(
+            new CrearDocumentoCommand(trabajador.Id, null, null, null, null, tipo.Id, Hoy, null, null, null),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Documento.PropietarioNoEncontrado");
+        unidad.VecesGuardado.Should().Be(deshacerPrimero ? 1 : 0);
+        documentos.Documentos.Should().BeEmpty();
+        eventos.Publicados.Should().BeEmpty();
+        candado.Llamadas.Should().Be(0);
+    }
+
+    private sealed class RevocarAntesDeGuardar(Action revocar, bool deshacerPrimero) : ITransaccionDeComando
+    {
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("El alta necesita la confirmación recuperable.");
+
+        public async Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            if (deshacerPrimero)
+                (await operacion(cancellationToken)).EsExitoso.Should().BeTrue();
+            revocar();
+            return await operacion(cancellationToken);
+        }
+    }
 
     [Fact]
     public async Task Exigir_un_tipo_en_un_centro_cuya_cartera_se_revoca_mientras_espera_el_candado_no_guarda_la_fila()
@@ -102,7 +157,8 @@ public class CarteraRevocadaBajoElCandadoTests
             documentos, mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
             new ProyectosQueryContextFalso(), empresas, unitOfWork,
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
-            alcance, new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), alcance);
+            alcance, new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(),
+            new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa(), alcance);
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(null, null, empresa.Id, null, null, tipo.Id, Hoy, null, null, null),
@@ -187,7 +243,8 @@ public class CarteraRevocadaBajoElCandadoTests
             documentos, mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
             new ProyectosQueryContextFalso(), empresas, unitOfWork,
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
-            alcance, new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), alcance);
+            alcance, new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(),
+            new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa(), alcance);
 
         var resultado = await handler.Handle(
             new CrearDocumentoCommand(null, null, empresa.Id, null, null, tipo.Id, Hoy, null, null, null),

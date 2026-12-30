@@ -45,7 +45,7 @@ public partial class InicioGen2Tests
         }
     }
 
-    private const string SinDatosTodavia = "Este contexto todavía no tiene datos";
+    private const string SinDatosTodavia = "Pon en marcha tu organización";
 
     private IRenderedComponent<Inicio> ConComprobacion(IEsTenantTecInbound filtro, int trabajadores = 1, bool interactivo = true)
     {
@@ -215,7 +215,7 @@ public partial class InicioGen2Tests
     [InlineData(false)]
     public void Sin_datos_propios_todavia_Inicio_dice_lo_que_piden_los_contratos_de_acceso(bool pendiente)
     {
-        const string SinDatos = "Este contexto todavía no tiene datos";
+        const string SinDatos = "Pon en marcha tu organización";
         IReadOnlyList<RequerimientoTecDto> filas = pendiente ? [PendienteDeSubir()] : [];
         var cut = ConLecturaDeRequerimientos(filas, trabajadores: 0);
 

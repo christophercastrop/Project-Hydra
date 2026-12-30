@@ -137,6 +137,30 @@ internal sealed class ExigenciasDelCentro(
     internal ILookup<Guid, EquivalenciaDocumental> EquivalenciasDeSiempre { get; init; } =
         Enumerable.Empty<EquivalenciaDocumental>().ToLookup(e => e.RequisitoId);
 
+    // La simulación conserva las demás capas, los ajustes y los bloqueos personales, incluidos los de otro contrato.
+    internal ExigenciasDelCentro ConAltaParaPrevia(IReadOnlySet<Guid> afectados,
+        IReadOnlySet<(Guid Contrato, Guid Trabajador)> porPerfil, RequisitoEnCapa alta, TipoDocumento tipo)
+    {
+        var capas = capasPorContrato.ToDictionary(p => p.Key, p => p.Value);
+        foreach (var id in afectados)
+            capas[id] = [.. (capas.GetValueOrDefault(id) ?? []), alta];
+        var personales = Individuales.ToDictionary(p => p.Key, p => p.Value);
+        foreach (var par in porPerfil)
+            personales[par] = [.. (personales.GetValueOrDefault(par) ?? []), alta];
+        var catalogo = tipos.ToDictionary(p => p.Key, p => p.Value);
+        catalogo.Add(tipo.Id, tipo);
+        return new ExigenciasDelCentro(capas, excepcionesPorContrato, equivalenciasPorRequisito,
+            ajustesPorContrato, catalogo, hoy, soloBloqueoPorRequisito, revalidaciones)
+        {
+            Individuales = personales,
+            ValidacionesMaterializadas = this.ValidacionesMaterializadas,
+            ClientePorContrato = this.ClientePorContrato,
+            UltimoDiaPorContrato = this.UltimoDiaPorContrato,
+            CapasDeSiempre = this.CapasDeSiempre,
+            EquivalenciasDeSiempre = this.EquivalenciasDeSiempre
+        };
+    }
+
     public static ExigenciasDelCentro Ninguna(DateOnly hoy) =>
         new(new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(),
             Enumerable.Empty<ExcepcionRequisito>().ToLookup(e => e.ContratoAccesoId),
@@ -832,6 +856,19 @@ internal static class ValoradorRequisitoInbound
             noAptos?.Select(e => e.TipoDocumentoId).Distinct().ToList(), capasDeSiempre,
             contratos.ToDictionary(c => c.Id, c => c.FechaCierreReal < c.FechaFin || c.FechaFin is null ? c.FechaCierreReal : c.FechaFin),
             evidenciasDelLote, individuales);
+    }
+
+    internal static async Task<HashSet<Guid>> ContratosDeLaPreviaAsync(IContratosAccesoQueryContext contexto,
+        List<ContratoAcceso> contratos, PlantillaRequisitos plantilla, DateOnly dia, CancellationToken ct)
+    {
+        if (contratos.Count == 0) return [];
+        var (actividades, riesgos) = await ActividadesYRiesgosAsync(contexto, contratos.Select(c => c.Id).ToList(), ct);
+        return contratos.Where(c => (plantilla.CentroId is null || plantilla.CentroId == c.CentroId)
+                && PlantillasQueAlcanzanContrato.Alcanza(plantilla.Tipo, plantilla.ClienteEmpresarialId,
+                    plantilla.ActividadId, plantilla.RiesgoId, c.ClienteEmpresarialId,
+                    actividades[c.Id].Where(a => ActividadCuentaEn(a, c, dia, false)).Select(a => a.ActividadId).ToArray(),
+                    riesgos[c.Id].Select(r => r.RiesgoId).ToArray()))
+            .Select(c => c.Id).ToHashSet();
     }
 
     private static async Task<(ILookup<Guid, ActividadContrato> Actividades, ILookup<Guid, RiesgoContrato> RiesgosValidados)>

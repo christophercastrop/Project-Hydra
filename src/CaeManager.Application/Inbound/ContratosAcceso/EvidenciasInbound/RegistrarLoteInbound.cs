@@ -89,7 +89,9 @@ public partial class RegistrarVeredictoInboundCommandHandler
                         || !request.FechasVistas.CoincidenCon(fechas.FechaEmision, fechas.FechaVencimiento))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
-                    if (documento.SubidoPorQuienLee || documento.SoloConclusionAptitud)
+                    if (documento.SubidoPorQuienLee || documento.SoloConclusionAptitud
+                        || !await TiposPedidosInbound.AdmiteDecisionAsync(contratosContext, plantillasContext, tiposContext,
+                            id, documento, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), dentro))
                         return denegado;
                     if (await ErrorDelParAsync(request with { ContratoAccesoId = id }, documento.SubidoUtc,
                             resueltos, dentro) is { } error)

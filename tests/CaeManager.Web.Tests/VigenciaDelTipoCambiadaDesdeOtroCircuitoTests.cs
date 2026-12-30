@@ -175,7 +175,7 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
                 Doble.De<ITrabajoAnalisisDocumentoRepository>(), Doble.De<ICurrentUserService>(),
                 Doble.De<IAltaAcreditacionesPlataformaService>(), Doble.De<IPublisher>(), Doble.De<IAlcanceDatosService>(),
                 Doble.De<IVerificadorArchivoAlmacenado>(), Doble.De<ISerializacionAltasAcreditacionEmpresa>(),
-                Doble.De<INacimientoGestionAutomaticaService>(), Actor())
+                Doble.De<INacimientoGestionAutomaticaService>(), Actor(), new TransaccionDeComando(circuito))
             .Handle(new CrearDocumentoCommand(_trabajador, null, null, null, null, _tipo, _emision, null, "documento.pdf", null), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         return resultado.Valor;

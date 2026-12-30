@@ -78,7 +78,42 @@ public partial class AltaContratoAccesoDrawer
     private string _cupoSubcontratista = string.Empty;
     private string _cupoSubcontratas = string.Empty;
     private string _motivoCupo = string.Empty;
-    private string _notas = string.Empty;
+    private sealed class FechasParticipacion
+    {
+        public DateOnly? Inicio { get; set; }
+        public DateOnly? Fin { get; set; }
+        public bool InicioInvalido { get; set; }
+        public bool FinInvalido { get; set; }
+    }
+
+    private readonly Dictionary<Guid, FechasParticipacion> _periodos = [];
+
+    private bool AdmitePeriodo(Guid id) => SeAsigna(id) || (_comoGeneral && GeneralDe(id) is null);
+
+    private void Acotar(Guid id, bool marcado)
+    {
+        if (marcado)
+            _periodos[id] = new();
+        else
+            _periodos.Remove(id);
+    }
+
+    private PeriodoEnGeneral? PeriodoDe(Guid id)
+    {
+        if (!AdmitePeriodo(id) || !_periodos.TryGetValue(id, out var fechas)
+            || fechas.InicioInvalido || fechas.FinInvalido || fechas.Inicio is not { } inicio
+            || fechas.Fin is not { } fin || fin < DiaDeNegocio.Hoy())
+            return null;
+        var general = GeneralDe(id);
+        var periodo = new PeriodoEnGeneral(inicio, fin);
+        return (general?.InicioComun ?? _inicio) is { } desde && periodo.CabeEn(desde, general is null ? _fin : general.FinComun)
+            ? periodo : null;
+    }
+
+    private readonly Dictionary<Guid, string> _notasPorCentro = [];
+
+    private string? NotaDe(Guid centroId) =>
+        _notasPorCentro.TryGetValue(centroId, out var nota) && !string.IsNullOrWhiteSpace(nota) ? nota.Trim() : null;
     private string _contactoNombre = string.Empty;
     private string _contactoCorreo = string.Empty;
     private DateOnly? _inicio;
@@ -132,10 +167,12 @@ public partial class AltaContratoAccesoDrawer
         contrato.EstaAbierto && (contrato.FechaFin is not { } fin || fin >= DiaDeNegocio.Hoy());
 
     // Con uno en curso y otro que empieza más tarde, el que ya ha empezado.
-    private ContratoAccesoDto? GeneralDe(Guid centroId) => _contratos.Where(c => c.CentroId == centroId && c.ContratoGeneralId is not null && EnVigor(c))
-        .OrderBy(c => c.FechaInicio).ThenByDescending(c => c.Id == c.ContratoGeneralId).FirstOrDefault();
+    private ContratoAccesoDto? GeneralDe(Guid centroId) => _contratos.Where(c => c.CentroId == centroId && c.ContratoGeneralId is not null
+            && c.EstaAbierto && !(c.FinComun < DiaDeNegocio.Hoy()))
+        .OrderBy(c => c.InicioComun).ThenByDescending(c => c.Id == c.ContratoGeneralId).FirstOrDefault();
 
-    private DateOnly? InicioDelContratoEn(Guid centroId) => SeAsigna(centroId) ? GeneralDe(centroId)!.FechaInicio : _inicio;
+    private DateOnly? InicioDelContratoEn(Guid centroId) =>
+        PeriodoDe(centroId)?.Inicio ?? (SeAsigna(centroId) ? GeneralDe(centroId)!.InicioComun : _inicio);
 
     private bool SeAsigna(Guid centroId) => !_propios.Contains(centroId) && GeneralDe(centroId) is not null;
     private bool HayPropio => _elegidos.Any(id => !SeAsigna(id));
@@ -171,7 +208,7 @@ public partial class AltaContratoAccesoDrawer
         var partes = new List<string>
         {
             Textos["AltaGeneralResumen", general.Tipo is { } tipo ? Textos[ContratoAccesoUi.ClaveTipo(tipo)].Value : Textos["ContratoGeneral"].Value,
-                ContratoAccesoUi.Rango(general.FechaInicio, general.FechaFin, Textos)].Value,
+                ContratoAccesoUi.Rango(general.InicioComun, general.FinComun, Textos)].Value,
         };
         if (nombres.Count > 0)
             partes.Add(Textos["AltaGeneralEmpresas", string.Join(", ", nombres)].Value);
@@ -250,6 +287,7 @@ public partial class AltaContratoAccesoDrawer
         _errores.Clear();
         _elegidos.Clear();
         _propios.Clear();
+        _periodos.Clear();
         _requisitos.Clear();
         _repetirAlta = null;
         _operacionAltaId = IdentificadorEntidad.Nuevo();
@@ -257,7 +295,8 @@ public partial class AltaContratoAccesoDrawer
         _mensajeError = null;
         _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
         _buscaCentro = _nombre = _tipo = _propiaActividad = string.Empty;
-        _cupoTrabajadores = _cupoSubcontratista = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
+        _cupoTrabajadores = _cupoSubcontratista = _cupoSubcontratas = _motivoCupo = string.Empty;
+        _notasPorCentro.Clear();
         // El contacto no se precarga del contrato de origen: es de cada alta, y la fila del listado no lo trae.
         _contactoNombre = _contactoCorreo = string.Empty;
         // El alta propone el nivel por defecto (DECISION_LOG 3585); se puede cambiar o dejar sin fijar.
@@ -320,7 +359,9 @@ public partial class AltaContratoAccesoDrawer
         if (!marcado)
         {
             _elegidos.Remove(centroId);
+            _notasPorCentro.Remove(centroId);
             _propios.Remove(centroId);
+            _periodos.Remove(centroId);
         }
         else if (_centros.FirstOrDefault(c => c.Id == centroId) is { } centro && DelMismoCliente(centro))
             _elegidos.Add(centroId);
@@ -333,6 +374,8 @@ public partial class AltaContratoAccesoDrawer
         _mensajeError = null;
         _errores.Remove(CampoCentro);
         _errores.Remove(CampoNombre);
+        _notasPorCentro.Remove(centroId);
+        _periodos.Remove(centroId);
         if (propio)
             _propios.Add(centroId);
         else
@@ -343,14 +386,17 @@ public partial class AltaContratoAccesoDrawer
     private void MarcarComoGeneral(bool marcado)
     {
         _comoGeneral = marcado;
+        if (!marcado)
+            foreach (var id in _elegidos.Where(id => !SeAsigna(id)))
+                _periodos.Remove(id);
         _limitesAbiertos |= marcado;
     }
 
     private bool HayCambiosSinGuardar =>
         !string.IsNullOrEmpty(_nombre) || !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || _nivel != ContratoAccesoUi.NivelPropuesto
         || !string.IsNullOrEmpty(_cupoTrabajadores) || !string.IsNullOrEmpty(_cupoSubcontratista) || !string.IsNullOrEmpty(_cupoSubcontratas)
-        || !string.IsNullOrEmpty(_motivoCupo) || !string.IsNullOrEmpty(_notas) || _inicio is not null || _fin is not null || _inicioNoValido || _finNoValido
-        || !string.IsNullOrEmpty(_contactoNombre) || !string.IsNullOrEmpty(_contactoCorreo) || _comoGeneral || _propios.Count > 0
+        || !string.IsNullOrEmpty(_motivoCupo) || _notasPorCentro.Values.Any(n => !string.IsNullOrEmpty(n)) || _inicio is not null || _fin is not null || _inicioNoValido || _finNoValido
+        || !string.IsNullOrEmpty(_contactoNombre) || !string.IsNullOrEmpty(_contactoCorreo) || _comoGeneral || _propios.Count > 0 || _periodos.Count > 0
         || (_altaEmpresa?.HayDatosEscritos ?? false) || RequisitosElegidos.Any(r => r.HayCambios) || (_pasoRequisitos?.HayDatosEscritos ?? false)
         || (Origen is null ? !string.IsNullOrEmpty(_empresaId) || _elegidos.Count > 0
             : _empresaId != Origen.Contrato.EmpresaContratistaId.ToString() || _elegidos.Any(id => id != Origen.Contrato.CentroId));
@@ -467,7 +513,10 @@ public partial class AltaContratoAccesoDrawer
             _ = Condiciones();
         }
 
-        return !yaAsignada && !_errores.Keys.Except(CamposDeLaEmpresa).Any();
+        _errores.Remove(CampoNotas);
+        if (_elegidos.Any(id => NotaDe(id)?.Length > ContratoAcceso.LongitudMaximaNotas))
+            _errores[CampoNotas] = Textos["AltaNotasLargas", ContratoAcceso.LongitudMaximaNotas];
+        return !yaAsignada && _periodos.Keys.All(id => PeriodoDe(id) is not null) && !_errores.Keys.Except(CamposDeLaEmpresa).Any();
     }
 
     // Nulo si algún límite no es válido: el error queda en su campo.
@@ -546,6 +595,8 @@ public partial class AltaContratoAccesoDrawer
         if (EmpresaActual is not null && empresaId != _empresaId)
         {
             _contactoNombre = _contactoCorreo = string.Empty;
+            _notasPorCentro.Clear();
+            _periodos.Clear();
             _errores.Remove(CampoContacto);
             _errores.Remove(CampoCorreo);
         }
@@ -587,14 +638,14 @@ public partial class AltaContratoAccesoDrawer
         var primerCentro = centros[0];
         // Todo asignado: las fechas y las condiciones son las del contrato general, que el servidor vuelve a leer.
         var condiciones = HayPropio ? Condiciones() : null;
-        var inicio = HayPropio ? _inicio!.Value : GeneralDe(primerCentro.Id)!.FechaInicio;
+        var inicio = HayPropio ? _inicio!.Value : GeneralDe(primerCentro.Id)!.InicioComun;
 
         _guardando = true;
         try
         {
             var primero = new CrearContratoAccesoCommand(
                 primerCentro.ClienteEmpresarialId, primerCentro.Id, empresa.Id, inicio, HayPropio ? _fin : null,
-                HayPropio && !string.IsNullOrWhiteSpace(_notas) ? _notas.Trim() : null, condiciones,
+                centros.Count == 1 ? NotaDe(primerCentro.Id) : null, condiciones,
                 ContactoNombre: _contactoNombre.Trim(), ContactoCorreo: _contactoCorreo.Trim())
             {
                 OperacionAltaId = _operacionAltaId,
@@ -608,6 +659,8 @@ public partial class AltaContratoAccesoDrawer
                     PorCentro = centros.ToDictionary(c => c.Id, c => new EleccionDelCentro(GeneralAlQueSeAsigna(c.Id))
                     {
                         YaTieneContratoGeneral = GeneralDe(c.Id) is not null,
+                        Notas = NotaDe(c.Id),
+                        Periodo = PeriodoDe(c.Id),
                         Requisitos = RequisitosDe(c.Id),
                     }),
                 });
@@ -615,6 +668,7 @@ public partial class AltaContratoAccesoDrawer
                 await GuardarUnoAsync(primero with
                 {
                     AsignarAContratoGeneralId = GeneralAlQueSeAsigna(primerCentro.Id),
+                    Periodo = PeriodoDe(primerCentro.Id),
                     Requisitos = RequisitosDe(primerCentro.Id),
                 });
         }

@@ -464,19 +464,43 @@ function hostDeUnaUrl(url) {
 // cartera, estado, kill switch y portal antes de emitir un ticket de un minuto, y
 // vuelve a comprobarlos al servir el contenido. Las comprobaciones de subirDocumento
 // son para explicar el motivo a la persona, no la autoridad.
-async function recogerArchivo(acreditacionId, dominioPortal, tenantId) {
+async function recogerArchivo(acreditacionId, dominioPortal, tenantId, documentoId, idPestana, campoId, nombreArchivo) {
   const entrega = await peticionAutenticada(`/extension/acreditaciones/${acreditacionId}/entrega`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dominioPortal }),
+    body: JSON.stringify({ dominioPortal, admiteConfirmaciones: true }),
   }, tenantId);
   if (!entrega.ok) return entrega;
   if (!entrega.respuesta.ok) return falloDeEntrega(entrega.respuesta);
 
-  const { ticket } = await entrega.respuesta.json();
+  const { ticket, documentoId: autorizado, caducadaEl, compruebaFirmas, avisoFirma, referenciaFirma } = await entrega.respuesta.json();
+  if (compruebaFirmas !== true)
+    return { ok: false, error: "El servidor todavía no comprueba las firmas. Vuelve a intentarlo cuando se haya actualizado." };
+  if (!autorizado || autorizado !== documentoId)
+    return { ok: false, error: "El documento ha cambiado. Actualiza la lista." };
+
+  const headers = { "X-Ticket-Entrega": ticket };
+  if (caducadaEl) {
+    const respuesta = await chrome.tabs.sendMessage(idPestana, {
+      accion: "confirmarCaducidad", campoId, hostEsperado: dominioPortal, caducadaEl, nombreArchivo,
+    }).catch(() => null);
+    if (respuesta?.confirmada !== true)
+      return { ok: false, error: "No se ha colocado la copia caducada." };
+    headers["X-Confirmar-Caducidad"] = caducadaEl;
+  }
+  if (avisoFirma) {
+    const respuesta = await chrome.tabs.sendMessage(idPestana, {
+      accion: "confirmarFirma", campoId, hostEsperado: dominioPortal, avisoFirma, nombreArchivo,
+    }).catch(() => null);
+    if (!respuesta || !referenciaFirma)
+      return { ok: false, error: "Recarga el portal con la extensión actualizada para revisar la firma." };
+    if (respuesta.confirmada !== true)
+      return { ok: false, error: "No se ha colocado la copia sin confirmar las firmas." };
+    headers["X-Confirmar-Firmas"] = referenciaFirma;
+  }
   const archivo = await peticionAutenticada(`/extension/acreditaciones/${acreditacionId}/archivo`, {
     cache: "no-store",
-    headers: { "X-Ticket-Entrega": ticket },
+    headers,
   }, tenantId);
   if (!archivo.ok) return archivo;
   if (!archivo.respuesta.ok) return falloDeEntrega(archivo.respuesta);
@@ -580,7 +604,7 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
       error: `Este portal puede ser de ${portal.empate.map((o) => o.nombre).join(" o ")}. Ábrelo desde el panel de la página y elige cuál es antes de poner el documento.`,
     };
 
-  const archivo = await recogerArchivo(acreditacionId, dominioPortal, tenantDelFlujo);
+  const archivo = await recogerArchivo(acreditacionId, dominioPortal, tenantDelFlujo, documentoId, idPestana, campoId, nombreArchivo);
   if (generacion !== conexionesBorradas) return desconectado;
   if (!archivo.ok) return archivo;
 

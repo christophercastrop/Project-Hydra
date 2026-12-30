@@ -305,6 +305,28 @@ public class OperacionesConectorPlataformaCaeTests
     }
 
     [Fact]
+    public async Task El_conector_sin_confirmacion_registra_la_denegacion_y_explica_como_revisar()
+    {
+        var fila = _conexiones.Acreditaciones.Single();
+        _conexiones.Acreditaciones.Clear();
+        _conexiones.Acreditaciones.Add(fila with { MotivoRevisionFirma = "Firma externa." });
+        var resultado = await Crear().SubirDocumentoAsync(_conexion.Id, _acreditacion, Clave);
+        resultado.Error.Mensaje.Should().Contain("Firma externa").And.Contain("extensión");
+        _conector.Llamadas.Should().Be(0);
+        _conexiones.Usos.Should().ContainSingle().Which.Motivo.Should().Be(MotivoUsoConector.DatosInsuficientes);
+    }
+
+    [Fact]
+    public async Task El_conector_no_envia_un_archivo_distinto_del_firmado()
+    {
+        var fila = _conexiones.Acreditaciones.Single();
+        _conexiones.Acreditaciones.Clear();
+        _conexiones.Acreditaciones.Add(fila with { HuellaFirma = new string('0', 64) });
+        (await Crear().SubirDocumentoAsync(_conexion.Id, _acreditacion, Clave)).EsFallido.Should().BeTrue();
+        _conector.Llamadas.Should().Be(0);
+    }
+
+    [Fact]
     public async Task La_subida_sin_archivo_se_deniega()
     {
         _conexiones.Acreditaciones.Clear();

@@ -62,7 +62,7 @@ public class MedicionMensualCuadroDireccion(
         // materializar y salir antes de leer Trabajadores, Documentos y el resto de indicadores del Tenant.
         var clientes = meses.SingleOrDefault(m => m.SoloAltasDe is not null).SoloAltasDe;
         var consulta = CentrosDelTenant(tenantId)
-            .Select(c => new { c.Id, ClienteEmpresarialId = c.ClienteId, c.Nombre, c.CreadoEnUtc, c.EstaEliminado, c.EliminadoEnUtc });
+            .Select(c => new { c.Id, ClienteEmpresarialId = c.ClienteId, c.Nombre, c.ViaAlta, c.CreadoEnUtc, c.EstaEliminado, c.EliminadoEnUtc });
         if (clientes is not null)
             consulta = consulta.Where(c => clientes.Contains(c.ClienteEmpresarialId)
                 && c.CreadoEnUtc >= CorteDeMesDeNegocio.InicioAltasConActividadUtc && c.CreadoEnUtc < hasta);
@@ -71,7 +71,7 @@ public class MedicionMensualCuadroDireccion(
             CreadoEnUtc = c.CreadoEnUtc,
             EstaEliminado = c.EstaEliminado,
             EliminadoEnUtc = c.EliminadoEnUtc,
-        })).ToListAsync(cancellationToken);
+        }, c.ViaAlta)).ToListAsync(cancellationToken);
         var actividad = await AltasDeCentro.LeerActividadAsync(auditoria, tenantId, centros,
             desde, hasta, historialAltas, cancellationToken);
         var sinDocumental = new KpisDashboardDto(0, 0, 0, 0, 0, 0, 0, 0);
@@ -180,7 +180,8 @@ public class MedicionMensualCuadroDireccion(
                 CentrosNuevosPorCliente: porCliente,
                 VisitasTrabajadorExtranjero: visitas?.Count(v => v.Extranjero && v.CreadoEnUtc <= corteUtc
                     && v.FechaInicio >= primerDia && v.FechaInicio < primerDia.AddMonths(1)));
-            // Una restauración puede devengar el alta, pero no incrementa el indicador de Centros nuevos.
+            // El crecimiento incluye las dos vías de alta. Solo Outbound puede devengar cuota,
+            // también al restaurar un Centro de Trabajo que quedó exento.
             return (medida, AltasDeCentro.Resolver(aMedir, centros, actividad));
         }
     }

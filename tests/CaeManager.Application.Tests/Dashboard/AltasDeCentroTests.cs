@@ -2,6 +2,7 @@ using System.Text.Json;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Dashboard;
 using FluentAssertions;
 
@@ -21,7 +22,7 @@ public class AltasDeCentroTests
             CreadoEnUtc = alta,
             EstaEliminado = baja.HasValue,
             EliminadoEnUtc = baja,
-        });
+        }, ViaAltaCentro.Outbound);
 
     private static ActoCentro Registro(string tipo, object datos, Guid? id = null, bool nuevo = true, DateTime? fecha = null) =>
         ActividadDeCentros.Extraer(new ActoAuditado(tipo, id ?? Guid.NewGuid(), fecha ?? Alta.AddDays(1), nuevo, JsonSerializer.Serialize(datos)));
@@ -35,6 +36,25 @@ public class AltasDeCentroTests
 
     private static AltaCentroDelMes Resultado(ActividadDeCentros actividad, DateTime? corte = null) =>
         AltasDeCentro.Resolver(new MesAMedir(Enero, corte ?? Enero.FinUtc), [Sede(Alta, Baja)], actividad)!.Single();
+
+    [Theory]
+    [InlineData(ViaAltaCentro.PropioInbound, 0)]
+    [InlineData(ViaAltaCentro.Outbound, 1)]
+    [InlineData(null, 1)]
+    public void La_via_original_decide_tanto_con_actividad_como_al_restaurar_tras_una_exencion(
+        ViaAltaCentro? via, int esperadas)
+    {
+        var sede = Sede(Alta, Baja) with { ViaAlta = via };
+        var enero = new MesAMedir(Enero, Enero.FinUtc);
+        var conVisita = Historia(new ActoCentro("Directo", Guid.NewGuid(), Alta.AddHours(1), Centro));
+        AltasDeCentro.Resolver(enero, [sede], conVisita)!.Count(a => a.Cobrable).Should().Be(esperadas);
+
+        var febrero = new MesCuadroDireccion(2027, 2);
+        var restaurada = Sede(Alta, null) with { ViaAlta = via };
+        var historia = Historia(new ActoCentro("Restauracion", Centro, febrero.InicioUtc));
+        AltasDeCentro.Resolver(new MesAMedir(febrero, febrero.FinUtc), [restaurada], historia)!
+            .Count(a => a.Cobrable).Should().Be(esperadas);
+    }
 
     [Fact]
     public void Enero_empieza_a_las_23_utc_y_la_baja_al_entrar_febrero_cuenta()

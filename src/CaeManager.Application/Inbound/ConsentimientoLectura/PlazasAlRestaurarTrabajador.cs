@@ -22,7 +22,7 @@ public class PlazasAlRestaurarTrabajador(
 
     public async Task<Result> ComprobarAsync(Guid trabajadorId, CancellationToken cancellationToken)
     {
-        var contratoIds = await asignaciones.AsignacionesTrabajadorContratoAcceso
+        var contratoIds = await asignaciones.AsignacionesTrabajadorContratoAcceso.SinCierreEfectivo()
             .Where(a => a.TrabajadorId == trabajadorId && a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada)
             .Select(a => a.ContratoAccesoId).Distinct().OrderBy(id => id)
             .ToListAsync(cancellationToken);

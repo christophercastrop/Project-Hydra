@@ -137,6 +137,8 @@ public sealed record RequerimientoTecDto(
 
     /// <summary>Los niveles y el catálogo admiten la subida directa. Con veredictos se exige además que el original sea inequívoco.</summary>
     public bool AdmiteSubida { get; init; }
+    // Solo para comprobar en el servidor las filas de la misma instantánea de X-2.
+    internal Guid TenantDeDestino { get; init; }
     /// <summary>
     /// Los niveles admiten la subida directa, pero el catálogo propio no da un tipo con el que subirlo: la fila dice cuál y por
     /// qué en vez de quedarse sin acción. También si el original que habría que sustituir es de un tipo archivado, aunque haya
@@ -421,7 +423,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
 
         // C-1: una reasignación entre X-2 y EF no puede separar el «No aplica» de la asignación que se evalúa.
-        var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
+        var (requisitos, asignados, destinos) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
         {
             // Una capa individual nunca se reparte entre todos los Trabajadores del contrato.
             var delContrato = filas.Where(r => (r.AsignacionPerfilId is null
@@ -431,7 +433,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 && (request.ContratoDelPlanId is null || r.ContratoAccesoId == request.ContratoDelPlanId)).ToList();
             var contratoYCentro = delContrato.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
             var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
-            var asignaciones = contratos.Count == 0 ? [] : await contexto.AsignacionesTrabajadorContratoAcceso
+            var asignaciones = contratos.Count == 0 ? [] : await contexto.AsignacionesTrabajadorContratoAcceso.SinCierreEfectivo()
                 .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
                     && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                         || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
@@ -441,7 +443,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId))
                     && tenantTcePorContrato.TryGetValue(a.ContratoAccesoId, out var tenantTceId)
                     && a.TenantTceId == tenantTceId)
-                .ToList());
+                .ToList(), tenantTcePorContrato);
         }, cancellationToken);
         IReadOnlyList<RequerimientoTecDto> ParaLaConsulta(List<RequerimientoTecDto> filas) =>
             request.ContratoDelPlanId is { } contratoId
@@ -507,8 +509,11 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var sujetoTrabajadorIds = trabajadoresPorId.Keys.ToList();
         var empresaPropiaId = empresaPropia?.Id;
-        var operativos = documentosContext.Documentos.Operativos();
-        var versiones = request.ConVeredictos ? SustitucionesInbound.Versiones(documentosContext) : operativos;
+        var tenants = destinos.Values.Distinct().ToArray();
+        var centros = requisitos.Select(r => r.CentroId).Distinct().ToArray();
+        var historial = SustitucionesInbound.Versiones(documentosContext);
+        var operativos = historial.DeContratosInbound(tenants, centros, incluirHistorial: false);
+        var versiones = request.ConVeredictos ? historial.DeContratosInbound(tenants, centros, incluirHistorial: true) : operativos;
         var documentos = tipoIds.Count == 0
             ? []
             : await versiones
@@ -519,6 +524,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Select(d => new DocumentoPropio
                 {
                     Id = d.Id,
+                    Destino = d.DestinatarioTenantTceId,
+                    CentroDestino = d.DestinatarioCentroTceId,
                     Operativo = !request.ConVeredictos || operativos.Any(o => o.Id == d.Id),
                     Version = d.Version,
                     TipoDocumentoId = d.TipoDocumentoId,
@@ -633,8 +640,26 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Select(t => t.Id).ToHashSet();
             // IN-48: el corte afecta también a lo que esperaba validación, antes de elegir el documento efectivo.
             var participacion = niveles[0];
+            var tenant = destinos.GetValueOrDefault(participacion.ContratoAccesoId);
+            var pedidos = niveles.Select(n => AmbitoOriginalInbound.Pedido(n.AmbitoDocumento)).ToArray();
+            bool GeneralAceptado(DocumentoPropio d)
+            {
+                if (d.Destino is not null || d.CentroDestino is not null || tenant == Guid.Empty
+                    || !request.ConVeredictos || paraOtro.Contains(new(participacion.ContratoAccesoId, d.Id)))
+                    return false;
+                var (fila, _) = VeredictoPara(d.Id, niveles, exigidos, equivalente);
+                return fila is { EquivalenciaReservada: false, Veredicto.Estado: EstadoVeredictoTec.Aceptada }
+                    && niveles.All(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.GeneralTec)
+                        || fila.GeneralesAdmitidos.Contains(n.RequisitoId));
+            }
+            bool ParaEstaFila(DocumentoPropio d)
+            {
+                var original = AmbitoOriginalInbound.DelContrato(d.Destino, d.CentroDestino, tenant, participacion.CentroId);
+                return pedidos.All(p => AmbitoOriginalInbound.Cubre(original, p));
+            }
             var candidatos = idsDelTipo
                 .SelectMany(tipo => sujeto == SujetoRequerimientoTec.Trabajador ? documentosDeTrabajador[(sujetoId, tipo)] : documentosDeEmpresa[(sujetoId, tipo)])
+                .Where(d => ParaEstaFila(d) || GeneralAceptado(d))
                 .Where(d => ParticipacionContratoAcceso.AdmiteSubida(
                     participacion.TratamientoReingreso, participacion.ReingresoEnUtc, d.CreadoEnUtc));
 
@@ -645,7 +670,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                 {
                     var (fila, ajeno) = VeredictoPara(d.Id, niveles, exigidos, equivalente);
                     var paraOtroContrato = paraOtro.Contains(new(participacion.ContratoAccesoId, d.Id));
-                    return new OriginalEvaluado(d with { Operativo = d.Operativo && !paraOtroContrato }, equivalente, fila, ajeno);
+                    // La aceptación transitoria puede acreditar, pero el siguiente específico no sustituye al general.
+                    return new OriginalEvaluado(d with { Operativo = d.Operativo && !paraOtroContrato && ParaEstaFila(d) }, equivalente, fila, ajeno);
                 }).ToList();
             var validos = todos.Where(d => d.Documento.Operativo &&
                 DocumentoEfectivo.ValidoHoy(d.Documento.EstadoVigencia, d.Documento.FechaVencimiento, hoy, d.Documento.EsRenuncia)).ToList();
@@ -692,8 +718,9 @@ public class ObtenerRequerimientosTecQueryHandler(
         // equivalente, y si queda un nivel exigido sin cubrir, falta el documento.
         Cobertura Evaluar(IReadOnlyList<RequisitoTecDto> niveles, SujetoRequerimientoTec sujeto, Guid sujetoId)
         {
-            // Un documento general no cubre un nivel que pide uno específico, así que tampoco el requerimiento que lo fusiona.
-            if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
+            // Ni siquiera el historial de otro destinatario puede participar en las cadenas de esta fila.
+            if (niveles.Count == 0 || niveles.Any(n => n.CentroId != niveles[0].CentroId
+                || n.ContratoAccesoId != niveles[0].ContratoAccesoId || AmbitoOriginalInbound.Pedido(n.AmbitoDocumento) == default))
                 return new(null, null, null, Descartados.Ninguno, Descartados.Ninguno);
 
             var exigidos = Exigidos(niveles);
@@ -952,6 +979,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                         documentoId => VeredictoPara(documentoId, niveles, Exigidos(niveles), tipoEquivalente).Fila?.Veredicto,
                         EsDeTipoArchivado) with
                     {
+                        TenantDeDestino = destinos.GetValueOrDefault(contrato),
                         RegistrosSinArchivo = descartados.SinArchivo,
                         DocumentosParaOtro = descartados.ParaOtro,
                     };
@@ -1047,12 +1075,14 @@ public class ObtenerRequerimientosTecQueryHandler(
             documento = documento with { RequiereRenovacion = false };
         // Sin veredictos el historial consulta la aplicabilidad del tipo, incluso con varios originales.
         var admiteGeneral = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento));
-        var problemaDelTipo = admiteGeneral
+        var admiteDestino = admiteGeneral || (CriterioSubidaRequerimientoTec.SubidaEspecificaDisponible
+            && niveles.All(n => AmbitoOriginalInbound.Pedido(n.AmbitoDocumento) != default));
+        var problemaDelTipo = admiteDestino
             ? CriterioSubidaRequerimientoTec.ProblemaDelTipo(tiposPropios, equivalente ?? primero.TipoDocumentoNombre, sujeto) : null;
-        var historialSinSubida = centroEliminado && admiteGeneral && problemaDelTipo is null;
+        var historialSinSubida = centroEliminado && admiteDestino && problemaDelTipo is null;
         if (centroEliminado)
             problemaDelTipo = null;
-        var tipoAdmitido = !centroEliminado && admiteGeneral && problemaDelTipo is null;
+        var tipoAdmitido = !centroEliminado && admiteDestino && problemaDelTipo is null;
         var varios = conVeredictos && documento is { Cuantos: > 1 };
         var admiteSubida = tipoAdmitido && !varios && (documento?.RechazoSustituta is not { } sustituta
             || documento.Rechazado?.DocumentoId == sustituta.DocumentoOrigenId);
@@ -1170,6 +1200,8 @@ public class ObtenerRequerimientosTecQueryHandler(
     private sealed record DocumentoPropio
     {
         public required Guid Id { get; init; }
+        public Guid? Destino { get; init; }
+        public Guid? CentroDestino { get; init; }
         public required bool Operativo { get; init; }
         public required Guid Version { get; init; }
         public required Guid TipoDocumentoId { get; init; }

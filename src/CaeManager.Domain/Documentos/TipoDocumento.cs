@@ -9,8 +9,21 @@ namespace CaeManager.Domain.Documentos;
 /// Excel original. Es configuración del sistema, editable solo por
 /// Administrador.
 /// </summary>
-public class TipoDocumento : EntidadConTenant
+public class TipoDocumento : EntidadConTenant, CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
 {
+    // Solo el alta lleva la declaración. El interceptor guarda el Actor real y la vía en la misma transacción.
+    private bool _declaradoOrdinarioAlCrear;
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta =>
+        _declaradoOrdinarioAlCrear ? "AltaOrdinaria" : null;
+
+    public void RegistrarDeclaracionOrdinariaDeAlta()
+    {
+        if (Sensibilidad != SensibilidadDocumental.DatosPersonales || SoloConclusionAptitud)
+            throw new InvalidOperationException("La declaración de alta no puede cambiar la protección de un tipo.");
+        LecturaIaActiva = false;
+        _declaradoOrdinarioAlCrear = true;
+    }
+
     public const int LongitudMaximaNombre = 150;
     public const int LongitudMaximaNotas = 500;
     public const int LongitudMaximaDescripcion = 1000;

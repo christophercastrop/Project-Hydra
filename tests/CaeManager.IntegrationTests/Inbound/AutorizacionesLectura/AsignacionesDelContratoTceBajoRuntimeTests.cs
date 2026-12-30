@@ -645,7 +645,21 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             await comando.ExecuteNonQueryAsync();
         }
         (await EscalarAsync(permiso)).Should().Be("false");
-        (await EscalarAsync(ingresos)).Should().Be(ingresosActuales);
+        // RectificaEntradaInbound cambia después tres condiciones de esta lectura; el resto debe ser idéntico.
+        string SinRectificada(string alias) =>
+            $""" AND NOT EXISTS (SELECT FROM public."RegistrosAcceso" cr WHERE cr."TenantId" = {alias}."TenantId" AND cr."EntradaRectificadaId" = {alias}."Id")""";
+        var anteriorARectificar = ingresosActuales;
+        foreach (var (actual, antes) in new[]
+                 {
+                     ("""sa."Tipo" = 'Salida'""", """sa."Tipo" <> 'Entrada'"""),
+                     (SinRectificada("e"), ""),
+                     (SinRectificada("x"), ""),
+                 })
+        {
+            anteriorARectificar.Split(actual).Should().HaveCount(2);
+            anteriorARectificar = anteriorARectificar.Replace(actual, antes, StringComparison.Ordinal);
+        }
+        (await EscalarAsync(ingresos)).Should().Be(anteriorARectificar);
         (await EscalarAsync(referencia)).Should().Be(referenciaActual);
         await transaccion.RollbackAsync();
     }

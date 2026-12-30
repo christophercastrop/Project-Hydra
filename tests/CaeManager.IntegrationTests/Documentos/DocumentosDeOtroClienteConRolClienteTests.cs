@@ -160,7 +160,7 @@ public class DocumentosDeOtroClienteConRolClienteTests : IAsyncLifetime
         (await DocumentosHechosParaOtroCliente.TodosLosAjenosAsync(contexto, contexto, contexto, contexto, a, [], default))
             .Should().Contain(_renovacionDelDeOtro).And.NotContain(otra._renovacionDelDeOtro);
         (await DocumentosHechosParaOtroCliente.FiltrarAsync(
-            contexto, contexto, contexto, contexto, a, [_renovacionDelDeOtro, otra._renovacionDelDeOtro], null, default))
+            contexto, contexto, contexto, contexto, a, [_renovacionDelDeOtro, otra._renovacionDelDeOtro], null, default)).Ajenos
             .Should().BeEquivalentTo(new[] { _renovacionDelDeOtro },
                 "el recorrido inverso también conserva el Tenant propietario y llega al generado de baja");
         var alcance = Alcance(contexto, Roles.Cliente);
@@ -185,6 +185,45 @@ public class DocumentosDeOtroClienteConRolClienteTests : IAsyncLifetime
             "la cadena debe llegar hasta el generado que se envió a la papelera");
         enlaces.Should().NotContain(e => e.SustituidoPorDocumentoId == otra._renovacionDelDeOtro);
         (await Alcance(contexto, Roles.Cliente).DocumentoLegibleAsync(_renovacionDelDeOtro, contexto, contexto)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_portal_ve_la_renovacion_con_firma_externa_y_debe_confirmar_solo_para_esa_copia()
+    {
+        await using var scope = _arnes.Servicios.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var version = await db.DocumentosGenerados.Where(g => g.DocumentoId == _propio)
+            .Select(g => g.PlantillaDocumentoVersionId).SingleAsync();
+        db.AddRange(new PlantillaElemento(version, TipoElementoPlantilla.Firma, 1, 0, 0, 10, 10,
+            "Firma", obligatorio: true, rolFirmante: RolFirmantePlantilla.ResponsableEmpresa),
+            new FirmaEnCampoDocumento(_renovacionDelPropio, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null, new string('a', 64)));
+        await db.SaveChangesAsync();
+
+        var portal = new ObtenerDocumentoPorIdQueryHandler(db, db, db, db, db, db, Alcance(db, Roles.Cliente));
+        var copia = await portal.Handle(new ObtenerDocumentoPorIdQuery(_renovacionDelPropio), default);
+        copia!.LecturaDePortal.Should().BeTrue();
+        var control = await new ConsultaFirmaPortal(db, db, db, db, _tenantActual).ConsultarAsync(_renovacionDelPropio, default);
+        control.RevisionDe(_renovacionDelPropio)!.Mensaje.Should().Contain("externa");
+        (await portal.Handle(new ObtenerDocumentoPorIdQuery(_propio), default)).Should().BeNull();
+        (await portal.Handle(new ObtenerDocumentoPorIdQuery(_deOtro), default)).Should().BeNull();
+        var gestion = new ObtenerDocumentoPorIdQueryHandler(db, db, db, db, db, db, Alcance(db, Roles.Administrador));
+        (await gestion.Handle(new ObtenerDocumentoPorIdQuery(_renovacionDelPropio), default))!.LecturaDePortal.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_portal_no_abre_un_generado_pendiente_pero_gestion_puede_abrirlo_para_firmar()
+    {
+        await using var scope = _arnes.Servicios.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var version = await db.DocumentosGenerados.Where(g => g.DocumentoId == _propio)
+            .Select(g => g.PlantillaDocumentoVersionId).SingleAsync();
+        db.PlantillasElemento.Add(new PlantillaElemento(version, TipoElementoPlantilla.Firma, 1, 0, 0, 10, 10,
+            "Firma", obligatorio: true, rolFirmante: RolFirmantePlantilla.Trabajador));
+        await db.SaveChangesAsync();
+
+        (await Alcance(db, Roles.Cliente).DocumentoLegibleAsync(_propio, db, db)).Should().BeFalse();
+        (await Alcance(db, Roles.Cliente).DocumentoLegibleAsync(_renovacionDelPropio, db, db)).Should().BeFalse();
+        (await Alcance(db, Roles.Administrador).DocumentoLegibleAsync(_propio, db, db)).Should().BeTrue();
     }
 
     public async Task DisposeAsync() => await _arnes.DisposeAsync();

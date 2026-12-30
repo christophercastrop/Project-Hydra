@@ -104,6 +104,99 @@ public class PaqueteDocumentalEmpresaQueriesTests
         DocumentoDeEmpresa(_iso, VigenciaDocumento.NoCaduca, "iso");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_plazo_mas_corto_solo_afecta_a_los_pares_exigidos_en_ese_Centro(bool primeroElCorto)
+    {
+        var otro = new Centro(_cliente.Id, _empresa.Id, "Nave Sur");
+        _centros.ListaCentros.Add(otro);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_ana.Id, otro.Id, Hoy.AddDays(-30)));
+        _calculo.Exigir(otro, _ana, _reconocimiento);
+        _calculo.ExigirALaEmpresa(otro, _empresa, _seguro);
+        foreach (var tipo in new[] { _reconocimiento, _seguro })
+        {
+            _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(
+                tipo.Id, _centroDelCliente.Id, incluido: true, periodicidadEspecialMeses: primeroElCorto ? 1 : 12));
+            _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(
+                tipo.Id, otro.Id, incluido: true, periodicidadEspecialMeses: primeroElCorto ? 12 : 1));
+        }
+        var emitido = Hoy.AddDays(-60);
+        DocumentoDeTrabajador(_ana, _reconocimiento, emitido, VigenciaDocumento.VenceEl(Hoy.AddDays(40)), "corto");
+        _documentos.ListaDocumentos.Remove(_seguroEmpresa);
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_empresa.Id, _seguro.Id, emitido,
+            VigenciaDocumento.VenceEl(Hoy.AddDays(40)), Guardar("seguro-corto")));
+
+        var resumen = (await ResumirAsync(_cliente.Id)).Valor;
+        resumen.Incluye.Should().Be(1);
+        resumen.ListaFaltan.Should().Contain(f => f.VencidoEl == emitido.AddMonths(1) && f.Trabajador == null);
+        LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().Equal("epi-ana");
+        LeerZip((await DescargarAsync(null)).Valor.Contenido).Values.Should().Contain("corto").And.Contain("seguro-corto");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_zip_avisa_solo_por_la_copia_con_firma_externa_que_entra(bool conDestino)
+    {
+        GeneradoPara(_centroDelCliente, _epiAna, _plantillas.ConFirmaObligatoria(RolFirmantePlantilla.ResponsableEmpresa));
+        _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            _epiAna.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("epi-ana"u8))));
+        var paquete = (await DescargarAsync(conDestino ? _cliente.Id : null)).Valor;
+        LeerZip(paquete.Contenido).Values.Should().Contain("epi-ana");
+        var aviso = paquete.Revision!.Avisos.Should().ContainSingle().Subject;
+        aviso.DocumentoId.Should().Be(_epiAna.Id);
+        aviso.Motivo.Should().Contain("externa");
+        LeerZip(paquete.Contenido).Keys.Should().Contain(aviso.Archivo!);
+    }
+
+    [Fact]
+    public async Task El_aviso_del_zip_de_empresa_no_registra_aperturas_hasta_confirmar_las_copias()
+    {
+        GeneradoPara(_centroDelCliente, _epiAna, _plantillas.ConFirmaObligatoria(RolFirmantePlantilla.ResponsableEmpresa));
+        _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            _epiAna.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("epi-ana"u8))));
+        string? mostrada = null;
+        var consulta = new DescargarPaqueteEmpresaQuery(_empresa.Id, _cliente.Id)
+        {
+            ConfirmarFirmasAsync = revision =>
+            {
+                mostrada = revision.Referencia;
+                return Task.FromResult(false);
+            }
+        };
+        (await Mediador().DescargarAsync(consulta)).EsFallido.Should().BeTrue();
+        mostrada.Should().NotBeNullOrEmpty();
+        _registro.Registrados.Should().BeEmpty();
+        _transaccion.Confirmadas.Should().Be(0);
+
+        _transaccion.ReintentaTrasUnFalloTransitorio = true;
+        var intentos = new List<bool>();
+        var entrega = await Mediador().DescargarAsync(consulta with
+        {
+            ConfirmarFirmasAsync = revision =>
+            {
+                intentos.Add(_transaccion.Abierta);
+                return Task.FromResult(revision.Referencia == mostrada);
+            }
+        });
+        intentos.Should().Equal([true, true], "la aceptación se registra dentro de cada intento junto con las aperturas");
+        LeerZip(entrega.Valor.Contenido).Values.Should().Contain("epi-ana");
+        _transaccion.Confirmadas.Should().Be(1);
+        _registro.Registrados.Should().ContainSingle(r => r.DocumentoId == _epiAna.Id);
+    }
+
+    [Fact]
+    public async Task La_empresa_no_entrega_el_generado_sin_firma_ni_con_destino_ni_en_todo_lo_vigente()
+    {
+        GeneradoPara(_centroDelCliente, _epiAna, _plantillas.ConFirmaObligatoria());
+        (await ResumirAsync(_cliente.Id)).Valor.Incluye.Should().Be(1);
+        LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().Equal("seguro");
+        LeerZip((await DescargarAsync(null)).Valor.Contenido).Values.Should().NotContain("epi-ana");
+    }
+
     [Fact]
     public async Task Para_un_Cliente_dice_cuantos_van_cuantos_faltan_o_estan_vencidos_y_cuantos_no_pide()
     {
@@ -583,7 +676,7 @@ public class PaqueteDocumentalEmpresaQueriesTests
             new[] { new ArmadoPaqueteDocumental.Copia(Guid.NewGuid(), _luis.Id, _epi.Id, "no-existe.pdf") },
         };
         var conIndice = 0;
-        Task<(byte[] Bytes, IReadOnlyList<(Guid DocumentoId, Guid TipoDocumentoId)> Documentos)?> Construir(long? tope) =>
+        Task<(byte[] Bytes, IReadOnlyList<(Guid DocumentoId, Guid TipoDocumentoId)> Documentos, RevisionFirmas? Revision)?> Construir(long? tope) =>
             ArmadoPaqueteDocumental.ConstruirZipAsync(
                 grupos, c => ("Trabajadores", c.Id.ToString()), _almacenamiento, NullLogger.Instance, CancellationToken.None, tope,
                 _ => { conIndice++; return ("LEEME.txt", "Entrega de EPI de Luis Perez: no se pudo abrir."); });

@@ -247,11 +247,13 @@
         // Gate de la sección «Inbound»: la línea Inbound del Producto Contratado. Opcional como la lente de demo y fallo
         // cerrado: sin el servicio registrado (otro host, tests) o si falla, no hay sección.
         var lineaInboundVigente = false;
+        var configuracionRetirada = false;
         if (Servicios.GetService<ILineaInboundVigente>() is { } lineaInbound)
         {
             try
             {
                 lineaInboundVigente = await lineaInbound.EstaVigenteAsync();
+                configuracionRetirada = lineaInboundVigente && await lineaInbound.ConfiguracionRetiradaAsync();
             }
             catch (Exception)
             {
@@ -282,6 +284,7 @@
             HerramientasPdfDisponibles: herramientasPdfDisponibles,
             MiTrabajoOculto: MiTrabajoVisibilidad.EstaOculto(Servicios),
             LineaInboundVigente: lineaInboundVigente,
+            ConfiguracionRetirada: configuracionRetirada,
             EsTenantTecInbound: esTenantTecInbound);
     }
 

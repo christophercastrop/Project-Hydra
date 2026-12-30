@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 
@@ -132,6 +133,9 @@ public record DocumentoInboundDto(
     bool SubidoPorQuienLee,
     DateTime SubidoUtc)
 {
+    /// <summary>Ámbito del original autorizado. Nunca incluye identificadores del destinatario.</summary>
+    public AmbitoDocumentoRequisito AmbitoOriginal { get; init; } = AmbitoDocumentoRequisito.GeneralTec;
+
     /// <summary>CA-18. Solo la evidencia propia del Tenant TCE vinculada por una cadena de sustitución acreditada.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid? EvidenciaAnteriorId { get; init; }

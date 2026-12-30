@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comercial;
 using MediatR;
@@ -7,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 
 /// <summary>
-/// ¿Tiene el Tenant activo, como Tenant beneficiario, un Producto Contratado de la línea Inbound vigente? Es el plano
-/// comercial y nada más: decide si la interfaz enseña la sección «Inbound» (menú lateral y destinos de la paleta) y, con
+/// ¿Tiene el Tenant activo, como Tenant beneficiario, un Producto Contratado de la línea Inbound vigente? Por defecto
+/// solo consulta el plano comercial. Decide si la interfaz enseña la sección «Inbound» (menú lateral y destinos de la paleta) y, con
 /// el mismo criterio (<see cref="LineaInboundVigenteQueryHandler.TieneLineaVigenteAsync"/>), si un
 /// <see cref="IComandoInbound"/> pasa la puerta del pipeline (<see cref="PuertaLineaInboundBehavior{TRequest,TResponse}"/>,
 /// ADR-013 N-5). Nunca sustituye a la autoridad de una Query o un Command de Inbound, que sigue siendo su capacidad, ni al
@@ -34,13 +35,22 @@ namespace CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Comercial")]
-public record LineaInboundVigenteQuery : IRequest<bool>;
+public record LineaInboundVigenteQuery : IRequest<bool>
+{
+    /// <summary>Para ofrecer la gestión se exige GestionarInbound antes de consultar la línea comercial.</summary>
+    public bool ExigirGestion { get; init; }
+}
 
-public class LineaInboundVigenteQueryHandler(ILineaInboundQueryContext contexto, ITenantActual tenantActual, TimeProvider reloj)
+public class LineaInboundVigenteQueryHandler(ILineaInboundQueryContext contexto, ITenantActual tenantActual, TimeProvider reloj,
+    IAutorizacionInbound? autorizacion = null)
     : IRequestHandler<LineaInboundVigenteQuery, bool>
 {
     public async Task<bool> Handle(LineaInboundVigenteQuery request, CancellationToken cancellationToken)
     {
+        if (request.ExigirGestion && (autorizacion is null
+            || !await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)))
+            return false;
+
         if (tenantActual.TenantId is not { } tenantId)
             return false;
 

@@ -19,8 +19,11 @@ namespace CaeManager.E2ETests;
 [Collection("AppCollection")]
 public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
 {
-    [Fact]
-    public async Task La_visita_copia_la_solicitud_de_acceso_y_descarga_el_zip_con_la_documentacion()
+    [Theory]
+    [InlineData(180, false)]
+    [InlineData(2, true)] // Vigente hoy, pero vence la víspera de la Visita.
+    public async Task La_visita_copia_la_solicitud_de_acceso_y_descarga_el_zip_con_la_documentacion(
+        int diasHastaVencer, bool esperaAviso)
     {
         var sufijo = Guid.NewGuid().ToString("N")[..8];
         var nombreTipoDocumento = $"PorCorreo Tipo {sufijo}";
@@ -32,6 +35,8 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         var nombreSegundo = "Segundo";
         var apellidosSegundo = $"Apoyo {sufijo}";
         var correoCentro = $"acceso.{sufijo}@correo-simulado.local";
+        // Los dos casos comparten la base: cada uno da de alta sus propios CIF y DNI.
+        var desplazamiento = esperaAviso ? 20 : 0;
 
         await using var contexto = await fixture.Browser.NewContextAsync(new BrowserNewContextOptions { AcceptDownloads = true });
         await using var traza = TrazaAlFallar.Armar(contexto);
@@ -56,12 +61,12 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/clientes/alta-guiada");
         await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "1. Empresa" }).WaitForAsync();
         await page.GetByLabel("Razón social").FillAsync(razonSocialEmpresa);
-        await page.GetByLabel("Identificación fiscal *", new PageGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_994_702));
+        await page.GetByLabel("Identificación fiscal *", new PageGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_994_702 + desplazamiento));
         await page.GetByRole(AriaRole.Button, new() { Name = "Guardar y continuar", Exact = true }).ClickAsync();
 
         await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "2. Cliente" }).WaitForAsync();
         await page.GetByLabel("Razón social").FillAsync(razonSocialCliente);
-        await page.GetByLabel("Identificación fiscal *", new PageGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_994_701));
+        await page.GetByLabel("Identificación fiscal *", new PageGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_994_701 + desplazamiento));
         await Ayudas.CompletarActividadYPrevencionAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "Guardar y continuar a Centro", Exact = true }).ClickAsync();
 
@@ -90,8 +95,8 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
 
         // El segundo no se asigna al Centro: basta con que esté en la base general del Tenant para
         // ser candidato en la pestaña «Trabajadores» de la visita (misma regla que «Editar visita»).
-        await CrearTrabajadorAsync(nombreSegundo, apellidosSegundo, 88_100_972);
-        await CrearTrabajadorAsync(nombreTrabajador, apellidosTrabajador, 88_100_971);
+        await CrearTrabajadorAsync(nombreSegundo, apellidosSegundo, 88_100_972 + desplazamiento);
+        await CrearTrabajadorAsync(nombreTrabajador, apellidosTrabajador, 88_100_971 + desplazamiento);
 
         var filaTrabajador = page.Locator(".marco-lista-trabajadores .tarjeta-fila-acordeon", new PageLocatorOptions { HasText = apellidosTrabajador });
         await Ayudas.AbrirAsignacionACentroAsync(page, filaTrabajador, nombreTrabajador, apellidosTrabajador);
@@ -168,7 +173,7 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
 
         var hoy = Ayudas.HoyDeNegocio();
         await Ayudas.RellenarFechaAsync(drawer.GetByLabel("Fecha de emisión", new LocatorGetByLabelOptions { Exact = true }), hoy);
-        await Ayudas.RellenarFechaAsync(drawer.GetByLabel("Fecha de vencimiento"), hoy.AddDays(180));
+        await Ayudas.RellenarFechaAsync(drawer.GetByRole(AriaRole.Textbox, new() { Name = "Fecha de vencimiento" }), hoy.AddDays(diasHastaVencer));
         var rutaPdf = Ayudas.GenerarPdfDePruebaEnDisco($"porcorreo-{sufijo}.pdf");
         try
         {
@@ -222,17 +227,28 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         // El panel se abre en «Información»; la solicitud y el zip viven en «Documentación».
         await drawer.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Documentación", Exact = true }).ClickAsync();
 
-        var solicitud = drawer.Locator(".visitas-solicitud-correo");
-        await Expect(solicitud.Locator(".visitas-aviso-destinatarios")).ToContainTextAsync(correoCentro, new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
+        var solicitud = drawer.GetByTestId("solicitud-correo");
+        await Expect(solicitud.GetByTestId("solicitud-destinatarios")).ToContainTextAsync(correoCentro, new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
         await Expect(solicitud).ToContainTextAsync("Buenos días, Marta:");
         await Expect(solicitud).ToContainTextAsync($"{nombreTrabajador} {apellidosTrabajador} ({razonSocialEmpresa})");
-        var avisoExclusion = solicitud.Locator("[role=status][data-pieza=vencidos-fuera]");
-        Assert.DoesNotContain(await avisoExclusion.AllTextContentsAsync(),
-            texto => texto.Contains(nombreTipoDocumento, StringComparison.OrdinalIgnoreCase));
+        const string aviso = "No consta que estas copias cubran hasta el último día de la visita";
+        var avisoExclusion = solicitud.GetByRole(AriaRole.Status);
+        if (esperaAviso)
+        {
+            await Expect(avisoExclusion).ToContainTextAsync(aviso);
+            await Expect(avisoExclusion).ToContainTextAsync(nombreTipoDocumento);
+        }
+        else
+        {
+            Assert.DoesNotContain(await avisoExclusion.AllTextContentsAsync(),
+                texto => texto.Contains(nombreTipoDocumento, StringComparison.OrdinalIgnoreCase));
+            await Expect(solicitud).Not.ToContainTextAsync(aviso);
+        }
 
         await drawer.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Copiar solicitud" }).ClickAsync();
-        // La escritura por JSInterop es asíncrona: se espera, sin sondeo fijo, a que el portapapeles ya tenga la solicitud.
-        var copiado = await Ayudas.EsperarPortapapelesAsync(page, "Solicitud de acceso", alPrincipio: true);
+        // La escritura por JSInterop es asíncrona: se espera, sin sondeo fijo, a que el portapapeles tenga la de este Centro;
+        // el otro caso de la prueba deja la suya en el mismo portapapeles.
+        var copiado = await Ayudas.EsperarPortapapelesAsync(page, $"Solicitud de acceso — {nombreCentro} — ", alPrincipio: true);
         // El portapapeles de Windows devuelve los saltos como \r\n; que el texto sale
         // sin \r lo fija SolicitudAccesoCorreoComposicionTests, no este instrumento.
         copiado = copiado.Replace("\r\n", "\n");
@@ -246,9 +262,18 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         var rutaZip = await descarga.PathAsync();
         using (var zip = ZipFile.OpenRead(rutaZip))
         {
-            var entrada = Assert.Single(zip.Entries);
+            const string nota = "LEEME - vigencia de la visita.txt";
+            var entrada = esperaAviso
+                ? Assert.Single(zip.Entries, e => e.FullName != nota)
+                : Assert.Single(zip.Entries);
             Assert.Contains(nombreTipoDocumento, entrada.FullName);
             Assert.True(entrada.Length > 0, "el zip lleva el archivo subido, no una entrada vacía");
+            if (esperaAviso)
+            {
+                var avisoEnZip = Assert.Single(zip.Entries, e => e.FullName == nota);
+                using var lector = new StreamReader(avisoEnZip.Open());
+                Assert.Contains(entrada.FullName, await lector.ReadToEndAsync());
+            }
         }
 
         // --- Documentación gestionada: estado guardado, no cálculo sobre los documentos ---

@@ -48,7 +48,7 @@ public class RepiteRellenoParticipacionesContratoAccesoTests : IAsyncLifetime
         }
 
         Guid cliente, centro, contratista, otra;
-        await using (var contexto = Contexto())
+        await using (var contexto = SiembraAnteriorAViaAlta.Crear(_cadena, _tenant.Id))
         {
             var empresaCliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
             var empresaContratista = new Empresa("Empresa contratista", "B10380194");

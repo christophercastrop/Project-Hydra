@@ -133,6 +133,25 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task El_cierre_no_inventa_salida_y_el_mismo_carne_admite_otro_contrato_apto_por_si_solo()
+    {
+        EnRegla();
+        var token = Token();
+        var entrada = (await Entrar(token)).Valor;
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+        _contrato.Finalizar(Hoy.AddDays(-1), Hoy);
+        _registros.Filas.Should().ContainSingle();
+        (await Salir(token, entrada: entrada.RegistroId)).EsExitoso.Should().BeTrue();
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        _registros.Filas.Select(r => r.ContratoAccesoId).Should().Equal(_contrato.Id, _contrato.Id, otro.Id);
+    }
+
+    [Fact]
     public async Task El_mismo_dia_cada_entrada_queda_en_el_contrato_que_la_autoriza()
     {
         EnRegla();
@@ -406,12 +425,44 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
-    public async Task Dos_entradas_en_el_mismo_microsegundo_se_conservan_y_la_salida_cierra_la_segunda()
+    public async Task Una_entrada_del_mismo_identificador_de_Trabajador_en_otro_Tenant_no_impide_entrar()
+    {
+        EnRegla();
+        _registros.Filas.Add(RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.LugarRegistroAcceso(_centro, Guid.NewGuid(), Guid.NewGuid()),
+            new RegistroAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), _trabajador, "Otra persona"),
+            VeredictoRegistroAcceso.Autorizado, Ahora.UtcDateTime.AddHours(-2), Ahora.UtcDateTime.AddHours(-2),
+            _portero, null, Guid.NewGuid()));
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _registros.Filas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Una_clave_nueva_no_duplica_la_entrada_abierta_y_el_reintento_conserva_la_original()
+    {
+        EnRegla();
+        var token = Token();
+        var clave = Guid.NewGuid();
+        var primera = (await Entrar(token, clave)).Valor;
+        (await Entrar(token, horaDelServidor: Ahora.AddTicks(1))).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        (await Entrar(token, clave)).Valor.Should().Be(primera with { YaRegistrado = true });
+        _registros.Filas.Should().ContainSingle();
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Dos_entradas_historicas_en_el_mismo_microsegundo_se_conservan_y_la_salida_cierra_la_segunda()
     {
         EnRegla();
         var token = Token();
         (await Entrar(token)).EsExitoso.Should().BeTrue();
-        var segunda = (await Entrar(token, horaDelServidor: Ahora.AddTicks(1))).Valor;
+        var primera = _registros.Filas.Single();
+        var segunda = RegistroAcceso.RegistrarEnPorteria(primera, TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.LugarRegistroAcceso(_centro, _contrato.Id, _contrato.EmpresaContratistaId, primera.ParticipacionContratoAccesoId),
+            new RegistroAcceso.Sujeto(_credencial.Id, _tenantContratista, _trabajador, primera.SujetoNombre),
+            VeredictoRegistroAcceso.Autorizado, Ahora.UtcDateTime.AddTicks(1), _portero, Guid.NewGuid(), null);
+        _registros.Filas.Add(segunda);
         segunda.OcurridoEnUtc.Should().Be(Ahora.UtcDateTime.AddMicroseconds(1));
         _registros.Filas.Should().HaveCount(2);
         (await Salir(token)).Valor.OcurridoEnUtc.Should().Be(Ahora.UtcDateTime.AddMicroseconds(2));

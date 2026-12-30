@@ -41,6 +41,22 @@ public partial class ObtenerInformeCumplimientoInboundTests
     }
 
     [Fact]
+    public async Task La_prevision_no_prolonga_la_Participacion_acotada_al_renovar_el_general()
+    {
+        var fin = HoyRenovacion.AddDays(10);
+        var acotada = ContratoAcceso.Crear(_cliente, _centro.Id, _montajes.Id, HoyRenovacion.AddDays(-20),
+            fin, null, general: true, periodo: new(HoyRenovacion.AddDays(-3), HoyRenovacion.AddDays(2)));
+        acotada.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(acotada);
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var handler = new ObtenerPrevisionRenovacionInboundQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+            new MediatorFalso { Respuesta = true }, new InvalidadorAlcanceInerte(), new UsuarioLecturaInboundFalso());
+        (await handler.Handle(new(acotada.Id, fin.AddDays(30)), default)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task La_previa_de_renovacion_distingue_los_destinos_repetibles_y_caduca_al_ampliar_el_contrato()
     {
         _contrato.Actualizar(HoyRenovacion.AddDays(30), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);

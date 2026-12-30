@@ -362,7 +362,7 @@ public class CatalogoIncorporacionCartera(
     /// carteras vivas y para la regla de la fila heredada, que no puede sostenerse en una cartera
     /// acotada (una dimensión reservada no concede nada).
     /// </summary>
-    private static readonly System.Linq.Expressions.Expression<Func<AsignacionCartera, bool>> CarteraDelTenantEntero = c =>
+    internal static readonly System.Linq.Expressions.Expression<Func<AsignacionCartera, bool>> CarteraDelTenantEntero = c =>
         c.AmbitoRelacionClienteId == null
         && c.AmbitoCentroId == null
         && c.AmbitoTrabajadorId == null
@@ -603,14 +603,44 @@ public class CatalogoIncorporacionCartera(
         if (!dbContext.Database.IsRelational() || dbContext.Database.CurrentTransaction is null)
             return;
 
-        await dbContext.Database.SqlQuery<Guid>($"""
-            SELECT "Id" AS "Value" FROM "DelegacionesTenant"
-            WHERE "TenantClienteId" = {propietarioTenantId}
-              AND "TenantConsultoraId" = {operadorTenantId}
-              AND "Proposito" = 'OperadorExterno'
-            ORDER BY "Id"
-            FOR SHARE
-            """).ToListAsync(cancellationToken);
+        await RetenerAsync(dbContext, propietarioTenantId, operadorTenantId, Bloqueo.Vinculos, cancellationToken);
+    }
+
+    internal static async Task BloquearCoberturaInboundAsync(CaeManagerDbContext db, Guid propietario, CancellationToken ct)
+    {
+        // El FOR UPDATE de la operación espera también el FOR KEY SHARE de la FK de una primera cartera.
+        // En otra sentencia se ven las carteras que se confirmaron durante esa espera.
+        await RetenerAsync(db, propietario, Guid.Empty, Bloqueo.Operaciones, ct);
+        await RetenerAsync(db, propietario, Guid.Empty, Bloqueo.Carteras, ct);
+    }
+
+    private enum Bloqueo { Vinculos, Operaciones, Carteras }
+
+    private static async Task RetenerAsync(CaeManagerDbContext dbContext, Guid propietarioTenantId,
+        Guid operadorTenantId, Bloqueo bloqueo, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.SqlQuery<Guid>(bloqueo switch
+        {
+            Bloqueo.Vinculos => $"""
+                SELECT "Id" AS "Value" FROM "DelegacionesTenant"
+                WHERE "TenantClienteId" = {propietarioTenantId}
+                  AND "TenantConsultoraId" = {operadorTenantId}
+                  AND "Proposito" = 'OperadorExterno'
+                ORDER BY "Id" FOR SHARE
+                """,
+            Bloqueo.Operaciones => $"""
+                SELECT "Id" AS "Value" FROM "AsignacionesOperacion"
+                WHERE "PropietarioTenantId" = {propietarioTenantId} AND "Servicio" = 'Inbound'
+                ORDER BY "Id" FOR UPDATE
+                """,
+            Bloqueo.Carteras => $"""
+                SELECT c."Id" AS "Value" FROM "AsignacionesCartera" c
+                JOIN "AsignacionesOperacion" o ON o."Id" = c."AsignacionOperacionId" AND o."PropietarioTenantId" = c."PropietarioTenantId"
+                WHERE c."PropietarioTenantId" = {propietarioTenantId} AND o."Servicio" = 'Inbound'
+                ORDER BY c."Id" FOR SHARE OF c
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(bloqueo))
+        }).ToListAsync(cancellationToken);
     }
 
     /// <summary>

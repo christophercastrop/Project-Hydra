@@ -16,6 +16,9 @@ public class Centro : EntidadBase
     public const int LongitudMaximaDireccion = 300;
     public const int LongitudMaximaContacto = 500;
 
+    /// <summary>La versión anterior deja la vía sin informar. Editar o restaurar conserva el valor original.</summary>
+    public ViaAltaCentro? ViaAlta { get; private set; }
+
     public Guid ClienteId { get; private set; }
     public Guid EmpresaId { get; private set; }
     public string Nombre { get; private set; } = string.Empty;
@@ -66,6 +69,7 @@ public class Centro : EntidadBase
     {
     }
 
+    /// <summary>Compatibilidad con las pruebas existentes. Las altas de producción deben indicar la vía.</summary>
     public Centro(
         Guid clienteId,
         Guid empresaId,
@@ -74,13 +78,31 @@ public class Centro : EntidadBase
         string? direccion = null,
         string? contacto = null,
         DateOnly? contratoVigenteHasta = null)
+        : this(ViaAltaCentro.Outbound, clienteId, empresaId, nombre, codigoCentro, direccion, contacto, contratoVigenteHasta)
     {
-        if (clienteId == Guid.Empty)
-            throw new ArgumentException("El centro debe pertenecer a un cliente.", nameof(clienteId));
+    }
+
+    public Centro(
+        ViaAltaCentro viaAlta,
+        Guid empresaTitularId,
+        Guid empresaId,
+        string nombre,
+        string? codigoCentro = null,
+        string? direccion = null,
+        string? contacto = null,
+        DateOnly? contratoVigenteHasta = null)
+    {
+        if (!Enum.IsDefined(viaAlta))
+            throw new ArgumentOutOfRangeException(nameof(viaAlta));
+        if (viaAlta == ViaAltaCentro.PropioInbound && empresaTitularId != empresaId)
+            throw new ArgumentException("El centro propio debe tener como titular a la misma empresa.", nameof(empresaTitularId));
+        if (empresaTitularId == Guid.Empty)
+            throw new ArgumentException("El centro debe tener una empresa titular.", nameof(empresaTitularId));
         if (empresaId == Guid.Empty)
             throw new ArgumentException("El centro debe pertenecer a una empresa.", nameof(empresaId));
 
-        ClienteId = clienteId;
+        ViaAlta = viaAlta;
+        ClienteId = empresaTitularId;
         EmpresaId = empresaId;
         EstablecerNombre(nombre);
         CodigoCentro = codigoCentro;

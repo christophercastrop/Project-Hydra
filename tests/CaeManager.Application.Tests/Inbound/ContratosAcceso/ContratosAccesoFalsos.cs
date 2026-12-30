@@ -86,6 +86,14 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
 
 public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 {
+    public List<(Guid Contrato, Guid Participacion)> RecuentosRetirada { get; } = [];
+    public Task<EfectoRetiradaParticipacionDto?> ContarEfectoRetiradaAsync(
+        ContratoAcceso contrato, Guid participacionId, CancellationToken cancellationToken)
+    {
+        RecuentosRetirada.Add((contrato.Id, participacionId));
+        return Task.FromResult<EfectoRetiradaParticipacionDto?>(new(1, 1));
+    }
+
     public bool HayTransaccionAbierta { get; set; }
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];

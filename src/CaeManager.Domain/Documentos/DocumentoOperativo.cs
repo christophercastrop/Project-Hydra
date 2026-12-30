@@ -78,6 +78,28 @@ public static class DocumentoOperativo
     public static IQueryable<Documento> Operativos(this IQueryable<Documento> documentos) =>
         documentos.Where(Expresion);
 
+    /// <summary>Originales del Tenant propietario para los contratos autorizados por X-2.
+    /// La proyección de cada fila vuelve a acotar por su propio contrato antes de valorar.</summary>
+    public static IQueryable<Documento> DeContratosInbound(this IQueryable<Documento> versiones,
+        Guid[] tenants, Guid[] centros, bool incluirHistorial)
+    {
+        var originales = incluirHistorial ? versiones : versiones.Where(DeCualquierDestinatario);
+        return originales.Where(d =>
+            (d.DestinatarioTenantTceId == null && d.DestinatarioCentroTceId == null)
+            || (d.DestinatarioTenantTceId != null && tenants.Contains(d.DestinatarioTenantTceId.Value)
+                && (d.DestinatarioCentroTceId == null || centros.Contains(d.DestinatarioCentroTceId.Value))));
+    }
+
+    /// <summary>Una sustitución solo puede afectar al destinatario exacto de la subida.</summary>
+    public static IQueryable<Documento> ParaSustitucionInbound(this IQueryable<Documento> versiones,
+        DestinatarioDocumento? destinatario)
+    {
+        var tenant = destinatario?.TenantTceId;
+        var centro = destinatario?.CentroId;
+        return versiones.Where(DeCualquierDestinatario)
+            .Where(d => d.DestinatarioTenantTceId == tenant && d.DestinatarioCentroTceId == centro);
+    }
+
     /// <summary>
     /// Los operativos, también los específicos si <paramref name="incluirlos"/>. Para las pantallas del Tenant propietario que listan lo
     /// suyo, con lo que diga el alcance de quien mira (el rol Cliente no los ve), y para los procesos que buscan un documento por su Id.

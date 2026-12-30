@@ -18,6 +18,7 @@ public interface IContratosDeAccesoDeEmpresa
 public sealed record ContratosDeAccesoDeEmpresas(IReadOnlyList<ContratoDeAccesoDeEmpresa> Visibles, bool HayOcultos);
 
 /// <param name="Nombre">El del contrato, si lo tiene.</param>
-/// <param name="SoloComoSubcontratada">Participa a través de otra Empresa, y ni ella ni las que subcontrata tienen Tenant TEC: la baja no corta a nadie más.</param>
+/// <param name="SoloComoSubcontratada">Participa a través de otra Empresa y sin vínculo propio ni de sus descendientes con un
+/// Tenant TEC. La portería aún puede reconocer por CIF a la empleadora de un Trabajador asignado desde otro Tenant TEC.</param>
 public sealed record ContratoDeAccesoDeEmpresa(
     Guid Id, Guid CentroId, string Centro, string? Nombre, DateOnly FechaInicio, bool SoloComoSubcontratada);

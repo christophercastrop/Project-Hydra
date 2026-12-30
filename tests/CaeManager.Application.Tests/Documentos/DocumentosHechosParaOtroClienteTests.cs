@@ -33,7 +33,7 @@ public class DocumentosHechosParaOtroClienteTests
             versionId, _documentoId, "{}", Guid.NewGuid(), DateTime.UtcNow, trabajadorId, empresaId, _centroDeOtro.Id));
         return (await DocumentosHechosParaOtroCliente.FiltrarAsync(
             _plantillas, _centros, _trabajadores, _documentos, _centroDeOtro.TenantId,
-            [_documentoId], conDestino ? Guid.NewGuid() : null, CancellationToken.None)).Contains(_documentoId);
+            [_documentoId], conDestino ? Guid.NewGuid() : null, CancellationToken.None)).Ajenos.Contains(_documentoId);
     }
 
     public static TheoryData<FuenteDatoPlantilla> TodasLasFuentes => new(Enum.GetValues<FuenteDatoPlantilla>());
@@ -149,11 +149,99 @@ public class DocumentosHechosParaOtroClienteTests
         (await FiltrarAsync([_documentoId], Guid.NewGuid())).Should().BeEmpty("ese campo salió vacío");
     }
 
-    private Task<IReadOnlySet<Guid>> FiltrarAsync(IEnumerable<Guid> ids, Guid? destino) => DocumentosHechosParaOtroCliente.FiltrarAsync(
-        _plantillas, _centros, _trabajadores, _documentos, _centroDeOtro.TenantId, ids, destino, CancellationToken.None);
+    private async Task<IReadOnlySet<Guid>> FiltrarAsync(IEnumerable<Guid> ids, Guid? destino) => (await DocumentosHechosParaOtroCliente.FiltrarAsync(
+        _plantillas, _centros, _trabajadores, _documentos, _centroDeOtro.TenantId, ids, destino, CancellationToken.None)).Ajenos;
 
     private void GenerarCon(Guid versionId, Guid documentoId, Guid? centroId) => _plantillas.ListaDocumentosGenerados.Add(new DocumentoGenerado(
         versionId, documentoId, "{}", Guid.NewGuid(), DateTime.UtcNow, _trabajador.Id, _trabajador.EmpresaId, centroId));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_casilla_opcional_solo_crea_duda_si_hay_otra_obligatoria(bool obligatoria)
+    {
+        var version = _plantillas.AgregarExterna([FuenteDatoPlantilla.TrabajadorDni]);
+        if (obligatoria)
+            _plantillas.ListaPlantillasElemento.Add(new PlantillaElemento(
+                version, TipoElementoPlantilla.Firma, 2, 0, 0, 10, 10, "Obligatoria",
+                obligatorio: true, rolFirmante: RolFirmantePlantilla.Trabajador));
+        GenerarCon(version, _documentoId, null);
+        Task<ControlSalidaDocumento> Consultar() => DocumentosHechosParaOtroCliente.FiltrarAsync(
+            _plantillas, _centros, _trabajadores, _documentos, _centroDeOtro.TenantId, [_documentoId], null, default);
+
+        (await Consultar()).FaltaFirma(_documentoId).Should().Be(obligatoria);
+        _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            _documentoId, Guid.NewGuid(), "Nora", "Usuario", DateTime.UtcNow, null, new string('a', 64)));
+        var control = await Consultar();
+        control.FaltaFirma(_documentoId).Should().BeFalse();
+        (control.RevisionDe(_documentoId) is not null).Should().Be(obligatoria);
+    }
+
+    [Theory]
+    [InlineData(RolFirmantePlantilla.Trabajador, false, null)]
+    [InlineData(RolFirmantePlantilla.Gestor, false, null)]
+    [InlineData(RolFirmantePlantilla.Trabajador, true, "varias")]
+    [InlineData(RolFirmantePlantilla.ResponsableEmpresa, false, "externa")]
+    [InlineData(RolFirmantePlantilla.RepresentanteLegal, false, "externa")]
+    [InlineData(RolFirmantePlantilla.Otro, false, "rol")]
+    public async Task La_renovacion_exige_acto_propio_y_avisa_si_no_puede_acreditar_todas_las_firmas(
+        RolFirmantePlantilla rol, bool varias, string? motivo)
+    {
+        var cadena = CadenaDeTres(MotivoSustitucionDocumento.Renovacion);
+        var version = _plantillas.ConFirmaObligatoria(rol);
+        if (varias)
+            _plantillas.ListaPlantillasElemento.Add(new PlantillaElemento(
+                version, TipoElementoPlantilla.Firma, 2, 0, 0, 10, 10, "Segunda firma", obligatorio: true, rolFirmante: rol));
+        GenerarCon(version, cadena[0].Id, null);
+
+        void Firmar(Documento documento) => _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            documento.Id, Guid.NewGuid(), "Nora", "Usuario", DateTime.UtcNow, null, new string('a', 64)));
+        Task<ControlSalidaDocumento> Consultar() => DocumentosHechosParaOtroCliente.FiltrarAsync(
+            _plantillas, _centros, _trabajadores, _documentos, _centroDeOtro.TenantId, [cadena[2].Id], null, CancellationToken.None);
+
+        Firmar(cadena[0]);
+        (await Consultar()).FaltaFirma(cadena[2].Id).Should().BeTrue();
+        Firmar(cadena[2]);
+        var control = await Consultar();
+        control.FaltaFirma(cadena[2].Id).Should().BeFalse();
+        var revision = control.RevisionDe(cadena[2].Id);
+        if (motivo is null) revision.Should().BeNull();
+        else revision!.Mensaje.Should().Contain(motivo);
+        var portal = await new ConsultaFirmaPortal(_plantillas, _centros, _trabajadores, _documentos,
+            new TenantActualFijoFalso(_centroDeOtro.TenantId)).ConsultarAsync(cadena[2].Id, default);
+        (portal.RevisionDe(cadena[2].Id)?.Referencia).Should().Be(revision?.Referencia);
+        portal.FaltaFirma(cadena[2].Id).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, true, true, EstadoFirmaPdf.Valida, true)]
+    [InlineData(true, true, true, EstadoFirmaPdf.Valida, false)]
+    [InlineData(false, false, true, EstadoFirmaPdf.Valida, false)]
+    [InlineData(false, true, false, EstadoFirmaPdf.Valida, false)]
+    [InlineData(false, true, true, EstadoFirmaPdf.Invalida, false)]
+    public async Task La_firma_digital_personal_de_la_copia_completa_requiere_confirmacion(
+        bool sello, bool conOriginal, bool completa, EstadoFirmaPdf estado, bool revisar)
+    {
+        var cadena = CadenaDeTres(MotivoSustitucionDocumento.Renovacion);
+        GenerarCon(_plantillas.ConFirmaObligatoria(), cadena[0].Id, null);
+        var id = cadena[2].Id;
+        _documentos.ListaFirmasDigitalesDocumento.Add(new FirmaDigitalDocumento(id, 0, estado, true,
+            ComprobacionRevocacion.ComprobadaEnLinea, "Emisor", "123", sello, null, null, null, false, completa, null));
+        _documentos.ListaVerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(id,
+            PerfilDocumentoOficial.Ita, NivelConfianzaDocumental.FirmaValida, null, null, null, null, null,
+            ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.RevisionRequerida, "Revisión",
+            conOriginal ? [1, 2, 3] : null));
+
+        var control = await new ConsultaFirmaPortal(_plantillas, _centros, _trabajadores, _documentos,
+            new TenantActualFijoFalso(_centroDeOtro.TenantId)).ConsultarAsync(id, default);
+        control.FaltaFirma(id).Should().Be(!revisar);
+        (control.RevisionDe(id) is not null).Should().Be(revisar);
+        if (!revisar) return;
+        control.RevisionDe(id)!.Mensaje.Should().Contain("firma digital");
+        var huella = control.Firmas[id]!.Huella;
+        (await FirmaParaSalida.CoincideAsync(new MemoryStream([1, 2, 3]), huella, default)).Should().BeTrue();
+        (await FirmaParaSalida.CoincideAsync(new MemoryStream([1, 2, 4]), huella, default)).Should().BeFalse();
+    }
 
     private Documento[] CadenaDeTres(MotivoSustitucionDocumento motivo)
     {

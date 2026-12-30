@@ -824,4 +824,22 @@
   <data name="CargarMasDocumentos" xml:space="preserve"><value>Carrega més documents</value></data>
   <data name="ErrorCargarMasDocumentos" xml:space="preserve"><value>No s’han pogut carregar més documents. Torna-ho a provar.</value></data>
   <data name="ToastVersionPlantillaSubida" xml:space="preserve"><value>Nova versió de «{0}» pujada.</value></data>
+  <data name="ConfirmarCopiasFirmadas" xml:space="preserve">
+    <value>{0}&#xA;Confirmes que vols continuar amb aquestes còpies?</value>
+  </data>
+  <data name="RevisarFirmas" xml:space="preserve">
+    <value>Revisar les signatures</value>
+  </data>
+  <data name="ConfirmarYContinuar" xml:space="preserve">
+    <value>Confirma i continua</value>
+  </data>
+  <data name="ExtensionActualizarPorCaducidad" xml:space="preserve">
+    <value>Aquesta còpia ha caducat. Actualitza l’extensió de TALVEG per poder revisar-la i confirmar-ne l’ús.</value>
+  </data>
+  <data name="ExtensionCaducidadModificada" xml:space="preserve">
+    <value>La data de caducitat ha canviat. Torna a demanar la còpia i confirma la nova data.</value>
+  </data>
+  <data name="ExtensionConfirmarFirma" xml:space="preserve">
+    <value>{0} Actualitza l’extensió i torna a demanar la còpia per confirmar-la.</value>
+  </data>
 </root>

@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -53,6 +54,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
                 d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
                 d.SubidoPorQuienLee, d.SubidoUtc)
             {
+                AmbitoOriginal = (AmbitoDocumentoRequisito)d.AmbitoOriginal,
                 EvidenciaAnteriorId = d.EvidenciaAnteriorId
             })
             .ToList();
@@ -189,6 +191,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         // (migración MarcaInboundSubidoPorQuienLee); ningún identificador de usuario del Tenant propietario sale de ella.
         public bool SubidoPorQuienLee { get; init; }
         public DateTime SubidoUtc { get; init; }
+        public int AmbitoOriginal { get; init; }
         public Guid? EvidenciaAnteriorId { get; init; }
     }
 

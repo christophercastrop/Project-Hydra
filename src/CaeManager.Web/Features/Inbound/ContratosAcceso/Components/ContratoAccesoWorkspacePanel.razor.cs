@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvita
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Services;
@@ -39,6 +40,7 @@ public partial class ContratoAccesoWorkspacePanel
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private ILineaInboundVigente Linea { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private ITenantActual Tenant { get; set; } = default!;
@@ -192,7 +194,8 @@ public partial class ContratoAccesoWorkspacePanel
             if (lectura != _lectura) return;
             var actividad = await Actividad.ObtenerAsync([id]);
             if (lectura != _lectura) return;
-            var puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
+            var puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion)
+                && !await Linea.ConfiguracionRetiradaAsync();
             if (lectura != _lectura) return;
             var conHistorial = await PuedeVerHistorialAsync(id, contrato.Participaciones.Select(p => p.Estado));
             if (lectura != _lectura) return;
@@ -296,7 +299,8 @@ public partial class ContratoAccesoWorkspacePanel
         Result resultado;
         try
         {
-            var puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
+            var puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion)
+                && !await Linea.ConfiguracionRetiradaAsync();
             if (lectura != _lectura) return;
             if (!puedeEscribir)
             {

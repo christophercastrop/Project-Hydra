@@ -1,0 +1,165 @@
+#!/bin/bash
+# Solo dobles. La segunda batería ejecuta el mismo guion con PostgreSQL aislado.
+set -euo pipefail
+aqui="$(cd "$(dirname "$0")" && pwd)"
+raiz="$(mktemp -d)"
+trap 'rm -rf "$raiz"' EXIT
+tmp="$raiz/deploy"
+mkdir -p "$tmp/bin" "$tmp/bootstrap"
+cp "$aqui"/{comprobacion-previa,volcado-logs,relevo-app}.sh "$tmp/"
+cp -r "$aqui/previa" "$tmp/"
+export DIR_VOLCADOS="$tmp/privado" TRAZA="$tmp/traza" SQL="$tmp/consulta"
+export PATH="$tmp/bin:$PATH"
+git init -q "$raiz"
+cp "$aqui/bootstrap/comprobacion-previa.sql" "$tmp/bootstrap/"
+git -C "$raiz" add deploy/bootstrap/comprobacion-previa.sql
+git -C "$raiz" -c user.name=prueba -c user.email=prueba@localhost commit -qm previa
+sha="$(git -C "$raiz" rev-parse HEAD)"
+export INSTALACION="$tmp/instalacion"
+# Una modificación local no debe ejecutarse con el rol postgres.
+echo 'SELECT 12345;' > "$tmp/bootstrap/comprobacion-previa.sql"
+export INVENTARIO
+INVENTARIO="$(bash "$aqui/listar-migraciones-ef.sh" "$aqui/..")"
+[ "$(head -1 "$tmp/previa/corte-cuatro.sql")" = "-- ultima-migracion ${INVENTARIO##*,}" ]
+cat > "$tmp/bin/docker" <<'DOBLE'
+#!/bin/bash
+set -eu
+echo "$*" >> "$TRAZA"
+case "$1" in
+    inspect) echo "$INVENTARIO" ;;
+    exec)
+        if [[ "$*" == *" -U postgres "* ]]; then
+            if [[ "$*" == *" -v retirada=1 "* ]]; then
+                cat >/dev/null
+                echo 'PRIVADO RETIRADA' >&2
+                exit "${FALLO_RETIRADA:-0}"
+            fi
+            if [[ "$*" == *" -v solo_historia=1 "* ]]; then
+                cat >/dev/null
+                exit "${HISTORIA_DISTINTA:-1}"
+            fi
+            if [[ "$*" == *" -v destino="* ]]; then
+                cat > "$INSTALACION"
+                echo 'PRIVADO INSTALACION' >&2
+                exit "${FALLO_INSTALACION:-0}"
+            fi
+            cat >/dev/null
+            echo "${CATALOGO-instalada}"
+            exit "${FALLO_CATALOGO:-0}"
+        fi
+        cat > "$SQL"
+        echo 'PRIVADO 839475' >&2
+        if [ "${INTERRUMPIR:-0}" = 1 ]; then kill -TERM "$PID_PREVIA"; fi
+        if [ "${HISTORIA_DISTINTA:-1}" = 1 ] && grep -Fqx '\set propia false' "$SQL"; then echo 'NO APTO'; exit 0; fi
+        printf '%b' "${RESPUESTA-APTO\\n}"
+        exit "${ESTADO:-0}" ;;
+    *) exit 99 ;;
+esac
+DOBLE
+chmod +x "$tmp/bin/docker"
+
+probar() {
+    local esperado="$1" entorno="$2" rc=0
+    shift 2
+    : > "$TRAZA"
+    env "$@" bash -c 'export PID_PREVIA=$$; exec bash "$@"' previa \
+        "$tmp/comprobacion-previa.sh" "$entorno" "$sha" > "$tmp/publico" 2>&1 || rc=$?
+    if [ "$esperado" = si ]; then
+        [ "$rc" = 0 ] && cmp -s "$tmp/publico" <(printf 'APTO\n') || exit 1
+    else
+        [ "$rc" = 1 ] && cmp -s "$tmp/publico" <(printf 'NO APTO PREVIA\n') || exit 1
+    fi
+}
+
+probar si staging
+grep -Fq "caemanager:$sha" "$TRAZA"
+grep -Fq 'exec -i caemanager-staging-db psql -X -w -qAt -U cae_previa -d caemanager -v ON_ERROR_STOP=1' "$TRAZA"
+grep -Fq -- "-v destino=$INVENTARIO" "$TRAZA"
+grep -Fxq 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' "$SQL"
+grep -Fq 'SET LOCAL statement_timeout' "$SQL"
+grep -Fq 'SET LOCAL lock_timeout' "$SQL"
+grep -Fq 'public."__EFMigrationsHistory"' "$SQL"
+grep -Fq 'comprobacion_previa.corte_cuatro()' "$SQL"
+[ "$(tail -1 "$SQL")" = 'COMMIT;' ]
+[ "$(stat -c %a "$DIR_VOLCADOS")" = 700 ]
+[ "$(stat -c %a "$DIR_VOLCADOS"/*.log)" = 600 ]
+grep -Fq 'PRIVADO 839475' "$DIR_VOLCADOS"/*.log
+probar si produccion
+grep -Fq 'exec -i caemanager-db psql' "$TRAZA"
+[ ! -e "$INSTALACION" ]
+for entorno in staging produccion; do
+    probar si "$entorno" CATALOGO=ausente
+    cmp "$aqui/bootstrap/comprobacion-previa.sql" "$INSTALACION"
+    [ "$(grep ' -U postgres ' "$TRAZA" | grep -vc ' -v retirada=1 ')" = 2 ]
+    tail -2 "$TRAZA" | head -1 | grep -Fq ' -U cae_previa '
+    tail -1 "$TRAZA" | grep -Fq ' -v retirada=1 '
+    rm "$INSTALACION"
+done
+probar no staging CATALOGO=ausente FALLO_INSTALACION=1
+! grep -q ' -U cae_previa ' "$TRAZA" || exit 1
+tail -1 "$TRAZA" | grep -Fq ' -v retirada=1 '
+rm "$INSTALACION"
+probar no staging CATALOGO=ausente 'RESPUESTA=NO APTO\n'
+tail -1 "$TRAZA" | grep -Fq ' -v retirada=1 '
+rm "$INSTALACION"
+probar no staging FALLO_RETIRADA=1
+probar no staging INTERRUMPIR=1
+tail -1 "$TRAZA" | grep -Fq ' -v retirada=1 '
+probar no staging CATALOGO=incompleta
+! grep -q ' -v retirada=1 ' "$TRAZA" || exit 1
+probar no staging CATALOGO=
+probar no staging FALLO_CATALOGO=1
+guardado=$sha
+sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+probar no staging CATALOGO=ausente
+probar si staging CATALOGO=ausente HISTORIA_DISTINTA=0
+grep -Fq ' -v solo_historia=1 ' "$TRAZA"
+tail -1 "$TRAZA" | grep -Fq ' -v retirada=1 '
+sha=$guardado
+[ ! -e "$INSTALACION" ]
+
+for dato in 'RESPUESTA=NO APTO\n' 'RESPUESTA=' 'RESPUESTA=APTO' 'RESPUESTA=APTO\n\n' \
+            'RESPUESTA=APTO\n839475' 'RESPUESTA=APTO\0\n' 'ESTADO=1' 'ESTADO=124' \
+            'INVENTARIO=' 'INVENTARIO=<no value>' "INVENTARIO=$INVENTARIO,${INVENTARIO##*,}" \
+            "INVENTARIO=${INVENTARIO##*,},$INVENTARIO" "DIR_VOLCADOS=$TRAZA"; do
+    probar no produccion "$dato"
+done
+probar no otro
+[ ! -s "$TRAZA" ]
+for fichero in generica corte-cuatro; do
+    ruta="$tmp/previa/$fichero.sql"
+    mv "$ruta" "$ruta.guardado"
+    probar no staging
+    [ ! -s "$TRAZA" ]
+    : > "$ruta"
+    probar no staging
+    [ ! -s "$TRAZA" ]
+    mv "$ruta.guardado" "$ruta"
+done
+probar no staging "INVENTARIO=$INVENTARIO,20990101000000_Otra"
+sed -i '1c-- sha bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' "$tmp/previa/corte-cuatro.sql"
+probar no staging
+rechazar_relevo() {
+    local rc=0
+    : > "$TRAZA"
+    DIR_RANURAS="$tmp/ranuras" RAIZ_DESPLIEGUE="$tmp" bash "$tmp/relevo-app.sh" desplegar staging "$sha" \
+        > "$tmp/publico" 2>&1 || rc=$?
+    [ "$rc" = 1 ]
+    cmp -s "$tmp/publico" <(printf 'NO APTO PREVIA\n')
+    [ ! -e "$tmp/ranuras" ]
+    [ "$(grep -vc ' -U postgres ' "$TRAZA" || true)" = "$1" ]
+    [ "$(grep ' -U postgres ' "$TRAZA" | grep -vc ' -v retirada=1 ' || true)" = "$2" ]
+    if grep -Eq ' -U cae_previa | -v destino=' "$TRAZA"; then
+        tail -1 "$TRAZA" | grep -Fq ' -v retirada=1 '
+    fi
+}
+rechazar_relevo 1 0 # Regla de otro SHA en el checkout de destino, solo inspect.
+sed -i "1c-- sha $sha" "$tmp/previa/corte-cuatro.sql"
+probar si staging
+ESTADO=124 rechazar_relevo 2 1
+RESPUESTA='APTO\n839475' rechazar_relevo 2 1
+CATALOGO=incompleta rechazar_relevo 1 1
+CATALOGO=ausente FALLO_INSTALACION=1 rechazar_relevo 1 2
+mv "$tmp/previa/generica.sql" "$tmp/guardada.sql"
+rechazar_relevo 0 0
+echo 'Comprobación previa con dobles correcta'

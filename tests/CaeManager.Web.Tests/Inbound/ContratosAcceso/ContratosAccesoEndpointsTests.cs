@@ -81,6 +81,22 @@ public class ContratosAccesoEndpointsTests
     }
 
     [Fact]
+    public async Task El_Excel_muestra_las_fechas_comunes_aunque_solo_quede_una_Participacion_acotada()
+    {
+        var general = Contratos[0];
+        var acotada = general with
+        {
+            InicioGeneralSiAcotado = general.FechaInicio,
+            FechaInicio = general.FechaInicio.AddDays(10),
+            FechaFin = general.FechaInicio.AddDays(11),
+        };
+        var completa = await ExportarAsync(new Registro(), contratos: [general]);
+        var parcial = await ExportarAsync(new Registro(), contratos: [acotada]);
+        parcial[1][5].Should().Be(completa[1][5]).And.NotBeEmpty();
+        parcial[1][6].Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Los_filtros_recortan_las_lineas_y_el_texto_buscado_no_llega_al_rastro()
     {
         var registro = new Registro();

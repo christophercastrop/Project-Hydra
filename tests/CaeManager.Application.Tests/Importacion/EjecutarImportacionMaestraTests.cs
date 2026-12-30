@@ -145,6 +145,7 @@ public class EjecutarImportacionMaestraTests
         r.Omitidos.Should().BeEmpty();
         e.Relaciones.Agregadas.Should().ContainSingle();
         e.CentroRepositorio.Centros.Should().ContainSingle().Which.Direccion.Should().Be("Calle Ficticia 1, 28000 Ciudad");
+        e.CentroRepositorio.Centros.Single().ViaAlta.Should().Be(ViaAltaCentro.Outbound);
         e.TrabajadorRepositorio.Trabajadores.Should().ContainSingle().Which.Puesto.Should().Be("Oficial 1ª");
     }
 

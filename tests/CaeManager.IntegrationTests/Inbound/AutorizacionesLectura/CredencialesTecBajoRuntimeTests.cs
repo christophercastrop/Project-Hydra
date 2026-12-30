@@ -133,7 +133,6 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         var finalizado = Contrato(centroFinalizado.Id);
         _contratoSinFin = sinFin.Id;
         _contratoConFin = conFin.Id;
-        finalizado.Finalizar(_hoy.AddDays(-1));
         contexto.ProductosContratados.Add(LineaInbound());
         await contexto.SaveChangesAsync();
 
@@ -177,6 +176,9 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             await tec.SaveChangesAsync();
         }
         await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
+        // El contrato deja de admitir nuevas Asignaciones en el momento del cierre.
+        finalizado.Finalizar(_hoy.AddDays(-1));
+        await contexto.SaveChangesAsync();
 
         _credencialConCarne = conCarne.Id;
         _credencialRevocada = revocada.Id;
@@ -685,7 +687,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             await using var tce = Contexto(_tce.Id);
             (await tce.Empresas.IgnoreQueryFilters().SingleAsync(e => e.Id == contratista)).Restaurar();
             await tce.SaveChangesAsync();
-        }, carneRetirado: false, daAcceso);
+        }, carneRetirado: false, centroDeBaja: false, daAcceso);
 
     [Fact]
     public async Task Antes_de_la_baja_se_leen_los_contratos_de_la_Empresa_con_el_rol_de_la_aplicacion()
@@ -732,6 +734,36 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         return (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoSinFin)).EmpresaContratistaId;
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task La_baja_por_CIF_sin_Participacion_local_corta_la_entrada_desde_el_dia_siguiente_en_Madrid(
+        int diaDeBaja, bool conservaEntrada)
+    {
+        const string cif = "B10380202";
+        await using (var tec = Contexto(_tec.Id))
+        {
+            (await tec.Database.ExecuteSqlAsync($"""
+                UPDATE public."Empresas" SET "Cif" = {cif}
+                 WHERE "TenantId" = {_tec.Id} AND "Id" = (
+                     SELECT COALESCE("EmpresaId", "SubcontrataId") FROM public."Trabajadores"
+                     WHERE "TenantId" = {_tec.Id} AND "Id" = {_conCarne})
+                """)).Should().Be(1);
+        }
+        var empleadora = Empresa.CrearComoContraparte("Empresa sin Participación", cif);
+        await using (var tce = Contexto(_tce.Id))
+        {
+            tce.Empresas.Add(empleadora);
+            await tce.SaveChangesAsync();
+            (await tce.ContratosAcceso.Where(ContratoVinculadoSinFinalizar.QueDependenDeLasEmpresas(
+                [empleadora.Id], _hoy)).AnyAsync()).Should().BeFalse("no hay una Participación que permita nombrar el contrato");
+        }
+
+        (await LeerAsignaciones(_tce.Id, _centroSinFin)).Should().ContainSingle();
+        await DarDeBajaEmpresaAsync(empleadora.Id, diaDeBaja, "00:00");
+        (await LeerAsignaciones(_tce.Id, _centroSinFin)).Any().Should().Be(conservaEntrada);
+    }
+
     private async Task DarDeBajaEmpresaAsync(Guid empresaId, int dia = -1, string horaDeMadrid = "12:00")
     {
         await using var tce = Contexto(_tce.Id);
@@ -745,9 +777,18 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
     [Fact]
     public async Task El_QR_anterior_permite_cerrar_la_entrada_aunque_el_carne_ya_no_se_ofrezca() =>
-        await SalirConElCarneAnteriorAsync(DarDeBajaCentroSinFinAsync, carneRetirado: true);
+        await SalirConElCarneAnteriorAsync(DarDeBajaCentroSinFinAsync, carneRetirado: true, centroDeBaja: true);
 
-    private async Task SalirConElCarneAnteriorAsync(Func<Task> pierdeElAcceso, bool carneRetirado, bool daAcceso = false)
+    [Fact]
+    public async Task Al_cerrar_el_unico_contrato_del_Trabajador_en_el_Centro_el_QR_permite_salir_pero_no_volver_a_entrar() =>
+        await SalirConElCarneAnteriorAsync(async () =>
+        {
+            await using var contexto = Contexto(_tce.Id);
+            (await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoSinFin)).Finalizar(_hoy.AddDays(-1), _hoy);
+            await contexto.SaveChangesAsync();
+        }, carneRetirado: true, centroDeBaja: false);
+
+    private async Task SalirConElCarneAnteriorAsync(Func<Task> pierdeElAcceso, bool carneRetirado, bool centroDeBaja, bool daAcceso = false)
     {
         var fila = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Single(f => f.CredencialId == _credencialReemitida);
         var directorio = Directory.CreateTempSubdirectory("carne-tec-");
@@ -776,7 +817,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             if (carneRetirado)
                 (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotContain(f => f.CredencialId == fila.CredencialId);
 
-            await ComprobarYSalirComoPorteriaAsync(portero, firmante, token, fila, centroDeBaja: carneRetirado, daAcceso);
+            await ComprobarYSalirComoPorteriaAsync(portero, firmante, token, fila, centroDeBaja, daAcceso);
         }
         finally
         {

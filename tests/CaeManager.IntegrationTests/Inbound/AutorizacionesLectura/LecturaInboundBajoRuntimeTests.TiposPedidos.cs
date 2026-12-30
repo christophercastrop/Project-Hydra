@@ -8,6 +8,7 @@ using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -242,7 +243,12 @@ public partial class LecturaInboundBajoRuntimeTests
             }
         }
         var migracion = new CaeManager.Migrations.PostgreSQL.Migrations.AcotaLecturaInboundATiposPedidos();
+        await CertificadoPosteriorDePrueba.PrepararAsync(_cadena, habilitar: false);
+        var contextual = await FuncionAsync();
+        await using (var revertir = new NpgsqlCommand(CertificadoPosteriorInbound.Revertir, propietario))
+            await revertir.ExecuteNonQueryAsync();
         var aplicada = await FuncionAsync();
+        aplicada.Should().Contain("app_inbound_certificado_aptitud_sin_pedir()");
         (await AuxiliaresAsync()).Should().Be("2");
 
         await EjecutarAsync(migracion.DownOperations);
@@ -253,6 +259,10 @@ public partial class LecturaInboundBajoRuntimeTests
 
         await EjecutarAsync(migracion.UpOperations);
         (await FuncionAsync()).Should().Be(aplicada);
+        (await AuxiliaresAsync()).Should().Be("2");
+        await using (var aplicar = new NpgsqlCommand(CertificadoPosteriorInbound.Aplicar, propietario))
+            await aplicar.ExecuteNonQueryAsync();
+        (await FuncionAsync()).Should().Be(contextual);
         (await AuxiliaresAsync()).Should().Be("2");
     }
 

@@ -79,6 +79,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
 
     private bool _drawerVisible;
     private Guid? _editandoId;
+    private bool FaltaCentroAlta => _editandoId is null && _centrosDisponibles.Count == 0;
     // Version del registro tal como se abrio: vuelve en el Command para
     // detectar que otra persona guardo mientras el formulario estaba abierto.
     private Guid _versionEditando;
@@ -502,8 +503,19 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     {
         var generacion = ++_generacionFormulario;
 
-        var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
-        var trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.BaseGeneralDelTenant));
+        IReadOnlyList<CentroSelectorDto> centros;
+        IReadOnlyList<TrabajadorSelectorDto> trabajadores;
+        try
+        {
+            centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+            trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.BaseGeneralDelTenant));
+        }
+        catch (Exception)
+        {
+            if (generacion == _generacionFormulario)
+                ToastService.Mostrar(ComunesListados["AltaErrorOpciones"], TonoToast.Error);
+            return;
+        }
         if (generacion != _generacionFormulario) return;
 
         _centrosDisponibles = centros;

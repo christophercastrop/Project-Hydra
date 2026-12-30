@@ -19,6 +19,30 @@ public class CentroTests
         centro.Nombre.Should().Be("Planta Zaragoza");
     }
 
+    [Theory]
+    [InlineData(ViaAltaCentro.Outbound)]
+    [InlineData(ViaAltaCentro.PropioInbound)]
+    public void Editar_eliminar_y_restaurar_conserva_la_via_aun_con_la_misma_Empresa(ViaAltaCentro via)
+    {
+        var propia = Guid.NewGuid();
+        var centro = new Centro(via, propia, propia, "Nave");
+        centro.Actualizar("Nave norte", null, null, null, null);
+        centro.MarcarComoEliminado(Guid.NewGuid());
+        centro.Restaurar();
+
+        centro.ViaAlta.Should().Be(via);
+    }
+
+    [Fact]
+    public void El_alta_propia_requiere_la_misma_Empresa_y_la_via_debe_ser_conocida()
+    {
+        var propia = Guid.NewGuid();
+        var ajena = () => new Centro(ViaAltaCentro.PropioInbound, Guid.NewGuid(), propia, "Nave");
+        var sinVia = () => new Centro((ViaAltaCentro)0, propia, propia, "Nave");
+        ajena.Should().Throw<ArgumentException>();
+        sinVia.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
     [Fact]
     public void Requiere_un_cliente_valido()
     {

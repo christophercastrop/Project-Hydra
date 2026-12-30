@@ -116,7 +116,8 @@
 
         // El mismo contexto que la paleta y los atajos: roles, lente de demo y papel activo en el Tenant.
         var contexto = _contexto;
-        if (contexto is null)
+        // La primera o la última Asignación de Cartera pueden cambiar sin cambiar la identidad del circuito.
+        if (contexto is null || contexto.TieneAlgunRol(CaeManager.Infrastructure.Identity.Roles.Administrador))
         {
             contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
             if (contexto is null || turno != _turno) return null;

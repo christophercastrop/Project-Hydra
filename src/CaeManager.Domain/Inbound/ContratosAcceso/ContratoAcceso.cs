@@ -36,8 +36,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// vínculo con el Tenant TEC, su autorización de lectura, sus asignaciones, sus Actividades y sus ajustes de requisitos
 /// siguen siendo suyos, por las mismas fronteras que en un contrato propio. Lo que es del contrato general (nombre, fin
 /// contratado y condiciones) es igual en todas: <see cref="CrearEnGeneral"/> lo copia al asignar y
-/// <see cref="AdoptarTerminosDelGeneral"/> lo propaga al cambiarlo. Una Empresa contratista no tiene fechas propias dentro
-/// del contrato general: no está decidido, y rigen las del contrato. La base impide dos contratos generales distintos en
+/// <see cref="AdoptarTerminosDelGeneral"/> lo propaga al cambiarlo. Las fechas de cada fila delimitan el acceso de esa Empresa
+/// contratista y pueden ser más cortas que la vigencia común. La base impide dos contratos generales distintos en
 /// periodos que se solapan en un Centro y a la misma Empresa contratista dos veces en el mismo.
 /// </para>
 ///
@@ -126,6 +126,12 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public Guid EmpresaContratistaId { get; private set; }
     public DateOnly FechaInicio { get; private set; }
     public DateOnly? FechaFin { get; private set; }
+
+    // Solo se guarda el intervalo común aparte si esta fila tiene fechas pactadas propias.
+    public DateOnly? InicioGeneralSiAcotado { get; private set; }
+    public DateOnly? FinGeneralSiAcotado { get; private set; }
+    public DateOnly InicioComun => InicioGeneralSiAcotado ?? FechaInicio;
+    public DateOnly? FinComun => InicioGeneralSiAcotado is null ? FechaFin : FinGeneralSiAcotado;
     public DateOnly? FechaCierreReal { get; private set; }
     public string? Notas { get; private set; }
 
@@ -239,9 +245,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// es la confirmación por Tenant TCE (B-09). La respuesta explícita «No lo sé» siempre deja el contrato pendiente.
     /// Aclararla permite la confirmación posterior, sin suplir la autoridad del Tenant TEC.
     /// </param>
+    /// <param name="periodo">Fechas propias de la Empresa contratista dentro del contrato general.</param>
     public static ContratoAcceso Crear(
         Guid clienteEmpresarialId, Guid centroId, Guid empresaContratistaId, DateOnly fechaInicio, DateOnly? fechaFin, string? notas,
-        CondicionesContratoAcceso? condiciones = null, bool pendienteDeConfirmar = false, string? nombre = null, bool general = false)
+        CondicionesContratoAcceso? condiciones = null, bool pendienteDeConfirmar = false, string? nombre = null, bool general = false,
+        PeriodoEnGeneral? periodo = null)
     {
         if (clienteEmpresarialId == Guid.Empty)
             throw new ArgumentException("El contrato de acceso debe pertenecer a un Cliente empresarial.", nameof(clienteEmpresarialId));
@@ -250,13 +258,18 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         ParticipacionContratoAcceso.ExigirContratistaValida(empresaContratistaId, clienteEmpresarialId);
         ExigirFinNoAnteriorAlInicio(fechaInicio, fechaFin);
 
+        if (periodo is not null && (!general || !periodo.CabeEn(fechaInicio, fechaFin)))
+            throw new ArgumentException("La Participación debe quedar dentro del contrato general.", nameof(periodo));
+
         var contrato = new ContratoAcceso
         {
             ClienteEmpresarialId = clienteEmpresarialId,
             CentroId = centroId,
             EmpresaContratistaId = empresaContratistaId,
-            FechaInicio = fechaInicio,
-            FechaFin = fechaFin,
+            FechaInicio = periodo?.Inicio ?? fechaInicio,
+            FechaFin = periodo?.Fin ?? fechaFin,
+            InicioGeneralSiAcotado = periodo is null ? null : fechaInicio,
+            FinGeneralSiAcotado = periodo is null ? null : fechaFin,
             Estado = pendienteDeConfirmar || condiciones?.PropiaActividad == PropiaActividadContrato.NoLoSe
                 ? EstadoContratoAcceso.PendienteDeConfirmar : EstadoContratoAcceso.Activo
         };
@@ -266,17 +279,18 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
             contrato.ContratoGeneralId = contrato.Id;
         contrato.AplicarCondiciones(condiciones ?? CondicionesContratoAcceso.SinFijar);
         contrato._participaciones.Add(
-            new ParticipacionContratoAcceso(contrato.Id, clienteEmpresarialId, empresaContratistaId, fechaInicio));
+            new ParticipacionContratoAcceso(contrato.Id, clienteEmpresarialId, empresaContratistaId, contrato.FechaInicio));
         return contrato;
     }
 
     /// <summary>
     /// Asigna otra Empresa contratista al contrato general de <paramref name="referencia"/>, una de sus filas abiertas: mismo
-    /// Cliente empresarial, Centro, fechas, nombre y condiciones. Que no esté ya asignada lo comprueba el comando, que ve las
+    /// Cliente empresarial, Centro, vigencia común, nombre y condiciones. Que no esté ya asignada lo comprueba el comando, que ve las
     /// demás filas, y lo repite la base.
     /// </summary>
     public static ContratoAcceso CrearEnGeneral(
-        ContratoAcceso referencia, Guid empresaContratistaId, string? notas, bool pendienteDeConfirmar = false)
+        ContratoAcceso referencia, Guid empresaContratistaId, string? notas, bool pendienteDeConfirmar = false,
+        PeriodoEnGeneral? periodo = null)
     {
         ArgumentNullException.ThrowIfNull(referencia);
         if (referencia.ContratoGeneralId is not { } generalId)
@@ -286,8 +300,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (referencia.EmpresaContratistaId == empresaContratistaId)
             throw new InvalidOperationException("La Empresa contratista ya está en este contrato general.");
 
-        var contrato = Crear(referencia.ClienteEmpresarialId, referencia.CentroId, empresaContratistaId, referencia.FechaInicio,
-            referencia.FechaFin, notas, referencia.Condiciones, pendienteDeConfirmar, referencia.Nombre);
+        var contrato = Crear(referencia.ClienteEmpresarialId, referencia.CentroId, empresaContratistaId, referencia.InicioComun,
+            referencia.FinComun, notas, referencia.Condiciones, pendienteDeConfirmar, referencia.Nombre, general: true, periodo: periodo);
         contrato.ContratoGeneralId = generalId;
         return contrato;
     }
@@ -308,10 +322,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
 
         ExigirRespuestaCompatible(referencia.Condiciones);
         var cambia = false;
-        if (referencia.FechaFin != FechaFin)
+        if (referencia.FinComun != FinComun)
         {
-            ExigirParticipacionesDentroDe(referencia.FechaFin);
-            CambiarFin(referencia.FechaFin, origen, usuarioId, ahoraUtc);
+            ExigirParticipacionesDentroDe(referencia.FinComun);
+            CambiarFin(referencia.FinComun, origen, usuarioId, ahoraUtc);
             if (origen == OrigenCambioVigencia.Renovacion)
                 _accionAuditoria = RegistroAuditoria.AccionRenovado;
             cambia = true;
@@ -529,7 +543,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public void Actualizar(DateOnly? fechaFin, CambioNotasContrato notas, Guid usuarioId, DateTime ahoraUtc)
     {
         ExigirEstado("editar", EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
-        var cambiaFin = fechaFin != FechaFin;
+        var cambiaFin = fechaFin != FinComun;
         if (cambiaFin)
             ExigirEstado("cambiar de fecha de fin al editarlo", EstadoContratoAcceso.Activo);
         ExigirFinNoAnteriorAlInicio(FechaInicio, fechaFin);
@@ -714,7 +728,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public void Renovar(DateOnly nuevaFechaFin, Guid usuarioId, DateTime ahoraUtc)
     {
         ExigirEstado("renovar", EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
-        if (FechaFin is not { } finActual)
+        if (FinComun is not { } finActual)
             throw new InvalidOperationException("Un contrato de acceso sin fecha de fin no se renueva: ya es indefinido.");
         if (nuevaFechaFin <= finActual)
             throw new ArgumentException("Renovar amplía la vigencia: el fin nuevo tiene que ser posterior al actual.", nameof(nuevaFechaFin));
@@ -922,8 +936,15 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
 
     private void CambiarFin(DateOnly? fechaFin, OrigenCambioVigencia origen, Guid usuarioId, DateTime ahoraUtc)
     {
-        _historialVigencia.Add(new HistorialVigenciaContrato(Id, FechaFin, fechaFin, origen, usuarioId, ahoraUtc));
-        FechaFin = fechaFin;
+        if (InicioGeneralSiAcotado is not null && fechaFin < FechaFin)
+            throw new ArgumentException("El fin del contrato general dejaría fuera una Participación.", nameof(fechaFin));
+
+        // El historial registra el fin contratado, también si todas las Participaciones están acotadas.
+        _historialVigencia.Add(new HistorialVigenciaContrato(Id, FinComun, fechaFin, origen, usuarioId, ahoraUtc));
+        if (InicioGeneralSiAcotado is not null)
+            FinGeneralSiAcotado = fechaFin;
+        else
+            FechaFin = fechaFin;
     }
 
     /// <summary>

@@ -144,7 +144,10 @@ public partial class ReclamacionDocumentalTests
         var reclamacion = await lectura.ReclamacionesDocumentales.SingleAsync();
         (await lectura.EnviosReclamacion.SingleAsync()).ReclamacionDocumentalId.Should().Be(reclamacion.Id);
         var vida = new VidaDeRegistro { CreadoEnUtc = enero.InicioUtc, EstaEliminado = true, EliminadoEnUtc = baja };
-        CentroMedido[] medidos = [new(centroId, _clienteId, "Pendiente de registro", vida), new(controlId, otro.Id, "Control", vida)];
+        CentroMedido[] medidos = [
+            new(centroId, _clienteId, "Pendiente de registro", vida, ViaAltaCentro.Outbound),
+            new(controlId, otro.Id, "Control", vida, ViaAltaCentro.Outbound),
+        ];
         var actividad = await AltasDeCentro.LeerActividadAsync(lectura, _tenant, medidos,
             enero.InicioUtc, enero.FinUtc, null, default);
         var altas = AltasDeCentro.Resolver(new MesAMedir(enero, enero.FinUtc), medidos, actividad)!;

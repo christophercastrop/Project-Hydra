@@ -163,7 +163,8 @@ public static class CatalogoSeccionesMenu
     public static SeccionVisible? Resolver(string ruta, string? pestana, ContextoMenuLateral contexto)
     {
         var seccion = SeccionDe(ruta, pestana);
-        if (seccion is null) return null;
+        if (seccion is null || (seccion.Id == IdSeccionConfiguracionValidacion && contexto.SinConfiguracionInbound))
+            return null;
 
         var visibles = seccion.Pestanas
             .Where(p => contexto.TieneAlgunRol(p.Roles))

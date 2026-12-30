@@ -106,6 +106,13 @@ public sealed class PlantillaRequisitos : EntidadBase, IPropagaVersionDeEdicion
         return requisito;
     }
 
+    /// <summary>Construye la misma exigencia del alta sin añadirla a la colección ni cambiar la versión.</summary>
+    public RequisitoPlantilla PreverAltaPropia(TipoDocumento tipo, AtributosRequisito atributos)
+    {
+        ExigirActiva();
+        return new RequisitoPlantilla(this, tipo, null, atributos);
+    }
+
     public void EditarRequisito(Guid requisitoId, TipoDocumento tipo, RequisitoBase? requisitoBase, AtributosRequisito atributos)
     {
         ArgumentNullException.ThrowIfNull(tipo);

@@ -7,6 +7,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Auditing;
@@ -117,6 +118,63 @@ public class CambioDePlataformaDelAccesoBajoRlsTests : IAsyncLifetime
         (await repositorio.ObtenerAcreditacionAsync(_propio.Subida)).Should().NotBeNull();
         (await runtime.AcreditacionesDocumentoPlataforma.AnyAsync(a => a.Id == acreditacionId)).Should().BeTrue();
         (await repositorio.ObtenerAcreditacionAsync(acreditacionId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_conector_puede_consultar_la_acreditacion_pero_no_recibe_archivo_sin_firma_obligatoria()
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+        {
+            await using var db = ContextoPropietario();
+            var documento = await db.Documentos.SingleAsync(d => d.Id == db.AcreditacionesDocumentoPlataforma
+                .Where(a => a.Id == _propio.Subida).Select(a => a.DocumentoId).Single());
+            documento.AdjuntarArchivo("sin-firma.pdf");
+            var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Ficha", AmbitoAplicacion.Trabajador,
+                FormatoOrigenPlantilla.PdfConCampos, documento.TipoDocumentoId);
+            var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
+            db.AddRange(plantilla, version, new PlantillaElemento(version.Id, TipoElementoPlantilla.Firma, 1, 0, 0, 10, 10,
+                "Firma", obligatorio: true, rolFirmante: RolFirmantePlantilla.Trabajador),
+                new DocumentoGenerado(version.Id, documento.Id, "{}", _gestorCae, DateTime.UtcNow, trabajadorId: documento.TrabajadorId));
+            await db.SaveChangesAsync();
+        }
+
+        await using var runtime = ContextoRuntime();
+        var fila = await new ConexionPlataformaCaeRepository(runtime).ObtenerAcreditacionAsync(_propio.Subida);
+        fila.Should().NotBeNull();
+        fila!.ArchivoUrl.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_conector_solo_recibe_el_archivo_del_Cliente_empresarial_del_canal(bool mismoDestino)
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+        {
+            await using var db = ContextoPropietario();
+            var documento = await db.Documentos.SingleAsync(d => d.Id == db.AcreditacionesDocumentoPlataforma
+                .Where(a => a.Id == _propio.Subida).Select(a => a.DocumentoId).Single());
+            documento.AdjuntarArchivo("ficha.pdf");
+            var centro = await db.Centros.SingleAsync();
+            if (!mismoDestino)
+            {
+                var otro = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380194", false, null, null);
+                centro = new Centro(otro.Id, centro.EmpresaId, "Otro recinto");
+                db.AddRange(otro, centro);
+            }
+
+            var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Ficha", AmbitoAplicacion.Trabajador,
+                FormatoOrigenPlantilla.PdfConCampos, documento.TipoDocumentoId, centroId: centro.Id);
+            var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
+            db.AddRange(plantilla, version, new DocumentoGenerado(version.Id, documento.Id, "{}", _gestorCae,
+                DateTime.UtcNow, trabajadorId: documento.TrabajadorId, centroId: centro.Id));
+            await db.SaveChangesAsync();
+        }
+
+        await using var runtime = ContextoRuntime();
+        var fila = await new ConexionPlataformaCaeRepository(runtime).ObtenerAcreditacionAsync(_propio.Subida);
+        fila.Should().NotBeNull();
+        fila!.ArchivoUrl.Should().Be(mismoDestino ? "ficha.pdf" : null);
     }
 
     private CaeManagerDbContext ContextoPropietario()

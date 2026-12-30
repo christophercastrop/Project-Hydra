@@ -1,4 +1,5 @@
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
@@ -30,8 +31,21 @@ public partial class LecturaInboundBajoRuntimeTests
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
-        (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Select(d => d.DocumentoId)
+        var originales = await lector.DocumentosAutorizadosAsync(_vigente.Id);
+        originales.Select(d => d.DocumentoId)
             .Should().BeEquivalentTo([_deEmpresa, _deTrabajador, delTenant, delCentro], "los generales no cambian");
+        originales.Single(d => d.DocumentoId == _deEmpresa).AmbitoOriginal.Should().Be(AmbitoDocumentoRequisito.GeneralTec);
+        originales.Single(d => d.DocumentoId == delTenant).AmbitoOriginal.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
+        originales.Single(d => d.DocumentoId == delCentro).AmbitoOriginal.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
+        await ReversionInboundDePrueba.ExigirRechazoAsync(_cadena,
+            new CaeManager.Migrations.PostgreSQL.Migrations.DistingueAmbitoOriginalInbound(),
+            "No se puede retirar la distinción de destinatarios mientras existan específicos");
+        foreach (var cadena in new[] { false, true })
+        {
+            var lote = (await lector.DocumentosAutorizadosAsync([_vigente.Id], cadena, default))[_vigente.Id];
+            lote.Select(d => (d.DocumentoId, d.AmbitoOriginal)).Distinct().Should()
+                .BeEquivalentTo(originales.Select(d => (d.DocumentoId, d.AmbitoOriginal)));
+        }
         (await lector.DocumentosAutorizadosAsync([_vigente.Id], conCadenaCompleta: true, default))[_vigente.Id]
             .Select(d => d.DocumentoId).Distinct().Should().BeEquivalentTo([_deEmpresa, _deTrabajador, delTenant, delCentro]);
         (await contexto.Database.SqlQuery<Guid>(

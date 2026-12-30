@@ -1,0 +1,17 @@
+.aviso-requisito {
+    padding: var(--space-3);
+    background: var(--color-warning-50);
+    border: 1px solid var(--color-warning-500);
+    border-radius: var(--radius-md);
+    font: var(--font-body-md);
+}
+
+.aviso-requisito strong {
+    display: block;
+}
+
+.aviso-requisito a {
+    color: var(--color-primary-700);
+    font-weight: 600;
+    text-decoration: underline;
+}

@@ -62,10 +62,11 @@ public static partial class IndiciosDeDatoDeSalud
 
     /// <summary>
     /// Con qué sensibilidad nace un tipo creado a mano: los de Trabajador, como dato personal corriente salvo que su nombre o sus
-    /// alias sugieran información médica; los demás, protegidos como dato de salud.
+    /// alias sugieran información médica. Los de Empresa requieren además la declaración autorizada en el alta.
     /// </summary>
-    public static SensibilidadDocumental SensibilidadAlCrear(AmbitoAplicacion ambito, IEnumerable<string?> nombres) =>
-        ambito == AmbitoAplicacion.Trabajador && !Hay(nombres)
+    public static SensibilidadDocumental SensibilidadAlCrear(AmbitoAplicacion ambito, IEnumerable<string?> nombres,
+        bool declaracionOrdinaria = false) =>
+        (ambito == AmbitoAplicacion.Trabajador || (ambito == AmbitoAplicacion.Empresa && declaracionOrdinaria)) && !Hay(nombres)
             ? SensibilidadDocumental.DatosPersonales : SensibilidadDocumental.CategoriaEspecialSalud;
 
     /// <summary>¿Alguno de los textos sugiere información médica? Los nulos y los vacíos no sugieren nada.</summary>

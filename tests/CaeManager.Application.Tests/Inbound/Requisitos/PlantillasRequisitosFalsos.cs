@@ -13,6 +13,9 @@ public class PlantillaRequisitosRepositorioFalso : IPlantillaRequisitosRepositor
 {
     public List<PlantillaRequisitos> Plantillas { get; } = [];
 
+    public Task<bool> BloquearAltaPropiaAsync(PlantillaRequisitos plantilla, bool conPrevia, CancellationToken cancellationToken) =>
+        Task.FromResult(Plantillas.Contains(plantilla));
+
     public Task<PlantillaRequisitos?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Plantillas.FirstOrDefault(p => p.Id == id));
 

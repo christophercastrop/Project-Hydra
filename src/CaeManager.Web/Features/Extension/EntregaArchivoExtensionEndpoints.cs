@@ -7,9 +7,11 @@ using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Documentos;
+using CaeManager.Web.Features.Documentos.Recursos;
 using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Extension;
 
@@ -19,11 +21,12 @@ namespace CaeManager.Web.Features.Extension;
 /// recibe contenido: <c>/documentos/{id}/archivo</c> solo admite la sesión interactiva.
 ///
 /// <para>
-/// <c>POST /extension/acreditaciones/{id}/entrega</c> con <c>{ dominioPortal }</c> comprueba cartera, estado, kill switch
-/// y portal (<see cref="PrepararEntregaArchivoExtensionQuery"/>) y responde <c>{ ticket, expiraEnUtc }</c>.
+/// <c>POST /extension/acreditaciones/{id}/entrega</c> con <c>{ dominioPortal, admiteConfirmaciones }</c> comprueba cartera, estado, kill switch
+/// y portal (<see cref="PrepararEntregaArchivoExtensionQuery"/>) y responde <c>{ ticket, expiraEnUtc, documentoId, caducadaEl, compruebaFirmas, avisoFirma, referenciaFirma }</c>.
 /// <c>GET /extension/acreditaciones/{id}/archivo</c> con la cabecera <c>X-Ticket-Entrega</c> repite las comprobaciones
 /// con el host fijado en el ticket y sirve el archivo con el registro de acceso a documento sensible. Un ticket
 /// inválido, caducado, de otro usuario o de otra Acreditación responde el mismo 404.
+/// Con copia vencida exige además la fecha aceptada en <c>X-Confirmar-Caducidad</c> (AAAA-MM-DD).
 /// </para>
 ///
 /// <para>
@@ -40,7 +43,8 @@ public static class EntregaArchivoExtensionEndpoints
     public const string CabeceraTicket = "X-Ticket-Entrega";
 
     /// <param name="DominioPortal">El host de la pestaña donde va el documento (p. ej. «app.dokify.net»).</param>
-    public sealed record PrepararEntregaPeticion(string? DominioPortal);
+    /// <param name="AdmiteConfirmaciones">Solo negocia la interfaz. Nunca sustituye a la aceptación de la copia en el GET.</param>
+    public sealed record PrepararEntregaPeticion(string? DominioPortal, bool AdmiteConfirmaciones = false);
 
     public static IEndpointRouteBuilder MapEntregaArchivoExtensionEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -73,10 +77,25 @@ public static class EntregaArchivoExtensionEndpoints
             || tenantActual.TenantId is not { } tenantId)
             return Results.NotFound();
 
+        if (resultado.Valor.CaducadaEl is not null && peticion?.AdmiteConfirmaciones != true)
+        {
+            var textos = solicitud.HttpContext.RequestServices.GetRequiredService<IStringLocalizer<TextosDocumentos>>();
+            return Results.Problem(textos["ExtensionActualizarPorCaducidad"].Value, statusCode: StatusCodes.Status409Conflict);
+        }
+
         var ticket = TicketEntregaExtension.Proteger(
             dataProtectionProvider, usuarioId, tenantId, seleccion.AsignacionOperacionIdSeleccionada,
             id, resultado.Valor.DocumentoId, resultado.Valor.HostPortal);
-        return Results.Ok(new { ticket, expiraEnUtc = DateTime.UtcNow.Add(TicketEntregaExtension.Vigencia) });
+        return Results.Ok(new
+        {
+            ticket,
+            expiraEnUtc = DateTime.UtcNow.Add(TicketEntregaExtension.Vigencia),
+            resultado.Valor.DocumentoId,
+            resultado.Valor.CaducadaEl,
+            compruebaFirmas = true,
+            avisoFirma = resultado.Valor.Revision?.Mensaje,
+            referenciaFirma = resultado.Valor.Revision?.Referencia
+        });
     }
 
     /// <summary>Método con nombre, y no una lambda, para probarlo sin levantar el host (como <see cref="DocumentosEndpoints.ServirArchivoAsync"/>).</summary>
@@ -101,11 +120,31 @@ public static class EntregaArchivoExtensionEndpoints
         if (resultado.Valor.DocumentoId != ticket.DocumentoId)
             return Results.NotFound();
 
+        // La extensión confirma la fecha mostrada antes de recoger el PDF. Si venció entre
+        // las dos peticiones o se corrigió la fecha, hay que volver a ver el aviso.
+        if (resultado.Valor.CaducadaEl is { } fecha &&
+            contexto.Request.Headers["X-Confirmar-Caducidad"].ToString() != fecha.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+        {
+            var textos = contexto.RequestServices.GetRequiredService<IStringLocalizer<TextosDocumentos>>();
+            var detalle = contexto.Request.Headers.ContainsKey("X-Confirmar-Caducidad")
+                ? textos["ExtensionCaducidadModificada"]
+                : textos["ExtensionActualizarPorCaducidad"];
+            return Results.Problem(detalle.Value, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (resultado.Valor.Revision is { } revision &&
+            contexto.Request.Headers["X-Confirmar-Firmas"].ToString() != revision.Referencia)
+        {
+            var textos = contexto.RequestServices.GetRequiredService<IStringLocalizer<TextosDocumentos>>();
+            return Results.Problem(textos["ExtensionConfirmarFirma", revision.Mensaje].Value,
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
         // La misma lectura con alcance y el mismo registro que una apertura, con su propio tipo de acceso. Sin rangos ni
         // incrustación: lo recoge un fetch de la extensión, no un visor.
         var abierto = await DocumentosEndpoints.AbrirConRegistroAsync(
             ticket.DocumentoId, TipoAccesoDocumentoSensible.EntregaExtension, contexto, mediator, almacenamiento,
-            registroAcceso, fabricaRegistro, cancellationToken);
+            registroAcceso, fabricaRegistro, cancellationToken, resultado.Valor.Revision);
         return abierto.Rechazo ?? Results.File(abierto.Flujo!, "application/pdf");
     }
 
@@ -140,6 +179,7 @@ public static class EntregaArchivoExtensionEndpoints
     {
         ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo
             or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
+            or PrepararEntregaArchivoExtensionQueryHandler.CodigoFirmaPendiente
             or PrepararEntregaArchivoExtensionQueryHandler.CodigoHechoParaOtroCliente => StatusCodes.Status409Conflict,
         ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status404NotFound,

@@ -54,6 +54,7 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
         Services.AddScoped<ResolutorContratosAcceso>();
+        Services.AddSingleton<CaeManager.Web.Components.Layout.ILineaInboundVigente>(new LineaContratosDePrueba());
 
         return (Render<ContratosAccesoLista>(), mediador);
 

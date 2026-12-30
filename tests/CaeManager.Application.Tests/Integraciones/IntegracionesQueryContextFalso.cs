@@ -29,18 +29,23 @@ public class IntegracionesQueryContextFalso : IIntegracionesQueryContext
     public IQueryable<EventoWebhook> EventosWebhook => new TestAsyncQueryable<EventoWebhook>(EventosLista.AsQueryable());
 }
 
-internal class TestAsyncQueryable<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
+internal class TestAsyncQueryable<T>(IQueryable<T> interna, bool unaLectura = false) : IOrderedQueryable<T>, IAsyncEnumerable<T>
 {
     public Type ElementType => interna.ElementType;
     public Expression Expression => interna.Expression;
-    public IQueryProvider Provider { get; } = new TestAsyncQueryProvider<T>(interna.Provider);
+    public IQueryProvider Provider { get; } = new TestAsyncQueryProvider<T>(interna.Provider, unaLectura);
 
     // Una vez por consulta: LINQ to Objects guarda lo compilado en ella, y una consulta usada como subconsulta se enumera por fila.
     private readonly Lazy<IQueryable<T>> _compilable = new(() => interna.Expression is ConstantExpression
         ? interna
         : interna.Provider.CreateQuery<T>(SubconsultasEnMemoria.Compilables(interna.Expression)));
 
-    public IEnumerator<T> GetEnumerator() => _compilable.Value.GetEnumerator();
+    // Con «unaLectura», cada consulta se resuelve una vez, como dentro de una instantánea de la base: una subconsulta que no
+    // depende de la fila no se repite por cada una. Los datos no pueden cambiar mientras se usa.
+    private List<T>? _leidas;
+
+    public IEnumerator<T> GetEnumerator() =>
+        unaLectura ? (_leidas ??= [.. _compilable.Value]).GetEnumerator() : _compilable.Value.GetEnumerator();
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
@@ -48,11 +53,11 @@ internal class TestAsyncQueryable<T>(IQueryable<T> interna) : IOrderedQueryable<
         new TestAsyncEnumerator<T>(GetEnumerator());
 }
 
-internal class TestAsyncQueryProvider<T>(IQueryProvider interno) : IAsyncQueryProvider
+internal class TestAsyncQueryProvider<T>(IQueryProvider interno, bool unaLectura = false) : IAsyncQueryProvider
 {
-    public IQueryable CreateQuery(Expression expression) => new TestAsyncQueryable<T>(interno.CreateQuery<T>(expression));
+    public IQueryable CreateQuery(Expression expression) => new TestAsyncQueryable<T>(interno.CreateQuery<T>(expression), unaLectura);
 
-    public IQueryable<TElement> CreateQuery<TElement>(Expression expression) => new TestAsyncQueryable<TElement>(interno.CreateQuery<TElement>(expression));
+    public IQueryable<TElement> CreateQuery<TElement>(Expression expression) => new TestAsyncQueryable<TElement>(interno.CreateQuery<TElement>(expression), unaLectura);
 
     public object? Execute(Expression expression) => interno.Execute(SubconsultasEnMemoria.Compilables(expression));
 

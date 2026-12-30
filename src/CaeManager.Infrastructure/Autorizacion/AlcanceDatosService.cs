@@ -4,6 +4,7 @@ using CaeManager.Application.Operaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.VistaDemo;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.Identity;
@@ -484,14 +485,27 @@ public class AlcanceDatosService(
         var resultado = alcance switch
         {
             { SinRestriccion: true } => null,
-            // F3b — Empresas, no la tabla legacy Clientes: un Cliente creado tras la congelación
-            // solo existe ahí (EsCritico != null lo identifica).
-            { TenantEntero: true } => await dbContext.Empresas.Where(e => e.EsCritico != null).Select(e => e.Id).ToListAsync(cancellationToken),
+            { TenantEntero: true } => await TitularesDelTenantEnteroAsync(cancellationToken),
             _ => alcance.ClienteIds
         };
 
         if (equipo is null) Memoizar(_clienteIds, tenant, generacion, resultado);
         return resultado;
+    }
+
+    private async Task<List<Guid>> TitularesDelTenantEnteroAsync(CancellationToken cancellationToken)
+    {
+        var titulares = dbContext.Empresas.Where(e => e.EsCritico != null).Select(e => e.Id);
+        if (await ServicioDeAlcanceAsync() == ServicioCae.Inbound)
+        {
+            // La Empresa propia titular no necesita la marca de Cliente empresarial de Outbound.
+            var conContrato = dbContext.TitularesConContratoDeAcceso;
+            var propias = dbContext.Empresas.Where(e => e.EsPropia
+                && (dbContext.Centros.Any(c => c.ClienteId == e.Id) || conContrato.Contains(e.Id)));
+            titulares = titulares.Union(propias.Select(e => e.Id));
+        }
+
+        return await titulares.ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -506,8 +520,9 @@ public class AlcanceDatosService(
     /// false —usuarios, configuración, delegaciones y la autorización de Operadores CAE externos no
     /// dependen de estas listas y quedan fuera— y las listas son EXPLÍCITAS, no null, porque varios
     /// consumidores leen null sin acceso total como denegación (p. ej. EnviarReclamacionCommand).
-    /// Clientes: todos los Clientes empresariales del Tenant (<c>EsCritico != null</c>), como hacía
-    /// ya la cartera universal. Empresas: toda Empresa. Subcontratas: toda Empresa con
+    /// La lista de Clientes empresariales incluye los del Tenant (<c>EsCritico != null</c>) y,
+    /// solo con papel Inbound en una petición Inbound, a la Empresa propia titular de Centros.
+    /// Empresas: toda Empresa. Subcontratas: toda Empresa con
     /// <c>NivelServicio</c>, tenga o no Relación —no un superconjunto, porque los Commands de
     /// Subcontrata no comprueban el tipo y confían en esta lista—. Centros, Trabajadores y
     /// Vehículos: la tabla entera. Todo ello aunque el Tenant no tenga ningún Cliente empresarial:
@@ -779,6 +794,9 @@ public class AlcanceDatosService(
         return AlcanceCartera.DeLista(efectivas.Select(id => id!.Value).Distinct().ToList());
     }
 
+    private IQueryable<Centro> CentrosDeTitulares(IReadOnlyList<Guid> titulares) =>
+        dbContext.Centros.Where(c => titulares.Contains(c.ClienteId));
+
     public async Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default)
     {
         var tenant = ClaveTenantVigente();
@@ -795,8 +813,7 @@ public class AlcanceDatosService(
             _ when await AlcanzaTenantEnteroPorCarteraAsync(cancellationToken) =>
                 await dbContext.Centros.Select(c => c.Id).ToListAsync(cancellationToken),
             { Count: 0 } => [],
-            _ => await dbContext.Centros
-                .Where(c => clienteIds.Contains(c.ClienteId))
+            _ => await CentrosDeTitulares(clienteIds)
                 .Select(c => c.Id)
                 .ToListAsync(cancellationToken)
         };
@@ -904,7 +921,7 @@ public class AlcanceDatosService(
             return vacioOSinRestriccion;
         }
 
-        var porCentro = dbContext.Centros.Where(c => clienteIds.Contains(c.ClienteId)).Select(c => c.EmpresaId);
+        var porCentro = CentrosDeTitulares(clienteIds).Select(c => c.EmpresaId);
         var porVinculoDirecto = dbContext.RelacionesEmpresariales
             .Where(r => clienteIds.Contains(r.ClienteId) && r.VigenciaHasta == null)
             .Join(dbContext.Empresas.Where(e => e.EsPropia), r => r.ProveedoraId, e => e.Id, (r, e) => e.Id);

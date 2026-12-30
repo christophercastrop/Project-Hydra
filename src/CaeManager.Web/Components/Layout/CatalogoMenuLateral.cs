@@ -39,8 +39,11 @@ public sealed record ContextoMenuLateral(
     bool EsTenantTecInbound = false,
     bool ConPapelInbound = false,
     bool OperacionQueYaNoAutoriza = false,
-    bool SoloInboundEnOrigen = false)
+    bool SoloInboundEnOrigen = false,
+    bool ConfiguracionRetirada = false)
 {
+    public bool SinConfiguracionInbound => ConfiguracionRetirada && TieneAlgunRol(Roles.Administrador);
+
     /// <summary>
     /// Mismo criterio que <c>&lt;AuthorizeView Roles="…"&gt;</c>, que era como el marcado lo
     /// decidía: la lista separada por comas, acotada por la lente de demo (que solo puede
@@ -243,7 +246,7 @@ public static class CatalogoMenuLateral
         // Avisos y reglas (pantallas 18 y 20 del plan): Reglas de aviso y Gobierno del Tenant TCE. No se llama «Configuración» porque ese es el nombre de la entrada que reúne requisitos, contratos y Centros. Mismo gate que «Inbound» (línea vigente), pero
         // sin el rol Consulta: ninguna de sus páginas lo autoriza. «Reglas de aviso» hereda esta condición (un test la compara con el [Authorize] de su página); Gobierno añade la suya.
         new("inbound-config", "MenuGrupoInboundAvisos", AbiertoPorDefecto: true,
-            c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound,
+            c => c.LineaInboundVigente && !c.SinConfiguracionInbound && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound,
             ClaveTitulo: "MenuGrupoInboundAvisos"),
 
         // Dashboard / Visión de cartera / Dashboard Ejecutivo son tres Operational Home distintos
@@ -384,6 +387,7 @@ public static class CatalogoMenuLateral
         // (CatalogoSeccionesMenu). Lleva a Requisitos; el rol Consulta, que no puede abrir esa pantalla, llega a
         // Contratos de acceso.
         new("inbound-configuracion", "inbound", "inbound/plantillas", "editar", "MenuInboundConfiguracion",
+            Condicion: c => !c.SinConfiguracionInbound,
             RutaPorContexto: c => c.TieneAlgunRol(RolesDeGestionDocumental) ? "inbound/plantillas" : "inbound/contratos",
             ClaveRotulo: "MenuInboundConfiguracion"),
         // Mis Centros (AF-01): los Centros en los que la persona de portería opera. La portería (AF-07) cuelga de aquí.

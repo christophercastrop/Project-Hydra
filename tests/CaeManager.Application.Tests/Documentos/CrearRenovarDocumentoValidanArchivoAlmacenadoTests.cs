@@ -445,7 +445,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(),
             new PublisherFalso(), new AlcanceDatosServiceFalso(trabajadorIdsVisibles: []), new VerificadorArchivoAlmacenado(almacen), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
-            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, "tenant/ajeno.pdf"), CancellationToken.None);
 
@@ -561,7 +561,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(),
             new PublisherFalso(), new AlcanceDatosServiceFalso(), verificador ?? new VerificadorArchivoAlmacenado(almacen), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
-            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(actor));
+            mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(actor), new TransaccionDeComandoFalsa());
         return (handler, documentos, almacen, trabajador, tipo);
     }
 

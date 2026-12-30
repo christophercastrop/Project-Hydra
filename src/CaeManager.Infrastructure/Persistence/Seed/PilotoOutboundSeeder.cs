@@ -1065,6 +1065,7 @@ public static class PilotoOutboundSeeder
                 {
                     var numero = centros.Count + 1;
                     var centro = new Centro(
+                        ViaAltaCentro.Outbound,
                         clienteEmpresarial.Id, propia.Id, especificacionCentro.Nombre, tenant.CodigoDe(especificacionCentro),
                         IdentidadesPilotoOutbound.Direccion(numero, especificacionCentro.Localidad),
                         contratoVigenteHasta: D.AddDays(300 + numero * 20));

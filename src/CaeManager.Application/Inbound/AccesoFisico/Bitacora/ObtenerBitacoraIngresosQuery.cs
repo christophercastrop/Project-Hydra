@@ -253,7 +253,7 @@ public class ObtenerBitacoraIngresosQueryHandler(
         IBitacoraAccesoQueryContext bitacora, IContratosAccesoQueryContext contratos, ICentrosQueryContext centros,
         IQueryable<Empresa> empresas, ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clientesEmpresarialesVisibles)
     {
-        var registros = bitacora.RegistrosAcceso;
+        var registros = bitacora.RegistrosAcceso.MovimientosEfectivos();
         var entradas = registros.Where(r => r.Tipo == TipoRegistroAcceso.Entrada);
 
         if (clientesEmpresarialesVisibles is not null)

@@ -49,9 +49,12 @@ public record CrearContratoAccesoCommand(
 
     /// <summary>
     /// El contrato general del Centro al que se asigna la Empresa contratista. Rigen sus fechas, condiciones y nombre, y se
-    /// ignoran las del comando: que una Empresa contratista tenga fechas propias dentro del contrato general no está decidido.
+    /// ignoran las fechas del contrato propio. Solo Periodo puede acotar la Participación.
     /// </summary>
     public Guid? AsignarAContratoGeneralId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PeriodoEnGeneral? Periodo { get; init; }
 
     /// <summary>Cambios de requisitos solo para este contrato (paso «Requisitos y control»).</summary>
     public RequisitosDelAlta Requisitos { get; init; } = new();
@@ -416,16 +419,24 @@ public class CrearContratoAccesoCommandHandler(
             var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
             if (filas.FirstOrDefault() is not { } referencia || referencia.TenantId != tenantId
                 || referencia.CentroId != alta.CentroId || referencia.ClienteEmpresarialId != alta.ClienteEmpresarialId
-                || referencia.FechaFin < hoy)
+                || referencia.FinComun < hoy)
                 return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.GeneralNoEncontrado);
             if (filas.Any(f => f.EmpresaContratistaId == alta.EmpresaContratistaId))
                 return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.EmpresaYaEnGeneral);
-            return Result.Exito(ContratoAcceso.CrearEnGeneral(referencia, alta.EmpresaContratistaId, alta.Notas));
+            if (alta.Periodo is { } periodo && (periodo.Fin < hoy || !periodo.CabeEn(referencia.InicioComun, referencia.FinComun)))
+                return PeriodoInvalido();
+            return Result.Exito(ContratoAcceso.CrearEnGeneral(referencia, alta.EmpresaContratistaId, alta.Notas, periodo: alta.Periodo));
         }
+
+        static Result<ContratoAcceso> PeriodoInvalido() => Result.Fallo<ContratoAcceso>(
+            Error.Crear("ContratoAcceso.PeriodoInvalido", "Revisa las fechas de la Participación en el contrato general."));
 
         async Task<Result<ContratoAcceso>> PropioAsync(
             CrearContratoAccesoCommand alta, CondicionesContratoAcceso condicionesDelAlta, CancellationToken ct)
         {
+            if (alta.Periodo is { } periodo && (!alta.ComoContratoGeneral || periodo.Fin < DiaDeNegocio.De(reloj.GetUtcNow())
+                || !periodo.CabeEn(alta.FechaInicio, alta.FechaFin)))
+                return PeriodoInvalido();
             if (string.IsNullOrWhiteSpace(alta.Nombre))
             {
                 // Con el Centro bloqueado, de dos altas a la vez sin nombre la segunda ya ve la primera.
@@ -434,7 +445,7 @@ public class CrearContratoAccesoCommandHandler(
                     return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.NombreObligatorio);
             }
             return Result.Exito(ContratoAcceso.Crear(alta.ClienteEmpresarialId, alta.CentroId, alta.EmpresaContratistaId,
-                alta.FechaInicio, alta.FechaFin, alta.Notas, condicionesDelAlta, nombre: alta.Nombre, general: alta.ComoContratoGeneral));
+                alta.FechaInicio, alta.FechaFin, alta.Notas, condicionesDelAlta, nombre: alta.Nombre, general: alta.ComoContratoGeneral, periodo: alta.Periodo));
         }
 
         async Task<bool> PermitidoAsync(Guid usuario)

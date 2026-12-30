@@ -450,4 +450,7 @@
   <data name="TipoContratacionExtranjero" xml:space="preserve">
     <value>Extranjero</value>
   </data>
+  <data name="DeclaroOrdinario" xml:space="preserve">
+    <value>Declaro que este documento no contiene datos de salud. Se registrará mi declaración y el documento tendrá la protección ordinaria de datos personales.</value>
+  </data>
 </root>

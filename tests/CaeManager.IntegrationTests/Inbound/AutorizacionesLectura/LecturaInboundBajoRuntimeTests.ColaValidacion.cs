@@ -505,6 +505,10 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     {
         public bool HayTransaccionAbierta => contexto.HayTransaccionAbierta;
         public IQueryable<ContratoAcceso> ContratosAcceso => contexto.ContratosAcceso.Where(c => ids.Contains(c.Id));
+        public Task<EfectoRetiradaParticipacionDto?> ContarEfectoRetiradaAsync(
+            ContratoAcceso contrato, Guid participacionId, CancellationToken cancellationToken) =>
+            ids.Contains(contrato.Id) ? contexto.ContarEfectoRetiradaAsync(contrato, participacionId, cancellationToken)
+                : Task.FromResult<EfectoRetiradaParticipacionDto?>(null);
         public IQueryable<Guid> CentrosVigentes => contexto.CentrosVigentes;
         public IQueryable<ActividadContrato> ActividadesContrato => contexto.ActividadesContrato;
         public IQueryable<RiesgoContrato> RiesgosContrato => contexto.RiesgosContrato;

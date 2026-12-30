@@ -1088,4 +1088,25 @@
   <data name="AgendaIdiomaCorreos" xml:space="preserve"><value>Idioma de los correos</value></data>
   <data name="AgendaIdiomaEspanol" xml:space="preserve"><value>Español</value></data>
   <data name="AgendaIdiomaCatalan" xml:space="preserve"><value>Catalán</value></data>
+  <data name="AltaEmpresa" xml:space="preserve"><value>Antes necesitas una Empresa.</value></data>
+  <data name="AltaSubcontrata" xml:space="preserve"><value>Antes necesitas una Subcontrata.</value></data>
+  <data name="AltaCentro" xml:space="preserve"><value>Antes necesitas un Centro.</value></data>
+  <data name="AltaCliente" xml:space="preserve"><value>Antes necesitas un Cliente.</value></data>
+  <data name="AltaCentroCliente" xml:space="preserve"><value>Antes necesitas un Centro del Cliente elegido.</value></data>
+  <data name="AltaSinEmpresa" xml:space="preserve"><value>No tienes ninguna Empresa disponible. Pídesela a tu Coordinador CAE.</value></data>
+  <data name="AltaSinSubcontrata" xml:space="preserve"><value>No tienes ninguna Subcontrata disponible. Pídesela a tu Coordinador CAE.</value></data>
+  <data name="AltaSinCentro" xml:space="preserve"><value>No tienes ningún Centro disponible. Pídeselo a tu Coordinador CAE.</value></data>
+  <data name="AltaSinCliente" xml:space="preserve"><value>No tienes ningún Cliente disponible. Pídeselo a tu Coordinador CAE.</value></data>
+  <data name="AltaSinCentroCliente" xml:space="preserve"><value>No tienes ningún Centro disponible para este Cliente. Pídeselo a tu Coordinador CAE.</value></data>
+  <data name="AltaCrearEmpresa" xml:space="preserve"><value>Crear mi Empresa</value></data>
+  <data name="AltaCrearSubcontrata" xml:space="preserve"><value>Crear Subcontrata</value></data>
+  <data name="AltaCrearCentro" xml:space="preserve"><value>Crear Centro</value></data>
+  <data name="AltaCrearCliente" xml:space="preserve"><value>Crear Cliente</value></data>
+  <data name="AltaMotivoTrabajador" xml:space="preserve"><value>Cada Trabajador pertenece a una Empresa.</value></data>
+  <data name="AltaMotivoVehiculo" xml:space="preserve"><value>Cada vehículo pertenece a una Empresa.</value></data>
+  <data name="AltaMotivoSubcontrata" xml:space="preserve"><value>Has elegido una Subcontrata como empleadora.</value></data>
+  <data name="AltaMotivoVisita" xml:space="preserve"><value>Cada visita es a un Centro.</value></data>
+  <data name="AltaMotivoIncidencia" xml:space="preserve"><value>Cada incidencia es de un Centro.</value></data>
+  <data name="AltaMotivoProyecto" xml:space="preserve"><value>Cada proyecto es de un Cliente y un Centro.</value></data>
+  <data name="AltaErrorOpciones" xml:space="preserve"><value>No se han podido cargar las opciones del formulario. Vuelve a intentarlo.</value></data>
 </root>

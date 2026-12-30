@@ -74,6 +74,7 @@ public sealed class CrearCentroPropioCommandHandler(
                 return Result.Fallo(CentroPropioErrores.NombreDuplicado);
 
             var centro = new Centro(
+                ViaAltaCentro.PropioInbound,
                 propiaId, propiaId, request.Nombre, Opcional(request.CodigoCentro), Opcional(request.Direccion), Opcional(request.Contacto));
             repositorio.Agregar(centro);
             await unitOfWork.SaveChangesAsync(ct);

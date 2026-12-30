@@ -29,7 +29,7 @@ public static class ContratoAccesoUi
 
     /// <summary>Renovar mueve la fecha de fin: un Activo o Suspendido con fin contratado.</summary>
     public static bool PuedeRenovar(ContratoAccesoDto contrato) =>
-        contrato.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && contrato.FechaFin is not null;
+        contrato.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && contrato.FinComun is not null;
 
     /// <summary>Solo un Activo se suspende, también si aún no ha empezado. La autoridad es la de CambiarSuspensionContratoAccesoCommand.</summary>
     public static bool PuedeSuspender(ContratoAccesoDto contrato) => contrato.Estado == EstadoContratoAcceso.Activo;

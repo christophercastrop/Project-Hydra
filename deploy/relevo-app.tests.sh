@@ -26,6 +26,18 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 
+# La comprobación real tiene su propio banco. Aquí se observa su posición
+# y se prueban los fallos de su contrato, también en las copias mutantes.
+cp "$GUION" "$TMP/relevo-app.sh" || exit 1
+GUION="$TMP/relevo-app.sh"
+cat > "$TMP/comprobacion-previa.sh" <<'EOF'
+echo "previa $*" >> "$LOG"
+if [ "${FALLO_FRIO:-0}" = 1 ] && grep -q pg_dump "$LOG"; then exit 1; fi
+printf '%b' "${RESPUESTA_PREVIA-APTO\\n}"
+echo 'DETALLE_CENTINELA' >&2
+exit "${ESTADO_PREVIA:-0}"
+EOF
+
 A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 C=cccccccccccccccccccccccccccccccccccccccc
@@ -60,7 +72,7 @@ case "$1" in
     esac
     [ -d "$(c "$nombre")" ] || { echo "Error: No such object: $nombre" >&2; exit 1; }
     case "$fmt" in
-      *RestartPolicy.Name*)
+      *State.Running*RestartPolicy.Name*)
         # Como Docker: `update --restart=no` cambia la política que se lee después.
         politica="$(cat "$(c "$nombre")/politica" 2>/dev/null || echo "${POLITICA_REINICIO:-no}")"
         [ -f "$(c "$nombre")/sin_reinicio" ] && politica=no
@@ -72,6 +84,8 @@ case "$1" in
       *Health*)
         [ "${INSPECT_SALUD_FALLA:-}" = "$nombre" ] && exit 1
         cat "$(c "$nombre")/salud" 2>/dev/null || echo healthy ;;
+      *RestartPolicy.Name*)
+        [ -f "$(c "$nombre")/sin_reinicio" ] && echo no || echo unless-stopped ;;
       *.Id*) cat "$(c "$nombre")/id" ;;
       *Config.Image*) cat "$(c "$nombre")/imagen" ;;
       *Mounts*) cat "$(c "$nombre")/montajes" 2>/dev/null; echo ;;
@@ -105,10 +119,16 @@ case "$1" in
         echo "$n" ;;
       *psql*EFMigrationsHistory*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1
         h="$(cat "$ESTADO/historia" 2>/dev/null || echo f)"
-        if [[ "$h" == 2* ]]; then
+        if [[ "$*" == *string_agg* && "${HISTORIA_DIVERGENTE:-0}" = 1 ]]; then
+          echo t
+        elif [[ "$h" == 2* && "$*" == *string_agg* ]]; then
+          # Con inventarios de prueba sin huecos, la última debe cerrar la lista.
+          if [[ "$*" == *",$h,' FROM"* ]]; then echo f; else echo t; fi
+        elif [[ "$h" == 2* ]]; then
           pedida="$*"; pedida="${pedida##*>= \'}"; pedida="${pedida%%\'*}"
           if [[ "$h" < "$pedida" ]]; then echo f; else echo t; fi
-        else echo "$h"; fi ;;
+        else echo "$h"; fi
+        [ "${ERROR_TRAS_FILA:-0}" = 1 ] && exit 1 ;;
       *pg_dump*)
         if [ -n "${REAPARECE_EN_COPIA:-}" ]; then
           echo true > "$(c "$REAPARECE_EN_COPIA")/en_marcha"
@@ -117,6 +137,7 @@ case "$1" in
         if [ -n "${CORTE_EN_COPIA:-}" ]; then
           p=$PPID; while [ "$p" -gt 1 ] && ! tr '\0' ' ' < "/proc/$p/cmdline" | grep -q '^bash .* desplegar '; do p=$(awk '/^PPid/ { print $2 }' "/proc/$p/status"); done
           while q=$(awk '/^PPid/ { print $2 }' "/proc/$p/status"); tr '\0' ' ' < "/proc/$q/cmdline" | grep -q '^bash .* desplegar '; do p=$q; done
+          [ "$p" -gt 1 ] && tr '\0' ' ' < "/proc/$p/cmdline" | grep -q '^bash .* desplegar ' || exit 1
           kill -"$CORTE_EN_COPIA" "$p"
         fi
         [ "${COPIA_VACIA:-0}" = 1 ] || echo "DATOS_DE_LA_BASE"
@@ -124,6 +145,18 @@ case "$1" in
       *pg_restore*--list*) cat > /dev/null; [ "${INDICE_MALO:-0}" = 1 ] || echo "1; 0 1 TABLE DATA public __EFMigrationsHistory postgres" ;;
       *pg_restore*) cat > /dev/null; [ "${LECTURA_FALLA:-0}" = 1 ] && exit 1 ;;
       "caddy reload"*)
+        if [ -n "${CORTE_EN_RECARGA:-}" ]; then
+          tr '\0' ' ' < "/proc/$PPID/cmdline" | grep -q '^bash .* desplegar ' || exit 1
+          kill -"$CORTE_EN_RECARGA" "$PPID"
+        fi
+        if [ "${RECARGA_TRANSITORIA:-0}" = 1 ] && [ ! -f "$ESTADO/reintentada" ]; then
+          touch "$ESTADO/reintentada"
+          exit 1
+        fi
+        if [ "${SALIDA_PRIVADA:-0}" = 1 ]; then
+          echo MARCA_RECARGA >&2
+          [ -f /proc/$$/fd/2 ] || exit 1
+        fi
         case "$*" in
           *"/dev/stdin"*) marca="$(grep -o 'MARCA_[A-Z]*' | head -1)" ;;
           *) marca="CONTENEDOR" ;;   # recarga con el Caddyfile montado en el propio Caddy
@@ -187,12 +220,18 @@ YAML
       *" up "*" caddy")   # transición: recrear Caddy con el montaje
         mkdir -p "$(c caemanager-caddy)"; echo "/etc/caddy/Caddyfile /etc/caddy/ranuras /data" > "$(c caemanager-caddy)/montajes" ;;
       *" up "*)
+        if [ "${SALIDA_PRIVADA:-0}" = 1 ]; then
+          echo MARCA_COMPOSE
+          [ -f /proc/$$/fd/1 ] || exit 1
+        fi
+        [ -z "${RECREAR:-}" ] || echo otro-id > "$(c "$RECREAR")/id"
         if [[ "$*" == *" -f - up "* ]]; then
           cat > "$ESTADO/montaje"
           dir="$(awk '/^        source: / {print $2}' "$ESTADO/montaje")"
           [[ "$dir" == /tmp/talveg-04.* && -d "$dir" ]] || exit 1
           echo "$dir" > "$ESTADO/directorio-04"
-          [ "${COMPOSE_FALLA:-0}" = 0 ] || { [ -z "${MIGRA:-}" ] || echo "$MIGRA" > "$ESTADO/historia"; exit 1; }
+          # Sin MIGRA, el fallo simulado precede al consumo de la marca.
+          [ "${COMPOSE_FALLA:-0}" = 0 ] || [ -n "${MIGRA:-}" ] || exit 1
           # Ejecutar la sección real del entrypoint, sin /data, gosu ni aplicación.
           sed -n '/^# Inicio de la declaración Inbound 04/,/^# Fin de la declaración Inbound 04/p' "$ENTRADA" |
             sed "s|/run/talveg-relevo|$dir|g" > "$ESTADO/entrada"
@@ -203,6 +242,16 @@ YAML
           echo "${TALVEG_INBOUND_04:-ausente}" > "$ESTADO/declaracion-04"
         fi
         [ -n "${MIGRA:-}" ] && echo "$MIGRA" > "$ESTADO/historia"
+        if [ -n "${CORTE_EN_UP:-}" ]; then
+          p=$PPID
+          if [[ "$*" == *" -f - up "* ]]; then
+            # El montaje se limpia en un subshell. La señal va al relevo.
+            p=$(awk '/^PPid/ { print $2 }' "/proc/$PPID/status") || exit 1
+            cmp -s "/proc/$PPID/cmdline" "/proc/$p/cmdline" || exit 1
+          fi
+          [ "$p" -gt 1 ] && tr '\0' ' ' < "/proc/$p/cmdline" | grep -q '^bash .* desplegar ' || exit 1
+          kill -"$CORTE_EN_UP" "$p" || exit 1
+        fi
         [ "${COMPOSE_FALLA:-0}" = 1 ] && exit 1
         todo="$*"; ranura="${todo##* app-}"; pref=caemanager-app; case "$*" in *staging*) pref=caemanager-staging-app ;; esac
         d="$(c "$pref-$ranura")"; mkdir -p "$d"; echo true > "$d/en_marcha"; nuevo_id > "$d/id"
@@ -624,6 +673,8 @@ relevo "EF_DESTINO=$ef04" -- desplegar produccion "$B"
 comprobar "04 a 04 con 03 parada permite el relevo" 0 "$codigo"
 escenario_correo
 echo false > "$ESTADO/c/caemanager-staging-app-azul/en_marcha"
+contenedor caemanager-staging-db x
+echo t > "$ESTADO/historia"
 relevo "EF_DESTINO=$ef04" -- desplegar staging "$B"
 comprobar "04 puede arrancar tras la retirada de 03" 0 "$codigo"
 escenario_correo
@@ -633,6 +684,18 @@ escenario_correo
 echo '<no value>' > "$ESTADO/c/caemanager-app-azul/migraciones"
 relevo "EF_DESTINO=$ef04" -- desplegar produccion "$B"
 comprobar "inventario de la activa ausente impide el cruce" "1 0 0 0 to caemanager-app-azul:8080 true" "$codigo $(sin_tocar_nada produccion)"
+
+echo "comprobación antes de cualquier intervención"
+for caso in 'RESPUESTA_PREVIA=' 'RESPUESTA_PREVIA=NO APTO\n' 'RESPUESTA_PREVIA=APTO\n\n' 'RESPUESTA_PREVIA=APTO\n83' 'ESTADO_PREVIA=1'; do
+  escenario_correo
+  relevo "$caso" -- desplegar produccion "$B"
+  comprobar "rechaza $caso antes de Docker, sin publicar detalles" "1 NO APTO PREVIA previa produccion $B" "$codigo $salida $(log)"
+done
+escenario_correo
+mv "$TMP/comprobacion-previa.sh" "$TMP/guardada.sh"
+relevo -- desplegar staging "$B"
+comprobar "sin guion no toca nada" "1 NO APTO PREVIA 0" "$codigo $salida $(wc -l < "$LOG")"
+mv "$TMP/guardada.sh" "$TMP/comprobacion-previa.sh"
 
 echo "salto de 02A a 04: parada, copia y recuperación"
 ef05="$M5,$M6,$M7,$M8"
@@ -654,6 +717,10 @@ comprobar "  la copia es solo de quien despliega" "700 700 600" \
   "$(stat -c %a "$DIR_COPIAS_RELEVO") $(stat -c %a "$DIR_COPIAS_RELEVO"/*) $(stat -c %a "$DIR_COPIAS_RELEVO"/*/base.dump)"
 comprobar "  la salida no da la ruta ni el nombre de la copia" 0 "$(printf '%s\n' "$salida" | grep -cE "$DIR_COPIAS_RELEVO|base\.dump")"
 comprobar "  no toca el otro entorno" true "$(en_marcha caemanager-staging-app-azul)"
+comprobar "  repite en frío antes de migrar" 2 "$(grep -c '^previa produccion' "$LOG")"
+escenario_salto; salto FALLO_FRIO=1
+comprobar "el dato cambió durante la parada, no migra y recupera la anterior" "1 0 true 1" \
+  "$codigo $(ups) $(en_marcha $AZUL) $(copias)"
 escenario_salto; relevo "EF_DESTINO=$ef05" -- desplegar staging "$B"
 comprobar "en staging, igual, con su base y sin tocar producción" "0 false true si" \
   "$codigo $(en_marcha caemanager-staging-app-azul) $(en_marcha $AZUL) $(contiene 'exec caemanager-staging-db timeout -k 10 600 pg_dump' "$(log)")"
@@ -690,14 +757,47 @@ escenario_salto; salto COPIA_FALLA=1
 comprobar "  no imprime el error de pg_dump" 0 "$(printf '%s\n' "$salida" | grep -c CENTINELA)"
 escenario_salto; salto "STOP_FALLA=$AZUL" "KILL_FALLA=$AZUL"
 comprobar "no se puede parar: no copia ni migra, y sigue sirviendo" "1 0 true 0" "$codigo $(ups) $(en_marcha $AZUL) $(grep -c pg_dump "$LOG")"
+escenario_salto; salto "UPDATE_FALLA=$AZUL"
+comprobar "sin desactivar el reinicio no se para, copia ni migra" "1 true 0 0 0" \
+  "$codigo $(en_marcha $AZUL) $(grep -c "stop -t 30 $AZUL" "$LOG") $(grep -c pg_dump "$LOG") $(ups)"
+escenario_salto; salto "REAPARECE_EN_COPIA=$AZUL"
+comprobar "si reaparece 02A durante la copia se aborta antes del migrador" "1 0 true 1" "$codigo $(ups) $(en_marcha $AZUL) $(copias)"
 escenario_salto; salto COMPOSE_FALLA=1
 comprobar "el up falla sin migrar: vuelve la anterior y se conserva la copia" "1 true to $AZUL:8080 1" "$codigo $(en_marcha $AZUL) $(ranuras produccion) $(copias)"
 comprobar "  para el migrador y lee la historia después" si \
   "$(contiene "restart=no caemanager-migrador" "$(log)")"
+comprobar "  no mata las sesiones ajenas" 0 "$(grep -c pg_terminate_backend "$LOG")"
+escenario_salto; salto "RECREAR=$AZUL" COMPOSE_FALLA=1
+comprobar "una ranura sustituida no se recupera por nombre" "1 0" "$codigo $(grep -c 'docker start' "$LOG")"
+escenario_salto; salto HISTORIA_DIVERGENTE=1 COMPOSE_FALLA=1
+comprobar "sin M6 pero con historia distinta de la anterior, no arranca" "1 false 0" \
+  "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
+escenario_salto; salto ERROR_TRAS_FILA=1
+comprobar "un error tras la fila no acredita el esquema" "1 true 0" "$codigo $(en_marcha $AZUL) $(ups)"
+escenario_salto; salto SALIDA_PRIVADA=1
+comprobar "la espera y la recarga son independientes de la tubería SSH" "0 0" \
+  "$codigo $(grep -cE 'MARCA_COMPOSE|MARCA_RECARGA' <<< "$salida")"
+registro="$(grep -l MARCA_COMPOSE "$DIR_VOLCADOS"/*-salto-produccion-*.log | head -1)"
+comprobar "las dos salidas se guardan juntas en privado" "600 2" \
+  "$(stat -c %a "$registro") $(grep -cE 'MARCA_COMPOSE|MARCA_RECARGA' "$registro")"
+escenario_salto; salto "DIR_VOLCADOS=$LOG"
+comprobar "sin registro privado no inicia la parada" "1 true 0" "$codigo $(en_marcha $AZUL) $(ups)"
 for senal in TERM HUP INT PIPE; do
   escenario_salto; salto "CORTE_EN_COPIA=$senal"
   comprobar "cortado con $senal durante la copia: vuelve la anterior" "1 0 true" "$codigo $(ups) $(en_marcha $AZUL)"
+  escenario_salto; salto "CORTE_EN_UP=$senal" COMPOSE_FALLA=1
+  comprobar "$senal y up fallido sin migrar conserva la recuperación" "1 true 0" "$codigo $(en_marcha $AZUL) $(grep -c '^RECARGA' "$LOG")"
+  for fase in UP RECARGA; do
+    escenario_salto; salto "CORTE_EN_$fase=$senal" MIGRA=t
+    comprobar "$senal en $fase con la nueva sana termina la conmutación y conserva el fallo" \
+      "1 false true 1 1 to caemanager-app-verde:8080 0" \
+      "$codigo $(en_marcha $AZUL) $(en_marcha caemanager-app-verde) $(ups) $(grep -c '^RECARGA produccion=\[to caemanager-app-verde:8080\]' "$LOG") $(ranuras produccion) $(grep -c 'docker start' "$LOG")"
+  done
 done
+escenario_salto; salto CORTE_EN_UP=TERM COMPOSE_FALLA=1 MIGRA=t
+comprobar "señal y migración parcial no reactivan 02A" "1 false 0" "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
+salto CORTE_EN_UP=HUP MIGRA=t
+comprobar "la reanudación interrumpida conmuta sin repetir la copia" "1 true 1 1" "$codigo $(en_marcha $AZUL) $(copias) $(grep -c '^RECARGA' "$LOG")"
 escenario_salto; salto COMPOSE_FALLA=1 RELEVO_ESPERA_SALUD=1 "START_FALLA=$AZUL"
 comprobar "la anterior no arranca: sale con 1 y lo dice" "1 si" "$codigo $(contiene 'no volvió a estar sana' "$salida")"
 
@@ -712,8 +812,21 @@ salto COMPOSE_FALLA=1 STOP_FALLA=caemanager-migrador KILL_FALLA=caemanager-migra
 comprobar "migrador que no se puede parar: la anterior no vuelve" "1 false" "$codigo $(en_marcha $AZUL)"
 escenario_salto; salto MIGRA=t RECARGA_FALLA=1
 comprobar "Caddy rechaza la conmutación con todo migrado: la anterior no vuelve" "1 false 0" "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
-escenario_salto; salto COMPOSE_FALLA=1 MIGRA=t; salto MIGRA=t
+escenario_salto; salto MIGRA=t RECARGA_TRANSITORIA=1
+comprobar "una recarga transitoria tras migrar se recupera con la sana sin repetir el migrador" \
+  "0 false 1 to caemanager-app-verde:8080" "$codigo $(en_marcha $AZUL) $(ups) $(ranuras produccion)"
+escenario_salto; salto MIGRA=t RECARGA_TRANSITORIA=1 INSPECT_SALUD_FALLA=caemanager-app-verde
+comprobar "sin confirmar la salud no vuelve a intentar conmutar" "1 false 0" \
+  "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
+escenario_salto; salto COMPOSE_FALLA=1 MIGRA=t; salto MIGRA=t SALIDA_PRIVADA=1
 comprobar "repetir el despliegue termina el salto y conserva la única copia" "0 to $AZUL:8080 caemanager:$B true 1" "$codigo $(ranuras produccion) $(cat "$ESTADO/c/$AZUL/imagen") $(en_marcha $AZUL) $(copias)"
+escenario_salto; salto COMPOSE_FALLA=1 MIGRA=t
+salto COMPOSE_FALLA=1 MIGRA=t
+comprobar "dos intentos fallidos no arrancan la versión anterior ni pisan la copia" \
+  "1 false 0 1" "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG") $(copias)"
+salto MIGRA=t RECARGA_TRANSITORIA=1
+comprobar "se recupera hacia delante tras dos fallos sin repetir la copia" \
+  "0 true caemanager:$B 1" "$codigo $(en_marcha $AZUL) $(cat "$ESTADO/c/$AZUL/imagen") $(copias)"
 
 echo " nada vivo y el salto sin hacer (servidor cortado a medias)"
 escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; salto
@@ -724,7 +837,9 @@ comprobar "  sin copia no migra" "1 0" "$codigo $(ups)"
 escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; salto BASE_FALLA=1
 comprobar "  sin poder leer la base no migra" "1 0" "$codigo $(ups)"
 escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; salto SIN_HISTORIA=1
-comprobar "  una base sin historia no necesita copia" "0 0" "$codigo $(copias)"
+comprobar "  si desaparece la historia después de la previa no se migra" "1 0 0" "$codigo $(copias) $(ups)"
+escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; mv "$ESTADO/c/caemanager-db" "$ESTADO/base-ausente"; salto
+comprobar "  si desaparece el contenedor tras la previa no se migra" "1 0 0" "$codigo $(copias) $(ups)"
 escenario_salto; echo "$ef05" > "$ESTADO/c/$AZUL/migraciones"; salto BASE_FALLA=1
 comprobar "de 04 a 04 no consulta la base" "0 0" "$codigo $(grep -c psql "$LOG")"
 
@@ -864,6 +979,10 @@ escenario_correo
 echo "$tanda6" > "$ESTADO/c/$AZUL/migraciones"; echo false > "$ESTADO/c/$AZUL/en_marcha"
 relevo "EF_DESTINO=$tanda7" POLITICA_REINICIO=unless-stopped -- desplegar produccion "$B"
 comprobar "una ranura 6 con reinicio y sin base que copiar impide la apertura" "1 0" "$codigo $(ups)"
+contenedor caemanager-db x
+echo "$apertura" > "$ESTADO/historia"
+relevo "EF_DESTINO=$tanda7" POLITICA_REINICIO=unless-stopped -- desplegar produccion "$B"
+comprobar "con la base ya migrada tampoco se admite el reinicio de la tanda 6" "1 0" "$codigo $(ups)"
 relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
 comprobar "tras retirar la tanda 6, el migrador recibe la declaración" "0 1 $declaracion" \
   "$codigo $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
@@ -877,11 +996,143 @@ for turno in "${turnos7[@]}"; do
 done
 limpio
 relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
-comprobar "instalación vacía con la tanda completa" "0 1" "$codigo $(ups)"
+comprobar "sin la base de la previa no se abre la tanda 7" "1 0" "$codigo $(ups)"
+contenedor caemanager-db x
+echo "$apertura" > "$ESTADO/historia"
+relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
+comprobar "sin ranuras con la tanda completa en la base" "0 1" "$codigo $(ups)"
 echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
 : > "$LOG"
 relevo "EF_DESTINO=$tanda7" -- desplegar produccion "$B"
 comprobar "repetir el SHA de la tanda 7 admite al lector compatible" "0 1" "$codigo $(ups)"
+
+turno11=20261230010000_HistorialMarcaIdentidadInbound
+tanda8="$tanda7,$turno11"
+escenario_correo
+echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
+relevo "EF_DESTINO=$tanda8" -- desplegar produccion "$B"
+comprobar "el turno 11 exige drenar la tanda 7 antes del migrador" "1 0 true si" \
+  "$codigo $(ups) $(en_marcha "$AZUL") $(contiene B032 "$salida")"
+escenario_correo
+echo "$tanda8" > "$ESTADO/c/$AZUL/migraciones"
+contenedor copia-siete "$C"
+echo "$tanda7" > "$ESTADO/c/copia-siete/migraciones"
+echo 'copia-siete|caemanager_default' > "$ESTADO/redes"
+relevo "EF_DESTINO=$tanda8" -- desplegar produccion "$B"
+comprobar "el turno 11 incluye lectores secundarios" "1 0 true si" \
+  "$codigo $(ups) $(en_marcha copia-siete) $(contiene 'Retira copia-siete' "$salida")"
+escenario_correo
+echo false > "$ESTADO/c/$AZUL/en_marcha"
+echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
+contenedor caemanager-db x
+echo "$apertura" > "$ESTADO/historia"
+relevo "EF_DESTINO=$tanda8" POLITICA_REINICIO=always -- desplegar produccion "$B"
+comprobar "el turno 11 rechaza una tanda 7 que puede reiniciarse" "1 0" "$codigo $(ups)"
+relevo "EF_DESTINO=$tanda8" "MIGRA=$turno11" -- desplegar produccion "$B"
+comprobar "tras drenar la tanda 7 se puede migrar al turno 11" "0 1 $declaracion" \
+  "$codigo $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+
+ultima8=20261230080000_PreparaCertificadoPosteriorInbound
+inventario_ef="$(bash "$AQUI/listar-migraciones-ef.sh" "$AQUI/..")" || exit 1
+[[ ",$inventario_ef," == *",$apertura,$turno11,"*",${ultima8},"* ]] || exit 1
+inventario_7="${inventario_ef%%,$turno11,*}"
+tanda8b="${inventario_ef%%,$ultima8*},$ultima8"
+escenario_8() {
+  escenario_salto
+  echo "$inventario_7" > "$ESTADO/c/$AZUL/migraciones"
+  echo "$inventario_7" > "$ESTADO/c/caemanager-staging-app-azul/migraciones"
+  # El doble de historia sin huecos responde por la última migración aplicada.
+  echo "${inventario_7##*,}" > "$ESTADO/historia"
+}
+escenario_8_drenado() { escenario_8; echo false > "$ESTADO/c/$AZUL/en_marcha"; }
+a8() { relevo "EF_DESTINO=$tanda8b" "$@" -- desplegar produccion "$B"; }
+escenario_8; a8 "MIGRA=$ultima8"
+comprobar "de la 7 viva a 8B, para, copia y sirve solo la nueva" "0 false true to $VERDE:8080 1 1 $declaracion" \
+  "$codigo $(en_marcha "$AZUL") $(en_marcha "$VERDE") $(ranuras produccion) $(copias) $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+comprobar "  retira el reinicio, para, verifica la copia y vuelve a comprobar antes de migrar" si \
+  "$(awk -v a="$AZUL" 'index($0,"update --restart=no " a) { r=NR } index($0,"stop -t 30 " a) { s=NR }
+      /pg_dump/ { d=NR } /file=\/dev\/null/ { l=NR } /^previa produccion/ { p=NR } / up -d --wait/ { m=NR }
+      END { if (r && r<s && s<d && d<l && l<p && p<m) print "si" }' "$LOG")"
+escenario_8; relevo "EF_DESTINO=$tanda8b" "MIGRA=$ultima8" -- desplegar staging "$B"
+comprobar "de la 7 viva a 8B en staging no toca producción" "0 false true 1 1" \
+  "$codigo $(en_marcha caemanager-staging-app-azul) $(en_marcha "$AZUL") $(copias) $(ups)"
+escenario_8; contenedor "$VERDE" "$C"; echo "$inventario_7" > "$ESTADO/c/$VERDE/migraciones"
+a8 "MIGRA=$ultima8"
+comprobar "la 7 que drenaba también se para antes de copiar" "0 si 1" \
+  "$codigo $([ "$(linea "stop -t 30 $VERDE")" -lt "$(linea pg_dump)" ] && echo si) $(copias)"
+escenario_8_drenado; echo unless-stopped > "$ESTADO/c/$AZUL/politica"; a8 "MIGRA=$ultima8"
+comprobar "la 7 parada pierde el reinicio antes de copiar" "0 si 1" \
+  "$codigo $([ "$(linea "update --restart=no $AZUL")" -lt "$(linea pg_dump)" ] && echo si) $(copias)"
+for fallo in COPIA_FALLA LECTURA_FALLA; do
+  escenario_8; a8 "$fallo=1"
+  comprobar "7 viva y $fallo, vuelve sin iniciar Compose" "1 0 0 true 1" \
+    "$codigo $(ups) $(copias) $(en_marcha "$AZUL") $(grep -c "docker start $AZUL" "$LOG")"
+done
+escenario_8; a8 COMPOSE_FALLA=1
+comprobar "sin migrar vuelve la 7 con su reinicio y su copia" "1 1 true 1 1" \
+  "$codigo $(ups) $(en_marcha "$AZUL") $(grep -c "update --restart=unless-stopped $AZUL" "$LOG") $(copias)"
+escenario_8; a8 FALLO_FRIO=1
+comprobar "si falla la segunda previa, vuelve la 7 sin migrar" "1 0 true 1" "$codigo $(ups) $(en_marcha "$AZUL") $(copias)"
+escenario_8; a8 COMPOSE_FALLA=1 HISTORIA_DIVERGENTE=1
+comprobar "una historia distinta impide recuperar la 7 aunque falte la primera de 8B" "1 false 0" \
+  "$codigo $(en_marcha "$AZUL") $(grep -c 'docker start' "$LOG")"
+for aplicada in "$turno11" "$ultima8"; do
+  escenario_8; a8 COMPOSE_FALLA=1 "MIGRA=$aplicada"
+  comprobar "tras $aplicada nunca vuelve la 7" "1 1 false 0 1" \
+    "$codigo $(ups) $(en_marcha "$AZUL") $(grep -c 'docker start' "$LOG") $(copias)"
+done
+escenario_8; echo "${inventario_7/,$primera7/}" > "$ESTADO/c/$AZUL/migraciones"; a8
+comprobar "un hueco en la 7 impide la parada automática" "1 true 0 0" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+sin_primera_8b="${tanda8b/,$turno11/}"
+inventario_6="${inventario_7%%,$primera7,*}"
+esc_8_incompleta() {
+  local GUION="$1" origen="${2:-$inventario_6}"
+  escenario_8
+  echo "$origen" > "$ESTADO/c/$AZUL/migraciones"
+  echo "${origen##*,}" > "$ESTADO/historia"
+  relevo "EF_DESTINO=$sin_primera_8b" "MIGRA=$ultima8" -- desplegar produccion "$B"
+}
+for anterior in "${inventario_7%%,$M6,*}" "$inventario_6"; do
+  esc_8_incompleta "$GUION" "$anterior"
+  comprobar "8B sin su primer turno no hereda la parada desde ${anterior##*,}" "1 true 0 0 0" \
+    "$codigo $(en_marcha "$AZUL") $(grep -c "update --restart=no $AZUL" "$LOG") $(copias) $(ups)"
+done
+escenario_8; relevo "EF_DESTINO=$tanda8b,20990101000000_Otra" -- desplegar produccion "$B"
+comprobar "un destino futuro no hereda la parada de 8B" "1 true 0 0" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+escenario_8; echo "$tanda8b" > "$ESTADO/c/$AZUL/migraciones"; echo "$ultima8" > "$ESTADO/historia"; a8
+comprobar "con 8B ya en servicio se mantiene el relevo sin parada" "0 true 0 1" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+escenario_8_drenado; a8 LECTURA_FALLA=1
+comprobar "de la 7 drenada a 8B, una copia ilegible impide arrancar Compose" "1 1 0 0" \
+  "$codigo $(grep -c 'file=/dev/null' "$LOG") $(copias) $(ups)"
+escenario_8_drenado; a8 FALLO_FRIO=1
+comprobar "de la 7 drenada a 8B, una previa en frío fallida impide migrar" "1 1 0" "$codigo $(copias) $(ups)"
+escenario_8_drenado; a8 "MIGRA=$ultima8"
+comprobar "de la 7 drenada a 8B, copia y repite la previa en frío" "0 1 2 1" \
+  "$codigo $(copias) $(grep -c '^previa produccion' "$LOG") $(ups)"
+comprobar "  lee la copia entera antes de la previa en frío y del migrador" si \
+  "$(awk '/pg_dump/ { d=NR } /file=\/dev\/null/ { l=NR } /^previa produccion/ { p=NR } / up -d --wait/ { m=NR }
+         END { if (d && d<l && l<p && p<m) print "si" }' "$LOG")"
+escenario_8_drenado; a8 COMPOSE_FALLA=1 "MIGRA=$turno11"
+comprobar "un fallo tras la primera migración de 8B deja la copia de la 7" "1 1 1" "$codigo $(copias) $(ups)"
+a8 "MIGRA=$ultima8"
+comprobar "el reintento de 8B conserva la copia anterior sin repetirla" "0 1 1 2" \
+  "$codigo $(copias) $(grep -c pg_dump "$LOG") $(ups)"
+
+tanda8="$tanda8,20990101000000_RectificacionDePrueba"
+escenario_correo
+echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
+relevo "EF_DESTINO=$tanda8" -- desplegar produccion "$B"
+comprobar "B037 impide que la tanda 7 siga sirviendo" "1 0 si" "$codigo $(ups) $(contiene B037 "$salida")"
+escenario_correo
+echo "$tanda8" > "$ESTADO/c/$AZUL/migraciones"
+contenedor caemanager-app-verde "$C"
+echo "$tanda7" > "$ESTADO/c/caemanager-app-verde/migraciones"
+relevo "EF_DESTINO=$tanda8" -- desplegar produccion "$B"
+comprobar "B037 incluye la ranura que drena" "1 0 si" "$codigo $(ups) $(contiene B037 "$salida")"
+escenario_correo
+echo "$tanda8" > "$ESTADO/c/$AZUL/migraciones"
+relevo "EF_DESTINO=$tanda8" -- desplegar produccion "$B"
+comprobar "dos lectores de la tanda 8 pueden convivir" "0 1" "$codigo $(ups)"
 
 # Antes de la apertura ya cambian los lectores. La comprobación no concede la apertura.
 cerrada7="${tanda7%,$apertura}"
@@ -907,6 +1158,16 @@ escenario_salto
 relevo "EF_DESTINO=$ef04,$apertura" -- desplegar produccion "$B"
 comprobar "02A a apertura: para y copia antes de acreditar el relevo" "0 false 1 1 $declaracion" \
   "$codigo $(en_marcha $AZUL) $(copias) $(ups) $(cat "$ESTADO/declaracion-04" 2>/dev/null)"
+comprobar "la apertura con parada exige las dos comprobaciones previas" 2 "$(grep -c '^previa produccion' "$LOG")"
+escenario_salto
+relevo "EF_DESTINO=$ef04,$apertura" CORTE_EN_UP=TERM SALIDA_PRIVADA=1 MIGRA=t -- desplegar produccion "$B"
+comprobar "una señal con montaje de un uso conserva el fallo, limpia y conmuta en privado" \
+  "1 false 1 to caemanager-app-verde:8080 $declaracion si 0" \
+  "$codigo $(en_marcha $AZUL) $(ups) $(ranuras produccion) $(cat "$ESTADO/declaracion-04") $(test ! -e "$(cat "$ESTADO/directorio-04")" && echo si) $(grep -cE 'MARCA_COMPOSE|MARCA_RECARGA' <<< "$salida")"
+escenario_salto
+relevo "EF_DESTINO=$ef04,$apertura" "TALVEG_INBOUND_04=$declaracion" FALLO_FRIO=1 -- desplegar produccion "$B"
+comprobar "si falla la previa en frío, recupera 02A sin entregar la declaración al migrador" "1 1 0 true sin-entrega" \
+  "$codigo $(copias) $(ups) $(en_marcha $AZUL) $(cat "$ESTADO/declaracion-04" 2>/dev/null || echo sin-entrega)"
 escenario_salto
 relevo "EF_DESTINO=$ef04,$apertura" "REAPARECE_EN_COPIA=$AZUL" -- desplegar produccion "$B"
 comprobar "si 02A reaparece durante la copia no se abre ni se migra" "1 1 0" "$codigo $(copias) $(ups)"
@@ -961,12 +1222,17 @@ for entorno in staging produccion; do
   limpio
   relevo "EF_DESTINO=$ef04,$apertura" INVENTARIO_FALLA=1 -- desplegar "$entorno" "$B"
   comprobar "$entorno: un error de inventario no equivale a un entorno vacío" "1 0" "$codigo $(grep -c ' up ' "$LOG")"
+  relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
+  comprobar "$entorno: sin la base de la previa no se entrega el montaje" "1 0 si" \
+    "$codigo $(ups) $(test ! -e "$ESTADO/directorio-04" && echo si)"
+  contenedor "${pref%-app}-db" x
+  echo t > "$ESTADO/historia"
   relevo "EF_DESTINO=$ef04,$apertura" COMPOSE_FALLA=1 -- desplegar "$entorno" "$B"
   anterior="$(cat "$ESTADO/directorio-04")"
   comprobar "$entorno: el fallo anterior al migrador retira la declaración" "1 si" \
     "$codigo $(test -n "$anterior" && test ! -e "$anterior" && echo si)"
   relevo "EF_DESTINO=$ef04,$apertura" -- desplegar "$entorno" "$B"
-  comprobar "$entorno: entorno nuevo y reintento con declaración nueva" "0 si $declaracion" \
+  comprobar "$entorno: sin ranuras y con historia se reintenta con declaración nueva" "0 si $declaracion" \
     "$codigo $(test "$anterior" != "$(cat "$ESTADO/directorio-04")" && echo si) $(cat "$ESTADO/declaracion-04")"
   echo "$ef04,$apertura" > "$ESTADO/c/$pref-azul/migraciones"
   contenedor copia-anterior "$A"
@@ -1719,7 +1985,9 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   comp_verde_con_reinicio() { grep -q "update --restart=no $VERDE" "$LOG" && echo no || echo si; }
   mutar "la ranura parada conserva su reinicio" 's#^            RANURAS_CON_REINICIO+=("\$contenedor")$#            :#' esc_7 comp_verde_con_reinicio
   esc_7_migrada() { COMPOSE_FALLA=1 MIGRA="$primera7" RELEVO_ESPERA_SALUD=1 esc_7 "$1"; }
-  mutar "la vuelta no mira la primera migración de este salto" 's#^    PARADA_PRIMERA="\$PRIMERA_DEL_SALTO"$#    PARADA_PRIMERA=9#' esc_7_migrada comp_vuelve
+  mutar "la vuelta solo mira migraciones posteriores a la primera del salto" 's#historia_distinta "\$entorno" "\$servia"#salto_empezado "$entorno" 20261229020200_ReservaResumenVencimientos#' esc_7_migrada comp_vuelve
+  mutar "sin el primer turno de 8B se permite parar la 6" \
+    's# || "\$2" == \*",\$APERTURA_7,"?\*##' esc_8_incompleta comp_para
 fi
 
 if [ "$fallos" -gt 0 ]; then

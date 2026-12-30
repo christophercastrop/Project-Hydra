@@ -147,6 +147,9 @@
   <data name="Accion_AccesoDatoSensible" xml:space="preserve">
     <value>Acceso a un dato sensible</value>
   </data>
+  <data name="Accion_SalidaConfirmada" xml:space="preserve">
+    <value>Salida de documento confirmada</value>
+  </data>
   <data name="Accion_Exportacion" xml:space="preserve">
     <value>Exportación</value>
   </data>
@@ -306,4 +309,5 @@
   <data name="TrabajadorRestaurado" xml:space="preserve">
     <value>Trabajador restaurado. Si estaba asignado a Centros o Proyectos, hay que volver a asignarlo.</value>
   </data>
+  <data name="Accion_EntradaRectificada" xml:space="preserve"><value>Entrada rectificada</value></data>
 </root>

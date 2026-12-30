@@ -198,6 +198,33 @@ public class DocumentacionVisitaConRenunciaTests
     }
 
     [Fact]
+    public async Task La_copia_vencida_con_archivo_no_oculta_que_falta_el_archivo_de_la_vigente_hoy()
+    {
+        _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+            _trabajador.Id, _tipo.Id, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(-1)), "anterior.pdf"));
+        (await Documentacion()).SinArchivo.Should().BeEmpty();
+
+        _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+            _trabajador.Id, _tipo.Id, Hoy, VigenciaDocumento.VenceEl(Hoy.AddDays(1))));
+        var seccion = (await Documentacion()).Trabajadores.Single().Documentacion;
+        seccion.TiposSinArchivo.Should().Equal(_tipo.Nombre);
+        seccion.Documentos.Should().HaveCount(2).And.OnlyContain(d => d.Cobertura == CoberturaDeVisita.VenceAntes);
+    }
+
+    [Fact]
+    public async Task La_cobertura_sin_archivo_avisa_incluso_si_no_caduca_y_desaparece_con_otra_copia_que_cubra()
+    {
+        Documento(esRenuncia: false);
+        var visita = await Documentacion();
+        visita.Trabajadores.Single().Documentacion.TiposSinArchivo.Should().Equal(_tipo.Nombre);
+        visita.Trabajadores.Single().Documentacion.PeorEstado.Should().Be(EstadoDocumento.Vigente);
+
+        _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+            _trabajador.Id, _tipo.Id, Hoy, VigenciaDocumento.VenceEl(_visita.FechaFin), "copia.pdf"));
+        (await Documentacion()).SinArchivo.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_documento_que_no_es_renuncia_sigue_cubriendo_el_requisito()
     {
         Documento(esRenuncia: false);

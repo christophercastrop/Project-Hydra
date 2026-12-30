@@ -1,4 +1,6 @@
-﻿using CaeManager.Application.Inbound.ContratosAcceso;
+﻿using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
@@ -10,6 +12,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +54,42 @@ public partial class PuertaLineaInboundBajoRuntimeTests
     private sealed record Escenario(Guid Cliente, Guid Centro, Guid Moncayo, Guid Ebro);
 
     [Fact]
+    public async Task El_alta_mixta_separa_las_notas_por_contrato_y_por_Tenant_propietario()
+    {
+        var e = await SembrarEscenarioAsync();
+        var general = (await DarDeAltaAsync(Alta(e, e.Moncayo) with { ComoContratoGeneral = true, Notas = "Moncayo" })).Valor;
+        var sur = new Centro(e.Cliente, e.Cliente, "Nave sur");
+        await using (var db = ContextoDeSiembra(_tce.Id))
+        {
+            db.Centros.Add(sur);
+            await db.SaveChangesAsync();
+        }
+
+        var grupo = new CrearContratosAccesoCommand(Alta(e, e.Ebro) with { Notas = "Solo Sur" }, [sur.Id])
+        {
+            PorCentro = new Dictionary<Guid, EleccionDelCentro>
+            {
+                [e.Centro] = new(general) { Notas = "Solo Norte" },
+                [sur.Id] = new()
+            }
+        };
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], grupo);
+        resultado.EsExitoso.Should().BeTrue(Codigo(resultado));
+        (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], grupo)).Valor.Should().Be(2);
+        var cambios = grupo.PorCentro.ToDictionary(p => p.Key, p => p.Value);
+        cambios[e.Centro] = cambios[e.Centro] with { Notas = "Otra nota" };
+        var repetida = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], grupo with { PorCentro = cambios });
+        repetida.Error.Codigo.Should().Be("ContratoAcceso.OperacionEnConflicto");
+        var filas = await FilasAsync();
+        filas.Should().HaveCount(3);
+        filas.Single(c => c.Id == general).Notas.Should().Be("Moncayo");
+        filas.Single(c => c.CentroId == e.Centro && c.Id != general).Notas.Should().Be("Solo Norte");
+        filas.Single(c => c.CentroId == sur.Id).Notas.Should().Be("Solo Sur");
+        await using var otro = ContextoDeSiembra(_otro.Id);
+        (await otro.ContratosAcceso.AnyAsync(c => c.CentroId == e.Centro || c.CentroId == sur.Id)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Un_Centro_tiene_un_solo_contrato_general_y_cada_Empresa_contratista_entra_una_vez()
     {
         var e = await SembrarEscenarioAsync();
@@ -74,6 +113,91 @@ public partial class PuertaLineaInboundBajoRuntimeTests
         db.ContratosAcceso.Add(repetida);
         (await ContratoGeneral.GuardarAsync(repetida, db, CancellationToken.None))!.Codigo
             .Should().Be(ContratoAccesoErrores.EmpresaYaEnGeneral.Codigo);
+    }
+
+    [Fact]
+    public async Task El_guardado_abierto_antes_de_la_primera_cartera_solo_vuelve_a_admitirse_tras_la_ultima()
+    {
+        var e = await SembrarEscenarioAsync();
+        var id = (await DarDeAltaAsync(Alta(e, e.Moncayo) with { Notas = "Anterior" })).Valor;
+        var guardado = new ActualizarContratoAccesoCommand(id, null, CambioNotasContrato.Fijar("Posterior"), await VersionAsync(id));
+        await using var db = ContextoDeSiembra(_tce.Id);
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Externa(_tce.Id, _otro.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal,
+            ahora.AddDays(-1), null, ahora);
+        db.AsignacionesOperacion.Add(operacion);
+        await db.SaveChangesAsync();
+        var carteras = Enumerable.Range(0, 2).Select(_ => AsignacionCartera.Externa(operacion, Guid.NewGuid(), "GestorCae",
+            AmbitoAsignacion.Universal, ahora.AddHours(-1), null, ahora)).ToArray();
+        db.AsignacionesCartera.AddRange(carteras);
+        await db.SaveChangesAsync();
+        var gestion = new LineaInboundVigenteQuery { ExigirGestion = true };
+        foreach (var cartera in carteras)
+        {
+            (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new LineaInboundVigenteQuery())).Should().BeTrue();
+            (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], gestion)).Should().BeFalse();
+            var denegado = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], guardado);
+            denegado.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+            (await FilasAsync()).Single().Notas.Should().Be("Anterior");
+            cartera.Cerrar(MotivoCierreAsignacion.RetiradaPorElOperador, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+        (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], gestion)).Should().BeTrue();
+        var admitido = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], guardado);
+        admitido.EsExitoso.Should().BeTrue(Codigo(admitido));
+        (await FilasAsync()).Single().Notas.Should().Be("Posterior");
+    }
+
+    [Fact]
+    public async Task La_primera_Participacion_corta_no_deja_hueco_para_otro_general()
+    {
+        var e = await SembrarEscenarioAsync();
+        var hoy = DiaDeNegocio.Hoy();
+        var primero = await DarDeAltaAsync(Alta(e, e.Moncayo) with
+        {
+            ComoContratoGeneral = true,
+            Periodo = new(hoy.AddDays(10), hoy.AddDays(12))
+        });
+        primero.EsExitoso.Should().BeTrue(Codigo(primero));
+        var solapado = await DarDeAltaAsync(Alta(e, e.Ebro) with
+        {
+            ComoContratoGeneral = true,
+            FechaInicio = hoy.AddDays(15)
+        });
+        solapado.Error.Codigo.Should().Be(ContratoAccesoErrores.GeneralYaExiste.Codigo);
+    }
+
+    [Fact]
+    public async Task El_periodo_de_la_Participacion_se_valida_con_el_general_del_Tenant_y_se_conserva_al_renovar()
+    {
+        var e = await SembrarEscenarioAsync();
+        var hoy = DiaDeNegocio.Hoy();
+        var general = (await DarDeAltaAsync(Alta(e, e.Moncayo) with { FechaFin = hoy.AddDays(30), ComoContratoGeneral = true })).Valor;
+        var alta = Alta(e, e.Ebro) with { AsignarAContratoGeneralId = general, Periodo = new(hoy.AddDays(1), hoy.AddDays(15)) };
+        var fuera = await DarDeAltaAsync(alta with { Periodo = new(hoy, hoy.AddDays(31)) });
+        fuera.Error.Codigo.Should().Be("ContratoAcceso.PeriodoInvalido");
+        var asignada = (await DarDeAltaAsync(alta)).Valor;
+        (await DarDeAltaAsync(alta)).Valor.Should().Be(asignada);
+        (await DarDeAltaAsync(alta with { Periodo = new(hoy.AddDays(1), hoy.AddDays(16)) }))
+            .Error.Codigo.Should().Be("ContratoAcceso.OperacionEnConflicto");
+        var recorte = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ActualizarContratoAccesoCommand(
+            general, hoy.AddDays(14), CambioNotasContrato.Fijar("No guardar"), await VersionAsync(general)));
+        recorte.EsFallido.Should().BeTrue();
+        (await FilasAsync()).Single(c => c.Id == general).FechaFin.Should().Be(hoy.AddDays(30));
+        var renovado = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id],
+            new RenovarContratoAccesoCommand(asignada, hoy.AddDays(90), await VersionAsync(asignada)));
+        renovado.EsExitoso.Should().BeTrue(Codigo(renovado));
+        var filas = await FilasAsync();
+        filas.Single(c => c.Id == general).FechaFin.Should().Be(hoy.AddDays(90));
+        var corta = filas.Single(c => c.Id == asignada);
+        corta.FechaInicio.Should().Be(hoy.AddDays(1));
+        corta.FechaFin.Should().Be(hoy.AddDays(15));
+        corta.FinComun.Should().Be(hoy.AddDays(90));
+        await ReversionInboundDePrueba.ExigirRechazoAsync(_cadena,
+            new CaeManager.Migrations.PostgreSQL.Migrations.AcotaPeriodoEnContratoGeneral(),
+            "B032: hay periodos propios que se perderían al revertir.");
+        await using var otro = ContextoDeSiembra(_otro.Id);
+        (await otro.ContratosAcceso.AnyAsync(c => c.ContratoGeneralId == general)).Should().BeFalse();
     }
 
     [Fact]
@@ -267,6 +391,8 @@ public partial class PuertaLineaInboundBajoRuntimeTests
         {
             db.Empresas.AddRange(cliente, moncayo, ebro);
             db.Centros.Add(centro);
+            // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+            db.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
             await db.SaveChangesAsync();
         }
         await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);

@@ -546,19 +546,20 @@ public class BotonVarianteYUnSoloPrimarioTests
 
         if (ruta == "src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/PresentesEnPorteria.razor")
         {
-            // Un único if/else elige entre confirmar la salida y volver desde su resultado.
+            // Una sola confirmación (salida o rectificación), con una acción secundaria condicional,
+            // y la vuelta a la lista en la rama exclusiva del resultado.
             return Regex.IsMatch(antes, @"else if \(_vista == Vista\.Confirmar && _elegida is \{ \} elegida\)\s*\{[^{}]*@if \(_elegidaRepetida\)\s*\{[^{}]*\}[^{}]*$")
-                && Regex.IsMatch(entre, @"^[^{}]*\}\s*else if \(_vista is Vista\.Registrada or Vista\.SinConfirmar\)\s*\{[^{}]*$");
+                && Regex.IsMatch(entre, @"^[^{}]*@if \(!rectificar\)\s*\{[^{}]*\}[^{}]*\}\s*else if \(_vista is Vista\.Registrada or Vista\.SinConfirmar\)\s*\{[^{}]*$");
         }
 
         if (ruta == "src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/PorteriaCentro.razor")
         {
-            // El fragmento se usa en la rama exclusiva de solo salida y, en la normal, bajo
-            // la misma condición que hace secundaria la entrada. Otra invocación rompe la prueba.
+            // El fragmento se usa en la rama exclusiva de solo salida y en la rama normal.
+            // En esta última la entrada solo se ofrece en el else, sin entrada abierta.
             return Regex.Matches(texto, @"\bBotonSalida\b").Count == 3
                 && Regex.IsMatch(antes, @"@if \(c\.Resultado == ResultadoComprobacionCredencial\.CredencialNoValida && c\.SoloSalida\)\s*\{[^{}]*@BotonSalida\(pintada\)\s*</div>\s*\}\s*else if ")
-                && Regex.IsMatch(antes, @"@if \(PuedeSalir\(c\)\)\s*\{\s*@BotonSalida\(pintada\)\s*\}\s*@if \(PuedeEntrar\(c\.Resultado\)\)\s*\{$")
-                && entre.StartsWith("<Boton Variante=\"@(PuedeSalir(c) ? VarianteBoton.Secundario : VarianteBoton.Primario)\"", StringComparison.Ordinal)
+                && Regex.IsMatch(antes, @"@if \(PuedeSalir\(c\)\)\s*\{\s*@BotonSalida\(pintada\)\s*\}\s*else if \(PuedeEntrar\(c\.Resultado\)\)\s*\{$")
+                && entre.StartsWith("<Boton Variante=\"VarianteBoton.Primario\"", StringComparison.Ordinal)
                 && Regex.IsMatch(entre, @"private RenderFragment BotonSalida\(Guid pintada\) =>\s*@$");
         }
 
@@ -567,7 +568,7 @@ public class BotonVarianteYUnSoloPrimarioTests
 
     [Theory]
     [InlineData("ValidacionDocumento.razor", "_modo == ModoVeredicto.Incompleto ?", "_modo == ModoVeredicto.Ninguno ?")]
-    [InlineData("PorteriaCentro.razor", "PuedeSalir(c) ? VarianteBoton.Secundario", "!PuedeSalir(c) ? VarianteBoton.Secundario")]
+    [InlineData("PorteriaCentro.razor", "else if (PuedeEntrar(c.Resultado))", "@if (PuedeEntrar(c.Resultado))")]
     [InlineData("PresentesEnPorteria.razor", "else if (_vista is Vista.Registrada or Vista.SinConfirmar)", "@if (true)")]
     public void Si_las_dos_acciones_pueden_coincidir_se_cuentan_ambas(string fichero, string guarda, string solapamiento)
     {

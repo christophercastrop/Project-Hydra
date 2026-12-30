@@ -15,8 +15,8 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// Validar un original del Tenant TEC exige que el contrato de acceso pida su tipo, o uno al que es equivalente; lo ya validado
-/// es del Tenant TCE y no depende de lo que se pida después. Un original no pedido no sale por ninguna vía: listado, cola,
-/// descarga, vista previa ni copia, tampoco escribiendo la evidencia sin pasar por el Command.
+/// es del Tenant TCE y no depende de lo que se pida después. La única excepción para un original no pedido es el
+/// certificado posterior a un «No apto» que aún bloquea, previa habilitación en la base.
 /// </summary>
 public partial class EvidenciasInboundBajoRuntimeTests
 {
@@ -227,7 +227,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
     /// <summary>
     /// Si el certificado de aptitud se lee sin que el contrato lo pida lo decide solo <c>app_inbound_certificado_aptitud_sin_pedir</c>.
-    /// Con <c>true</c> se lee y se valida sin tocar nada más, y ningún otro tipo se cuela, tampoco un informe médico.
+    /// Con la excepción habilitada sigue siendo imprescindible el bloqueo. Ningún otro tipo se cuela.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -235,18 +235,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task El_certificado_de_aptitud_no_pedido_se_lee_solo_si_lo_dice_su_unico_punto(bool sinPedir)
     {
         (await ViasAsync(_aptitudMarcada, ContenidoAptitud)).Should().Be(PorTodas, "control: pedido, se lee con cualquiera de las dos");
+        await CertificadoPosteriorDePrueba.PrepararAsync(_cadena, sinPedir);
+        await SembrarConclusionAsync(ConclusionAptitud.NoApto, _hoy.AddMonths(-2));
         await DejarDePedirTodoAsync();
-        if (sinPedir)
-        {
-            await using var propietario = new Npgsql.NpgsqlConnection(_cadena);
-            await propietario.OpenAsync();
-            await using var orden = new Npgsql.NpgsqlCommand(
-                """
-                CREATE OR REPLACE FUNCTION public.app_inbound_certificado_aptitud_sin_pedir() RETURNS boolean
-                    LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog', 'pg_temp' AS $$ SELECT true $$
-                """, propietario);
-            await orden.ExecuteNonQueryAsync();
-        }
 
         (await ViasAsync(_aptitudMarcada, ContenidoAptitud)).Should().Be(sinPedir ? PorTodas : PorNinguna);
         await using (var tce = Contexto(_lector.Id, _usuarioLector))

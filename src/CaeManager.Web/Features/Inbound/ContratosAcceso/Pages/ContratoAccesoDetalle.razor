@@ -82,6 +82,8 @@
                 </div>
             </Datos>
             <Acciones>
+                @if (_puedeEscribir)
+                {
                 <SoloConEscritura>
                     @* Un solo primario: «Vincular contrato» mientras no hay vínculo; si además se puede renovar, «Renovar» pasa a secundario. *@
                     @if (PuedeBuscarCuenta || PuedeRenovar)
@@ -130,6 +132,7 @@
                         </MenuAcciones>
                     }
                 </SoloConEscritura>
+                }
             </Acciones>
         </CabeceraIdentidad>
 
@@ -316,7 +319,7 @@
 {
     var clavesDialogos = new ClavesDeHermanos();
     <DialogoRenovarContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"
-                            ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre"
+                            ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FinComun" Empresa="@f.EmpresaNombre"
                             EsGeneral="@(f.Contrato.ContratoGeneralId is not null)"
                             OnRenovado="fecha => SiSigueEnLaFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
 

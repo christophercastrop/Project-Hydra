@@ -82,7 +82,19 @@
     <value>Tria què vols fer amb els requisits de la Participació anterior.</value>
   </data>
   <data name="MensajeRetirar" xml:space="preserve">
-    <value>{0} · Alta del {1}. La Participació deixarà de comptar el mateix dia de la retirada.</value>
+    <value>{0} · Alta del {1}. La Participació deixarà de comptar el mateix dia de la retirada. L’accés es talla en confirmar i no es pot desfer: una nova alta només pot començar l’endemà de la data de retirada.</value>
+  </data>
+  <data name="EfectoRetirar" xml:space="preserve">
+    <value>Assignats que avui deixaran de poder entrar per aquest contracte, encara que els gestioni una altra Empresa contractista: {0}. Dins ara: {1}. Qui sigui dins podrà registrar la sortida, però no tornar a entrar per aquest contracte.</value>
+  </data>
+  <data name="EfectoRetirarCalculando" xml:space="preserve">
+    <value>S’està calculant a quants Treballadors afecta. Pots continuar sense esperar.</value>
+  </data>
+  <data name="EfectoRetirarNinguno" xml:space="preserve">
+    <value>No consta cap Treballador que perdi l’accés per aquest contracte. Als d’aquesta Empresa contractista se’ls reconeix pel seu CIF.</value>
+  </data>
+  <data name="EfectoRetirarSinDato" xml:space="preserve">
+    <value>No s’ha pogut calcular a quants Treballadors afecta. Els d’aquesta Empresa contractista deixaran de poder entrar avui per aquest contracte, encara que els gestioni una altra.</value>
   </data>
   <data name="MensajeAnular" xml:space="preserve">
     <value>{0} · Alta prevista per al {1}. La Participació quedarà anul·lada i es conservarà a l’historial.</value>

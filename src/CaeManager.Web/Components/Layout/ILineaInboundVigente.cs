@@ -21,4 +21,7 @@ namespace CaeManager.Web.Components.Layout;
 public interface ILineaInboundVigente
 {
     Task<bool> EstaVigenteAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Solo presentación. El permiso de escritura se vuelve a resolver en cada comando.</summary>
+    Task<bool> ConfiguracionRetiradaAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
 }

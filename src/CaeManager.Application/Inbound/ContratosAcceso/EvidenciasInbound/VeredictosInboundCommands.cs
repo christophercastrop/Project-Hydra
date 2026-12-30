@@ -320,6 +320,10 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             {
                 if (listado is null || bloqueado is null)
                     return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+                if (listado.AmbitoOriginal != preparado.Valor.Documento.AmbitoOriginal
+                    || !await TiposPedidosInbound.AdmiteDecisionAsync(contratosContext, plantillasContext, tiposContext,
+                        request.ContratoAccesoId, listado, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), ct))
+                    return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
                 if (await ErrorDelParAsync(request, listado.SubidoUtc, resueltos, ct) is { } error)
                     return Result.Fallo<Guid>(error);
                 if (!bloqueado.CoincidenCon(listado)

@@ -17,6 +17,44 @@ namespace CaeManager.Application.Tests.TiposDocumento;
 /// </summary>
 public class SensibilidadDeTiposCreadosAManoTests
 {
+    [Theory]
+    [InlineData(AmbitoAplicacion.Empresa, "Declaración anual", "DA", null, true)]
+    [InlineData(AmbitoAplicacion.Trabajador, "Permiso", "PT", null, true)]
+    [InlineData(AmbitoAplicacion.Empresa, "Informe médico", "DA", null, false)]
+    [InlineData(AmbitoAplicacion.Empresa, "Permiso", "Aptitud médica", null, false)]
+    [InlineData(AmbitoAplicacion.Trabajador, "Permiso", "PT", "Diagnóstico", false)]
+    [InlineData(AmbitoAplicacion.Vehiculo, "Permiso", "PT", null, false)]
+    public void La_declaracion_necesita_autoria_y_ausencia_de_indicios(AmbitoAplicacion ambito,
+        string nombre, string alias, string? detalle, bool admisible)
+    {
+        var autor = ActorAuditoria.Normal(Guid.NewGuid());
+        bool Admite(ActorAuditoria actor) => AltaManualTipoDocumento.AdmiteDeclaracion(actor, ambito, nombre, [alias], [detalle]);
+
+        Admite(autor).Should().Be(admisible);
+        Admite(ActorAuditoria.SinResolver).Should().BeFalse();
+        Admite(autor with { UsuarioSimuladoId = Guid.NewGuid() }).Should().BeFalse();
+        Admite(autor with { Via = TipoViaAcceso.SesionPrivilegiada }).Should().BeFalse();
+        Admite(autor with { Via = (TipoViaAcceso)999 }).Should().BeFalse();
+        Admite(autor with { ActorRealUsuarioId = Guid.Empty }).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Solo_la_declaracion_explicita_cambia_la_accion_del_alta_y_nunca_rebaja_un_tipo_protegido()
+    {
+        var ordinario = new TipoDocumento("Permiso", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        var alta = (CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)ordinario;
+        alta.AccionAuditoriaAlta.Should().BeNull();
+        ordinario.RegistrarDeclaracionOrdinariaDeAlta();
+        alta.AccionAuditoriaAlta.Should().Be("AltaOrdinaria");
+        ordinario.LecturaIaActiva.Should().BeFalse();
+
+        var protegido = new TipoDocumento("Permiso anterior", null, false, 1, AmbitoAplicacion.Empresa);
+        Action declarar = protegido.RegistrarDeclaracionOrdinariaDeAlta;
+        declarar.Should().Throw<InvalidOperationException>();
+        protegido.RevelaSalud.Should().BeTrue();
+    }
+
     private readonly TipoDocumentoRepositorioFalso _repositorio = new();
 
     [Theory]

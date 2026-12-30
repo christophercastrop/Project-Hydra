@@ -9,6 +9,11 @@ public interface IContratosAccesoQueryContext
 
     IQueryable<ContratoAcceso> ContratosAcceso { get; }
 
+    /// <summary>Solo para la vista previa autorizada de retirada. La función comprueba el Tenant propietario
+    /// firmado y coteja la empleadora por CIF en el Tenant de origen. No devuelve identidades a la ficha.</summary>
+    Task<EfectoRetiradaParticipacionDto?> ContarEfectoRetiradaAsync(
+        ContratoAcceso contrato, Guid participacionId, CancellationToken cancellationToken);
+
     /// <summary>
     /// Ids de los Centros del Tenant TCE del contexto que no están dados de baja, para componer en otra consulta del mismo
     /// contexto (<c>CentrosVigentes.Contains(c.CentroId)</c>). Tras la baja lógica de un Centro, sus contratos de acceso ya no
@@ -75,3 +80,6 @@ public interface IContratosAccesoQueryContext
 
 public sealed record AsignacionIndividualConfirmada(
     Guid TrabajadorId, Guid ContratoAccesoId, Guid CentroId, bool RequiereReemision = false, bool FaltaValidarDocumento = false);
+
+/// <summary>De quienes pierden esta vía de entrada hoy, cuántos tienen una entrada abierta por este contrato.</summary>
+public sealed record EfectoRetiradaParticipacionDto(int SinAcceso, int Dentro);

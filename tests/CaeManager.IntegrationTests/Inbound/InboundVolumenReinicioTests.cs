@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -50,6 +51,9 @@ public sealed class InboundVolumenReinicioTests(InboundVolumenFixture fixture) :
             var reparada = await db.Empresas.SingleAsync(e => e.EsPropia);
             reparada.RazonSocial.Should().Be("Logística Volumen Norte, S.A.");
             reparada.Cif.Should().Be(DatosPruebaSeeder.GenerarCifValido(8_400_100));
+            var centros = await db.Centros.Select(c => new { c.ClienteId, c.ViaAlta }).ToListAsync();
+            centros.Should().HaveCount(PerfilVolumenInbound.Centros)
+                .And.OnlyContain(c => c.ClienteId != reparada.Id && c.ViaAlta == ViaAltaCentro.Outbound);
             var acta = await db.Documentos.SingleAsync();
             actaId = acta.Id;
             fixture.Almacen.Archivos.Should().ContainKey(acta.ArchivoUrl!);

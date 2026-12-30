@@ -7,6 +7,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -14,6 +15,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -59,6 +61,59 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
     [Fact]
     public async Task Un_correo_con_el_caracter_nulo_en_el_nombre_y_en_el_tipo_de_un_adjunto_se_guarda_con_todos_sus_adjuntos()
     {
+        var mensaje = await IngerirCorreoAsync(Task.FromResult(Result.Exito(new MensajeGraphDto(
+            "graph-1", "hilo-1", "Documentación", "contacto@ejemplo.es", "<p>Adjunto</p>", DateTime.UtcNow, [],
+            [
+                new AdjuntoGraphDto("adjunto-1", "infor\0me.pdf", "application/\0pdf", 3),
+                new AdjuntoGraphDto("adjunto-2", "segundo.pdf", "application/pdf", 3),
+            ]))));
+        mensaje.Adjuntos.Select(a => (a.NombreArchivo, a.TipoContenido)).Should().BeEquivalentTo(
+            new[] { ("infor_me.pdf", "application/octet-stream"), ("segundo.pdf", "application/pdf") });
+    }
+
+    [Fact]
+    public async Task Una_primera_pagina_estable_y_su_continuacion_se_guardan_en_un_solo_mensaje()
+    {
+        var transporte = new AdjuntosPaginados();
+        using var http = new HttpClient(transporte);
+        var graph = new Microsoft365GraphClient(http, Options.Create(new Microsoft365GraphOptions()),
+            NullLogger<Microsoft365GraphClient>.Instance);
+        var mensaje = await IngerirCorreoAsync(graph.ObtenerMensajeAsync(
+            "token", new BuzonGraph("cae@ejemplo.es", false), "graph-1", CancellationToken.None));
+
+        transporte.Lecturas.Should().Be(2);
+        mensaje.Adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo(new[] { "primero.pdf", "segundo.pdf" });
+
+        await using var contexto = CrearContexto();
+        var remitente = await contexto.ParticipantesConversacion.SingleAsync(p => p.ConversacionId == mensaje.ConversacionId);
+        remitente.Rol.Should().Be(RolParticipante.De);
+        remitente.Email.Should().Be("contacto@ejemplo.es");
+        remitente.TipoOrigen.Should().Be(TipoParticipanteOrigen.Desconocido);
+    }
+
+    private sealed class AdjuntosPaginados : HttpMessageHandler
+    {
+        public int Lecturas { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Lecturas++;
+            var cuerpo = request.RequestUri!.AbsoluteUri == "https://graph.microsoft.com/v1.0/me/messages/graph-1/attachments?$skip=1"
+                ? """
+                  {"value":[{"id":"a","name":"primero.pdf"},{"id":"b","name":"segundo.pdf","contentType":"application/pdf","size":3}]}
+                  """
+                : """
+                  {"from":{"emailAddress":{"address":"contacto@ejemplo.es"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+                   "conversationId":"hilo-1","subject":"Documentación","body":{"content":"Adjunto"},"hasAttachments":true,
+                   "attachments":[{"id":"a","name":"primero.pdf","contentType":"application/pdf","size":3}],
+                   "attachments@odata.nextLink":"https://graph.microsoft.com/v1.0/me/messages/graph-1/attachments?$skip=1"}
+                  """;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(cuerpo) });
+        }
+    }
+
+    private async Task<Mensaje> IngerirCorreoAsync(Task<Result<MensajeGraphDto>> lectura)
+    {
         var buzon = new ConexionIntegracion("cae@ejemplo.es", "Buzón CAE");
         buzon.FijarIdentidadBuzon("identidad-cae");
         buzon.MarcarIdentidadVerificada(DateTime.UtcNow);
@@ -68,12 +123,7 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
             [nameof(IMicrosoft365GraphClient.RefrescarTokensAsync)] =
                 Task.FromResult(Result.Exito(new TokensGraphDto("token", "refresco-nuevo", DateTime.UtcNow.AddHours(1)))),
             [nameof(IMicrosoft365GraphClient.ExtraerMensajeIdsDeNotificacion)] = (IReadOnlyList<string>)["graph-1"],
-            [nameof(IMicrosoft365GraphClient.ObtenerMensajeAsync)] = Task.FromResult(Result.Exito(new MensajeGraphDto(
-                "graph-1", "hilo-1", "Documentación", "contacto@ejemplo.es", "<p>Adjunto</p>", DateTime.UtcNow, [],
-                [
-                    new AdjuntoGraphDto("adjunto-1", "infor\0me.pdf", "application/\0pdf", 3),
-                    new AdjuntoGraphDto("adjunto-2", "segundo.pdf", "application/pdf", 3),
-                ]))),
+            [nameof(IMicrosoft365GraphClient.ObtenerMensajeAsync)] = lectura,
             [nameof(IMicrosoft365GraphClient.ObtenerContenidoAdjuntoAsync)] = Task.FromResult(Result.Exito<byte[]>([1, 2, 3])),
         });
 
@@ -83,7 +133,7 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
                 new ConexionIntegracionRepository(contexto), new ConversacionRepository(contexto), graph,
                 new AccesoGraphService(new CredencialIntegracionRepository(contexto), graph), new AlmacenQueSoloGuarda(),
                 Proveedor.De<ISugerenciaVisitaCorreoService>(), Proveedor.De<ISugerenciaGestionCorreoService>(),
-                Proveedor.De<IResolucionParticipanteConversacionService>(),
+                new ResolucionParticipanteConversacionService(contexto, contexto, contexto),
                 Proveedor.De<IResolucionProveedorPlataformaCaeService>(new()
                 {
                     [nameof(IResolucionProveedorPlataformaCaeService.ResolverPorDominioCorreoAsync)] =
@@ -99,9 +149,7 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        var mensaje = await LeerMensajeAsync(eventoId);
-        mensaje.Adjuntos.Select(a => (a.NombreArchivo, a.TipoContenido)).Should().BeEquivalentTo(
-            new[] { ("infor_me.pdf", "application/octet-stream"), ("segundo.pdf", "application/pdf") });
+        return await LeerMensajeAsync(eventoId);
     }
 
     [Theory]

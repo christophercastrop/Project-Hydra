@@ -873,6 +873,18 @@ chrome.runtime.onMessage.addListener((mensaje, _remitente, enviarRespuesta) => {
     return true;
   }
 
+  if (mensaje?.accion === "confirmarCaducidad" || mensaje?.accion === "confirmarFirma") {
+    const sigueAqui = campoDisponible() && campoIdVigente && mensaje.campoId === campoIdVigente
+      && mensaje.hostEsperado === location.hostname.toLowerCase();
+    const motivo = mensaje.accion === "confirmarFirma"
+      ? mensaje.avisoFirma
+      : `Caducó el ${mensaje.caducadaEl.split("-").reverse().join("/")}.`;
+    const confirmada = sigueAqui && motivo && window.confirm(
+      `TALVEG · ${mensaje.nombreArchivo}\n${motivo}\n¿Quieres colocar esta copia en el portal de todos modos?`);
+    enviarRespuesta({ confirmada: confirmada === true });
+    return true;
+  }
+
   if (mensaje?.accion !== "inyectarArchivo") return false;
 
   try {

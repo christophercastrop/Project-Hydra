@@ -8,7 +8,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 
 /// <summary>
 /// Lo común de las escrituras sobre un contrato general del Centro. Cada Empresa contratista asignada tiene su propia fila
-/// <see cref="ContratoAcceso"/>, y todas comparten <see cref="ContratoAcceso.ContratoGeneralId"/>, fechas, condiciones y nombre.
+/// <see cref="ContratoAcceso"/>, y todas comparten <see cref="ContratoAcceso.ContratoGeneralId"/>, vigencia común, condiciones y nombre.
 /// </summary>
 internal static class ContratoGeneral
 {

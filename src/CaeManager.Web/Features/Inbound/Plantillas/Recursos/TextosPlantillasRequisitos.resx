@@ -591,6 +591,12 @@
   <data name="ObligatorioAria" xml:space="preserve">
     <value>Obligatorio: {0}</value>
   </data>
+  <data name="ImpactoEspecifico" xml:space="preserve">
+    <value>Personas que perderían el acceso hoy en los centros visibles: {0}. Cada persona cuenta una vez por centro. Vuelve a guardar para confirmar.</value>
+  </data>
+  <data name="ImpactoNoDisponible" xml:space="preserve">
+    <value>No se ha podido calcular el efecto sobre los accesos. Revisa los permisos y vuelve a intentarlo.</value>
+  </data>
   <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
     <value>Se exige en cuanto lo guardes: a quien se le aplique y no tenga este documento validado no podrá entrar por ese contrato.</value>
   </data>
@@ -650,5 +656,8 @@
   </data>
   <data name="SinAvisosPorSalud" xml:space="preserve">
     <value>Las reglas de aviso no incluyen este requisito: su documento está protegido como dato de salud.</value>
+  </data>
+  <data name="DeclaroOrdinario" xml:space="preserve">
+    <value>Declaro que este documento no contiene datos de salud. Se registrará mi declaración y el documento tendrá la protección ordinaria de datos personales.</value>
   </data>
 </root>

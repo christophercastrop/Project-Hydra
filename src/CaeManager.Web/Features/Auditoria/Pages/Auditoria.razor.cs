@@ -409,7 +409,7 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     private static bool EsAccionDeAccesoFisico(string accion) => accion is
         RegistroAuditoria.AccionCredencialEmitida or RegistroAuditoria.AccionCredencialRegenerada
         or RegistroAuditoria.AccionCredencialRevocada or RegistroAuditoria.AccionEntradaRegistrada
-        or RegistroAuditoria.AccionSalidaRegistrada or RegistroAuditoria.AccionCredencialComprobada;
+        or RegistroAuditoria.AccionSalidaRegistrada or RegistroAuditoria.AccionEntradaRectificada or RegistroAuditoria.AccionCredencialComprobada;
 
     private bool EstaRestaurando(RegistroAuditoriaListaDto registro) => _restaurando.Contains(registro.Id);
 

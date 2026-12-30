@@ -543,7 +543,7 @@ public class ObtenerBitacoraIngresosQueryTests
     private sealed class BitacoraAccesoQueryContextFalso : IBitacoraAccesoQueryContext
     {
         public List<RegistroAcceso> Lista { get; } = [];
-        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(Lista.AsQueryable());
+        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(Lista.AsQueryable(), unaLectura: true);
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) => throw new NotSupportedException();
         public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) => throw new NotSupportedException();
     }

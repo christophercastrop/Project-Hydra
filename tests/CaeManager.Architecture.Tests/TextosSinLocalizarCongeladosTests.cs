@@ -163,7 +163,7 @@ public class TextosSinLocalizarCongeladosTests
         // entre el «>» de <CampoSelect …> y el «<» del genérico de
         // «ValorChanged="v => _ambito = Enum.Parse<AmbitoAplicacion>(v)"» (y los de _requerido
         // y _naturaleza). No se reescriben las lambdas para esquivar la heurística.
-        ["TiposDocumento"] = 6,
+        ["TiposDocumento"] = 5, // El bloque del selector de ámbito ya no se cuenta como texto de pantalla.
         // 193 → 13 el 2026-09-23 al migrar la Feature a TextosTrabajadores.resx (13 → 12 el 2026-10-02: D-22 sustituye
         // la comparación «!= EstadoDocumento.Vigente» del markup de Trabajador 360 por métodos del código). Quedan:
         // «DNI» (sigla oficial del documento de la Administración: no se localiza; cuenta como atributo

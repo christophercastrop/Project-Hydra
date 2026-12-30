@@ -330,7 +330,8 @@ public partial class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
-        observador.LecturasPorLote.Should().Equal(2, 2, 2);
+        // La entrada y su salida descartan cada una la rectificada con un NOT EXISTS por índice: no crece con las filas.
+        observador.LecturasPorLote.Should().Equal(4, 4, 4);
     }
 
     [Fact]
@@ -368,6 +369,115 @@ public partial class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         planes.Planes.Should().OnlyContain(p => p.Contains("IX_RegistrosAcceso_CronologiaPorTrabajador", StringComparison.Ordinal));
         planes.Planes.Should().OnlyContain(p => p.Split('\n').Any(linea => linea.Contains("Index Cond", StringComparison.Ordinal)
             && linea.Contains("\"TrabajadorOrigenId\"", StringComparison.Ordinal) && linea.Contains("\"OcurridoEnUtc\"", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// <see cref="OrdenRegistroAcceso.MovimientosEfectivos"/> solo mira qué entrada cita la rectificación. Que las dos sean del mismo
+    /// Tenant, Centro y Trabajador, y que lo citado sea una entrada abierta, lo exige la base también a quien escribe SQL directo.
+    /// </summary>
+    [Fact]
+    public async Task La_base_no_guarda_una_rectificacion_que_no_sea_de_su_misma_entrada()
+    {
+        var cerrada = await EntrarAsync(_tceX, _usuarioX, _a, A(7));
+        await SalirAsync(_tceX, _usuarioX, cerrada, A(8));
+        var abierta = await EntrarAsync(_tceX, _usuarioX, _a, A(9));
+        var deY = await EntrarAsync(_tceY, _usuarioY, _y, A(9));
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var salidaId = await contexto.RegistrosAcceso.Where(r => r.Tipo == TipoRegistroAcceso.Salida).Select(r => r.Id).SingleAsync();
+
+        // Copia la entrada abierta como su rectificación y cambia solo lo que se le pide.
+        async Task<string> RectificarAsync(params (string Columna, object? Valor)[] cambios)
+        {
+            var fila = new Dictionary<string, object?>
+            {
+                ["Id"] = Guid.NewGuid(),
+                ["ClaveIdempotencia"] = Guid.NewGuid(),
+                ["Tipo"] = "Rectificacion",
+                ["Medio"] = "Manual",
+                ["VeredictoAlRegistrar"] = "NoAutorizado",
+                ["EntradaRectificadaId"] = abierta.Id,
+            };
+            foreach (var (columna, valor) in cambios)
+                fila[columna] = valor;
+            try
+            {
+                await contexto.Database.ExecuteSqlRawAsync(
+                    """INSERT INTO "RegistrosAcceso" SELECT (jsonb_populate_record(e, @fila::jsonb)).* FROM "RegistrosAcceso" e WHERE e."Id" = @entrada""",
+                    new NpgsqlParameter("fila", System.Text.Json.JsonSerializer.Serialize(fila)), new NpgsqlParameter("entrada", abierta.Id));
+                return "guardada";
+            }
+            catch (PostgresException error)
+            {
+                return error.SqlState;
+            }
+        }
+
+        const string disparador = PostgresErrorCodes.RaiseException;
+        const string restriccion = PostgresErrorCodes.CheckViolation;
+        (await RectificarAsync(("TenantId", _tceY.Id))).Should().Be(disparador, "la fila es de otro Tenant");
+        (await RectificarAsync(("EntradaRectificadaId", deY.Id))).Should().Be(disparador, "la entrada citada es de otro Tenant");
+        (await RectificarAsync(("CentroId", _b.Sitio.CentroId))).Should().Be(disparador, "otro Centro");
+        (await RectificarAsync(("CentroId", _b.Sitio.CentroId), ("ContratoAccesoId", _b.Sitio.ContratoAccesoId),
+            ("EmpresaContratistaId", _b.Sitio.EmpresaContratistaId), ("ParticipacionContratoAccesoId", null)))
+            .Should().Be(disparador, "otro Centro, con su propio contrato");
+        (await RectificarAsync(("TrabajadorOrigenId", Guid.NewGuid()))).Should().Be(disparador, "otro Trabajador");
+        (await RectificarAsync(("TenantOrigenId", _tceY.Id))).Should().Be(disparador, "un Trabajador de otro Tenant TEC");
+        (await RectificarAsync(("EntradaRectificadaId", salidaId))).Should().Be(disparador, "cita una salida");
+        (await RectificarAsync(("EntradaRectificadaId", cerrada.Id))).Should().Be(disparador, "cita una entrada ya cerrada");
+        (await RectificarAsync(("EntradaRectificadaId", null))).Should().Be(disparador, "no cita ninguna entrada");
+        (await RectificarAsync(("Tipo", "Entrada"))).Should().Be(restriccion, "una entrada no rectifica");
+        (await RectificarAsync(("Tipo", "Salida"))).Should().Be(restriccion, "una salida no rectifica");
+
+        (await RectificarAsync()).Should().Be("guardada", "control: sin cambios, la misma sentencia vale");
+        (await RectificarAsync()).Should().Be(disparador, "la entrada ya está rectificada");
+        var mover = () => contexto.Database.ExecuteSqlRawAsync(
+            """UPDATE "RegistrosAcceso" SET "EntradaRectificadaId" = @otra WHERE "Tipo" = 'Rectificacion'""", new NpgsqlParameter("otra", cerrada.Id));
+        (await mover.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Las_entradas_rectificadas_se_descartan_por_su_indice_unico_aunque_haya_muchas(bool conEstadisticas)
+    {
+        var plantilla = await EntrarAsync(_tceX, _usuarioX, _a, A(5));
+        // 100 Trabajadores y 20 días: cada día, una entrada, su salida y otra entrada que se rectifica; el último día no sale nadie.
+        const string copia = """
+            INSERT INTO "RegistrosAcceso" SELECT (jsonb_populate_record(r, jsonb_build_object(
+                'Id', gen_random_uuid(), 'ClaveIdempotencia', gen_random_uuid(), 'TrabajadorOrigenId', md5('t' || t)::uuid,
+                'Tipo', '{0}', 'OcurridoEnUtc', r."OcurridoEnUtc" + d * interval '1 day' + interval '{1} hours'))).*
+            FROM "RegistrosAcceso" r, generate_series(1, 100) t, generate_series(0, 19) d
+            WHERE r."Id" = '{2}' AND ('{0}' = 'Entrada' OR d < 19);
+            """;
+        string Copiar(string tipo, int horas) => copia.Replace("{0}", tipo).Replace("{1}", horas.ToString()).Replace("{2}", plantilla.Id.ToString());
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            // Siembra por volumen: sin disparadores ni autovacuum, para decidir aquí si hay estadísticas.
+            await using var siembra = new NpgsqlCommand($"""
+                ALTER TABLE "RegistrosAcceso" SET (autovacuum_enabled = false);
+                SET session_replication_role = replica;
+                {Copiar("Entrada", 1)}{Copiar("Salida", 9)}{Copiar("Entrada", 11)}
+                INSERT INTO "RegistrosAcceso" SELECT (jsonb_populate_record(e, jsonb_build_object(
+                    'Id', gen_random_uuid(), 'ClaveIdempotencia', gen_random_uuid(), 'Tipo', 'Rectificacion', 'Medio', 'Manual',
+                    'VeredictoAlRegistrar', 'NoAutorizado', 'EntradaRectificadaId', e."Id",
+                    'OcurridoEnUtc', e."OcurridoEnUtc" + interval '5 minutes'))).*
+                FROM "RegistrosAcceso" e JOIN "RegistrosAcceso" p ON p."Id" = '{plantilla.Id}'
+                WHERE e."Tipo" = 'Entrada' AND mod(extract(epoch FROM e."OcurridoEnUtc" - p."OcurridoEnUtc")::bigint, 86400) = 11 * 3600;
+                {(conEstadisticas ? "ANALYZE \"RegistrosAcceso\";" : string.Empty)}
+                """, conexion);
+            await siembra.ExecuteNonQueryAsync();
+        }
+
+        var planes = new PlanesDelEmparejado();
+        await using var contexto = Contexto(_tceX.Id, _usuarioX, planes);
+        var presentes = await new ObtenerPresentesAhoraDelCentroQueryHandler(contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen))
+            .Handle(new(_a.Sitio.CentroId), CancellationToken.None);
+
+        presentes.Total.Should().Be(101, "la plantilla y los 100 cuya entrada del último día no se rectificó");
+        planes.Planes.Should().ContainSingle().Which.Split("UX_RegistrosAcceso_Rectificacion").Should().HaveCount(3,
+            "la entrada y el último movimiento descartan cada uno la rectificada por ese índice");
     }
 
     /// <summary>El plan, con la misma conexión y los mismos parámetros, de cada sentencia que empareja entradas y salidas.</summary>

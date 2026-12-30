@@ -22,6 +22,69 @@ public partial class ObtenerRequerimientosTecQueryTests
         }
     }
 
+    [Theory]
+    [InlineData("GeneralTec", "EspecificoTce", false)]
+    [InlineData("EspecificoTce", "EspecificoCentro", true)]
+    [InlineData("EspecificoCentro", "GeneralTec", true)]
+    public void La_subida_conserva_el_destino_mas_estrecho_sin_depender_del_orden(string uno, string dos, bool deCentro)
+    {
+        foreach (var niveles in new[] { new[] { uno, dos }, new[] { dos, uno } })
+        {
+            CriterioSubidaRequerimientoTec.ResolverDestinatario(niveles, _tenantTce, _centro, out var destino).Should().BeTrue();
+            destino.Should().Be(new DestinatarioDocumento(_tenantTce, deCentro ? _centro : null));
+            CriterioSubidaRequerimientoTec.ResolverDestinatario(niveles, Guid.Empty, _centro, out _).Should().BeFalse();
+            CriterioSubidaRequerimientoTec.ResolverDestinatario(niveles, _tenantTce, Guid.Empty, out _).Should().BeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData("EspecificoCentro", true)]
+    [InlineData("EspecificoCentro", false)]
+    [InlineData("EspecificoTce", true)]
+    [InlineData("EspecificoTce", false)]
+    public async Task El_original_que_cubre_la_fila_y_el_que_se_sustituye_respetan_el_destinatario(string ambito, bool conVeredictos)
+    {
+        _requisitos.Add(Requisito(_formacion.Nombre, ambito: ambito));
+        Asignar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        Documento Especifico(Guid tenant, Guid? centro)
+        {
+            var d = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca,
+                "original", destinatario: new(tenant, centro));
+            _documentos.ListaDocumentos.Add(d);
+            return d;
+        }
+
+        Especifico(Guid.NewGuid(), _centro);
+        Especifico(_tenantTce, Guid.NewGuid());
+        var delTenant = Especifico(_tenantTce, null);
+        (await Leer(conVeredictos: conVeredictos)).Single().DocumentosVigentes.Should().Be(ambito == "EspecificoTce" ? 1 : 0);
+        var delCentro = Especifico(_tenantTce, _centro);
+        (await Leer(conVeredictos: conVeredictos)).Single().DocumentosVigentes.Should().Be(ambito == "EspecificoTce" ? 2 : 1);
+        var originales = _documentos.ListaDocumentos.AsQueryable();
+        originales.ParaSustitucionInbound(new(_tenantTce, _centro)).Should().ContainSingle().Which.Should().BeSameAs(delCentro);
+        originales.ParaSustitucionInbound(new(_tenantTce)).Should().ContainSingle().Which.Should().BeSameAs(delTenant);
+        originales.ParaSustitucionInbound(null).Should().ContainSingle().Which.Destinatario.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_general_aceptado_solo_acredita_el_nivel_que_ya_lo_pedia_y_nunca_se_sustituye_por_el_especifico()
+    {
+        var nivel = Requisito(_formacion.Nombre, ambito: "EspecificoCentro");
+        _requisitos.Add(nivel);
+        Asignar(trabajadores: [_asignado]);
+        var general = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        Aceptar(nivel, general);
+        (await Leer()).Single().Veredicto.Should().BeNull();
+        _veredictos.GeneralesAdmitidos[(_contrato, general.Id)] = [nivel.RequisitoId];
+        var fila = (await Leer()).Single();
+        fila.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+        fila.OriginalParaCotejo.Should().BeNull();
+        (await Leer(conVeredictos: false)).Single().Veredicto.Should().BeNull();
+        _veredictos.Reservadas.Add((_contrato, general.Id));
+        (await Leer()).Single().Veredicto.Should().BeNull();
+    }
+
     private ObtenerRequerimientosTecQueryHandler HandlerParaOtro(params (Guid Contrato, Documento Documento)[] paraOtro) =>
         Handler(new(_requisitos, _tenantTce) { ParaOtro = [.. paraOtro.Select(p => new DocumentoParaOtroTec(p.Contrato, p.Documento.Id))] });
 

@@ -32,6 +32,12 @@ else
         <p>@Textos["EfectoBajaHayMas"]</p>
     }
 }
+@* El CIF de la empleadora del otro Tenant no está en la lectura de Participaciones.
+   El aviso condicional tampoco revela si hay contratos fuera de la cartera. *@
+@if (!_cargando && EmpresaIds.Count != 0)
+{
+    <div role="note">@Textos["EfectoBajaPorCif"]</div>
+}
 
 @code {
     private const int MaximoPorLista = 8;

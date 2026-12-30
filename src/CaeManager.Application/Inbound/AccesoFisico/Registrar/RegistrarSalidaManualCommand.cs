@@ -14,7 +14,11 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 /// <summary>O0-3. La portería confirma la salida de una estancia concreta aunque ya no se pueda verificar el QR.</summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record RegistrarSalidaManualCommand(Guid CentroId, Guid EntradaId)
-    : ICommand<RegistroAccesoDto>, IComandoInbound, IComandoDeControlAcceso;
+    : ICommand<RegistroAccesoDto>, IComandoInbound, IComandoDeControlAcceso
+{
+    /// <summary>Solo con confirmación expresa de portería y línea vigente. No registra una salida.</summary>
+    public bool RectificarEntradaErronea { get; init; }
+}
 
 public sealed class RegistrarSalidaManualCommandValidator : AbstractValidator<RegistrarSalidaManualCommand>
 {
@@ -80,11 +84,14 @@ public sealed class RegistrarSalidaManualCommandHandler(
                 return resultado = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
 
             var sujeto = new RegistroAcceso.Sujeto(ultima.CredencialId, ultima.TenantOrigenId, ultima.TrabajadorOrigenId, ultima.SujetoNombre);
-            var salida = RegistroAcceso.RegistrarEnPorteria(ultima, TipoRegistroAcceso.Salida, MedioRegistroAcceso.Manual,
-                null, sujeto, VeredictoRegistroAcceso.NoAutorizado, reloj.GetUtcNow().UtcDateTime, usuarioId, clave, null);
-            registros.Agregar(salida);
+            var ahora = reloj.GetUtcNow().UtcDateTime;
+            var movimiento = request.RectificarEntradaErronea
+                ? RegistroAcceso.Rectificar(ultima, ahora, usuarioId, clave)
+                : RegistroAcceso.RegistrarEnPorteria(ultima, TipoRegistroAcceso.Salida, MedioRegistroAcceso.Manual,
+                    null, sujeto, VeredictoRegistroAcceso.NoAutorizado, ahora, usuarioId, clave, null);
+            registros.Agregar(movimiento);
             return resultado = await registros.GuardarAsync(ct)
-                ? Result.Exito(RegistradorAcceso.Dto(salida, yaRegistrado: false))
+                ? Result.Exito(RegistradorAcceso.Dto(movimiento, yaRegistrado: false))
                 : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
         }, cancellationToken);
         return resultado;

@@ -41,11 +41,18 @@ public record ContratoAccesoDto(
     /// </summary>
     public IReadOnlyList<Guid>? PlantillaIds { get; init; }
 
+    /// <summary>Solo en la vista previa de retirada. Sin dato y cero afectados son resultados distintos.</summary>
+    public EfectoRetiradaParticipacionDto? EfectoRetirada { get; init; }
+
     /// <summary>Nombre propio del contrato, o nulo si no tiene.</summary>
     public string? Nombre { get; init; }
 
     /// <summary>El contrato general del Centro al que pertenece esta fila, una por Empresa contratista; nulo en un contrato propio.</summary>
     public Guid? ContratoGeneralId { get; init; }
+    public DateOnly? InicioGeneralSiAcotado { get; init; }
+    public DateOnly? FinGeneralSiAcotado { get; init; }
+    public DateOnly InicioComun => InicioGeneralSiAcotado ?? FechaInicio;
+    public DateOnly? FinComun => InicioGeneralSiAcotado is null ? FechaFin : FinGeneralSiAcotado;
 
     /// <summary>Máximo de Trabajadores de cada subcontratista. Null = sin límite.</summary>
     public int? CupoTrabajadoresSubcontratista { get; init; }
@@ -72,6 +79,8 @@ public record ContratoAccesoDto(
         {
             Nombre = c.Nombre,
             ContratoGeneralId = c.ContratoGeneralId,
+            InicioGeneralSiAcotado = c.InicioGeneralSiAcotado,
+            FinGeneralSiAcotado = c.FinGeneralSiAcotado,
             CupoTrabajadoresSubcontratista = c.CupoTrabajadoresSubcontratista,
             NotasVisibles = conNotaInterna,
             ParticipacionesCargadas = incluirParticipaciones,

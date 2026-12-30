@@ -31,6 +31,25 @@ public class PanelConfiguracionTests : BunitContext
         panel.FindAll("a[data-pestana]").Select(a => a.GetAttribute("data-pestana")!).ToArray();
 
     [Fact]
+    public async Task El_panel_del_Administrador_se_retira_y_vuelve_en_la_misma_sesion()
+    {
+        Services.AddLocalization();
+        var linea = new Linea(true);
+        Services.AddSingleton<ILineaInboundVigente>(linea);
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo("inbound/contratos");
+        var sesion = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.Administrador)], "prueba"));
+        var panel = Render<PanelConfiguracion>(p => p.AddCascadingValue(Task.FromResult(new AuthenticationState(sesion))));
+        Apartados(panel).Should().Contain("configuracion-contratos");
+        linea.Retirada = true;
+        await panel.InvokeAsync(() => navegacion.NavigateTo("inbound/plantillas"));
+        panel.WaitForAssertion(() => Apartados(panel).Should().BeEmpty());
+        linea.Retirada = false;
+        await panel.InvokeAsync(() => navegacion.NavigateTo("inbound/contratos"));
+        panel.WaitForAssertion(() => Apartados(panel).Should().Contain("configuracion-contratos"));
+    }
+
+    [Fact]
     public void Consulta_ve_sus_tres_apartados_y_se_marca_el_de_la_pantalla()
     {
         var panel = Pintar("inbound/centros", Roles.Consulta);
@@ -126,6 +145,8 @@ public class PanelConfiguracionTests : BunitContext
 
     private sealed class Linea(bool vigente) : ILineaInboundVigente
     {
+        public bool Retirada { get; set; }
+        public Task<bool> ConfiguracionRetiradaAsync(CancellationToken cancellationToken = default) => Task.FromResult(Retirada);
         public Task<bool> EstaVigenteAsync(CancellationToken cancellationToken = default) => Task.FromResult(vigente);
     }
 

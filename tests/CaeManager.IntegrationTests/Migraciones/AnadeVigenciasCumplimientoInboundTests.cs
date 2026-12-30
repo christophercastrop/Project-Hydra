@@ -162,6 +162,8 @@ public sealed class AnadeVigenciasCumplimientoInboundTests : IAsyncLifetime
         db.Empresas.AddRange(cliente, primera, segunda);
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo");
         db.Centros.Add(centro);
+        // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+        db.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
         await db.SaveChangesAsync();
 
         var inicio = _hoy.AddDays(-10);

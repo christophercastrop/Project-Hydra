@@ -64,6 +64,8 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetim
         var centro = new Centro(propia.Id, propia.Id, "Teruel");
         _tipo.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
         contexto.AddRange(propia, centro, _tipo);
+        // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+        contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
         await contexto.SaveChangesAsync();
         _requisitos = PlantillaRequisitos.ParaCentro(centro.Id);
         _requisitos.AnadirRequisito(_tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,

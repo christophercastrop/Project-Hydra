@@ -70,9 +70,10 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// de escribir nada, y también si uno de sus nombres de Tenant ya existe sin el marcador de datos de demo. No envía correo:
 /// las cuentas son de un dominio no entregable (<c>@caemanager.local</c>). Idempotente por Tenant, con una guarda que la
 /// interfaz no puede alterar en el Tenant TCE (su historial de vigencia), y Trabajadores o Documentos, dados de baja incluidos,
-/// en cada Tenant TEC; cada Tenant se siembra en una transacción: una pasada cortada no deja nada a medias y la siguiente lo
-/// siembra entero. Lo que el revisor edite después (el rol o la cartera de la Gestora CAE, las notas de un contrato, las bajas
-/// de un Tenant TEC) no se vuelve a tocar. Las únicas reparaciones son completar el rol y la aceptación de términos de una
+/// en cada Tenant TEC. Cada alta se siembra en una transacción por Tenant. El Tenant TCE finaliza la obra de Moncayo
+/// tras la retirada en el Tenant TEC y puede completar ese paso en otra pasada. Lo que el revisor edite después
+/// (el rol o la cartera de la Gestora CAE, las notas de un contrato, las bajas de un Tenant TEC) no se vuelve a tocar.
+/// Las únicas reparaciones son completar el rol y la aceptación de términos de una
 /// cuenta que una pasada cortada dejó sin rol, añadir la Empresa propia que faltaba en el Tenant TCE de la demo antigua,
 /// pasar a general el seguro intacto de ese lote solo en la orden administrativa
 /// y adjuntar el PDF de prueba a un Documento vivo del Tenant TEC Montajes Moncayo sin archivo.
@@ -246,7 +247,7 @@ public static class InboundDemoSeeder
     /// lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). No envía correo ni llama a ningún Command de aprovisionamiento:
     /// las cuentas nacen confirmadas y con su contraseña, sin invitación.
     /// </summary>
-    /// <returns>Si esta pasada reparó la Empresa propia o el requisito de seguro del Tenant TCE.</returns>
+    /// <returns>Si esta pasada reparó la Empresa propia o el seguro del Tenant TCE o completó el cierre de la obra.</returns>
     internal static async Task<bool> SembrarLoteInboundAsync(
         CaeManagerDbContext dbContext,
         UserManager<ApplicationUser> userManager,
@@ -321,17 +322,12 @@ public static class InboundDemoSeeder
         }
 
         // ── Tenant TCE ───────────────────────────────────────────────────────────────────────────────────────────
-        // Los contratos de la siembra de cada Tenant TEC, por sus Notas. Solo los vinculados con ese Tenant TEC y, si el
-        // revisor ha repetido unas Notas en otro contrato, el más antiguo: las Notas son un campo libre y editable.
-        var contratosPorTec = new Dictionary<Guid, Dictionary<string, ContratoSembrado>>();
-        bool tceSembrado;
         var reparoTce = false;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             // Sembrado ya si tiene historial de vigencia: ninguna pantalla lo edita ni lo borra (cae_app_runtime solo lo lee
-            // y lo añade), así que la guarda no depende de lo que el revisor cambie en la interfaz. Todo el Tenant va en una
-            // transacción, la cartera de la Gestora CAE incluida: una pasada cortada no deja nada y la siguiente lo siembra
-            // entero; y lo que el revisor cambie después (el rol de la Gestora CAE, su cartera) no se vuelve a tocar.
+            // y lo añade). El alta del Tenant TCE incluye la cartera de la Gestora CAE en la misma transacción.
+            // Solo queda para después el cierre de la obra, que depende de la retirada en el Tenant TEC.
             if (!await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken))
                 await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce, async c =>
                 {
@@ -353,49 +349,71 @@ public static class InboundDemoSeeder
                     reparoTce |= await RepararSeguroAsync(dbContext, tceId, logger, cancellationToken);
             }
 
-            tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
+            // Un Tenant TEC sembrado sin sus contratos se quedaría sin asignaciones en las siguientes pasadas.
+            if (!await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken))
+            {
+                dbContext.ChangeTracker.Clear();
+                logger.LogWarning("La siembra Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
+                return reparoTce;
+            }
+
+            // Los contratos de la siembra de cada Tenant TEC, por sus Notas. Solo los vinculados con ese Tenant TEC y, si el
+            // revisor ha repetido unas Notas en otro contrato, el más antiguo: las Notas son un campo libre y editable.
+            var contratosPorTec = new Dictionary<Guid, Dictionary<string, ContratoSembrado>>();
             var deLaSiembra = await dbContext.ContratosAcceso
                 .Where(c => c.Notas != null && Contratos.Todas.Contains(c.Notas) && c.TenantContratistaId != null)
-                .Select(c => new { c.Id, c.CentroId, Notas = c.Notas!, Tec = c.TenantContratistaId!.Value, c.FechaInicio })
+                .Select(c => new
+                {
+                    c.Id,
+                    c.CentroId,
+                    Notas = c.Notas!,
+                    Tec = c.TenantContratistaId!.Value,
+                    c.FechaInicio,
+                    c.FechaFin,
+                    c.Estado,
+                    c.FechaCierreReal
+                })
                 .ToListAsync(cancellationToken);
             foreach (var grupo in deLaSiembra.GroupBy(c => c.Tec))
                 contratosPorTec[grupo.Key] = grupo.GroupBy(c => c.Notas)
-                    .ToDictionary(
-                        g => g.Key,
-                        g => g.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).Select(c => new ContratoSembrado(c.Id, c.CentroId)).First());
+                    .Select(g => g.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).First())
+                    .Where(c => c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal is null)
+                    .ToDictionary(c => c.Notas, c => new ContratoSembrado(c.Id, c.CentroId, c.FechaInicio, c.FechaFin));
             dbContext.ChangeTracker.Clear();
-        }
 
-        // ── Tenants TEC ──────────────────────────────────────────────────────────────────────────────────────────
-        // Después del Tenant TCE y solo si quedó sembrado: un Tenant TEC sembrado sin sus contratos se quedaría para siempre
-        // sin su lectura (consentimiento, confirmación y asignaciones), porque a partir de ahí ya cuenta como sembrado.
-        if (!tceSembrado)
-        {
-            logger.LogWarning("La siembra Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
-            return reparoTce;
-        }
-
-        foreach (var tec in tecs)
-            using (AmbitoTenantExplicito.Establecer(tec.Id))
+            foreach (var tec in tecs)
             {
-                // Sembrado ya si tiene Trabajadores o Documentos, dados de baja incluidos: si el revisor los dio todos de baja
-                // (y cambió sus DNI), no se vuelven a sembrar encima. Sin el filtro de bajas, pero con el Tenant propietario
-                // explícito y la RLS del ámbito intacta. En una transacción, como el Tenant TCE.
-                var yaSembrado = await dbContext.Trabajadores.IgnoreQueryFilters().AnyAsync(t => t.TenantId == tec.Id, cancellationToken) || await dbContext.Documentos.IgnoreQueryFilters().AnyAsync(d => d.TenantId == tec.Id, cancellationToken);
-                if (!yaSembrado)
+                ContratoSembrado? obraParaCerrar = null;
+                using (AmbitoTenantExplicito.Establecer(tec.Id))
                 {
+                    // Las bajas también cuentan para no reponer datos editados. Se conservan el Tenant propietario
+                    // explícito y la RLS del ámbito.
+                    var yaSembrado = await dbContext.Trabajadores.IgnoreQueryFilters().AnyAsync(t => t.TenantId == tec.Id, cancellationToken) || await dbContext.Documentos.IgnoreQueryFilters().AnyAsync(d => d.TenantId == tec.Id, cancellationToken);
                     var contratos = contratosPorTec.GetValueOrDefault(tec.Id) ?? new Dictionary<string, ContratoSembrado>();
-                    await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
-                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratos, parametros.Bloqueante.Tipo, logger).ConstruirAsync(c), cancellationToken);
-                }
-                dbContext.ChangeTracker.Clear();
+                    if (!yaSembrado)
+                    {
+                        await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
+                            c => new ConstructorTec(dbContext, hoy, tec, tceId, contratos, parametros.Bloqueante.Tipo, logger).ConstruirAsync(c), cancellationToken);
+                    }
+                    dbContext.ChangeTracker.Clear();
 
-                // El único Tenant TEC con asignaciones de lectura para el Tenant TCE: sus Documentos son los que el Gestor CAE
-                // puede abrir, y solo con archivo llegan a una Evidencia.
-                if (tec.RazonSocial == Moncayo)
-                    await AdjuntarArchivosDePruebaAsync(dbContext, almacen, tec.Id, cancellationToken);
-                dbContext.ChangeTracker.Clear();
+                    if (tec.RazonSocial == Moncayo)
+                    {
+                        // Solo los Documentos de Moncayo se ofrecen a la Gestora CAE y necesitan archivo para ser Evidencias.
+                        await AdjuntarArchivosDePruebaAsync(dbContext, almacen, tec.Id, cancellationToken);
+                        dbContext.ChangeTracker.Clear();
+
+                        if (contratos.TryGetValue(Contratos.MoncayoFinalizado, out var obra)
+                            && await RetiradaDeObraConfirmadaAsync(dbContext, tec, tceId, obra, cancellationToken))
+                            obraParaCerrar = obra;
+                    }
+                }
+
+                // Al salir del ámbito del Tenant TEC se recupera el del Tenant TCE, propietario del contrato.
+                if (obraParaCerrar is not null)
+                    reparoTce |= await FinalizarObraMoncayoAsync(dbContext, tec, tceId, obraParaCerrar, cancellationToken);
             }
+        }
 
         logger.LogInformation(
             "Siembra Inbound lista en {Entorno}: {Tce} y sus Tenants TEC {Tecs}.",
@@ -517,8 +535,43 @@ public static class InboundDemoSeeder
 
     private sealed record TenantTec(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
 
-    /// <summary>Un contrato de la siembra leído en el Tenant TCE: su Id y su Centro actual, el de las asignaciones (B-09a2).</summary>
-    private sealed record ContratoSembrado(Guid Id, Guid CentroId);
+    private sealed record ContratoSembrado(Guid Id, Guid CentroId, DateOnly FechaInicio, DateOnly? FechaFin);
+
+    // B095 impide insertar incluso una Asignación histórica tras el cierre. La retirada ya confirmada
+    // en el Tenant TEC permite reanudar el cierre si la pasada se cortó entre ambas transacciones.
+    private static async Task<bool> RetiradaDeObraConfirmadaAsync(
+        CaeManagerDbContext db, TenantTec tec, Guid tceId, ContratoSembrado obra, CancellationToken ct)
+    {
+        if (obra.FechaFin is not { } fin)
+            return false;
+
+        var alta = obra.FechaInicio.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var retirada = fin.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        return await db.AsignacionesTrabajadorContratoAcceso.AnyAsync(a =>
+            a.TenantId == tec.Id && a.TenantTceId == tceId && a.ContratoAccesoId == obra.Id && a.CentroId == obra.CentroId
+            && a.AsignadaPorUsuarioId == tec.UsuarioUnicoId && a.AsignadaEnUtc == alta
+            && a.RetiradaPorUsuarioId == tec.UsuarioUnicoId && a.RetiradaEnUtc == retirada, ct);
+    }
+
+    private static async Task<bool> FinalizarObraMoncayoAsync(
+        CaeManagerDbContext db, TenantTec tec, Guid tceId, ContratoSembrado obra, CancellationToken ct)
+    {
+        if (obra.FechaFin is not { } fin)
+            return false;
+
+        var contrato = await db.ContratosAcceso.AsTracking().SingleOrDefaultAsync(c =>
+            c.TenantId == tceId && c.Id == obra.Id && c.CentroId == obra.CentroId && c.TenantContratistaId == tec.Id
+            && c.Notas == Contratos.MoncayoFinalizado && c.Tipo == TipoContratoAcceso.Obra
+            && c.FechaInicio == obra.FechaInicio && c.FechaFin == fin
+            && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null, ct);
+        if (contrato is null)
+            return false;
+
+        contrato.Finalizar(fin);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        return true;
+    }
 
     /// <summary>Los Tenants TEC del lote, en el orden en que se aprovisionan (su índice fija el CIF y los DNI).</summary>
     internal static readonly IReadOnlyList<(string NombreTenant, string RazonSocial, int Indice)> TenantsTec =
@@ -688,8 +741,7 @@ public static class InboundDemoSeeder
 
             Contrato(
                 Moncayo, huesca, Contratos.MoncayoFinalizado, hoy.AddDays(-300), hoy.AddDays(-20),
-                new CondicionesContratoAcceso(TipoContratoAcceso.Obra, PropiaActividadContrato.No, 0, null, null, null),
-                despues: c => c.Finalizar(hoy.AddDays(-20)));
+                new CondicionesContratoAcceso(TipoContratoAcceso.Obra, PropiaActividadContrato.No, 0, null, null, null));
 
             // Activo, indefinido, sin condiciones fijadas y sin vincular con el Tenant TEC.
             Contrato(Moncayo, teruel, Contratos.MoncayoSinVincular, hoy.AddDays(-60), null, vincular: false);
@@ -730,7 +782,9 @@ public static class InboundDemoSeeder
             if (await db.Centros.FirstOrDefaultAsync(c => c.Nombre == nombre, cancellationToken) is { } existente)
                 return existente;
 
+            // La demo simula un alta Outbound del Cliente empresarial que después se usa en contratos Inbound.
             var centro = new Centro(
+                ViaAltaCentro.Outbound,
                 cliente.Id, cliente.Id, nombre: nombre, codigoCentro: codigo, direccion: direccion, contacto: null, contratoVigenteHasta: null);
             db.Centros.Add(centro);
             await db.SaveChangesAsync(cancellationToken);
@@ -883,12 +937,12 @@ public static class InboundDemoSeeder
                 ConsentimientoLecturaDocumental.Otorgar(tec.UsuarioUnicoId, VersionTextoConsentimiento, desdeUtc));
             db.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tceId, tec.UsuarioUnicoId, desdeUtc));
 
-            async Task<AsignacionTrabajadorContratoAcceso> AsignarAsync(ContratoSembrado contrato, Guid trabajadorId, DateOnly desde)
+            async Task<AsignacionTrabajadorContratoAcceso> AsignarAsync(ContratoSembrado contrato, Guid trabajadorId)
             {
                 await db.BloquearAsignacionAsync(contrato.Id, trabajadorId, compartido: false, cancellationToken);
                 var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
                     tceId, contrato.Id, contrato.CentroId, trabajadorId, tec.UsuarioUnicoId,
-                    desde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+                    contrato.FechaInicio.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
                 db.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
                 return asignacion;
             }
@@ -897,29 +951,28 @@ public static class InboundDemoSeeder
             // Dos de los tres Trabajadores quedan asignados al contrato Activo y a su Centro.
             if (contratos.TryGetValue(Contratos.MoncayoActivo, out var activo))
             {
-                await AsignarAsync(activo, trabajadores[0], hoy.AddDays(-120));
-                await AsignarAsync(activo, trabajadores[1], hoy.AddDays(-120));
+                await AsignarAsync(activo, trabajadores[0]);
+                await AsignarAsync(activo, trabajadores[1]);
             }
             else
                 logger.LogWarning(
-                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
+                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}» porque no lo encuentra activo por las Notas.",
                     tec.RazonSocial, Contratos.MoncayoActivo);
 
             // La retirada al terminar la obra solo se admite sobre una asignación ya guardada.
             // Se guarda por segunda vez dentro de la misma transacción.
-            AsignacionTrabajadorContratoAcceso? alTerminar = null;
-            if (contratos.TryGetValue(Contratos.MoncayoFinalizado, out var finalizado))
-                alTerminar = await AsignarAsync(finalizado, trabajadores[2], hoy.AddDays(-300));
-            else
+            if (!contratos.TryGetValue(Contratos.MoncayoFinalizado, out var obra) || obra.FechaFin is not { } fin)
+            {
                 logger.LogWarning(
-                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
+                    "La siembra Inbound omite en {Tec} la asignación del contrato «{Contrato}» porque no encuentra la obra activa con fecha de fin.",
                     tec.RazonSocial, Contratos.MoncayoFinalizado);
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            var alTerminar = await AsignarAsync(obra, trabajadores[2]);
             await db.SaveChangesAsync(cancellationToken);
 
-            if (alTerminar is null)
-                return;
-            var alTerminarUtc = hoy.AddDays(-20).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            alTerminar.Retirar(tec.UsuarioUnicoId, alTerminarUtc);
+            alTerminar.Retirar(tec.UsuarioUnicoId, fin.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
             await db.SaveChangesAsync(cancellationToken);
         }
     }

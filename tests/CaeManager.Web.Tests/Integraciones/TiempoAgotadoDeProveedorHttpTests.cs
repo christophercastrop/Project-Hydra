@@ -285,6 +285,46 @@ public class TiempoAgotadoDeProveedorHttpTests
     /// <summary>Solo corta una prueba colgada: con el plazo en su sitio no se llega a agotar.</summary>
     private static readonly TimeSpan GuardaDePrueba = TimeSpan.FromSeconds(10);
 
+    [Theory]
+    [InlineData(19, true)]
+    [InlineData(21, false)]
+    public async Task Las_continuaciones_con_cursores_distintos_comparten_un_minuto_y_al_vencer_se_espera_el_correo_entero(
+        int segundosDeLaTercera, bool completo)
+    {
+        const string ruta = "https://graph.microsoft.com/v1.0/me/messages/mensaje-1/attachments?$skip=";
+        var reloj = new RelojManual();
+        var paginas = 0;
+        var red = new Red((peticion, _) =>
+        {
+            if (EsLaLlamada(Llamada.Mensaje, peticion))
+                return Task.FromResult(Respuesta($$$"""
+                    {"from":{"emailAddress":{"address":"origen@ejemplo.test"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+                     "conversationId":"hilo","body":{"content":"Hola"},"hasAttachments":true,
+                     "attachments":[{"id":"a"}],"attachments@odata.nextLink":"{{{ruta}}}1"}
+                    """));
+
+            paginas++;
+            if (paginas == 4) return Task.FromResult(Respuesta("""{"value":[{"id":"fin"}]}"""));
+            // Cada respuesta llega dentro de su plazo individual. Solo vence la suma de las esperas.
+            reloj.Avanzar(TimeSpan.FromSeconds(paginas == 3 ? segundosDeLaTercera : 20));
+            return Task.FromResult(Respuesta($$"""
+                {"value":[{"id":"b{{paginas}}"}],"@odata.nextLink":"{{ruta}}{{paginas + 1}}"}
+                """));
+        });
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var resultado = await LlamarAsync(servicios, Llamada.Mensaje, CancellationToken.None).WaitAsync(GuardaDePrueba);
+
+        resultado.EsExitoso.Should().Be(completo);
+        if (!completo) resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+        paginas.Should().Be(completo ? 4 : 3);
+
+        static HttpResponseMessage Respuesta(string cuerpo) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(cuerpo, Encoding.UTF8, "application/json"),
+        };
+    }
+
     /// <summary>Llegan las cabeceras y el cuerpo deja de llegar: ni la resiliencia ni <c>HttpClient</c> cubren esa lectura.</summary>
     [Theory]
     [MemberData(nameof(NecesitanElCuerpo))]

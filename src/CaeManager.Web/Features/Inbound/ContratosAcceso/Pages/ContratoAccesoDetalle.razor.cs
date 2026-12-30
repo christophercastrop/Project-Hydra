@@ -15,6 +15,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
@@ -53,6 +54,7 @@ public partial class ContratoAccesoDetalle
 
     [Inject] private IServiceProvider ServiciosDelCircuito { get; set; } = default!;
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private ILineaInboundVigente Linea { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
@@ -543,11 +545,9 @@ public partial class ContratoAccesoDetalle
         }
     }
 
-    // Los Commands de vincular piden GestionarInbound (lado de gestión y rol con escritura, IAutorizacionInbound). La pantalla no tiene
-    // forma de preguntar esa capacidad sin una Query nueva, y las demás pantallas de Inbound resuelven la visibilidad con SoloConEscritura:
-    // quien ve esta ficha ya pasó LeerInbound (la Query devuelve null sin ella), así que el rol con escritura es lo que le falta a GestionarInbound.
-    // Es un filtro de presentación: la barrera es la del Command.
-    private Task<bool> PuedeEscribirAsync() => SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
+    // También al entrar por enlace directo se comprueba la cobertura de gestión. Cada comando revalida el permiso.
+    private async Task<bool> PuedeEscribirAsync() =>
+        await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion) && !await Linea.ConfiguracionRetiradaAsync();
 
     /// <summary>
     /// Vuelve a leer el contrato sin remontar la ficha ni sus formularios. El cajón de condiciones necesita recibir esa lectura

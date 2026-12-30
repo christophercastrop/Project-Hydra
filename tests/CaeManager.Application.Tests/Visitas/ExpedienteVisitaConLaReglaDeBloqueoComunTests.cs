@@ -75,6 +75,16 @@ public class ExpedienteVisitaConLaReglaDeBloqueoComunTests
             _visitas, _centros, _documentos, _tipos, _trabajadores, _configuracion, repositorio, reloj: reloj));
     }
 
+    [Fact]
+    public async Task La_ausencia_de_archivo_no_impide_sellar_un_expediente_cubierto()
+    {
+        var tipo = Tipo(AmbitoAplicacion.Trabajador);
+        Bloqueante(tipo);
+        var (visita, _, evaluador) = PrepararVisita();
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_ana.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca));
+        (await evaluador.EvaluarAsync(visita.Id)).Should().BeTrue();
+    }
+
     private sealed class RelojDeMedianoche : TimeProvider
     {
         public int Lecturas { get; private set; }

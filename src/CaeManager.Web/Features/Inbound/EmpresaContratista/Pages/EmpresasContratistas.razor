@@ -1,7 +1,7 @@
 @page "/inbound/empresas-contratistas"
 @* Listado, ficha y alta de las Empresas contratistas de quien mira. El estado documental, el cumplimiento y los Trabajadores salen
    del informe de cumplimiento, que solo trae datos a quien valida y solo cubre los contratos en vigor ya vinculados: sin dato o con
-   cobertura parcial la fila enseña «—», nunca cero ni «Al día». Un requisito pendiente conocido sí marca la fila como pendiente. *@
+   cobertura parcial la fila explica qué falta sin calcular un porcentaje. Un requisito pendiente conocido sí marca la fila como pendiente. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -10,6 +10,7 @@
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso
+@using CaeManager.Domain.Documentos
 @using CaeManager.Domain.Empresas
 @using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso
@@ -131,14 +132,31 @@
                                         }
                                     </td>
                                     <td data-trabajadores="" data-rotulo="@Textos["ColTrabajadores"]">@(fila.Trabajadores?.ToString() ?? "—")</td>
-                                    <td data-rotulo="@Textos["ColCumplimiento"]">
-                                        @if (fila.Porcentaje is { } porcentaje)
+                                    <td data-cumplimiento="" data-rotulo="@Textos["ColCumplimiento"]">
+                                        @if (fila.Contratos.Count == 0)
+                                        {
+                                            @("—")
+                                        }
+                                        else if (fila.Recuento is not { } recuento)
+                                        {
+                                            @Textos["SinValoracion"]
+                                        }
+                                        else if (!fila.CoberturaCompleta)
+                                        {
+                                            @Textos["CoberturaParcial", recuento.AlDia, fila.SinCumplir]
+                                        }
+                                        else if (recuento.Requeridos == 0)
+                                        {
+                                            @Textos["SinExigibles"]
+                                        }
+                                        else if (recuento.Porcentaje is int porcentaje && (porcentaje < 100 || fila.SinCumplir == 0))
                                         {
                                             <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
                                         }
                                         else
                                         {
-                                            @("—")
+                                            @* El redondeo daría 100 % con requisitos aún pendientes. *@
+                                            @Textos["RecuentoExacto", recuento.AlDia, recuento.Requeridos]
                                         }
                                     </td>
                                     <td class="col-estado" data-rotulo="@(fila.Estado is null ? Textos["ColEstado"].Value : null)">
@@ -223,7 +241,10 @@
 
     private sealed record Fila(EmpresaContratistaListadoDto Empresa, IReadOnlyList<ContratoAccesoFila> Contratos,
         IReadOnlyList<ContratoAccesoFila> TodosLosContratos, IReadOnlyList<string> Centros, int? Trabajadores,
-        int? Porcentaje, int SinCumplir, Estado? Estado);
+        FraccionCumplimiento? Recuento, bool CoberturaCompleta, Estado? Estado)
+    {
+        public int SinCumplir => Recuento is null ? 0 : Recuento.Requeridos - Recuento.AlDia;
+    }
 
     private IReadOnlyList<Fila> _filas = [];
     private Guid? _ficha;
@@ -356,23 +377,31 @@
             {
                 // La ficha enseña todos sus contratos; las cifras, solo aquellos en los que hoy participa.
                 var suyos = resueltos.Where(f => f.Contrato.Participaciones.Any(p => p.EmpresaContratistaId == empresa.Id)).ToList();
+                bool Participa(ParticipacionContratoAccesoDto p) => p.EmpresaContratistaId == empresa.Id && p.FechaAlta <= hoy
+                    && (p.Estado == EstadoParticipacionContrato.Activa
+                        || (p.Estado == EstadoParticipacionContrato.Retirada && hoy < p.FechaRetirada));
                 var enVigor = suyos.Where(f => f.Contrato.Estado == EstadoContratoAcceso.Activo && f.Contrato.VigenteHoy
-                    && f.Contrato.Participaciones.Any(p => p.EmpresaContratistaId == empresa.Id
-                        && p.Estado == EstadoParticipacionContrato.Activa && p.FechaAlta <= hoy)).ToList();
+                    && f.Contrato.Participaciones.Any(Participa)).ToList();
                 var suTotal = enVigor.Count == 0 ? null : totales.GetValueOrDefault(empresa.Id);
-                // El informe solo cuenta los contratos vinculados con su Empresa principal en un Centro visible.
-                var cubierto = enVigor.All(f => f.Contrato.Vinculado && f.Contrato.EmpresaContratistaId == empresa.Id
-                    && f.CentroNombre is not null);
+                // El listado y el informe son lecturas distintas. Incluso con el mismo número de contratos
+                // puede haber cambiado la Participación valorada entre ambas.
+                var esperadas = enVigor.SelectMany(f => f.Contrato.Participaciones).Where(Participa).Select(p => p.Id).ToHashSet();
+                if (suTotal is not null && (suTotal.ParticipacionesValoradas.Count == 0
+                    || suTotal.ParticipacionesValoradas.Any(id => !esperadas.Contains(id))))
+                    suTotal = null;
+                var cubierto = suTotal is not null && esperadas.SetEquals(suTotal.ParticipacionesValoradas)
+                    && enVigor.All(f => f.Contrato.Vinculado && f.Contrato.EmpresaContratistaId == empresa.Id
+                        && f.CentroNombre is not null);
                 var alDia = suTotal?.Recuento.TotalAlDia ?? 0;
                 var sinCumplir = suTotal?.Recuento.TotalNoAlDia ?? 0;
-                var total = cubierto ? alDia + sinCumplir : 0;
+                var recuento = suTotal is null ? null : new FraccionCumplimiento(alDia, alDia + sinCumplir);
                 Estado? estado = enVigor.Count == 0 ? Estado.SinContratos
                     : sinCumplir > 0 ? Estado.Pendiente
-                    : total > 0 ? Estado.AlDia : null;
+                    : cubierto && alDia > 0 ? Estado.AlDia : null;
                 return new Fila(empresa, enVigor, suyos,
                     enVigor.Select(f => f.CentroNombre ?? Textos["CentroNoDisponible"].Value).Distinct().ToList(),
                     enVigor.Count == 0 ? 0 : cubierto ? suTotal?.TrabajadoresConfirmados : null,
-                    total == 0 ? null : alDia * 100 / total, sinCumplir, estado);
+                    recuento, cubierto, estado);
             }).OrderBy(f => f.Estado ?? Estado.AlDia).ThenBy(f => Nombre(f.Empresa), StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch (Exception)

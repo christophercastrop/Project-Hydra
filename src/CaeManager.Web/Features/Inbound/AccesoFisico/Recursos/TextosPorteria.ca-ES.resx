@@ -395,4 +395,13 @@
   <data name="CarnesVerContratos" xml:space="preserve">
     <value>Veure els contractes d’accés</value>
   </data>
+  <data name="PreguntaRectificacion" xml:space="preserve"><value>Aquesta entrada es va registrar per error?</value></data>
+  <data name="AyudaRectificacion" xml:space="preserve"><value>Confirma només si l’entrada va ser un error. Es conservarà el registre original i quedarà constància de qui el va rectificar i quan. Si la persona està sortint, torna a la llista i registra la sortida.</value></data>
+  <data name="RectificarEntrada" xml:space="preserve"><value>Rectificar una entrada errònia</value></data>
+  <data name="ConfirmarRectificacion" xml:space="preserve"><value>Confirmar que l’entrada va ser un error</value></data>
+  <data name="EntradaRectificada" xml:space="preserve"><value>S’ha rectificat l’entrada</value></data>
+  <data name="RectificacionIncierta" xml:space="preserve"><value>No s’ha pogut confirmar la rectificació</value></data>
+  <data name="RevisarRectificacion" xml:space="preserve"><value>Actualitza la llista abans de tornar-ho a provar.</value></data>
+  <data name="CopiaAntesDeRectificar" xml:space="preserve"><value>Aquesta còpia és anterior a una rectificació. Pot continuar oberta una entrada anterior. Actualitza la llista quan recuperis la connexió.</value></data>
+  <data name="RectificacionPorComprobar" xml:space="preserve"><value>Comprova l’entrada de {0} abans de repetir la rectificació.</value></data>
 </root>

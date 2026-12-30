@@ -250,6 +250,33 @@ let campoPrincipal;
     await new Promise(resolve => setTimeout(resolve, 5));
     return respuesta;
   };
+  fijar("caducada");
+  let pregunta;
+  globalThis.window = { confirm: aviso => { pregunta = aviso; return false; } };
+  const preguntar = campoId => {
+    const respuesta = responder();
+    manejadorDeMensajes({ accion: "confirmarCaducidad", campoId, hostEsperado: locationSimulada.hostname,
+      nombreArchivo: "copia.pdf", caducadaEl: "2026-01-02" }, null, respuesta.enviar);
+    return respuesta.leer()?.confirmada;
+  };
+  comprobar("no pide confirmar si ya cambió el campo", preguntar("otro") === false && !pregunta);
+  comprobar("el aviso identifica el PDF y el vencimiento y respeta cancelar",
+    preguntar("caducada") === false && pregunta?.includes("copia.pdf") && pregunta.includes("02/01/2026"));
+  const revisarFirma = (campoId, hostEsperado) => {
+    const respuesta = responder();
+    manejadorDeMensajes({ accion: "confirmarFirma", campoId, hostEsperado,
+      nombreArchivo: "alta.pdf", avisoFirma: "Hay varias firmas." }, null, respuesta.enviar);
+    return respuesta.leer()?.confirmada;
+  };
+  comprobar("el aviso de firma explica la duda y admite cancelar",
+    revisarFirma("caducada", locationSimulada.hostname) === false && pregunta.includes("alta.pdf") && pregunta.includes("varias firmas"));
+  window.confirm = () => true;
+  comprobar("una firma solo se confirma en el campo y el portal originales",
+    revisarFirma("otro", locationSimulada.hostname) === false && revisarFirma("caducada", "otro.es") === false &&
+    revisarFirma("caducada", locationSimulada.hostname) === true);
+  comprobar("permite confirmar esa copia en ese campo", preguntar("caducada") === true);
+  delete globalThis.window;
+
   fijar("primera");
   const r = await inyectar("primera");
 

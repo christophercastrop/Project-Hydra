@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresas;
 using CaeManager.Application.Empresas.Queries.PaqueteDocumentalEmpresa;
 using CaeManager.Domain.Common;
@@ -41,15 +42,22 @@ public static class EmpresasEndpoints
             clienteEmpresarialId = destinoId;
         }
 
+        var descarga = new ConfirmacionFirmaHttp.Descarga(contexto, RegistroConfirmacionFirma.ViaZipEmpresa, id, cancellationToken, clienteEmpresarialId);
         Result<PaqueteEmpresaDescargaDto> resultado;
         try
         {
-            resultado = await mediator.Send(new DescargarPaqueteEmpresaQuery(id, clienteEmpresarialId), cancellationToken);
+            resultado = await mediator.Send(new DescargarPaqueteEmpresaQuery(id, clienteEmpresarialId)
+            {
+                ConfirmarFirmasAsync = descarga.ConfirmarAsync
+            }, cancellationToken);
         }
         catch (Exception ex) when (ErroresLecturaSensible.EsMapeable(ex))
         {
             return ErroresLecturaSensible.Responder(contexto, ex, id, fabricaRegistro.CreateLogger(typeof(EmpresasEndpoints).FullName!));
         }
+
+        if (descarga.Aviso is { } pendiente)
+            return pendiente;
 
         if (resultado.EsFallido)
         {
@@ -66,6 +74,8 @@ public static class EmpresasEndpoints
         }
 
         CabecerasArchivoSensible.ProhibirCache(contexto);
+        if (resultado.Valor.Revision is { } revision && !descarga.Aceptada(revision))
+            return Results.Conflict();
         return Results.File(resultado.Valor.Contenido, "application/zip", resultado.Valor.NombreArchivo);
     }
 

@@ -504,8 +504,13 @@
 
 <DrawerFormulario HayCambios="() => HayCambiosEnElDrawer" Visible="_drawerVisible" VisibleChanged="CerrarDrawerAsync" Titulo="@Textos["DrawerNuevoTitulo"]"
                   Guardando="_guardando" MensajeError="@_mensajeErrorFormulario" HayErroresDeCampo="@(_erroresCampo.Count > 0)"
+                  MotivoGuardarDeshabilitado="@MotivoBloqueoAlta"
                   OnGuardar="CrearProyectoAsync" TextoGuardar="@Textos["BotonCrearProyecto"]" TextoCancelar="@Textos["BotonCancelar"]">
     <ChildContent>
+        @if (RequisitoAlta is { } requisito)
+        {
+            <AvisoRequisitoAlta Requisito="@requisito" Motivo="@ComunesLista["AltaMotivoProyecto"]" />
+        }
         @* La lista no obliga a elegir Cliente: lo pide el alta, que lo necesita para ofrecer sus Centros.
            Viene puesto con el del filtro cuando hay uno. *@
         <CampoSelect Etiqueta="@Textos["EtiquetaCliente"]" Valor="@_nuevoClienteId" ValorChanged="OnClienteDelAltaCambiadoAsync">

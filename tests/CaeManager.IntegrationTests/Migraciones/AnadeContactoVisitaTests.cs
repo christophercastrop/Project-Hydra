@@ -57,6 +57,9 @@ public class AnadeContactoVisitaTests : IAsyncLifetime
             var conCorreo = new Centro(cliente.Id, empresa.Id, "Planta sur", contacto: "accesos@planta.example");
             var sinContacto = new Centro(cliente.Id, empresa.Id, "Planta este");
             contexto.Centros.AddRange(conNombre, conCorreo, sinContacto);
+            // La prueba baja a un esquema anterior a ViaDeAltaCentro.
+            foreach (var centro in new[] { conNombre, conCorreo, sinContacto })
+                contexto.Entry(centro).Property(c => c.ViaAlta).CurrentValue = null;
             await contexto.SaveChangesAsync();
 
             var visitaConNombre = NuevaVisita(conNombre);

@@ -59,6 +59,14 @@ globalThis.chrome = {
     // La URL de cada pestaña; por defecto, el portal de la Plataforma CAE de la lista.
     get: async (id) => ({ id, url: urlsDePestanas[id] ?? "https://app.nalandaglobal.com/documentos" }),
     sendMessage: async (idPestana, mensaje) => {
+      if (mensaje.accion === "confirmarFirma") {
+        avisosFirma.push({ idPestana, ...mensaje });
+        return { confirmada: aceptarFirma };
+      }
+      if (mensaje.accion === "confirmarCaducidad") {
+        avisosCaducidad.push({ idPestana, ...mensaje });
+        return { confirmada: aceptarCaducada };
+      }
       entregas.push({ idPestana, accion: mensaje.accion, campoId: mensaje.campoId, hostEsperado: mensaje.hostEsperado, enviosBorrados: mensaje.enviosBorrados });
       return { ok: true };
     },
@@ -79,6 +87,13 @@ let solapadosDelProveedor = [];
 let lecturaCortada = false;
 let estadoDeLaSubida = 200;
 let problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
+let caducadaEl = null;
+let entregaAlternativa = null;
+const avisosFirma = [];
+let aceptarFirma = false;
+let avisoFirma = null;
+let aceptarCaducada = false;
+const avisosCaducidad = [];
 let estadoDeLaEntrega = 200;
 let estadoDelArchivo = 200;
 let problemaDeLaEntrega = { detail: "Este conector está desactivado temporalmente." };
@@ -88,12 +103,15 @@ const VERSION = "44444444-4444-4444-4444-444444444444";
 globalThis.fetch = async (url, opciones = {}) => {
   llamadas.push({
     url: String(url), metodo: opciones.method ?? "GET", cuerpo: opciones.body,
-    ticket: opciones.headers?.["X-Ticket-Entrega"], credenciales: opciones.credentials,
+    firma: opciones.headers?.["X-Confirmar-Firmas"], confirmacion: opciones.headers?.["X-Confirmar-Caducidad"], ticket: opciones.headers?.["X-Ticket-Entrega"], credenciales: opciones.credentials,
   });
   if (String(url).endsWith("/entrega"))
     return {
       ok: estadoDeLaEntrega < 300, status: estadoDeLaEntrega, type: "basic",
-      json: async () => estadoDeLaEntrega < 300 ? { ticket: "ticket-del-arnes", expiraEnUtc: "2026-10-30T10:00:00Z" } : problemaDeLaEntrega,
+      json: async () => estadoDeLaEntrega < 300 ? entregaAlternativa ?? {
+        documentoId: documentoDeLaLista, caducadaEl, ticket: "ticket-del-arnes", expiraEnUtc: "2026-10-30T10:00:00Z",
+        compruebaFirmas: true, avisoFirma, referenciaFirma: avisoFirma && "revision-1",
+      } : problemaDeLaEntrega,
     };
   if (String(url).endsWith("/archivo") && estadoDelArchivo >= 300)
     return { ok: false, status: estadoDelArchivo, type: "basic", json: async () => problemaDeLaEntrega };
@@ -159,6 +177,56 @@ function pedirSubida(remitente, extra = {}) {
 }
 
 console.log(`\nbackground.js — ${process.argv[2]}\n`);
+
+{
+  conectar(dentroDeOchoHoras);
+  for (const [caso, respuesta, motivo] of [
+    ["servidor anterior a los avisos", {}, "servidor"],
+    ["servidor que solo comprueba caducidad", { documentoId: documentoDeLaLista, caducadaEl: null }, "servidor"],
+    ["respuesta sin identificar la copia", { compruebaFirmas: true }, "documento"],
+  ]) {
+    entregaAlternativa = { ticket: "ticket-del-arnes", expiraEnUtc: "2026-10-30T10:00:00Z", ...respuesta };
+    const anterior = await pedirSubida({ tab: { id: 7 } }, { campoId: "panel" });
+    comprobar(caso + " impide recoger y colocar el archivo",
+      !anterior.ok && anterior.error?.includes(motivo) && !llamadas.some(l => l.url.endsWith("/archivo"))
+        && !entregas.some(e => e.accion === "inyectarArchivo"));
+    llamadas.length = 0;
+    entregas.length = 0;
+  }
+  entregaAlternativa = null;
+  caducadaEl = "2026-01-02";
+  const cancelar = await pedirSubida({ tab: { id: 7 } }, { campoId: "panel" });
+  comprobar("cancelar la copia caducada no recoge ni coloca el archivo",
+    !cancelar.ok && !llamadas.some(l => l.url.endsWith("/archivo")) && !entregas.some(e => e.accion === "inyectarArchivo"));
+  comprobar("la pregunta va al campo original con la fecha del servidor",
+    avisosCaducidad[0]?.idPestana === 7 && avisosCaducidad[0]?.campoId === "panel" && avisosCaducidad[0]?.caducadaEl === caducadaEl);
+  aceptarCaducada = true;
+  pestanaActiva = 42;
+  const aceptar = await pedirSubida({});
+  comprobar("el popup también pregunta y permite continuar tras aceptar",
+    aceptar.ok && avisosCaducidad[1]?.idPestana === 42 && llamadas.some(l => l.url.endsWith("/archivo") && l.confirmacion === caducadaEl));
+  avisoFirma = "Falta verificar la firma externa.";
+  llamadas.length = 0;
+  entregas.length = 0;
+  const sinFirma = await pedirSubida({ tab: { id: 7 } }, { campoId: "panel" });
+  comprobar("aceptar la caducidad no confirma la firma del panel",
+    !sinFirma.ok && !llamadas.some(l => l.url.endsWith("/archivo")) && !entregas.some(e => e.accion === "inyectarArchivo"));
+  comprobar("la revisión conserva motivo, pestaña y campo",
+    avisosFirma[0]?.idPestana === 7 && avisosFirma[0]?.campoId === "panel" && avisosFirma[0]?.avisoFirma === avisoFirma);
+  aceptarFirma = true;
+  const conFirma = await pedirSubida({});
+  comprobar("el popup confirma ambas advertencias antes de recoger los bytes",
+    conFirma.ok && avisosFirma[1]?.idPestana === 42 &&
+    llamadas.some(l => l.url.endsWith("/archivo") && l.firma === "revision-1" && l.confirmacion === caducadaEl));
+  caducadaEl = null;
+  llamadas.length = 0;
+  const vigente = await pedirSubida({ tab: { id: 7 } }, { campoId: "panel" });
+  comprobar("la copia vigente también requiere confirmar la firma",
+    vigente.ok && llamadas.some(l => l.url.endsWith("/archivo") && l.firma === "revision-1" && !l.confirmacion));
+  avisoFirma = null;
+  llamadas.length = 0;
+  entregas.length = 0;
+}
 
 // 1. EL CASO DE CODEX. El panel de la pestaña 7 pide la subida; para cuando el
 //    PDF llega, el Gestor está mirando la 99.
@@ -280,6 +348,8 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
   comprobar("pide el ticket con el host de la pestaña", bien?.ok === true && posts.length === 1
     && posts[0].url.endsWith(`/extension/acreditaciones/${ACREDITACION_ENTREGA}/entrega`)
     && JSON.parse(posts[0].cuerpo).dominioPortal === "app.nalandaglobal.com", JSON.stringify(posts));
+  comprobar("anuncia que puede confirmar la caducidad al pedir el ticket",
+    JSON.parse(posts[0].cuerpo).admiteConfirmaciones === true);
   comprobar("y recoge el archivo con ese ticket y sin cookies", pedidasDeArchivo().length === 1
     && pedidasDeArchivo()[0].ticket === "ticket-del-arnes" && pedidasDeArchivo()[0].credenciales === "omit");
   comprobar("nunca por la ruta de Documento", !llamadas.some((l) => l.url.includes("/documentos/")));

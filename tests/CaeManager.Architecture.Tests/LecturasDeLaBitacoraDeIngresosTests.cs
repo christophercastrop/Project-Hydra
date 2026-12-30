@@ -43,8 +43,29 @@ public class LecturasDeLaBitacoraDeIngresosTests
         Lecturas(ingresos.OrderByDescending(i => i.EntradaUtc).ThenByDescending(i => i.EntradaId).Take(512)).Should().Be(2);
     }
 
-    private static int Lecturas(IQueryable consulta) =>
-        Regex.Matches(consulta.ToQueryString(), "FROM (?:[a-z_]+\\.)?\"RegistrosAcceso\"").Count;
+    [Fact]
+    public void Pedir_el_medio_al_contar_las_entradas_sin_salida_sigue_sumando_otra_busqueda()
+    {
+        using var contexto = CrearContextoSinConexion();
+        var abiertas = Universo(contexto).Where(i => i.SalidaUtc == null);
+        var sinMedio = Lecturas(abiertas.Select(i => i.EntradaId));
+        Lecturas(abiertas.Select(i => new { i.EntradaId, i.SalidaSinCarne })).Should().Be(sinMedio + 1);
+    }
+
+    private static int Lecturas(IQueryable consulta)
+    {
+        // B037. Cada movimiento comprueba por Id que no se rectificó, incluso al listar los Centros.
+        // Esa comprobación no busca la salida. Se exige exactamente una por lectura de movimientos.
+        // Termina en la entrada citada: repetir el Centro, el Trabajador o el tipo aparta a PostgreSQL de su índice único.
+        const string tabla = @"FROM (?:[a-z_]+\.)?""RegistrosAcceso""";
+        const string rectificacion = @"NOT EXISTS\s*\(\s*SELECT 1\s+" + tabla
+            + @" AS (?<r>\w+)\s+WHERE (?:(?!\bSELECT\b).)*?\k<r>\.""EntradaRectificadaId"" = \w+\.""Id""\s*\)";
+        var sql = consulta.ToQueryString();
+        var rectificaciones = Regex.Matches(sql, rectificacion, RegexOptions.Singleline).Count;
+        var movimientos = Regex.Matches(sql, tabla).Count - rectificaciones;
+        rectificaciones.Should().Be(movimientos, "cada movimiento debe excluir las entradas rectificadas una sola vez");
+        return movimientos;
+    }
 
     private static IQueryable<IngresoBitacoraDto> Universo(CaeManagerDbContext contexto)
     {

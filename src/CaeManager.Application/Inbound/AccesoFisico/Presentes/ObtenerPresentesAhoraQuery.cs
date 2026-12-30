@@ -46,12 +46,12 @@ public sealed record PresentesAhoraDto(
 /// «Sin salida», y el Trabajador no está dos veces dentro. Precondición: el llamador ya comprobó la capacidad y el alcance del
 /// Centro; aquí no se vuelve a decidir quién puede verlo, y por eso nada de él (ni su nombre) se lee antes.
 /// </summary>
-internal static class PresentesAhora
+public static class PresentesAhora
 {
-    internal static IQueryable<RegistroAcceso> EntradasAbiertas(IBitacoraAccesoQueryContext bitacora, Guid centroId,
+    public static IQueryable<RegistroAcceso> EntradasAbiertas(IBitacoraAccesoQueryContext bitacora, Guid centroId,
         DateTime? hastaUtc = null)
     {
-        var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
+        var registros = bitacora.RegistrosAcceso.MovimientosEfectivos().Where(r => r.CentroId == centroId);
         if (hastaUtc is { } corte)
             registros = registros.Where(r => r.OcurridoEnUtc <= corte);
         var ordenados = registros.MasRecientesPrimero();
@@ -61,7 +61,7 @@ internal static class PresentesAhora
                 .Select(x => x.Id).First());
     }
 
-    public static async Task<PresentesAhoraDto> LeerAsync(
+    internal static async Task<PresentesAhoraDto> LeerAsync(
         IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken, bool enPorteria = false)
     {

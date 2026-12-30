@@ -3,6 +3,7 @@ using System.IO.Compression;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Empresas.PaqueteDocumental;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Comunicaciones;
@@ -23,6 +24,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.RelacionesEmpresariales;
@@ -272,21 +274,53 @@ public class PaqueteDocumentalVisitaServiceTests
 
     // --- Vigencia sin confirmar (FechaVencimiento sin anotar) ---
     //
-    // Sin confirmar no es vencido: es vigente y entra (decisión 2026-10-01) y compite por su
-    // fecha de emisión como cualquier otra copia. Solo a igual emisión una copia confirmada
-    // la precede. Cambio respecto al contrato anterior (que anteponía siempre la confirmada).
+    // Si ninguna copia acredita cobertura, sigue viajando la vigente más reciente, con aviso.
 
     [Fact]
-    public async Task Una_copia_sin_vigencia_confirmada_de_emision_mas_reciente_gana_a_una_confirmada_y_queda_registrado()
+    public async Task La_copia_que_llega_al_ultimo_dia_precede_a_la_reciente_sin_confirmar_y_a_la_que_vence_antes()
     {
-        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-300), VigenciaDocumento.VenceEl(Hoy.AddDays(65)), "vigencia-comprobada-antigua");
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-300), VigenciaDocumento.VenceEl(_visita.FechaFin), "cubre");
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-2), VigenciaDocumento.VenceEl(_visita.FechaFin.AddDays(-1)), "corta");
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-1), VigenciaDocumento.SinConfirmar, "sin-confirmar-reciente");
 
         await GenerarAsync();
 
-        LeerZip().Should().ContainSingle().Which.Value.Should().Be("sin-confirmar-reciente");
-        _logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning
-            && e.Mensaje.Contains("sin vigencia confirmada") && e.Mensaje.Contains(_reconocimiento.Id.ToString()));
+        LeerZip().Should().ContainSingle().Which.Value.Should().Be("cubre");
+        _logger.Entradas.Should().NotContain(e => e.Mensaje.Contains("sin vigencia confirmada"));
+        (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).SinCoberturaHastaElFin.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_prevision_y_el_zip_avisan_segun_la_copia_elegida_aunque_haya_que_usar_la_reserva(bool conReserva)
+    {
+        if (conReserva)
+            DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-5), VigenciaDocumento.NoCaduca, "no-abre", archivoInexistente: true);
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-10), VigenciaDocumento.VenceEl(Hoy), "corta");
+
+        var previo = await CrearServicio().LoQueNoViajaraAsync(_visita.Id);
+        previo.SinCoberturaHastaElFin.Should().HaveCount(conReserva ? 0 : 1);
+        var paquete = (await ConstruirAsync())!;
+        LeerZip(paquete.Contenido).Values.Should().Equal("corta");
+        paquete.Fuera.SinCoberturaHastaElFin.Should().Equal(new DocumentoFueraDelPaquete(_epi.Nombre, "Ana Garcia"));
+    }
+
+    [Fact]
+    public async Task La_descarga_directa_avisa_cuando_solo_el_plazo_del_Centro_deja_la_copia_corta()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_epi.Id, _centro.Id, periodicidadEspecialMeses: 12));
+        var emision = Hoy.AddYears(-1);
+        // En 29 de febrero la suma de doce meses desde el 28 anterior quedaría en ayer.
+        if (emision.AddMonths(12) < Hoy) emision = emision.AddDays(1);
+        DocumentoDeTrabajador(_ana, _epi, emision, VigenciaDocumento.VenceEl(Hoy.AddDays(90)), "corta");
+
+        var descarga = (await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true), paraDescargar: true)).Valor;
+        var zip = LeerZip(descarga.Contenido);
+        zip.Values.Should().Contain("corta");
+        zip["LEEME - vigencia de la visita.txt"].Should().Contain("Entrega de EPI - Ana Garcia.pdf");
+        descarga.Fuera!.SinCoberturaHastaElFin.Should().ContainSingle();
     }
 
     [Fact]
@@ -405,6 +439,39 @@ public class PaqueteDocumentalVisitaServiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task El_mismo_zip_con_aviso_de_cobertura_solo_sale_si_ya_se_mostro(bool visto)
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var emision = Hoy.AddYears(-1);
+        if (emision.AddMonths(12) < Hoy) emision = emision.AddDays(1);
+        DocumentoDeTrabajador(_ana, _epi, emision, VigenciaDocumento.VenceEl(Hoy.AddDays(90)), "corta");
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var preparado = (await DescargarAsync(acceso)).Valor;
+        preparado.Fuera!.SinCoberturaHastaElFin.Should().BeEmpty();
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_epi.Id, _centro.Id, periodicidadEspecialMeses: 12));
+        var actual = (await DescargarAsync(acceso)).Valor;
+        actual.Fuera!.SinCoberturaHastaElFin.Should().ContainSingle();
+        LeerZip(actual.Contenido).Should().BeEquivalentTo(LeerZip(preparado.Contenido));
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
+                _ => throw new NotSupportedException()
+            }
+        };
+
+        var resultado = await EnviarAsync(emisor, Guid.NewGuid(), visto ? actual : preparado);
+        resultado.EsExitoso.Should().Be(visto);
+        emisor.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().HaveCount(visto ? 1 : 0);
+        _visita.DocumentacionGestionada.Should().Be(visto);
+        if (!visto) resultado.Error.Codigo.Should().Be("Visita.PaqueteCambiado");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Al_cambiar_de_dia_se_revalida_el_zip_y_solo_se_envia_si_sigue_igual(bool caduca)
     {
         using var preparacion = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
@@ -418,7 +485,7 @@ public class PaqueteDocumentalVisitaServiceTests
         {
             Despachar = peticion => peticion switch
             {
-                ObtenerPaqueteDocumentalVisitaQuery => DescargarAsync(acceso),
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
                 EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
                 _ => throw new NotSupportedException()
             }
@@ -434,12 +501,105 @@ public class PaqueteDocumentalVisitaServiceTests
         if (caduca) resultado.Error.Codigo.Should().Be("Visita.PaqueteCambiado");
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Solo_compite_la_copia_obligada_a_firma_si_el_pdf_coincide_con_el_acto_en_campo(
+        bool hayFirma, bool coincide, bool viaja)
+    {
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-20), VigenciaDocumento.NoCaduca, "reserva");
+        var generado = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "generado");
+        GeneradoPara(_centro, generado, _plantillas.ConFirmaObligatoria());
+        if (hayFirma)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(coincide ? "generado" : "otro");
+            _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+                generado.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null,
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes))));
+        }
+
+        await GenerarAsync();
+        LeerZip().Values.Should().Equal(viaja ? "generado" : "reserva");
+        (await ConstruirAsync())!.Documentos.Select(d => d.DocumentoId).Contains(generado.Id).Should().Be(viaja);
+    }
+
+    [Fact]
+    public async Task Rechazar_dos_veces_el_zip_anterior_no_registra_aperturas_de_la_copia_nueva()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var anterior = DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-1), VigenciaDocumento.NoCaduca, "anterior");
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var preparado = (await DescargarAsync(acceso)).Valor;
+        _registro.Registrados.Should().Equal((anterior.Id, TipoAccesoDocumentoSensible.Apertura));
+        var nueva = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "nueva");
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
+                _ => throw new NotSupportedException()
+            }
+        };
+
+        for (var intento = 0; intento < 2; intento++)
+        {
+            var resultado = await EnviarAsync(emisor, Guid.NewGuid(), preparado);
+            resultado.Error.Codigo.Should().Be("Visita.PaqueteCambiado");
+        }
+        emisor.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().BeEmpty();
+        _registro.Registrados.Should().Equal((anterior.Id, TipoAccesoDocumentoSensible.Apertura));
+        _registro.Senales.Should().Equal(anterior.Id);
+
+        var revisado = (await DescargarAsync(acceso)).Valor;
+        (await EnviarAsync(emisor, Guid.NewGuid(), revisado)).EsExitoso.Should().BeTrue();
+        _registro.Registrados.Should().Equal((anterior.Id, TipoAccesoDocumentoSensible.Apertura),
+            (nueva.Id, TipoAccesoDocumentoSensible.Apertura), (nueva.Id, TipoAccesoDocumentoSensible.Apertura));
+        _registro.Senales.Should().Equal(anterior.Id, nueva.Id, nueva.Id);
+    }
+
+    [Fact]
+    public async Task El_correo_revalida_incluso_el_mismo_dia_y_no_reenvia_el_zip_anterior_a_la_firma_pendiente()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        DocumentoDeEmpresa(_seguro, Hoy, VigenciaDocumento.NoCaduca, "seguro");
+        var documento = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "no-debe-salir");
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var paquete = (await DescargarAsync(acceso)).Valor;
+        GeneradoPara(_centro, documento, _plantillas.ConFirmaObligatoria());
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
+                _ => throw new NotSupportedException()
+            }
+        };
+        var resultado = await EnviarAsync(emisor, Guid.NewGuid(), paquete);
+        resultado.Error.Codigo.Should().Be("Visita.PaqueteCambiado");
+        emisor.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().BeEmpty();
+        _visita.DocumentacionGestionada.Should().BeFalse();
+    }
+
     [Fact]
     public async Task El_buzon_preseleccionado_no_decide_el_Cliente_empresarial_del_hilo()
     {
         var buzon = Guid.NewGuid();
-        var emisor = new MediatorFalso { Respuesta = Result.Exito(Guid.NewGuid()) };
-        var paquete = new PaqueteDocumentalDescargaDto("visita.zip", [1]) { DiaPreparacion = DiaDeNegocio.Hoy() };
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        SembrarDocumento();
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var paquete = (await DescargarAsync(acceso)).Valor;
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
+                _ => throw new NotSupportedException()
+            }
+        };
 
         (await EnviarAsync(emisor, buzon, paquete)).EsExitoso.Should().BeTrue();
 
@@ -448,17 +608,214 @@ public class PaqueteDocumentalVisitaServiceTests
         correo.ClienteId.Should().Be(_centro.ClienteId);
     }
 
-    private Task<Result<Guid>> EnviarAsync(MediatorFalso emisor, Guid buzon, PaqueteDocumentalDescargaDto paquete)
+    [Fact]
+    public async Task Si_Graph_no_confirma_el_paquete_la_Visita_sigue_pendiente_y_no_se_reenvia()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        SembrarDocumento();
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var paquete = (await DescargarAsync(acceso)).Valor;
+        var conexion = new ConexionIntegracion("cae@empresa.test", "Buzón CAE").Verificada();
+        var registro = new RegistroExportacionFalso();
+        var (correo, conversaciones, graph) = new EnviarMensajeNuevoCommandHandlerTests().CrearHandler(
+            conexion, registroSalida: registro);
+        graph.Incierto = true;
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand mensaje => correo.Handle(mensaje, CancellationToken.None),
+                _ => throw new NotSupportedException()
+            }
+        };
+
+        var resultado = await EnviarAsync(emisor, conexion.Id, paquete);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(EnvioIncierto.Correo);
+        graph.VecesEnviado.Should().Be(1);
+        registro.Filas.Should().ContainSingle().Which.Criterios.Should().Contain("origen", "PaqueteAcreditacion");
+        registro.Aceptaciones.Should().BeEmpty("el paquete no es una prioridad ni una reclamación");
+        conversaciones.Conversaciones.Should().BeEmpty();
+        _visita.DocumentacionGestionada.Should().BeFalse();
+    }
+
+    private sealed class RegistroDecisiones : IRegistroAccesoDatoSensibleRepository
+    {
+        public List<RegistroAuditoria> Filas { get; } = [];
+        public Action? AlGuardar { get; set; }
+
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
+        {
+            Filas.Add(registro);
+            AlGuardar?.Invoke();
+            return Task.CompletedTask;
+        }
+    }
+
+    private readonly RegistroDecisiones _decisiones = new();
+    private readonly Guid _real = Guid.NewGuid();
+    private readonly Guid _simulado = Guid.NewGuid();
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task Cancelar_al_confirmar_firmas_o_con_el_borrador_creado_impide_enviar(bool alConfirmar, int borradores)
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var generado = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "generado");
+        GeneradoPara(_centro, generado, _plantillas.ConFirmaObligatoria(RolFirmantePlantilla.Otro));
+        _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            generado.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("generado"u8))));
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var preparado = (await DescargarAsync(acceso)).Valor;
+        var conexion = new ConexionIntegracion("cae@empresa.test", "Buzón CAE").Verificada();
+        void Cancelar() => _visita.Cancelar(DateTime.UtcNow, null);
+        if (alConfirmar) _decisiones.AlGuardar = Cancelar;
+        var (correo, conversaciones, graph) = new EnviarMensajeNuevoCommandHandlerTests().CrearHandler(
+            conexion, configurarRepositorio: r => r.AlLeerAncla = lectura =>
+            {
+                if (!alConfirmar && lectura == 2) Cancelar();
+            });
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand mensaje => correo.Handle(mensaje, CancellationToken.None),
+                _ => throw new NotSupportedException()
+            }
+        };
+
+        var resultado = await EnviarAsync(emisor, conexion.Id, preparado, preparado.Revision!.Referencia);
+
+        resultado.Error.Codigo.Should().Be("Visita.Cancelada");
+        _decisiones.Filas.Should().ContainSingle();
+        graph.BorradoresCreados.Should().Be(borradores);
+        graph.BorradoresNoEnviados.Should().Be(borradores);
+        graph.VecesEnviado.Should().Be(0);
+        conversaciones.Conversaciones.Should().BeEmpty();
+        _visita.DocumentacionGestionada.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelar_al_emitir_las_senales_impide_entregar_el_zip_o_preparar_el_correo(bool paraDescargar)
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        SembrarDocumento();
+        _registro.AlEmitir = () => _visita.Cancelar(DateTime.UtcNow, null);
+
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true), paraDescargar);
+
+        _registro.Senales.Should().ContainSingle();
+        resultado.Error.Codigo.Should().Be("Visita.Cancelada");
+    }
+
+    [Fact]
+    public async Task La_descarga_de_visita_solo_cuenta_la_apertura_confirmada()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var generado = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "generado");
+        GeneradoPara(_centro, generado, _plantillas.ConFirmaObligatoria(RolFirmantePlantilla.Otro));
+        _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            generado.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("generado"u8))));
+        var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
+            _visitas, _centros, new AlcanceDatosServiceFalso(tieneAccesoTotal: true), CrearServicio(),
+            new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SesionPrivilegiadaAusente());
+        string? mostrada = null;
+        var consulta = new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id, ParaDescargar: true)
+        {
+            ConfirmarFirmasAsync = revision =>
+            {
+                mostrada = revision.Referencia;
+                return Task.FromResult(false);
+            }
+        };
+        (await handler.Handle(consulta, CancellationToken.None)).EsFallido.Should().BeTrue();
+        mostrada.Should().NotBeNullOrEmpty();
+        _registro.Registrados.Should().BeEmpty();
+
+        var entrega = await handler.Handle(consulta with
+        {
+            ConfirmarFirmasAsync = revision => Task.FromResult(revision.Referencia == mostrada)
+        }, CancellationToken.None);
+        LeerZip(entrega.Valor.Contenido).Values.Should().Contain("generado");
+        _registro.Registrados.Should().Equal((generado.Id, TipoAccesoDocumentoSensible.Apertura));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_firma_dudosa_impide_el_adjunto_automatico_y_exige_confirmar_el_correo(bool aceptar)
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var generado = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "generado");
+        GeneradoPara(_centro, generado, _plantillas.ConFirmaObligatoria(RolFirmantePlantilla.Otro));
+        _documentos.ListaFirmasEnCampoDocumento.Add(new FirmaEnCampoDocumento(
+            generado.Id, Guid.NewGuid(), "Ana", "Usuario", DateTime.UtcNow, null,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("generado"u8))));
+
+        await GenerarAsync();
+        _conversacion.Mensajes.Should().BeEmpty();
+        _logger.Entradas.Should().Contain(e => e.Mensaje.Contains("confirmar las firmas"));
+        _registro.Registrados.Should().BeEmpty();
+
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var paquete = (await DescargarAsync(acceso)).Valor;
+        paquete.Revision!.Mensaje.Should().Contain("rol");
+        (await DescargarAsync(acceso, paraDescargar: true)).Valor.Revision!.Referencia.Should().Be(paquete.Revision.Referencia);
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery consulta => DescargarAsync(acceso, consulta: consulta),
+                EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
+                _ => throw new NotSupportedException()
+            }
+        };
+        var resultado = await EnviarAsync(emisor, Guid.NewGuid(), paquete, aceptar ? paquete.Revision.Referencia : "otra");
+        _registro.Registrados.Should().HaveCount(aceptar ? 3 : 2);
+        resultado.EsExitoso.Should().Be(aceptar);
+        emisor.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().HaveCount(aceptar ? 1 : 0);
+        _visita.DocumentacionGestionada.Should().Be(aceptar);
+        if (!aceptar)
+        {
+            resultado.Error.Codigo.Should().Be("Visita.RevisarFirmas");
+            _decisiones.Filas.Should().BeEmpty();
+            return;
+        }
+
+        var decision = _decisiones.Filas.Should().ContainSingle().Subject;
+        decision.Accion.Should().Be(RegistroAuditoria.AccionSalidaConfirmada);
+        decision.EntidadId.Should().Be(generado.Id);
+        decision.ActorRealUsuarioId.Should().Be(_real);
+        decision.UsuarioId.Should().Be(_simulado);
+        decision.DatosDespues.Should().Contain("rol").And.NotContain("Ana");
+    }
+
+    private Task<Result<Guid>> EnviarAsync(MediatorFalso emisor, Guid buzon, PaqueteDocumentalDescargaDto paquete, string? firmas = null)
     {
         var visitas = new VisitaRepositorioFalso();
         visitas.Agregar(_visita);
         var handler = new EnviarPaqueteAcreditacionVisitaCommandHandler(visitas, _centros,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: true), emisor, _unitOfWork,
-            new RegistroQueCapturaTodo<EnviarPaqueteAcreditacionVisitaCommandHandler>(), _descarte);
+            new RegistroQueCapturaTodo<EnviarPaqueteAcreditacionVisitaCommandHandler>(), _descarte,
+            new RegistroConfirmacionFirma(new ActorAuditoriaFijoFalso(
+                new ActorAuditoria(_real, _simulado, TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid())), _decisiones),
+            new TransaccionDeComandoFalsa(), _registro);
         return handler.Handle(new EnviarPaqueteAcreditacionVisitaCommand(
             _visita.Id, _visita.Version, buzon, ["acceso@example.test"], "Acceso", "<p>Documentación</p>",
             [new(paquete.NombreArchivo, "application/zip", paquete.Contenido)])
-        { DiaPreparacion = paquete.DiaPreparacion },
+        {
+            DiaPreparacion = paquete.DiaPreparacion,
+            FirmasConfirmadas = firmas,
+            AvisosMostrados = paquete.Fuera
+        },
             CancellationToken.None);
     }
 
@@ -525,14 +882,14 @@ public class PaqueteDocumentalVisitaServiceTests
     [Fact]
     public async Task El_aviso_de_sin_confirmar_refleja_lo_que_viajo_si_la_elegida_no_se_pudo_abrir()
     {
-        // La sin confirmar es la de emisión más reciente pero su archivo no existe: viaja la confirmada,
-        // y el log no puede decir que se envió algo sin confirmar.
+        // Ninguna acredita cobertura hasta el fin. La más reciente no se abre y viaja la confirmada.
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-5), VigenciaDocumento.SinConfirmar, "irrelevante", archivoInexistente: true);
-        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-50), VigenciaDocumento.VenceEl(Hoy.AddDays(100)), "confirmada-de-reserva");
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-50), VigenciaDocumento.VenceEl(Hoy), "confirmada-de-reserva");
 
         await GenerarAsync();
 
         LeerZip().Should().ContainSingle().Which.Value.Should().Be("confirmada-de-reserva");
+        _logger.Entradas.Should().Contain(e => e.Mensaje.Contains("No se pudo abrir"));
         _logger.Entradas.Should().NotContain(e => e.Mensaje.Contains("sin vigencia confirmada"));
     }
 
@@ -787,14 +1144,40 @@ public class PaqueteDocumentalVisitaServiceTests
     // ---- Selección de asistentes y registro del acceso a lo sensible
 
     /// <summary>Anota cada registro pedido; con <c>Falla</c>, se comporta como el servicio real cuando no queda constancia (falla en cerrado).</summary>
-    private sealed class RegistroAccesoQueAnota : IRegistroAccesoDocumentoSensibleService
+    internal sealed class RegistroAccesoQueAnota : IRegistroAccesoDocumentoSensibleService
     {
         public List<(Guid DocumentoId, TipoAccesoDocumentoSensible Tipo)> Registrados { get; } = [];
+        public List<Guid> Senales { get; } = [];
+        public Action? AlEmitir { get; set; }
+        public bool AgotarTiempoEnElSegundo { get; set; }
         public bool Falla { get; set; }
+
+        public ILoteAccesosSensibles IniciarLote() => new Lote(this);
+
+        private sealed class Lote(RegistroAccesoQueAnota registro) : ILoteAccesosSensibles
+        {
+            private readonly List<Guid> _pendientes = [];
+
+            public async Task RegistrarSiSensibleAsync(Guid documentoId, TipoAccesoDocumentoSensible tipoAcceso,
+                CancellationToken cancellationToken = default)
+            {
+                await registro.RegistrarSiSensibleAsync(documentoId, tipoAcceso, cancellationToken);
+                _pendientes.Add(documentoId);
+            }
+
+            public Task EmitirSenalesAsync(CancellationToken cancellationToken = default)
+            {
+                registro.Senales.AddRange(_pendientes);
+                _pendientes.Clear();
+                registro.AlEmitir?.Invoke();
+                return Task.CompletedTask;
+            }
+        }
 
         public Task RegistrarSiSensibleAsync(Guid documentoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default)
         {
             if (Falla) throw new InvalidOperationException("sin constancia");
+            if (AgotarTiempoEnElSegundo && Registrados.Count == 1) throw new TimeoutException();
             Registrados.Add((documentoId, tipoAcceso));
             return Task.CompletedTask;
         }
@@ -833,6 +1216,21 @@ public class PaqueteDocumentalVisitaServiceTests
         await generar.Should().ThrowAsync<InvalidOperationException>();
         _conversacion.Mensajes.Should().BeEmpty("sin constancia del acceso, el adjunto no se añade");
         _almacenamiento.ArchivosGuardados.Should().Be(archivosIniciales);
+    }
+
+    [Fact]
+    public async Task Sin_reintento_el_timeout_en_la_segunda_apertura_impide_entregar_el_zip()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi");
+        DocumentoDeTrabajador(_luis, _formacion, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "formacion");
+        _registro.AgotarTiempoEnElSegundo = true;
+
+        var descargar = () => DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true), paraDescargar: true);
+
+        await descargar.Should().ThrowAsync<TimeoutException>();
+        _registro.Registrados.Should().ContainSingle();
+        _registro.Senales.Should().BeEmpty();
     }
 
     [Fact]
@@ -1389,6 +1787,30 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     [Fact]
+    public async Task La_Visita_ya_cancelada_no_abre_documentos_para_el_adjunto_automatico()
+    {
+        SembrarDocumento();
+        _visita.Cancelar(DateTime.UtcNow, null);
+
+        await GenerarAsync();
+
+        _registro.Registrados.Should().BeEmpty();
+        _conversacion.Mensajes.Should().BeEmpty();
+        _almacenamiento.ArchivosGuardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cancelar_al_releer_la_conversacion_descarta_el_zip_automatico_ya_guardado()
+    {
+        SembrarDocumento();
+        _conversaciones.AlReleer = _ => _visita.Cancelar(DateTime.UtcNow, null);
+
+        await GenerarAsync();
+
+        ComprobarQueNoSeAdjunto("cancelada");
+    }
+
+    [Fact]
     public async Task El_paquete_se_adjunta_en_un_unico_mensaje_saliente_y_se_guarda_una_vez()
     {
         SembrarDocumento();
@@ -1713,19 +2135,20 @@ public class PaqueteDocumentalVisitaServiceTests
     private PaqueteDocumentalVisitaService CrearServicio() =>
         new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _plantillas, _conversaciones, _almacenamiento, _registro,
             _alcance, MemoriasDePrueba.Crear(_alcance, cierraPorSoloInbound: () => _tenantSoloInbound), _comunicaciones, _unitOfWork,
-            _descarte, _logger)
+            _descarte, new TransaccionDeComandoFalsa(), _logger)
         {
             MaximoBytesZip = _maximoBytesZip,
         };
 
     private Task<PaqueteDocumentalZip?> ConstruirAsync() => CrearServicio().ConstruirAsync(_visita.Id);
 
-    private Task<Result<PaqueteDocumentalDescargaDto>> DescargarAsync(AlcanceDatosServiceFalso alcance, bool paraDescargar = false)
+    private Task<Result<PaqueteDocumentalDescargaDto>> DescargarAsync(AlcanceDatosServiceFalso alcance, bool paraDescargar = false,
+        ObtenerPaqueteDocumentalVisitaQuery? consulta = null)
     {
         var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
             _visitas, _centros, alcance, CrearServicio(),
             new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SesionPrivilegiadaAusente());
-        return handler.Handle(new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id, paraDescargar), CancellationToken.None);
+        return handler.Handle(consulta ?? new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id, paraDescargar), CancellationToken.None);
     }
 
     private static Dictionary<string, string> LeerZip(byte[] contenido)

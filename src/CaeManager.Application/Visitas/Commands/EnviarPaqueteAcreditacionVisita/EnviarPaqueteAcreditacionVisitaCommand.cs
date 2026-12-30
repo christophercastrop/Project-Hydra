@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using System.IO.Compression;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Centros;
@@ -5,6 +6,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas.Commands.MarcarDocumentacionGestionada;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Domain.Centros;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
@@ -31,8 +33,8 @@ namespace CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisit
 /// </para>
 /// <para>
 /// El adjunto llega de la pantalla, que lo obtuvo de <c>ObtenerPaqueteDocumentalVisitaQuery</c>
-/// (la que autoriza la entrega y registra el acceso a documentos sensibles). Si cambia el día
-/// de negocio se repite esa consulta y solo sale el paquete si sigue siendo el que se revisó.
+/// (la que autoriza la entrega y registra el acceso a documentos sensibles). Se repite esa consulta
+/// incluso el mismo día: una copia pudo sustituirse por otra pendiente de firma. Solo sale el ZIP recién armado.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Visitas")]
@@ -40,6 +42,10 @@ public record EnviarPaqueteAcreditacionVisitaCommand(
     Guid VisitaId, Guid VersionVisita, Guid ConexionIntegracionId, IReadOnlyList<string> Destinatarios,
     string Asunto, string CuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto> Adjuntos) : ICommand<Guid>
 {
+    // Referencia de las copias mostradas al confirmar. Se compara con las que realmente entran al rearmar.
+    public string? FirmasConfirmadas { get; init; }
+    // Los avisos del compositor no forman parte del ZIP enviado por correo.
+    public LoQueNoViaja? AvisosMostrados { get; init; }
     // Los dos compositores conservan el día de la consulta aunque se envíe mucho después.
     public DateOnly DiaPreparacion { get; init; } = DiaDeNegocio.Hoy();
 }
@@ -60,7 +66,8 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
     IVisitaRepository repositorio, ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos,
     ISender mediator, IUnitOfWork unitOfWork,
     ILogger<EnviarPaqueteAcreditacionVisitaCommandHandler> logger,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios, RegistroConfirmacionFirma registroFirmas,
+    ITransaccionDeComando transaccion, IRegistroAccesoDocumentoSensibleService registroAcceso)
     : IRequestHandler<EnviarPaqueteAcreditacionVisitaCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(EnviarPaqueteAcreditacionVisitaCommand request, CancellationToken cancellationToken)
@@ -89,29 +96,55 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
         if (centro is null || centro.GestionCae == ModalidadGestionCae.SinGestionCae)
             return Result.Fallo<Guid>(MarcarDocumentacionGestionadaCommandHandler.CentroSinGestionCae);
 
-        if (request.DiaPreparacion != DiaDeNegocio.Hoy())
+        var consulta = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(request.VisitaId)
         {
-            var actual = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(request.VisitaId), cancellationToken);
-            if (actual.EsFallido)
-                return Result.Fallo<Guid>(actual.Error);
-            if (actual.Valor.DiaPreparacion != DiaDeNegocio.Hoy()
-                || request.Adjuntos is not [var adjunto] || !MismoPaquete(adjunto, actual.Valor, cancellationToken))
-                return Result.Fallo<Guid>(Error.Crear("Visita.PaqueteCambiado",
-                    "El paquete ha cambiado. Cierra el envío y vuelve a preparar el paquete para revisarlo."));
+            ParaCompararEnvio = true
+        }, cancellationToken);
+        if (consulta.EsFallido)
+            return Result.Fallo<Guid>(consulta.Error);
+        if (consulta.Valor.DocumentosParaEnvio.Count == 0 || consulta.Valor.DiaPreparacion != DiaDeNegocio.Hoy()
+            || !MismosAvisos(request.AvisosMostrados, consulta.Valor.Fuera)
+            || request.Adjuntos is not [var adjunto] || !MismoPaquete(adjunto, consulta.Valor, cancellationToken))
+            return Result.Fallo<Guid>(Error.Crear("Visita.PaqueteCambiado",
+                "El paquete ha cambiado. Cierra el envío y vuelve a preparar el paquete para revisarlo."));
 
-            // El armado puede tardar. No enviar si mientras tanto cambió la Visita.
-            var releida = await repositorio.ObtenerPorIdActualizadoAsync(request.VisitaId, cancellationToken);
-            if (releida is null || !await AutorizacionCancelacionVisita.PuedeGestionarAsync(alcanceDatos, releida, cancellationToken))
-                return Result.Fallo<Guid>(AutorizacionCancelacionVisita.NoEncontrada);
-            if (ConcurrenciaOptimista.Verificar(releida, request.VersionVisita, "esta visita") is { } cambio)
-                return Result.Fallo<Guid>(cambio);
+        // Se conserva el único adjunto revisado en la pantalla, con los bytes recién autorizados.
+        var revisado = adjunto with { TipoContenido = "application/zip", Contenido = consulta.Valor.Contenido };
+        // El armado puede tardar. No enviar si mientras tanto cambió la Visita.
+        if (await RevalidarVisitaAsync(cancellationToken) is { } cambio)
+            return Result.Fallo<Guid>(cambio);
+
+        async Task<Error?> RevalidarVisitaAsync(CancellationToken ct)
+        {
+            var actual = await repositorio.ObtenerPorIdActualizadoAsync(request.VisitaId, ct);
+            if (actual is null || !await AutorizacionCancelacionVisita.PuedeGestionarAsync(alcanceDatos, actual, ct))
+                return AutorizacionCancelacionVisita.NoEncontrada;
+            if (actual.EstaCancelada)
+                return Error.Crear("Visita.Cancelada", "Esta visita está cancelada. Reactívala antes de modificarla.");
+            return ConcurrenciaOptimista.Verificar(actual, request.VersionVisita, "esta visita");
         }
+
+        if (consulta.Valor.Revision is { } revision && request.FirmasConfirmadas != revision.Referencia)
+            return Result.Fallo<Guid>(Error.Crear("Visita.RevisarFirmas",
+                $"{revision.Mensaje} Vuelve a preparar el paquete y confirma las firmas antes de enviar."));
+
+        var registrada = await RegistroSalidaPaquete.RegistrarAsync(transaccion, registroAcceso, consulta.Valor.DocumentosParaEnvio,
+            consulta.Valor.Revision, async aceptada =>
+            {
+                await registroFirmas.RegistrarAsync(aceptada, "Correo de Visita", request.VisitaId, cancellationToken);
+                return true;
+            }, cancellationToken);
+        if (!registrada)
+            return Result.Fallo<Guid>(Error.Crear("Visita.RevisarFirmas", "Vuelve a revisar las firmas del paquete antes de enviar."));
 
         var envio = await mediator.Send(
             new EnviarMensajeNuevoCommand(
                 request.ConexionIntegracionId, request.Destinatarios, request.Asunto, request.CuerpoHtml,
-                centro.ClienteEmpresarialId, Adjuntos: request.Adjuntos,
-                Origen: OrigenSalidaComunicacion.PaqueteAcreditacion),
+                centro.ClienteEmpresarialId, Adjuntos: [revisado],
+                Origen: OrigenSalidaComunicacion.PaqueteAcreditacion)
+            {
+                RevalidarVisitaAsync = RevalidarVisitaAsync
+            },
             cancellationToken);
         if (envio.EsFallido)
             return envio;
@@ -150,11 +183,18 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
         return envio;
     }
 
+    private static bool MismosAvisos(LoQueNoViaja? vistos, LoQueNoViaja? actuales) =>
+        (vistos?.Personas ?? []).SequenceEqual(actuales?.Personas ?? [])
+        && (vistos?.Vencidos ?? []).SequenceEqual(actuales?.Vencidos ?? [])
+        && (vistos?.SinArchivo ?? []).SequenceEqual(actuales?.SinArchivo ?? [])
+        && (vistos?.HechosParaOtroCliente ?? []).SequenceEqual(actuales?.HechosParaOtroCliente ?? [])
+        && (vistos?.SinCoberturaHastaElFin ?? []).SequenceEqual(actuales?.SinCoberturaHastaElFin ?? []);
+
     // La hora de cada entrada del ZIP cambia al reconstruirlo. Se comparan los archivos
     // con memoria acotada y sin exigir el mismo orden de selección.
     private static bool MismoPaquete(AdjuntoParaEnviarDto adjunto, PaqueteDocumentalDescargaDto actual, CancellationToken ct)
     {
-        if (adjunto.NombreArchivo != actual.NombreArchivo) return false;
+        if (adjunto.NombreArchivo != actual.NombreArchivo || adjunto.TipoContenido != "application/zip") return false;
         try
         {
             using var anterior = new ZipArchive(new MemoryStream(adjunto.Contenido), ZipArchiveMode.Read);

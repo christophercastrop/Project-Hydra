@@ -46,7 +46,8 @@ namespace CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 /// quedan los hilos anclados a una Empresa contratista.
 /// </param>
 /// <param name="Copia">Direcciones en copia (CC) del mensaje. Hoy solo las usa la reclamación (destinatarios añadidos en «Pedir»).</param>
-/// <param name="Origen">Camino del producto que envía; solo etiqueta el rastro de salida (<see cref="RegistroSalidaComunicaciones"/>).</param>
+/// <param name="Origen">Identifica la vía en el rastro de salida. El paquete de acreditación exige además
+/// comprobar la Visita antes de crear el borrador y antes de enviarlo.</param>
 [AreaDelEncargo("Comunicaciones")]
 public record EnviarMensajeNuevoCommand(
     Guid ConexionIntegracionId, IReadOnlyList<string> Destinatarios, string Asunto, string CuerpoHtml,
@@ -58,6 +59,9 @@ public record EnviarMensajeNuevoCommand(
 
     internal Guid? EnvioReclamacionId { get; init; }
     internal Guid? CentroPrioridadId { get; init; }
+
+    // Solo el comando de Visita aporta esta comprobación, nunca el redactor ni el cuerpo HTTP.
+    internal Func<CancellationToken, Task<Error?>>? RevalidarVisitaAsync { get; init; }
 }
 
 public class EnviarMensajeNuevoCommandValidator : AbstractValidator<EnviarMensajeNuevoCommand>
@@ -211,6 +215,10 @@ public class EnviarMensajeNuevoCommandHandler(
             soloHilosConEmpresa = await memorias.VolverAAcotarComunicacionesAsync(ct) || soloHilosConEmpresa;
             using var ambito = AmbitoComunicacionesSoloInbound.Fijar(soloHilosConEmpresa);
             motivo = await ComprobarAntesDeEnviarAsync(ct);
+            if (motivo is null && request.Origen == OrigenSalidaComunicacion.PaqueteAcreditacion)
+                motivo = request.RevalidarVisitaAsync is { } revalidar
+                    ? await revalidar(ct)
+                    : Error.Crear("Visita.NoEncontrada", "No encontramos esta visita.");
             if (motivo is null)
                 salidaUtc = DateTime.UtcNow;
             return motivo is null;

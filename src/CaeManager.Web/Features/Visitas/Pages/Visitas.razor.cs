@@ -1,3 +1,5 @@
+using Microsoft.JSInterop;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
@@ -66,6 +68,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     }
     private string _busqueda = string.Empty;
     private bool _soloActivas = true;
+    private bool _hayVisitasSinFiltroDeActivas;
     private bool _soloUrgentes;
     private string _filtroNotificado = string.Empty;
     private string _orden = string.Empty;
@@ -83,6 +86,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
 
     private bool _drawerVisible;
     private Guid? _editandoId;
+    private bool FaltaCentroAlta => _editandoId is null && _centrosDisponibles.Count == 0;
     // Version del registro tal como se abrio: vuelve en el Command para
     // detectar que otra persona guardo mientras el formulario estaba abierto.
     private Guid _versionEditando;
@@ -213,6 +217,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     {
         get
         {
+            if (FaltaCentroAlta)
+                return Comunes["AltaMotivoVisita"].Value;
             if (!PlanAltaNecesario)
                 return null;
             if (_estadoPlanAlta == EstadoPlanAlta.SuperaTope)
@@ -329,7 +335,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     private AdjuntoParaEnviarDto? _adjuntoPaquete;
     // Lo que dejó fuera el ZIP adjunto, dicho por el propio ZIP: una lectura aparte podría no coincidir con él.
     private LoQueNoViaja? _fueraDelAdjunto;
-    private (Guid Id, Guid Version, DateOnly DiaPreparacion)? _visitaDelPaquete;
+    [Inject] private IJSRuntime InteropFirmas { get; set; } = default!;
+    private (Guid Id, Guid Version, DateOnly DiaPreparacion, RevisionFirmas? Revision)? _visitaDelPaquete;
     private string? _avisoEnvioPaquete;
 
     private bool _visorVisible;
@@ -546,6 +553,23 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             if (carga != _cargaLista)
                 return;
 
+            // Con el filtro de fábrica, contar en el mismo ámbito sin cargar ni enriquecer filas.
+            var hayVisitas = false;
+            if (resultado.TotalElementos == 0 && consulta.SoloActivas && !HayFiltrosActivos)
+            {
+                var recuento = await Mediator.Send(consulta with
+                {
+                    SoloActivas = false,
+                    Pagina = 1,
+                    TamanoPagina = 0,
+                    ConRecuentosPorEstado = false,
+                    AgruparPorCliente = false
+                });
+                if (carga != _cargaLista) return;
+                hayVisitas = recuento.TotalElementos > 0;
+            }
+
+            _hayVisitasSinFiltroDeActivas = hayVisitas;
             _totalElementos = resultado.TotalElementos;
             _recuentosPorEstado = resultado.RecuentosPorEstado;
             _elementosPagina = elementos;
@@ -793,8 +817,19 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     private async Task<bool> PrepararCrearAsync()
     {
         var carga = ++_cargaFormulario;
-        var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
-        var trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera));
+        IReadOnlyList<CentroSelectorDto> centros;
+        IReadOnlyList<TrabajadorSelectorDto> trabajadores;
+        try
+        {
+            centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+            trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera));
+        }
+        catch (Exception)
+        {
+            if (carga == _cargaFormulario)
+                ToastService.Mostrar(Comunes["AltaErrorOpciones"], TonoToast.Error);
+            return false;
+        }
         if (carga != _cargaFormulario)
             return false;
 
@@ -1076,7 +1111,10 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     /// </summary>
     internal static string? AvisoFueraDelPaquete(
         SolicitudAccesoCorreoDto? solicitud, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) =>
-        AvisoFueraDelPaquete(new LoQueNoViaja(solicitud?.PersonasFueraDelPaquete ?? [], solicitud?.VencidosFueraDelPaquete ?? [], [], solicitud?.HechosParaOtroClienteFueraDelPaquete ?? []), textos);
+        AvisoFueraDelPaquete(new LoQueNoViaja(solicitud?.PersonasFueraDelPaquete ?? [], solicitud?.VencidosFueraDelPaquete ?? [], [], solicitud?.HechosParaOtroClienteFueraDelPaquete ?? [])
+        {
+            SinCoberturaHastaElFin = solicitud?.SinCoberturaHastaElFin ?? []
+        }, textos);
 
     /// <summary>Lo mismo, dicho por el paquete ya armado: además, los documentos cuyo archivo no se pudo abrir.</summary>
     internal static string? AvisoFueraDelPaquete(
@@ -1087,6 +1125,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             avisos.Add(textos["PaquetePersonasFuera", string.Join("; ", personas)].Value);
         if (fuera?.Vencidos is { Count: > 0 } vencidos)
             avisos.Add(textos["PaqueteVencidosFuera", Enumerar(vencidos)].Value);
+        if (fuera?.SinCoberturaHastaElFin is { Count: > 0 } sinCobertura)
+            avisos.Add(textos["PaqueteSinCobertura", Enumerar(sinCobertura)].Value);
         if (fuera?.SinArchivo is { Count: > 0 } sinArchivo)
             avisos.Add(textos["PaqueteSinArchivoFuera", Enumerar(sinArchivo)].Value);
         if (fuera?.HechosParaOtroCliente is { Count: > 0 } deOtro)
@@ -1145,7 +1185,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             _solicitudCorreo = solicitud.Valor;
             _fueraDelAdjunto = paquete.Fuera;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
-            _visitaDelPaquete = (detalle.Id, detalle.Version, paquete.DiaPreparacion);
+            _visitaDelPaquete = (detalle.Id, detalle.Version, paquete.DiaPreparacion, paquete.Revision);
             _composerPaqueteVisible = true;
         }
         catch (Exception)
@@ -1201,6 +1241,12 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     /// </summary>
     internal static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
         documentacion.Trabajadores.Count + documentacion.TrabajadoresNoEncontrados;
+
+    internal static string? AvisoSinArchivo(
+        DocumentacionVisitaDto documentacion, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) =>
+        documentacion.RequiereGestionCae && documentacion.SinArchivo.ToList() is { Count: > 0 } faltas
+            ? textos["ExpedienteSinArchivo", string.Join("; ", faltas)].Value
+            : null;
 
     private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => AvisoEliminados(documentacion, Textos);
 
@@ -1314,10 +1360,16 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
         if (_visitaDelPaquete is not { } visita)
             return Result.Fallo<Guid>(AutorizacionCancelacionVisita.NoEncontrada);
 
+        if (visita.Revision is { } revision && !await InteropFirmas.InvokeAsync<bool>("confirm",
+                Textos["ConfirmarEnvioCopias", revision.Mensaje].Value))
+            return Result.Fallo<Guid>(Error.Crear("Visita.EnvioCancelado", Textos["EnvioPaqueteCancelado"].Value));
+
         var resultado = await Mediator.Send(new EnviarPaqueteAcreditacionVisitaCommand(
             visita.Id, visita.Version, mensaje.ConexionIntegracionId, mensaje.Destinatarios, mensaje.Asunto, mensaje.CuerpoHtml,
             mensaje.Adjuntos ?? [])
         {
+            FirmasConfirmadas = visita.Revision?.Referencia,
+            AvisosMostrados = _fueraDelAdjunto,
             DiaPreparacion = visita.DiaPreparacion
         });
 

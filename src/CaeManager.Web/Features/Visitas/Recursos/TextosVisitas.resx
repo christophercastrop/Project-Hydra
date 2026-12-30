@@ -672,6 +672,12 @@
   <data name="RevisarPaqueteDocumental" xml:space="preserve">
     <value>Revisar el paquete</value>
   </data>
+  <data name="ExpedienteSinArchivo" xml:space="preserve">
+    <value>Falta un archivo para {0}. Su ausencia no impide cerrar el expediente.</value>
+  </data>
+  <data name="PaqueteSinCobertura" xml:space="preserve">
+    <value>No consta que estas copias cubran hasta el último día de la visita: {0}.</value>
+  </data>
   <data name="PaqueteSinArchivoFuera" xml:space="preserve">
     <value>No van en el paquete porque su archivo no se puede abrir; vuelve a subirlos: {0}.</value>
   </data>
@@ -1064,5 +1070,11 @@
   </data>
   <data name="ConflictoMarcaVisita" xml:space="preserve">
     <value>Otra persona modificó esta visita. Revisa la marca «Avisada» antes de volver a cambiarla.</value>
+  </data>
+  <data name="ConfirmarEnvioCopias" xml:space="preserve">
+    <value>{0}&#xA;¿Confirmas que quieres enviar estas copias por correo?</value>
+  </data>
+  <data name="EnvioPaqueteCancelado" xml:space="preserve">
+    <value>No se ha enviado el paquete.</value>
   </data>
 </root>

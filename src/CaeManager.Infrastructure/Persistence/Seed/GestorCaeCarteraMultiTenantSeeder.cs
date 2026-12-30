@@ -296,6 +296,7 @@ public static class GestorCaeCarteraMultiTenantSeeder
         }
 
         var centro = new Centro(
+            ViaAltaCentro.Outbound,
             cliente.Id, propia.Id, nombre: rama.Centro, codigoCentro: rama.CodigoCentro,
             direccion: $"Polígono {rama.Centro}, nave 1", contacto: null, contratoVigenteHasta: hoy.AddDays(300));
         dbContext.Centros.Add(centro);

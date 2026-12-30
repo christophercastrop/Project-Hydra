@@ -1,3 +1,5 @@
+using Microsoft.JSInterop;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Visitas;
@@ -121,7 +123,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
 
     private bool _marcandoNotificado;
     private bool _marcandoDocumentacionGestionada;
-    private (Guid Id, Guid Version, DateOnly DiaPreparacion)? _visitaDelPaquete;
+    [Inject] private IJSRuntime InteropFirmas { get; set; } = default!;
+    private (Guid Id, Guid Version, DateOnly DiaPreparacion, RevisionFirmas? Revision)? _visitaDelPaquete;
     private bool _editarVisible;
     private bool _editarContactoVisible;
 
@@ -651,7 +654,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             _solicitudCorreo = solicitud.Valor;
             _fueraDelAdjunto = paquete.Fuera;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
-            _visitaDelPaquete = (detalle.Id, detalle.Version, paquete.DiaPreparacion);
+            _visitaDelPaquete = (detalle.Id, detalle.Version, paquete.DiaPreparacion, paquete.Revision);
             _composerPaqueteVisible = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -735,10 +738,16 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         if (_visitaDelPaquete is not { } visita)
             return Result.Fallo<Guid>(AutorizacionCancelacionVisita.NoEncontrada);
 
+        if (visita.Revision is { } revision && !await InteropFirmas.InvokeAsync<bool>("confirm",
+                Textos["ConfirmarEnvioCopias", revision.Mensaje].Value))
+            return Result.Fallo<Guid>(Error.Crear("Visita.EnvioCancelado", Textos["EnvioPaqueteCancelado"].Value));
+
         var resultado = await Mediator.Send(new EnviarPaqueteAcreditacionVisitaCommand(
             visita.Id, visita.Version, mensaje.ConexionIntegracionId, mensaje.Destinatarios, mensaje.Asunto, mensaje.CuerpoHtml,
             mensaje.Adjuntos ?? [])
         {
+            FirmasConfirmadas = visita.Revision?.Referencia,
+            AvisosMostrados = _fueraDelAdjunto,
             DiaPreparacion = visita.DiaPreparacion
         });
 

@@ -663,7 +663,7 @@ public partial class FiltrosGuardadosEnListadosTests : BunitContext
         var url = await AplicarAsync(cut, "Todo");
 
         url.Should().BeEquivalentTo(AltaPrellenada);
-        Ultima<ObtenerVisitasQuery>().Should().Match<ObtenerVisitasQuery>(q =>
+        FiltrosVisitasDePrueba.PaginaAntesDelRecuento(_mediador.Enviadas).Should().Match<ObtenerVisitasQuery>(q =>
             q.Busqueda == null && q.SoloActivas && !q.SoloUrgentes && q.NotificadoCliente == null && SinEstados(q));
         cut.FindAll(".chip-filtro").Should().BeEmpty();
     }

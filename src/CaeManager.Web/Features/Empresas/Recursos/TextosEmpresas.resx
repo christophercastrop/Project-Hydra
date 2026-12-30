@@ -878,6 +878,9 @@
   <data name="EfectoBajaComprobando" xml:space="preserve">
     <value>Comprobando a qué Centros afecta…</value>
   </data>
+  <data name="EfectoBajaPorCif" xml:space="preserve">
+    <value>La baja también puede afectar a contratos que no aparecen aquí. Si el CIF coincide con el de la empresa empleadora, sus Trabajadores perderán esa vía de entrada desde el día siguiente aunque la empresa no figure en el contrato. Si figura en la cadena, también puede afectar a los Trabajadores de las empresas que subcontrata.</value>
+  </data>
   <data name="EfectoBajaSinComprobar" xml:space="preserve">
     <value>No hemos podido comprobar a qué Centros afecta. La baja puede cortar el acceso de inmediato.</value>
   </data>

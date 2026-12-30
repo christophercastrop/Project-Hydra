@@ -1,0 +1,78 @@
+.guia-inicio {
+    background: var(--color-surface-subtle);
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5);
+}
+
+h2, p, ol {
+    margin: 0;
+}
+
+h2 {
+    font-size: 1.5rem;
+}
+
+p {
+    color: var(--color-text-muted);
+    font: var(--font-body-md);
+    margin-top: var(--space-1);
+}
+
+ol {
+    margin-top: var(--space-4);
+    padding: 0;
+    background: var(--color-surface);
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
+    list-style: none;
+}
+
+li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+}
+
+li + li {
+    border-top: var(--border-default);
+}
+
+.numero {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius-full);
+    background: var(--color-primary-50);
+    color: var(--color-primary-700);
+    font-weight: 700;
+}
+
+.hecho .numero {
+    background: var(--color-success-50);
+}
+
+.hecho .numero, .estado {
+    color: var(--color-success-700);
+}
+
+.permiso {
+    max-width: 24ch;
+}
+
+@media (max-width: 48rem) {
+    li {
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: var(--space-2);
+        padding: var(--space-3);
+    }
+
+    li ::deep .boton, .estado, .permiso {
+        grid-column: 2;
+        max-width: none;
+        justify-self: start;
+    }
+}

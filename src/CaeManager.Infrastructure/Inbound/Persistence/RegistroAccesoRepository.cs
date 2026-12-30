@@ -33,13 +33,13 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
 
     public Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
-        dbContext.RegistrosAcceso.AsNoTracking()
+        dbContext.RegistrosAcceso.AsNoTracking().MovimientosEfectivos()
             .Where(r => r.CentroId == centroId && r.TenantOrigenId == tenantOrigenId && r.TrabajadorOrigenId == trabajadorOrigenId)
             .MasRecientesPrimero()
             .FirstOrDefaultAsync(cancellationToken);
 
     public Task<RegistroAcceso?> AnteriorDelTrabajadorEnCentroAsync(RegistroAcceso registro, CancellationToken cancellationToken = default) =>
-        dbContext.RegistrosAcceso.AsNoTracking()
+        dbContext.RegistrosAcceso.AsNoTracking().MovimientosEfectivos()
             .Where(r => r.CentroId == registro.CentroId && r.TenantOrigenId == registro.TenantOrigenId
                 && r.TrabajadorOrigenId == registro.TrabajadorOrigenId
                 && r.Id != registro.Id && r.OcurridoEnUtc <= registro.OcurridoEnUtc)

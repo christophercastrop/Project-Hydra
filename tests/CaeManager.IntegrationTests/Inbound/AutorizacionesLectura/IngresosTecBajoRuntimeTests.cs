@@ -236,6 +236,23 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Rectificar_una_entrada_fuera_del_rango_no_fabrica_una_salida_de_la_anterior()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var ultima = await contexto.RegistrosAcceso.SingleAsync(r => r.CentroId == _centroSur && r.OcurridoEnUtc == _despuesDelRango);
+        contexto.RegistrosAcceso.Add(RegistroAcceso.Rectificar(ultima, DateTime.UtcNow, _porteroTce, Guid.NewGuid()));
+        await contexto.SaveChangesAsync();
+
+        var todas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde.AddDays(-1), Hasta.AddDays(1));
+        todas.Where(f => f.CentroId == _centroSur).Select(f => f.EntradaUtc)
+            .Should().Equal(_primerInstanteDelRango, _antesDelRango);
+        var acotadas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, Hasta);
+        var anterior = acotadas.Single(f => f.CentroId == _centroSur);
+        anterior.EntradaUtc.Should().Be(_primerInstanteDelRango);
+        anterior.SalidaUtc.Should().BeNull();
+    }
+
+    [Fact]
     public async Task El_rango_son_dias_peninsulares_de_la_entrada_ambos_incluidos()
     {
         var sur = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, Hasta)).Where(f => f.CentroId == _centroSur).ToList();

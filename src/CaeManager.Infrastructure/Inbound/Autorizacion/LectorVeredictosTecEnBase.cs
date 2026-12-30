@@ -7,7 +7,7 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 
 /// <inheritdoc cref="ILectorVeredictosTec" />
 /// <remarks>
-/// Las funciones de veredictos v2 y v4 son <c>SECURITY DEFINER</c>. Las evidencias viven en los
+/// Las funciones de veredictos v2 y v5 son <c>SECURITY DEFINER</c>. Las evidencias viven en los
 /// Tenants TCE y la RLS <c>aislamiento_tenant</c> las oculta, como debe, a la conexión del Tenant TEC. No pasa ningún
 /// parámetro: el Tenant TEC y el usuario los toma la función del contexto firmado. Mismo patrón que
 /// <see cref="LectorDocumentosInboundEnBase"/>. No deja traza (no lee Documentos ni datos personales del Tenant TCE), así que,
@@ -32,6 +32,7 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
         var filas = await dbContext.Set<FilaEnlazada>().ToListAsync(cancellationToken);
         return filas.Select(f => new VeredictoConEnlaceTec(Convertir(f), f.DocumentoAnteriorId)
         {
+            GeneralesAdmitidos = f.GeneralesAdmitidos,
             RequisitosPorEquivalencia = f.RequisitosPorEquivalencia,
             EquivalenciaReservada = f.EquivalenciaReservada,
             Baja = f.TipoPropioBajaId is { } tipo && f.CreadoBajaEnUtc is { } alta
@@ -41,7 +42,7 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
 
     internal static void Mapear(ModelBuilder builder) =>
         builder.Entity<FilaEnlazada>().HasNoKey().ToTable((string?)null)
-            .ToFunction("app_inbound_tec_veredictos_v4", f => f.HasSchema("public"));
+            .ToFunction("app_inbound_tec_veredictos_v5", f => f.HasSchema("public"));
 
     private static VeredictoTecDto Convertir(FilaVeredicto f) => new(
         f.ContratoAccesoId, f.DocumentoOrigenId, f.TipoDocumentoId,
@@ -85,6 +86,7 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
         public Guid? TrabajadorBajaId { get; init; }
         public Guid? EmpresaBajaId { get; init; }
         public DateTime? CreadoBajaEnUtc { get; init; }
+        public Guid[] GeneralesAdmitidos { get; init; } = [];
         public Guid[] RequisitosPorEquivalencia { get; init; } = [];
         public bool EquivalenciaReservada { get; init; }
     }

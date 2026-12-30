@@ -1,6 +1,8 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -22,9 +24,7 @@ namespace CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropi
 ///
 /// <para>
 /// <b>Tipo de documento.</b> Nace con la naturaleza «requisito del cliente», sin pedirse de serie y con la sensibilidad
-/// protectora por defecto (categoría especial de salud). No sigue la regla de los tipos creados desde la pantalla de tipos,
-/// que nacen legibles si su nombre no sugiere nada médico (<c>CrearTipoDocumentoCommand</c>): es deliberado, hasta decidir
-/// R-6. Por eso un requisito propio no admite tolerancia hasta que el tipo se reclasifique, algo que hoy solo hace la siembra.
+/// protectora por defecto. La declaración de tipo ordinario en el alta queda pendiente de protección de datos.
 /// </para>
 /// </summary>
 [AreaDelEncargo("TiposDocumento")]
@@ -35,7 +35,18 @@ public record CrearRequisitoPropioCommand(
     IReadOnlyList<string>? Aliases,
     string? Descripcion,
     AtributosRequisito Atributos,
-    Guid Version = default) : ICommand<Guid>, IComandoInbound;
+    Guid Version = default) : ICommand<Guid>, IComandoInbound
+{
+    public bool DeclaroOrdinario { get; init; }
+    public int? PerdidasConfirmadas { get; init; }
+    public string? SelloConfirmado { get; init; }
+
+    public bool NecesitaPrevia => Atributos is { BloqueaAcceso: true } && AmbitoAplicacion != AmbitoAplicacion.Vehiculo
+        && Atributos.AmbitoDocumento != AmbitoDocumentoRequisito.GeneralTec;
+
+    public ObtenerImpactoRequisitoInboundQuery ConsultaDeImpacto() =>
+        new(PlantillaId, Guid.Empty, Version) { AltaEspecifica = Atributos, AmbitoDelAlta = AmbitoAplicacion };
+}
 
 public class CrearRequisitoPropioCommandValidator : AbstractValidator<CrearRequisitoPropioCommand>
 {
@@ -55,7 +66,9 @@ public class CrearRequisitoPropioCommandValidator : AbstractValidator<CrearRequi
 
 public class CrearRequisitoPropioCommandHandler(
     IPlantillaRequisitosRepository repositorio, ITipoDocumentoRepository tipos, IAlcanceDatosService alcanceDatos,
-    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion,
+    IInvalidadorAlcance invalidador, ISender? mediador = null,
+    IActorAuditoria? actor = null)
     : IRequestHandler<CrearRequisitoPropioCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearRequisitoPropioCommand request, CancellationToken cancellationToken)
@@ -63,6 +76,17 @@ public class CrearRequisitoPropioCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
+        Result<Guid>? alta = null;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            alta = await CrearAsync(request, ct);
+            return alta;
+        }, cancellationToken);
+        return resultado.EsExitoso ? alta! : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearAsync(CrearRequisitoPropioCommand request, CancellationToken cancellationToken)
+    {
         var plantilla = await repositorio.ObtenerPorIdAsync(request.PlantillaId, cancellationToken);
         // La capacidad (GestionarInbound) la pide arriba IAutorizacionInbound (B-03); el alcance de cartera del
         // recurso lo decide PlantillaRequisitosAutorizacion con IAlcanceDatosService, del servicio del papel activo.
@@ -80,6 +104,29 @@ public class CrearRequisitoPropioCommandHandler(
             : OrigenRequisito.PropioTenant;
         var atributos = request.Atributos with { Origen = origen };
         var fija = atributos.ModoVigencia == ModoVigenciaRequisito.Fija;
+        if (request.DeclaroOrdinario && !await AltaManualTipoDocumento.AdmiteDeclaracionAsync(
+            actor, request.AmbitoAplicacion, request.Nombre, request.Aliases,
+            [request.Descripcion, atributos.Criterio, .. atributos.Equivalencias ?? []]))
+            return Result.Fallo<Guid>(AltaManualTipoDocumento.DeclaracionDenegada);
+
+        // Cada intento vuelve a calcular el conjunto confirmado después de esperar por el nombre y
+        // por los cambios en curso. El bloqueo se conserva hasta que se confirman el tipo y el requisito.
+        if (!await repositorio.BloquearAltaPropiaAsync(plantilla, request.NecesitaPrevia, cancellationToken))
+            return Result.Fallo<Guid>(PlantillaRequisitosErrores.NoEncontrada);
+
+        if (request.NecesitaPrevia && (mediador is null || request.PerdidasConfirmadas is not >= 0
+            || string.IsNullOrEmpty(request.SelloConfirmado)
+            || await mediador.Send(request.ConsultaDeImpacto() with { AlGuardar = true }, cancellationToken) is not { } actual
+            || actual.PerdidasDeAcceso != request.PerdidasConfirmadas || actual.SelloDelImpacto != request.SelloConfirmado))
+            return Result.Fallo<Guid>(PlantillaRequisitosErrores.Invalido(
+                "Vuelve a consultar a cuántas personas afecta el requisito antes de guardarlo."));
+
+        invalidador.Invalidar();
+        if (!await PlantillaRequisitosAutorizacion.PuedeEscribirAsync(plantilla, alcanceDatos, cancellationToken))
+            return Result.Fallo<Guid>(PlantillaRequisitosErrores.NoEncontrada);
+        // La vigencia puede empezar durante las esperas, incluso sin otra escritura.
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
         RequisitoPlantilla requisito;
         TipoDocumento tipo;
@@ -94,7 +141,10 @@ public class CrearRequisitoPropioCommandHandler(
                 RequisitoDocumental.No,
                 NaturalezaJuridica.RequisitoCliente,
                 descripcion: request.Descripcion,
-                criteriosValidacion: atributos.Criterio);
+                criteriosValidacion: atributos.Criterio,
+                sensibilidad: request.DeclaroOrdinario ? SensibilidadDocumental.DatosPersonales : SensibilidadDocumental.CategoriaEspecialSalud);
+            if (request.DeclaroOrdinario)
+                tipo.RegistrarDeclaracionOrdinariaDeAlta();
             tipo.EstablecerAliases(request.Aliases ?? []);
             requisito = plantilla.AnadirRequisito(tipo, requisitoBase: null, atributos);
         }

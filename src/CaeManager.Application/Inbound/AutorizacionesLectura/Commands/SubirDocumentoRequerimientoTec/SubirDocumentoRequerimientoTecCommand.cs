@@ -8,6 +8,7 @@ using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -370,9 +371,13 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (fila.ParaSubir(request.TipoEquivalenteNombre) is not { } requerimiento)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 
-        // Un documento general no cubre un nivel específico del Tenant TCE o del Centro (la Query deja el requerimiento
-        // pendiente): subirlo no movería el requerimiento, así que falla cerrado.
-        if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(requerimiento.Niveles.Select(n => n.AmbitoDocumento)))
+        // X-2 aporta el contrato y el Centro de Trabajo en la misma instantánea que los niveles.
+        // Nunca se deduce un destinatario para originales anteriores ni se acepta uno del formulario.
+        static bool Resolver(RequerimientoTecDto fila, out DestinatarioDocumento? destino) =>
+            CriterioSubidaRequerimientoTec.ResolverDestinatario(fila.Niveles.Select(n => n.AmbitoDocumento),
+                fila.TenantDeDestino, fila.CentroDelContratoId, out destino);
+        if (!Resolver(requerimiento, out var destino)
+            || (destino is not null && !CriterioSubidaRequerimientoTec.SubidaEspecificaDisponible))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
 
         // D7: se revalida el catálogo propio con el mismo criterio que proyecta la lectura.
@@ -394,7 +399,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         var tiposDelOriginal = candidatos.Where(t => t.EsLegiblePara(nombreTipo)).Select(t => t.Id).Order().ToList();
         foreach (var tipoDelOriginal in tiposDelOriginal)
             await bloqueoAsignacion.SerializarOriginalAsync(request.SujetoId, tipoDelOriginal, cancellationToken);
-        var vigentes = await OriginalesParaSubidaAsync(tiposDelOriginal, request, requerimiento, cancellationToken);
+        var vigentes = await OriginalesParaSubidaAsync(tiposDelOriginal, request, requerimiento, destino, cancellationToken);
         if (vigentes.Count > 1 || requerimiento.DocumentosVigentes > 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         (Guid Id, Guid Version, Guid TipoId)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
@@ -445,7 +450,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                 return await ErrorDePermisoAsync(ct) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado;
             if (actual is null && (sinEncargo ?? await ErrorDePermisoAsync(ct)) is { } denegada)
                 return denegada;
-            return referencia is not null && actual?.OriginalParaCotejo == referencia
+            return referencia is not null && actual is not null && Resolver(actual, out var vigenteAhora)
+                && vigenteAhora == destino && actual.OriginalParaCotejo == referencia
                 ? null : SubirDocumentoRequerimientoTecErrores.OriginalCambiado;
         }
 
@@ -453,6 +459,15 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // pudo darse de baja el Centro mientras esperábamos el candado del original.
         if (vigente is null && !await SiguePedidoAsync())
             return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+
+        if (vigente is null)
+        {
+            var (releidas, impedimento) = await LeerRequerimientosAsync(cancellationToken);
+            var releida = releidas.SingleOrDefault(f => f.Id == requerimiento.Id)?.ParaSubir(request.TipoEquivalenteNombre);
+            if (releida is null || releida.CentroEliminado || !Resolver(releida, out var destinoReleido)
+                || destinoReleido != destino || releida.OriginalParaCotejo is not null || releida.DocumentosVigentes != 0)
+                return Result.Fallo<Guid>(impedimento ?? SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        }
 
         return vigente is { } anterior
             ? await mediator.Send(
@@ -467,6 +482,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             : await mediator.Send(
                 Alta(tipo.Valor, request) with
                 {
+                    DestinoInbound = destino,
                     DocumentoIdReservado = reservado,
                     DifierePublicacion = true,
                     RegistrarAlta = Registrar,
@@ -523,10 +539,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     /// </summary>
     private async Task<List<(Guid Id, Guid Version, Guid TipoId)>> OriginalesParaSubidaAsync(
         List<Guid> tipoIds, SubirDocumentoRequerimientoTecCommand request, RequerimientoTecDto requerimiento,
-        CancellationToken cancellationToken)
+        DestinatarioDocumento? destino, CancellationToken cancellationToken)
     {
         var esTrabajador = request.Sujeto == SujetoRequerimientoTec.Trabajador;
-        var candidatos = await documentosContext.Documentos.Operativos()
+        var candidatos = await SustitucionesInbound.Versiones(documentosContext).ParaSustitucionInbound(destino)
             .Where(d => tipoIds.Contains(d.TipoDocumentoId) && d.AnonimizadoEnUtc == null)
             .Where(d => esTrabajador ? d.TrabajadorId == request.SujetoId : d.TrabajadorId == null && d.EmpresaId == request.SujetoId)
             .Select(d => new { d.Id, d.Version, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia, TieneArchivo = d.ArchivoUrl != null })

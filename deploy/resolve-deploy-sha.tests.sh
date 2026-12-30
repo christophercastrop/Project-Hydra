@@ -57,6 +57,18 @@ assert_fails() {
   fi
 }
 
+# Antecesores de main: sin previa y con los ficheros pero sin invocarla.
+git -C "$WORK_DIR" commit --quiet --allow-empty -m "antes de la previa"
+SIN_PREVIA="$(git -C "$WORK_DIR" rev-parse HEAD)"
+mkdir -p "$WORK_DIR/deploy"
+cp -r "$SCRIPT_DIR"/{previa,comprobacion-previa.sh,resolve-deploy-sha.sh} "$WORK_DIR/deploy/"
+sed '/^    comprobar_previa /d' "$SCRIPT_DIR/relevo-app.sh" > "$WORK_DIR/deploy/relevo-app.sh"
+git -C "$WORK_DIR" add deploy
+git -C "$WORK_DIR" commit --quiet -m "previa desconectada"
+SIN_LLAMADA="$(git -C "$WORK_DIR" rev-parse HEAD)"
+cp "$SCRIPT_DIR/relevo-app.sh" "$WORK_DIR/deploy/"
+git -C "$WORK_DIR" add deploy
+
 # --- Preparación: commit A en main, luego commit B (main "avanza") ---
 echo "a" > "$WORK_DIR/archivo.txt"
 git -C "$WORK_DIR" add archivo.txt
@@ -70,6 +82,11 @@ git -C "$WORK_DIR" add archivo.txt
 git -C "$WORK_DIR" commit --quiet -m "commit B"
 SHA_B="$(git -C "$WORK_DIR" rev-parse HEAD)"
 git -C "$WORK_DIR" push --quiet origin main
+
+for anterior in "$SIN_PREVIA" "$SIN_LLAMADA"; do
+  assert_fails "un SHA de main sin previa operativa no sustituye los guiones" "${RESOLVER[@]}" "$WORK_DIR" "$anterior"
+  assert_eq "conserva el checkout tras el rechazo" "$SHA_B" "$(git -C "$WORK_DIR" rev-parse HEAD)"
+done
 
 # --- Prueba 1 (la que importa): pedir A cuando origin/main ya está en B ---
 "${RESOLVER[@]}" "$WORK_DIR" "$SHA_A"
