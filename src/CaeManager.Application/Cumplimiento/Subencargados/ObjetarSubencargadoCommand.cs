@@ -17,13 +17,15 @@ namespace CaeManager.Application.Cumplimiento.Subencargados;
 /// Quién puede: <see cref="AutorizacionSubencargados.AdministradorDelTenantPropietarioAsync"/>.
 /// </summary>
 [AreaDelEncargo("Cumplimiento")]
-public record ObjetarSubencargadoCommand(Guid SubencargadoId, string Motivo) : ICommand<EfectoObjecionSubencargado>;
+public record ObjetarSubencargadoCommand(Guid SubencargadoId, string Motivo, Guid TenantPropietarioVistoId)
+    : ICommand<EfectoObjecionSubencargado>;
 
 public class ObjetarSubencargadoCommandValidator : AbstractValidator<ObjetarSubencargadoCommand>
 {
     public ObjetarSubencargadoCommandValidator()
     {
         RuleFor(c => c.SubencargadoId).NotEmpty();
+        RuleFor(c => c.TenantPropietarioVistoId).NotEmpty();
         RuleFor(c => c.Motivo).NotEmpty().WithMessage("Indica el motivo de la objeción.")
             .MaximumLength(ObjecionSubencargado.LongitudMaximaMotivo);
     }
@@ -35,32 +37,44 @@ public class ObjetarSubencargadoCommandHandler(
     ISesionPrivilegiadaActual sesionPrivilegiada,
     IAutorizacionAdminPlataforma autorizacion,
     ITenantsQueryContext tenants,
+    IAdministradorDelTenantPropietario administradorEnBase,
     ISubencargadoRepository repositorio,
+    ITransaccionDeComando transaccion,
     TimeProvider reloj)
     : IRequestHandler<ObjetarSubencargadoCommand, Result<EfectoObjecionSubencargado>>
 {
     public async Task<Result<EfectoObjecionSubencargado>> Handle(ObjetarSubencargadoCommand request, CancellationToken cancellationToken)
     {
         var administrador = await AutorizacionSubencargados.AdministradorDelTenantPropietarioAsync(
-            usuarioActual, tenantActual, sesionPrivilegiada, autorizacion, tenants, cancellationToken);
+            usuarioActual, tenantActual, sesionPrivilegiada, autorizacion, tenants, administradorEnBase, cancellationToken);
         if (administrador.EsFallido)
             return Result.Fallo<EfectoObjecionSubencargado>(administrador.Error);
+        if (administrador.Valor.TenantId != request.TenantPropietarioVistoId)
+            return Result.Fallo<EfectoObjecionSubencargado>(ErroresSubencargado.SoloAdministradorDelTenantPropietario);
 
-        var subencargado = await repositorio.ObtenerAsync(request.SubencargadoId, cancellationToken);
-        if (subencargado is null)
-            return Result.Fallo<EfectoObjecionSubencargado>(ErroresSubencargado.NoEncontrado);
-        if (!subencargado.AdmiteObjecion)
-            return Result.Fallo<EfectoObjecionSubencargado>(ErroresSubencargado.NoAdmiteObjecion);
-        if (await repositorio.ExisteObjecionAsync(subencargado.Id, cancellationToken))
-            return Result.Fallo<EfectoObjecionSubencargado>(ErroresSubencargado.YaObjetado);
+        EfectoObjecionSubencargado efecto = default;
+        var resultado = await transaccion.EjecutarConcesionAsync(async ct =>
+        {
+            if (!await repositorio.BloquearAsync(request.SubencargadoId, ct))
+                return Result.Fallo(ConcurrenciaOptimista.Conflicto("este subencargado"));
 
-        // La fila se sella en el Tenant actual, que es el Tenant propietario del Administrador (no hay contexto cruzado).
-        // Dos objeciones simultáneas del mismo Tenant pasan las dos la comprobación de arriba: el índice único deja
-        // una, y la otra recibe la misma respuesta que si hubiera llegado después.
-        var objecion = new ObjecionSubencargado(subencargado, administrador.Valor.UsuarioId, request.Motivo, reloj.GetUtcNow().UtcDateTime);
-        repositorio.AgregarObjecion(objecion);
-        if (!await repositorio.GuardarObjecionAsync(cancellationToken))
-            return Result.Fallo<EfectoObjecionSubencargado>(ErroresSubencargado.YaObjetado);
-        return Result.Exito(objecion.Efecto);
+            var subencargado = await repositorio.ObtenerAsync(request.SubencargadoId, ct);
+            if (subencargado is null)
+                return Result.Fallo(ErroresSubencargado.NoEncontrado);
+            if (!subencargado.AdmiteObjecion)
+                return Result.Fallo(ErroresSubencargado.NoAdmiteObjecion);
+            if (await repositorio.ExisteObjecionAsync(subencargado.Id, ct))
+                return Result.Fallo(ErroresSubencargado.YaObjetado);
+
+            // La fila se sella en el Tenant actual, que es el Tenant propietario del Administrador (no hay contexto cruzado).
+            // Se mantiene el índice único como última garantía frente a escrituras simultáneas.
+            var objecion = new ObjecionSubencargado(subencargado, administrador.Valor.UsuarioId, request.Motivo, reloj.GetUtcNow().UtcDateTime);
+            repositorio.AgregarObjecion(objecion);
+            if (!await repositorio.GuardarObjecionAsync(ct))
+                return Result.Fallo(ErroresSubencargado.YaObjetado);
+            efecto = objecion.Efecto;
+            return Result.Exito();
+        }, cancellationToken);
+        return resultado.EsFallido ? Result.Fallo<EfectoObjecionSubencargado>(resultado.Error) : Result.Exito(efecto);
     }
 }

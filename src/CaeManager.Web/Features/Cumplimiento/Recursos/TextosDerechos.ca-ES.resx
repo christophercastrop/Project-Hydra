@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Drets de la persona interessada</value>
+  </data>
+  <data name="Nueva" xml:space="preserve">
+    <value>Nova sol·licitud</value>
+  </data>
+  <data name="Derecho" xml:space="preserve">
+    <value>Dret sol·licitat</value>
+  </data>
+  <data name="Canal" xml:space="preserve">
+    <value>Canal d’entrada</value>
+  </data>
+  <data name="Elegir" xml:space="preserve">
+    <value>Tria una opció</value>
+  </data>
+  <data name="Recepcion" xml:space="preserve">
+    <value>Data de recepció</value>
+  </data>
+  <data name="Nombre" xml:space="preserve">
+    <value>Nom de la persona interessada</value>
+  </data>
+  <data name="Descripcion" xml:space="preserve">
+    <value>Descripció (opcional)</value>
+  </data>
+  <data name="Registrar" xml:space="preserve">
+    <value>Registra la sol·licitud</value>
+  </data>
+  <data name="Registrada" xml:space="preserve">
+    <value>Sol·licitud registrada.</value>
+  </data>
+  <data name="Longitud" xml:space="preserve">
+    <value>El text no pot superar els {0} caràcters.</value>
+  </data>
+  <data name="AltaIncierta" xml:space="preserve">
+    <value>No s’ha pogut confirmar l’alta. Abans de repetir-la, demana a qui tramita aquestes sol·licituds a l’organització seleccionada que comprovi el registre.</value>
+  </data>
+  <data name="OtraSolicitud" xml:space="preserve">
+    <value>Registrar una altra sol·licitud</value>
+  </data>
+  <data name="Incierta" xml:space="preserve">
+    <value>No s’ha pogut confirmar l’operació. Comprova el registre abans de repetir-la.</value>
+  </data>
+  <data name="Registro" xml:space="preserve">
+    <value>Sol·licituds per venciment</value>
+  </data>
+  <data name="ErrorLectura" xml:space="preserve">
+    <value>No s’ha pogut consultar el registre o la sol·licitud ja no està disponible.</value>
+  </data>
+  <data name="Recargar" xml:space="preserve">
+    <value>Torna a consultar el registre</value>
+  </data>
+  <data name="SinVisibles" xml:space="preserve">
+    <value>No hi ha sol·licituds visibles per al teu compte. Per consultar-les necessites permís de tramitació.</value>
+  </data>
+  <data name="Vencimiento" xml:space="preserve">
+    <value>Venciment el {0:d}</value>
+  </data>
+  <data name="Hoy" xml:space="preserve">
+    <value>Venç avui</value>
+  </data>
+  <data name="Vencida" xml:space="preserve">
+    <value>Termini vençut</value>
+  </data>
+  <data name="Ficha" xml:space="preserve">
+    <value>Detall de la sol·licitud</value>
+  </data>
+  <data name="Volver" xml:space="preserve">
+    <value>Torna al registre</value>
+  </data>
+  <data name="RecibidaEl" xml:space="preserve">
+    <value>Rebuda el {0:d}</value>
+  </data>
+  <data name="Prorrogada" xml:space="preserve">
+    <value>Termini original fins al {0:d}. Motiu de la pròrroga — {1}</value>
+  </data>
+  <data name="MotivoNoDisponible" xml:space="preserve">
+    <value>No consta</value>
+  </data>
+  <data name="NuevoPlazo" xml:space="preserve">
+    <value>Nou venciment</value>
+  </data>
+  <data name="Resultado" xml:space="preserve">
+    <value>Resultat (opcional)</value>
+  </data>
+  <data name="Motivo" xml:space="preserve">
+    <value>Motiu obligatori</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancel·la</value>
+  </data>
+  <data name="Confirmar" xml:space="preserve">
+    <value>Confirma «{0}»</value>
+  </data>
+  <data name="Cambio" xml:space="preserve">
+    <value>La sol·licitud ha canviat o ja no està disponible. Torna al registre per comprovar-ho.</value>
+  </data>
+  <data name="Verificar" xml:space="preserve">
+    <value>Marca la identitat com a verificada</value>
+  </data>
+  <data name="Iniciar" xml:space="preserve">
+    <value>Inicia la tramitació</value>
+  </data>
+  <data name="Prorrogar" xml:space="preserve">
+    <value>Prorroga el termini</value>
+  </data>
+  <data name="Resolver" xml:space="preserve">
+    <value>Resol la sol·licitud</value>
+  </data>
+  <data name="Denegar" xml:space="preserve">
+    <value>Denega la sol·licitud</value>
+  </data>
+  <data name="Acceso" xml:space="preserve">
+    <value>Accés</value>
+  </data>
+  <data name="Rectificacion" xml:space="preserve">
+    <value>Rectificació</value>
+  </data>
+  <data name="Supresion" xml:space="preserve">
+    <value>Supressió</value>
+  </data>
+  <data name="Limitacion" xml:space="preserve">
+    <value>Limitació</value>
+  </data>
+  <data name="Portabilidad" xml:space="preserve">
+    <value>Portabilitat</value>
+  </data>
+  <data name="Oposicion" xml:space="preserve">
+    <value>Oposició</value>
+  </data>
+  <data name="DecisionesAutomatizadas" xml:space="preserve">
+    <value>Decisions automatitzades</value>
+  </data>
+  <data name="CorreoElectronico" xml:space="preserve">
+    <value>Correu electrònic</value>
+  </data>
+  <data name="CorreoPostal" xml:space="preserve">
+    <value>Correu postal</value>
+  </data>
+  <data name="Presencial" xml:space="preserve">
+    <value>Presencial</value>
+  </data>
+  <data name="Telefono" xml:space="preserve">
+    <value>Telèfon</value>
+  </data>
+  <data name="Otro" xml:space="preserve">
+    <value>Altre</value>
+  </data>
+  <data name="Recibida" xml:space="preserve">
+    <value>Rebuda</value>
+  </data>
+  <data name="IdentidadVerificada" xml:space="preserve">
+    <value>Identitat verificada</value>
+  </data>
+  <data name="EnCurso" xml:space="preserve">
+    <value>En tramitació</value>
+  </data>
+  <data name="Resuelta" xml:space="preserve">
+    <value>Resolta</value>
+  </data>
+  <data name="Denegada" xml:space="preserve">
+    <value>Denegada</value>
+  </data>
+  <data name="Reenviada" xml:space="preserve">
+    <value>Reenviada</value>
+  </data>
+  <data name="Proxima" xml:space="preserve">
+    <value>Venç en els pròxims 7 dies</value>
+  </data>
+  <data name="ErrorRegistro" xml:space="preserve">
+    <value>No s’ha pogut registrar la sol·licitud. Revisa les dades i el permís d’escriptura.</value>
+  </data>
+  <data name="ErrorPaso" xml:space="preserve">
+    <value>No s’ha pogut completar el pas. Torna al registre per comprovar l’estat de la sol·licitud.</value>
+  </data>
+</root>

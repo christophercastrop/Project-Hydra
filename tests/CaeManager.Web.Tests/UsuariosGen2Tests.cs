@@ -96,6 +96,7 @@ public partial class UsuariosGen2Tests : BunitContext
     private readonly AvisoSinGestorCaeRegistrado _aviso = new();
     private readonly CorreoFalso _correo = new();
     private readonly UserManagerFalso _identidad = new();
+    private bool _porEncargoPleno;
 
     // ---------------------------------------------------------------- dobles
 
@@ -227,17 +228,15 @@ public partial class UsuariosGen2Tests : BunitContext
     /// <summary>
     /// Quién envía los Commands: el mismo actor y rol que <see cref="AutenticacionFalsa"/>.
     /// El Tenant de origen es el del arnés salvo que el test declare roles no
-    /// asignables (<see cref="MediatorFalso.RolesNoAsignables"/>): entonces el
-    /// actor opera en un Context Workspace ajeno, que es lo que hace a esos roles
-    /// no asignables en <c>RolesReservadosAlTenantDeOrigen</c>.
+    /// asignables o un encargo pleno de administración en otro Tenant propietario.
     /// </summary>
     private sealed class UsuarioActualFalso(Guid usuarioId, string rol, Func<bool> enWorkspaceAjeno) : ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(usuarioId);
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
-        public Task<Guid?> ObtenerTenantOrigenIdAsync() =>
-            Task.FromResult<Guid?>(enWorkspaceAjeno() ? Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb") : TenantDelArnes);
+        public Guid TenantOrigenId => enWorkspaceAjeno() ? Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb") : TenantDelArnes;
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(TenantOrigenId);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
@@ -709,10 +708,16 @@ public partial class UsuariosGen2Tests : BunitContext
     /// </summary>
     private sealed class AutenticacionFalsa(Guid usuarioId, string rol) : AuthenticationStateProvider
     {
+        public required Guid TenantOrigenId { get; init; }
+
         public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
             Task.FromResult(new AuthenticationState(new ClaimsPrincipal(
                 new ClaimsIdentity(
-                    [new Claim(ClaimTypes.NameIdentifier, usuarioId.ToString()), new Claim(ClaimTypes.Role, rol)],
+                    [
+                        new Claim(ClaimTypes.NameIdentifier, usuarioId.ToString()),
+                        new Claim(ClaimTypes.Role, rol),
+                        new Claim(TenantClaimsPrincipalFactory.TipoClaimTenantId, TenantOrigenId.ToString())
+                    ],
                     "test"))));
     }
 
@@ -820,14 +825,15 @@ public partial class UsuariosGen2Tests : BunitContext
         Services.TryAddSingleton(TimeProvider.System); // la página inyecta el reloj; un test que lo controla lo registra antes
         Services.AddSingleton<UserManager<ApplicationUser>>(_identidad);
         Services.AddSingleton<ITenantActual>(new TenantActualFalso());
+        var usuarioActual = new UsuarioActualFalso(actorId ?? MartaId, rolActor,
+            () => _porEncargoPleno || _mediador.RolesNoAsignables.Count > 0);
         Services.AddScoped<AuthenticationStateProvider>(
-            _ => new AutenticacionFalsa(actorId ?? MartaId, rolActor));
+            _ => new AutenticacionFalsa(actorId ?? MartaId, rolActor) { TenantOrigenId = usuarioActual.TenantOrigenId });
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddScoped(_ => CrearDirectorio());
         Services.AddSingleton(_ => ClienteActivoEndpointsAutorizacionTests.CrearContexto().GetAwaiter().GetResult());
 
         var tenantActual = new TenantActualFalso();
-        var usuarioActual = new UsuarioActualFalso(actorId ?? MartaId, rolActor, () => _mediador.RolesNoAsignables.Count > 0);
         var cuentas = new GestionCuentasControlada(_identidad, CrearDirectorio(), _fuente);
         var directorioCartera = new DirectorioCarteraFalso(actorId ?? MartaId, rolActor, _identidad);
         _fuente.RolesDeCuentas = () => _identidad.RolesPorCuenta
@@ -970,6 +976,27 @@ public partial class UsuariosGen2Tests : BunitContext
         cut.FindAll(".marca-eres-tu").Should().ContainSingle().Which.TextContent.Trim().Should().Be("tú");
         Fila(cut, "marta.r@talveg.es").QuerySelector(".marca-eres-tu").Should().NotBeNull();
         Fila(cut, "j.ibarra@talveg.es").QuerySelector(".marca-eres-tu").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public async Task Solo_el_Administrador_del_Tenant_propietario_ve_el_permiso_de_derechos_en_cuentas_propias(
+        bool enOrigen, bool cuentaDelegada, bool visible)
+    {
+        // El rol efectivo permite gestionar cuentas incluso por encargo pleno.
+        _porEncargoPleno = !enOrigen;
+        const string correo = "a.beitia@talveg.es";
+        Sembrar((Cuenta(AnderId, correo, "Ander Beitia"), RolesIdentidad.GestorCae));
+        if (cuentaDelegada)
+            _fuente.RolesDelegados = _ => new Dictionary<Guid, string> { [AnderId] = RolesIdentidad.Consulta };
+
+        var cut = Renderizar(rolActor: RolesIdentidad.Administrador);
+        await AbrirMenuAsync(cut, correo);
+        var acciones = Fila(cut, correo).QuerySelectorAll(".menu-acciones-item").Select(b => b.TextContent.Trim()).ToList();
+        acciones.Should().Contain("Editar");
+        acciones.Contains("Derechos del interesado").Should().Be(visible);
     }
 
     [Fact]

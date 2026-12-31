@@ -1,0 +1,150 @@
+@using CaeManager.Application.Plataforma.Commands.ConcederAdministradorPorPlataforma
+@using CaeManager.Application.Common
+@using CaeManager.Application.Plataforma.Commands.RevocarOperadorCaeExternoPorSoporte
+@using CaeManager.Application.Plataforma
+@using CaeManager.Domain.Plataforma
+@using CaeManager.Web.Features.Plataforma.Recursos
+@using Microsoft.Extensions.Localization
+@using MediatR
+@inject IMediator Mediator
+@inject IConsultaDestinosDeSoporte Destinos
+@inject IStringLocalizer<TextosPlataforma> Textos
+@implements IDisposable
+
+<section class="seccion-soporte-plataforma" aria-labelledby="acto-soporte">
+    <h2 id="acto-soporte">@Textos[EsAlta ? "SoporteAdministrador" : "SoporteRevocacion"]</h2>
+    @if (_error is not null)
+    {
+        <p role="alert">@_error</p>
+    }
+    @if (_hecho)
+    {
+        <p role="status">@Textos[EsAlta ? "SoporteConcedido" : "SoporteRevocado"]</p>
+    }
+    else if (_datos is { } datos)
+    {
+        <p>@Textos["SoporteTenant"] <strong>@datos.NombreTenant · @datos.TenantPropietarioId</strong></p>
+        @if (datos.Opciones.Count == 0)
+        {
+            <p role="status">@Textos["SoporteVacio"]</p>
+        }
+        else if (_revisado is { } revision)
+        {
+            <p><strong>@Descripcion(revision.Destino)</strong></p>
+            <p>@Textos["SoporteMotivo"] · @revision.Motivo</p>
+            <p>@Textos[EsAlta ? "SoporteConsecuenciaAlta" : "SoporteConsecuenciaBaja"]</p>
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="Cancelar">@Textos["GestionCancelar"]</Boton>
+            <Boton Variante="VarianteBoton.Destructivo" Cargando="_ocupado" OnClick="ConfirmarAsync">
+                @Textos[EsAlta ? "SoporteAdministrador" : "SoporteRevocacion"]
+            </Boton>
+        }
+        else
+        {
+            <CampoSelect Etiqueta="@Textos[EsAlta ? "SoporteCuenta" : "SoporteOperador"]" @bind-Valor="_seleccion">
+                <option value="">@Textos["SoporteElegir"]</option>
+                @foreach (var opcion in datos.Opciones)
+                {
+                    <option value="@opcion.Id">@Descripcion(opcion)</option>
+                }
+            </CampoSelect>
+            <CampoTexto Etiqueta="@Textos["SoporteMotivo"]" @bind-Valor="_motivo" required maxlength="@Maximo" autocomplete="off" />
+            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(Elegido is null)" OnClick="Revisar">@Textos["SoporteRevisar"]</Boton>
+        }
+    }
+    else if (_ocupado)
+    {
+        <EstadoCargando Filas="2" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid SesionId { get; set; }
+    [Parameter, EditorRequired] public CapacidadPrivilegio Capacidad { get; set; }
+
+    private bool EsAlta => Capacidad == CapacidadPrivilegio.ConcesionAdministrador;
+    private int Maximo => EsAlta ? ConcederAdministradorPorPlataformaCommandValidator.LongitudMaximaMotivo
+        : RevocarOperadorCaeExternoPorSoporteCommandValidator.LongitudMaximaMotivo;
+    private DestinosDeSoporteDto? _datos;
+    private (DestinoDeSoporteDto Destino, string Motivo)? _revisado;
+    private string _seleccion = "", _motivo = "";
+    private string? _error;
+    private bool _ocupado, _hecho, _descartado;
+    private DestinoDeSoporteDto? Elegido => _ocupado || _descartado || string.IsNullOrWhiteSpace(_motivo)
+        || _motivo.Length > Maximo || !Guid.TryParse(_seleccion, out var id)
+        ? null : _datos?.Opciones.SingleOrDefault(o => o.Id == id);
+
+    private string Descripcion(DestinoDeSoporteDto destino) => destino.OperadorCaeTenantId is Guid organizacion
+        ? Textos["SoporteVinculo", destino.Nombre, organizacion, destino.Id].Value
+        : $"{destino.Nombre} · {CaeManager.Infrastructure.Identity.Roles.NombreVisible(destino.Rol ?? string.Empty)} · {destino.Id}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ocupado = true;
+        try
+        {
+            _datos = await Destinos.ConsultarAsync(SesionId, Capacidad);
+            if (_datos is null) _error = Textos["SoporteCambio"];
+        }
+        catch (Exception)
+        {
+            _error = Textos["SoporteCambio"];
+        }
+        finally { _ocupado = false; }
+    }
+
+    private void Revisar()
+    {
+        if (_revisado is null && Elegido is { } destino)
+        {
+            _revisado = (destino, _motivo.Trim());
+        }
+    }
+
+    private void Cancelar()
+    {
+        if (!_ocupado) _revisado = null;
+    }
+
+    private async Task ConfirmarAsync()
+    {
+        if (_ocupado || _descartado || _revisado is not { } revision || _datos is not { } vistos) return;
+        var (destino, motivo) = revision;
+        _ocupado = true;
+        try
+        {
+            var actuales = await Destinos.ConsultarAsync(SesionId, Capacidad);
+            if (_descartado || actuales is null || actuales.TenantPropietarioId != vistos.TenantPropietarioId
+                || actuales.NombreTenant != vistos.NombreTenant || !actuales.Opciones.Contains(destino)
+                || (EsAlta ? string.IsNullOrWhiteSpace(destino.Rol) : destino.Revocaciones is null))
+            {
+                _error = Textos["SoporteCambio"];
+                return;
+            }
+
+            var resultado = EsAlta
+                ? await Mediator.Send(new ConcederAdministradorPorPlataformaCommand(destino.Id, motivo, destino.Rol!, destino.Version, SesionId))
+                : await Mediator.Send(new RevocarOperadorCaeExternoPorSoporteCommand(destino.Id, motivo, destino.Revocaciones!.Value, SesionId));
+            if (resultado.EsFallido)
+                _error = Textos[resultado.Error.Codigo switch
+                {
+                    "Usuarios.CuentaModificada" or "Soporte.CuentaModificada" or "Soporte.AccesoModificado" => "SoporteCambio",
+                    var codigo when codigo == ConcesionConRecuperacion.ConfirmacionIncierta.Codigo => "SoporteIncierto",
+                    _ => "GestionDenegada"
+                }];
+            else _hecho = true;
+        }
+        catch (Exception)
+        {
+            _error = Textos["SoporteIncierto"];
+        }
+        finally
+        {
+            _datos = null;
+            _revisado = null;
+            _seleccion = _motivo = "";
+            _ocupado = false;
+        }
+    }
+
+    public void Dispose() => _descartado = true;
+}

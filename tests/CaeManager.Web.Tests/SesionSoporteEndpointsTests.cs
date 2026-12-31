@@ -44,6 +44,21 @@ public class SesionSoporteEndpointsTests
     private static readonly Guid Concesion = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid Sesion = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
+    [Theory]
+    [InlineData("administrador", "/configuracion/plataforma")]
+    [InlineData("revocacion", "/configuracion/plataforma")]
+    [InlineData("otro", "/")]
+    public async Task Tras_abrir_una_intervencion_se_vuelve_a_la_pantalla_que_revalida_la_sesion(
+        string acto, string destino)
+    {
+        var mediator = new MediatorFalso { Respuesta = Result.Exito(Sesion) };
+        var resultado = await SesionSoporteEndpoints.AbrirAsync(
+            Concesion, TenantObjetivo, "Incidencia 4021", 4, null,
+            $"/plataforma/abrir-aprovisionamiento?acto={acto}", new DefaultHttpContext(), mediator,
+            new CurrentUserServiceFalso(Usuario), new ClienteActivoSeleccionadoFalso(), ProtectorDePruebas());
+        resultado.Should().BeOfType<RedirectHttpResult>().Which.Url.Should().Be(destino);
+    }
+
     [Fact]
     public async Task No_abre_un_acceso_desde_dentro_de_otro_workspace()
     {

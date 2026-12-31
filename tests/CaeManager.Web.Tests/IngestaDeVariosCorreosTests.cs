@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
@@ -7,12 +8,14 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 using SinEfecto = CaeManager.Web.Tests.IngestaEnUnaConversacionCargadaTests.SinEfecto;
@@ -37,6 +40,51 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
     private string? _participanteQueFalla;
 
     private Buzon Graph => (Buzon)(object)_graph;
+
+    [Fact]
+    public async Task Si_falla_la_segunda_pagina_se_espera_y_al_recuperarla_entra_un_solo_correo_con_ambos_archivos()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-1", "hilo-1"));
+        using var http = new HttpClient(new AdjuntosEnDosPaginas());
+        Graph.Lector = new Microsoft365GraphClient(http, Options.Create(new Microsoft365GraphOptions()),
+            NullLogger<Microsoft365GraphClient>.Instance);
+
+        await IngerirAsync();
+
+        Graph.Descargados.Should().BeEmpty();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, []);
+        await using (var lectura = CrearContexto(_tenant))
+            (await lectura.EventosWebhook.SingleAsync()).Intentos.Should().Be(0);
+
+        await IngerirAsync();
+
+        Graph.Descargados.Should().Equal("a", "b");
+        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "a.pdf b.pdf"));
+    }
+
+    private sealed class AdjuntosEnDosPaginas : HttpMessageHandler
+    {
+        private int _continuaciones;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            const string enlace = "https://graph.microsoft.com/v1.0/me/messages/msg-1/attachments?$skip=1";
+            var segunda = request.RequestUri!.AbsoluteUri == enlace;
+            if (segunda && ++_continuaciones == 1)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+            var json = segunda
+                ? """{"value":[{"id":"a","name":"a.pdf"},{"id":"b","name":"b.pdf","contentType":"application/pdf","size":1}]}"""
+                : $$$"""
+                    {"from":{"emailAddress":{"address":"contacto@ejemplo.es"}},"receivedDateTime":"{{{Fecha:O}}}",
+                     "subject":"Consulta","conversationId":"hilo-1","body":{"content":"Hola"},"hasAttachments":true,
+                     "attachments":[{"id":"a","name":"a.pdf","contentType":"application/pdf","size":1}],
+                     "attachments@odata.nextLink":"{{{enlace}}}"}
+                    """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
+    }
 
     [Fact]
     public async Task Los_correos_de_un_hilo_nuevo_quedan_en_una_conversacion_con_un_acuse_y_el_de_otro_hilo_en_la_suya()
@@ -797,6 +845,8 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         /// <summary>Cada correo pedido, en orden.</summary>
         public List<string> Leidos { get; } = [];
 
+        public IMicrosoft365GraphClient? Lector { get; set; }
+
         /// <summary>Cada archivo pedido, en orden.</summary>
         public List<string> Descargados { get; } = [];
 
@@ -820,6 +870,8 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
                 case nameof(IMicrosoft365GraphClient.ObtenerMensajeAsync):
                     var id = argumentos!.OfType<string>().Last();
                     Leidos.Add(id);
+                    if (Lector is not null)
+                        return metodo.Invoke(Lector, argumentos);
                     if (Fallos.GetValueOrDefault(id) == QueLanza)
                         throw new InvalidOperationException("El circuito está abierto.");
                     return Task.FromResult(Fallos.TryGetValue(id, out var fallo)

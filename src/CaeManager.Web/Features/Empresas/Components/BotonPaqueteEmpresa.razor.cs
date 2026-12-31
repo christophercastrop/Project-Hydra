@@ -59,6 +59,12 @@ public partial class BotonPaqueteEmpresa : IAsyncDisposable
         : !falta.HechoParaOtroCliente ? Textos["Falta"]
         : _resumen?.ClienteEmpresarialId is null ? Textos["HechoParaUnCliente"] : Textos["HechoParaOtroCliente"];
 
+    private bool FaltanPorDestino => _resumen is { Incluye: 0, ClienteEmpresarialId: null }
+        && _resumen.ListaFaltan.Any(f => f.HechoParaOtroCliente);
+
+    private string MensajePaqueteVacio => !FaltanPorDestino ? "NadaVigente"
+        : _resumen is { Destinos.Count: > 0 } ? "ElegirDestino" : "SinDestinoDisponible";
+
     private bool OfreceGenerar => _resumen is { Incluye: > 0, PuedeDescargar: true } && !PasaDelLimite;
 
     private async Task AbrirAsync()

@@ -228,7 +228,8 @@ public class PlantillasQueAlcanzanContratoTests
         var retirada = resumenes[0] with { Id = Guid.NewGuid(), Activa = false };
         var consulta = new ObtenerContratosAccesoQuery { Plantillas = [.. resumenes, retirada] };
         ObtenerContratosAccesoQueryHandler Handler(AlcanceDatosServiceFalso alcance) => new(
-            _contratos, alcance, new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite());
+            _contratos, alcance, new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite(),
+            ContarAsignacionesPendientesQueryTests.RecuentoParaPruebas());
 
         var visibles = await Handler(new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], empresaIdsVisibles: [])).Handle(consulta, CancellationToken.None);

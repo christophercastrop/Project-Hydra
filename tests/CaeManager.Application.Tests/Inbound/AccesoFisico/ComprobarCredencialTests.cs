@@ -441,6 +441,54 @@ public partial class ComprobarCredencialTests
         dto.RequisitosPendientes.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Porteria_recupera_una_subida_con_fecha_ausente_o_sujeto_incorrecto_sin_autorizar_la_entrada(bool sinFecha)
+    {
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var ahora = Ahora.UtcDateTime;
+        var original = new SubidaParaIndiceInbound(Guid.NewGuid(), _trabajador, _formacion.Nombre, ahora.AddMinutes(-2));
+        var anterior = PendienteValidacionInbound.Indexar(new(_contrato.Id, original.DocumentoId),
+            sinFecha ? _trabajador : Guid.NewGuid(), _formacion.Id, ahora.AddMinutes(-1), sinFecha ? null : original.SubidoUtc);
+        _indice.Filas.Add(anterior);
+        (await ComprobarOk(Token())).RequisitosPendientes.Single(p => p.Requisito == _formacion.Nombre).Estado
+            .Should().Be(EstadoRequisitoPendiente.SinDocumentoValidado);
+
+        var conciliador = new ConciliadorIndiceInbound(_contratos, new EvidenciasFalsas(_evidencias), _plantillasConsulta, _tipos);
+        _indice.Filas.AddRange(await conciliador.ConciliarAsync(_contrato.Id, [original], [anterior], ahora, default));
+        anterior.Estado.Should().Be(EstadoPendienteValidacionInbound.Retirado);
+        var actual = _indice.Filas.Single(p => p.EstaPendiente);
+        actual.TrabajadorOrigenId.Should().Be(_trabajador);
+        actual.SubidoEnUtc.Should().Be(original.SubidoUtc);
+        var despues = await ComprobarOk(Token());
+        despues.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        despues.RequisitosPendientes.Single(p => p.Requisito == _formacion.Nombre).Estado
+            .Should().Be(EstadoRequisitoPendiente.PendienteDeValidar);
+    }
+
+    [Fact]
+    public async Task Porteria_muestra_la_renovacion_conciliada_sobre_un_rechazo_sin_autorizar_la_entrada()
+    {
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        Dar(_formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+        var antes = await ComprobarOk(Token());
+        antes.RequisitosPendientes.Single(p => p.Requisito == _formacion.Nombre).Estado
+            .Should().Be(EstadoRequisitoPendiente.Rechazado);
+
+        var conciliador = new ConciliadorIndiceInbound(_contratos, new EvidenciasFalsas(_evidencias), _plantillasConsulta, _tipos);
+        var nueva = new SubidaParaIndiceInbound(Guid.NewGuid(), _trabajador, _formacion.Nombre, Ahora.UtcDateTime);
+        var salud = new SubidaParaIndiceInbound(Guid.NewGuid(), _trabajador, _aptitud.Nombre, nueva.SubidoUtc);
+        _indice.Filas.AddRange(await conciliador.ConciliarAsync(_contrato.Id, [nueva, salud], [], Ahora.UtcDateTime, default));
+        _indice.Filas.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(nueva.DocumentoId);
+        var despues = await ComprobarOk(Token());
+        despues.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        var pendiente = despues.RequisitosPendientes.Single(p => p.Requisito == _formacion.Nombre);
+        pendiente.Estado.Should().Be(EstadoRequisitoPendiente.PendienteDeValidar);
+        pendiente.ConsulteACoordinacion.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Porteria_solo_deriva_a_coordinacion_las_subidas_del_sujeto_y_contrato_sin_autorizar_la_entrada()
     {

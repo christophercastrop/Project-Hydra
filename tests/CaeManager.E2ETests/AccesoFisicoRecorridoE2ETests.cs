@@ -14,8 +14,32 @@ namespace CaeManager.E2ETests;
 [CollectionDefinition("AppCollectionAccesoFisico")]
 public class AppCollectionAccesoFisico : ICollectionFixture<WebAppFixtureAccesoFisico>;
 
-public sealed class WebAppFixtureAccesoFisico : WebAppFixture
+public sealed class WebAppFixtureAccesoFisico : WebAppFixture, IAsyncLifetime
 {
+    // La emergencia retira todas las claves de firma. Nunca compartir el llavero con otra colección.
+    private readonly DirectoryInfo _claves = Directory.CreateTempSubdirectory("talveg-acceso-fisico-");
+    private bool _actoFundacionalCompletado;
+
+    // Los recorridos de esta colección se ejecutan en serie. El primero debe poder realizar el acto
+    // en la base recién sembrada. Solo después de comprobarlo podemos aceptar que ya esté consumido.
+    internal async Task ComprobarActoFundacionalAsync(IPage pagina)
+    {
+        await Ayudas.NavegarYEsperarAsync(pagina, $"{BaseUrl}/configuracion/plataforma");
+        var iniciar = pagina.GetByRole(AriaRole.Button, new() { Name = "Inicializar administración global", Exact = true });
+        if (!_actoFundacionalCompletado)
+        {
+            await iniciar.ClickAsync();
+            var confirmacion = pagina.GetByRole(AriaRole.Dialog, new() { Name = "Confirmar el acto fundacional" });
+            await confirmacion.GetByLabel("Entiendo que este paso se ejecuta una sola vez y no vuelve a estar disponible.").CheckAsync();
+            await confirmacion.GetByRole(AriaRole.Button, new() { Name = "Sí, inicializar", Exact = true }).ClickAsync();
+        }
+
+        await Expect(pagina.GetByRole(AriaRole.Heading, new() { Name = "No hay nada que inicializar aquí", Exact = true }))
+            .ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Expect(iniciar).ToHaveCountAsync(0);
+        _actoFundacionalCompletado = true;
+    }
+
     /// <summary>
     /// La clave del segundo factor del segundo Actor de Plataforma TALVEG. El acto fundacional solo se puede hacer una vez por
     /// base de datos: lo hace el primer recorrido que lo necesita, y los demás entran con esta misma cuenta.
@@ -27,6 +51,7 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
     protected override IReadOnlyDictionary<string, string> VariablesDeEntornoAdicionales() =>
         new Dictionary<string, string>
         {
+            ["DataProtection__RutaClaves"] = _claves.FullName,
             ["DatosPrueba__Inbound__Activo"] = "true",
             ["DatosPrueba__Inbound__AccesoFisico"] = "true",
             ["Inbound__Validacion__Habilitado"] = "true",
@@ -37,6 +62,12 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
             ["Smtp__UrlBasePublica"] = BaseUrl,
             ["EnvioCorreo__Modo"] = "Cerrado",
         };
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await base.DisposeAsync();
+        _claves.Delete(recursive: true);
+    }
 }
 
 /// <summary>

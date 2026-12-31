@@ -697,6 +697,28 @@ public partial class Empresa360PaginaTests : BunitContext
             "la descarga va por el endpoint autenticado con el destino elegido, nunca por una URL pública");
     }
 
+    [Theory]
+    [InlineData(true, "Elige un Cliente")]
+    [InlineData(false, "no hay ningún Cliente que puedas elegir")]
+    public void Sin_copias_generales_solo_pide_elegir_si_quedan_destinos_y_no_reclama(bool hayDestinos, string aviso)
+    {
+        var mediador = Registrar(Empresa());
+        var cut = AbrirPaquete(mediador);
+        mediador.ResumenPaquete = q => Result.Exito(ResumenPaqueteDe(q.ClienteEmpresarialId) with
+        {
+            Destinos = hayDestinos ? Destinos : [],
+            Incluye = 0,
+            Faltan = 1,
+            ListaFaltan = [new FaltaPaqueteEmpresaDto("Seguro", null, null, HechoParaOtroCliente: true)]
+        });
+
+        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").Click();
+
+        cut.Find(".paquete-vacio").TextContent.Should().Contain(aviso);
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("Reclamar lo que falta");
+        cut.FindAll(".paquete-generar").Should().BeEmpty();
+    }
+
     [Fact]
     public void Todo_lo_vigente_pide_el_resumen_sin_destino_y_descarga_sin_Cliente()
     {

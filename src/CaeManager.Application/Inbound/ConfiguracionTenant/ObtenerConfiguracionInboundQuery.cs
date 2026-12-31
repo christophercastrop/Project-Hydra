@@ -64,8 +64,8 @@ public record ObtenerConfiguracionInboundQuery : IRequest<ConfiguracionInboundDt
 {
     public const int MaximoCambiosHistorial = 100;
 
-    /// <summary>Para continuar el historial, la VersionNueva del último cambio leído (excluida). Nulo pide los más recientes.</summary>
     public Guid? ClienteEmpresarialId { get; init; }
+    /// <summary>Para continuar el historial, la VersionNueva del último cambio leído (excluida). Nulo pide los más recientes.</summary>
     public int? AntesDeVersion { get; init; }
 }
 

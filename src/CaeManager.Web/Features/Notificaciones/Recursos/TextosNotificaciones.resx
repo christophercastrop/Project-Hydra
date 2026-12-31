@@ -24,4 +24,7 @@
   <data name="BotonRechazarSolicitud" xml:space="preserve">
     <value>Rechazar</value>
   </data>
+  <data name="PlazosDerechos" xml:space="preserve">
+    <value>Vencidas ({0}) · Vencen hoy ({1}) · Próximos 7 días ({2})</value>
+  </data>
 </root>

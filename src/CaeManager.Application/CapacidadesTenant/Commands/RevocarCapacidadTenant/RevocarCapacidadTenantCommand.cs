@@ -13,13 +13,14 @@ namespace CaeManager.Application.CapacidadesTenant.Commands.RevocarCapacidadTena
 /// <c>CapacidadRevocada</c>. Desde el guardado, <c>AutoridadCapacidadesTenant</c> deja de reconocerla.
 /// </summary>
 [AreaDelEncargo("CapacidadesTenant")]
-public record RevocarCapacidadTenantCommand(Guid UsuarioId, CapacidadTenant Capacidad) : ICommand;
+public record RevocarCapacidadTenantCommand(Guid UsuarioId, CapacidadTenant Capacidad, Guid ConcesionVistaId) : ICommand;
 
 public class RevocarCapacidadTenantCommandValidator : AbstractValidator<RevocarCapacidadTenantCommand>
 {
     public RevocarCapacidadTenantCommandValidator()
     {
         RuleFor(c => c.UsuarioId).NotEmpty().WithMessage("Indica la cuenta a la que se revoca la capacidad.");
+        RuleFor(c => c.ConcesionVistaId).NotEmpty();
         RuleFor(c => c.Capacidad).IsInEnum().WithMessage("Capacidad desconocida.");
     }
 }
@@ -39,7 +40,8 @@ public class RevocarCapacidadTenantCommandHandler(
             return Result.Fallo(ErroresCapacidadesTenant.SoloAdministradorDelTenant);
 
         var concesion = await concesiones.ObtenerVigenteAsync(request.UsuarioId, request.Capacidad, cancellationToken);
-        if (concesion is null)
+        // Una revocación y una nueva concesión para la misma cuenta no son la concesión revisada.
+        if (concesion is null || concesion.Id != request.ConcesionVistaId)
             return Result.Fallo(ErroresCapacidadesTenant.NoVigente);
 
         concesion.Revocar(actorRealId, reloj.GetUtcNow().UtcDateTime);

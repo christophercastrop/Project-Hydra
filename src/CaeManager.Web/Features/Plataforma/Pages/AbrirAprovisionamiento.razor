@@ -8,16 +8,20 @@
 @inject IStringLocalizer<TextosPlataforma> Textos
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>@Textos["AperturaTitulo"] — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"{Textos["AperturaTitulo"]} — {Marca.Nombre}")" />
+<PageTitle>@Titulo — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Titulo} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina apertura">
-    <CabeceraPagina Titulo="@Textos["AperturaTitulo"]">
+    <CabeceraPagina Titulo="@Titulo">
         <Descripcion>@Textos["AperturaDescripcion"]</Descripcion>
     </CabeceraPagina>
     <Tarjeta>
         <AvisoFormulario Mensaje="@MensajeApertura" />
-        @if (_cargando)
+        @if (_acto is null || _acto != ActoDeConcesion.Para(Acto))
+        {
+            <p role="alert">@Textos["AperturaErrorCarga"]</p>
+        }
+        else if (_cargando)
         {
             <EstadoCargando Filas="3" />
         }
@@ -32,8 +36,8 @@
         }
         else if (opciones.Length == 0)
         {
-            <p role="status">@Textos["AperturaSinConcesiones"]</p>
-            <a href="/plataforma/conceder-aprovisionamiento">@Textos["GestionTitulo"]</a>
+            <p role="status">@Textos[_acto.EsSoporte ? "SoporteSinConcesiones" : "AperturaSinConcesiones"]</p>
+            <a href="@_acto.RutaGestion">@Textos[_acto.Gestion]</a>
         }
         else if (_token is { } token)
         {
@@ -49,7 +53,7 @@
                 var claves = new ClavesDeHermanos();
                 <form @key="claves.De(Clave(elegida))" method="post" action="/cuenta/soporte/abrir">
                     <input type="hidden" name="@token.FormFieldName" value="@token.Value" />
-                    <input type="hidden" name="returnUrl" value="/plataforma/abrir-aprovisionamiento" />
+                    <input type="hidden" name="returnUrl" value="@_acto.RutaApertura" />
                     <input type="hidden" name="concesionPrivilegioId" value="@elegida.ConcesionId" />
                     <input type="hidden" name="tenantObjetivoId" value="@elegida.TenantObjetivoId" />
                     <CampoTexto Etiqueta="@Textos["AperturaMotivo"]" name="motivo" Valor="@_motivo"

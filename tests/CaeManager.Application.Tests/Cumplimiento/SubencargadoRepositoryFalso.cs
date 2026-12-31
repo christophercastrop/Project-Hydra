@@ -37,10 +37,26 @@ public sealed class SubencargadoRepositoryFalso : ISubencargadoRepository, IUnit
 
     public void Agregar(Subencargado subencargado) => _subencargadosPendientes.Add(subencargado);
 
+    public Action? AlBloquear { get; set; }
+    public bool BloqueoDisponible { get; set; } = true;
+
+    public Task<bool> BloquearAsync(Guid subencargadoId, CancellationToken cancellationToken)
+    {
+        AlBloquear?.Invoke();
+        return Task.FromResult(BloqueoDisponible);
+    }
+
     public Task<Subencargado?> ObtenerAsync(Guid subencargadoId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Subencargados.GetValueOrDefault(subencargadoId));
 
     public int LecturasDeTenants { get; private set; }
+
+    public Task<IReadOnlyList<Subencargado>> ListarAsync(bool plataforma, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Subencargado>>([.. Subencargados.Values.Where(s => plataforma || s.AdmiteObjecion)]);
+
+    public Task<IReadOnlySet<Guid>> ObjetadosAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(Objeciones.Where(o => o.TenantId == TenantActual && o.TenantId == tenantId)
+            .Select(o => o.Objecion.SubencargadoId).ToHashSet());
 
     public Task<IReadOnlyList<Guid>> TenantsPropietariosAsync(CancellationToken cancellationToken = default)
     {

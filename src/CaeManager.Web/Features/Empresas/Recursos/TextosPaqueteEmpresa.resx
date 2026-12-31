@@ -96,4 +96,10 @@
   <data name="ErrorDescargaTitulo" xml:space="preserve">
     <value>No pudimos preparar el paquete</value>
   </data>
+  <data name="SinDestinoDisponible" xml:space="preserve">
+    <value>Los documentos disponibles son para destinos concretos. Ahora no hay ningún Cliente que puedas elegir.</value>
+  </data>
+  <data name="ElegirDestino" xml:space="preserve">
+    <value>Hay documentos preparados para un destino concreto. Elige un Cliente para ver qué documentos puedes incluir.</value>
+  </data>
 </root>

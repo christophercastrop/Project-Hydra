@@ -95,10 +95,11 @@ public static class CoberturaDePaleta
         ("Ir a Reportes", "/reportes"),
         ("Ir a Visión de cartera", "/vision-cartera"),
 
-        // HO-190-01 (REC-190, DEC-75) — las cinco de administración: mismo
+        // HO-190-01 (REC-190, DEC-75) — destinos de administración: mismo
         // criterio que ya aplicaba a Configuración/Tipos de documento.
         ("Ir a Auditoría", "/auditoria"),
         ("Ir a Auditoría IA", "/auditoria-ia"),
+        (TextosBusquedaGlobal.Texto("IrADerechosInteresado"), "/derechos-interesado"),
         ("Ir a Retención", "/retencion"),
         ("Ir a Roles", "/roles"),
         ("Ir a Usuarios", "/usuarios"),

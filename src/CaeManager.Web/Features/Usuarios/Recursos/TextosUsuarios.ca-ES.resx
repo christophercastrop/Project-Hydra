@@ -595,4 +595,14 @@
   <data name="Autorizacion.SoloLectura" xml:space="preserve">
     <value>El teu rol només permet consultar dades. No pots crear-ne, editar-ne ni eliminar-ne.</value>
   </data>
+  <data name="PermisoDerechos" xml:space="preserve"><value>Drets de la persona interessada</value></data>
+  <data name="DerechosConcedido" xml:space="preserve"><value>Aquest compte té una concessió vigent.</value></data>
+  <data name="DerechosSinConcesion" xml:space="preserve"><value>Aquest compte no té cap concessió vigent.</value></data>
+  <data name="DerechosPorRol" xml:space="preserve"><value>Accés pel rol d’administrador de l’organització</value></data>
+  <data name="DerechosNoAdmite" xml:space="preserve"><value>Per rebre el permís, el compte ha d’estar actiu i tenir un rol d’escriptura.</value></data>
+  <data name="DerechosError" xml:space="preserve"><value>No s’ha pogut confirmar l’estat del permís. Torna a obrir el compte per comprovar-ho.</value></data>
+  <data name="DerechosCerrar" xml:space="preserve"><value>Tanca</value></data>
+  <data name="DerechosGuardado" xml:space="preserve"><value>Canvi desat.</value></data>
+  <data name="DerechosRevocar" xml:space="preserve"><value>Revoca el permís</value></data>
+  <data name="DerechosConceder" xml:space="preserve"><value>Concedeix el permís</value></data>
 </root>

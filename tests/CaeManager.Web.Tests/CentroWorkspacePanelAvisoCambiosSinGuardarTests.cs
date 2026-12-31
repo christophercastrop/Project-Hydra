@@ -60,6 +60,7 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
         public bool BorradorPrioridadFalla { get; set; }
         public EntregaParcialReclamacion? EntregaParcial { get; set; }
         public bool EntregaParcialSinDetalle { get; set; }
+        public TaskCompletionSource? PausaReclamacion { get; set; }
         public TaskCompletionSource? PausaEnvioPrioridad { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -67,6 +68,8 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
             Enviadas.Add(request);
             if (BorradorPrioridadFalla && request is ObtenerBorradorPedirPrioridadQuery)
                 return Task.FromException<TResponse>(new InvalidOperationException("borrador no disponible"));
+            if (PausaReclamacion is { } pausa && request is EnviarReclamacionCommand)
+                return pausa.Task.ContinueWith(_ => (TResponse)(object)Result.Exito(new EnvioReclamacionResultado([], [])));
             if (PausaEnvioPrioridad is not null && request is PedirPrioridadValidacionCommand)
                 return PausaEnvioPrioridad.Task.ContinueWith(_ => (TResponse)(object)Result.Exito());
             if (SinDobleFactor && request is IEscrituraDeDatosDeCredencial { EscribeDatosDeCredencial: true })
@@ -366,6 +369,28 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
         var cut = await AbrirReclamacionAsync();
 
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "todos marcados de salida es como se abre, no un cambio");
+    }
+
+    [Fact]
+    public async Task Cambiar_de_Centro_durante_la_reclamacion_no_oculta_el_resultado_del_envio_anterior()
+    {
+        var cut = await AbrirReclamacionAsync();
+        var pausa = _mediador.PausaReclamacion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clic = PulsarAsync(cut, "Enviar");
+        try
+        {
+            cut.WaitForAssertion(() => _mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle());
+            cut.Render(p => p.Add(c => c.EntidadId, Guid.NewGuid()));
+            cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerLoteReclamacionQuery>().Should().HaveCount(2));
+        }
+        finally
+        {
+            pausa.SetResult();
+            await clic;
+        }
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should()
+            .Contain(t => t.Mensaje.Contains("Reclamación enviada para «Centro Logístico Norte»"));
     }
 
     [Fact]

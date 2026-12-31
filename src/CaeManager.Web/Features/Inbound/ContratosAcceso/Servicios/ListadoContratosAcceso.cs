@@ -29,6 +29,9 @@ public sealed record ContratoAccesoGrupo(ContratoAccesoFila Principal, IReadOnly
     // La fila principal da las fechas comunes. Cada Participación conserva su propio fin.
     internal bool HayVencimientosSinCierre => Filas.Any(f => f.Contrato.EstaAbierto && f.Contrato.VencidoSinCierre);
 
+    /// <summary>En un contrato general, la suma de las de sus Empresas contratistas: cada una tiene su fila.</summary>
+    public int AsignacionesPorDecidir => Filas.Sum(f => f.Contrato.AsignacionesPorDecidir ?? 0);
+
     /// <summary>
     /// El estado del conjunto y, en un contrato general, los de las Empresas contratistas que siguen en él y están en otro: por
     /// todos ellos se encuentra y se cuenta el contrato.
@@ -140,9 +143,15 @@ public static class ListadoContratosAcceso
     public static string? Motivo(ContratoAccesoGrupo grupo, IStringLocalizer<TextosContratosAcceso> textos)
     {
         var contrato = grupo.Contrato;
-        if (grupo.HayVencimientosSinCierre && (!grupo.EsGeneral || contrato.FinComun < DiaDeNegocio.Hoy()))
-            return textos["EstadoMotivoFinSuperado"].Value;
         List<string> motivos = [];
+        // Va el primero: es lo que se puede resolver.
+        if (grupo.AsignacionesPorDecidir is > 0 and var porDecidir)
+            motivos.Add(textos[porDecidir == 1 ? "UnaAsignacionPorDecidir" : "VariasAsignacionesPorDecidir", porDecidir].Value);
+        if (grupo.HayVencimientosSinCierre && (!grupo.EsGeneral || contrato.FinComun < DiaDeNegocio.Hoy()))
+        {
+            motivos.Add(textos["EstadoMotivoFinSuperado"].Value);
+            return string.Join(" · ", motivos);
+        }
         if (grupo.HayVencimientosSinCierre)
             motivos.Add(textos["ParticipacionesVencidasSinCierre"].Value);
         if (EnOtroEstado(EstadoContratoAcceso.Suspendido) is > 0 and var suspendidas)
@@ -167,7 +176,7 @@ public static class ListadoContratosAcceso
     /// <summary>Lo correcto va sin pastilla: un contrato Activo del que no hay nada pendiente.</summary>
     public static bool EsCorrecto(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !grupo.HayVencimientosSinCierre
-        && grupo.EmpresasSinVincular == 0 && grupo.Estados.Count == 1;
+        && grupo.EmpresasSinVincular == 0 && grupo.Estados.Count == 1 && grupo.AsignacionesPorDecidir == 0;
 
     public static TonoBadge Tono(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !EsCorrecto(grupo)

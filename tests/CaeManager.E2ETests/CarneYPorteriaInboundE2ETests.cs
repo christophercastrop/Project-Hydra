@@ -7,7 +7,7 @@ using static Microsoft.Playwright.Assertions;
 namespace CaeManager.E2ETests;
 
 [Collection("AppCollectionAccesoFisico")]
-public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixture)
+public sealed partial class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixture)
 {
     private const string Zaragoza = "Plataforma logística Zaragoza Norte";
     private const string Teruel = "Centro de cross-docking Teruel";

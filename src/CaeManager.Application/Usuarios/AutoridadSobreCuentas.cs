@@ -39,13 +39,17 @@ namespace CaeManager.Application.Usuarios;
 /// </para>
 ///
 /// <para>
-/// Encima de esas dos reglas de Tenant va una de rol (decisión del 2026-10-30): el rol
+/// En la gestión ordinaria de cuentas se añade una regla de rol (decisión del 2026-10-30): el rol
 /// Administrador solo lo concede un Administrador
 /// (<see cref="VerificarConcesionDeAdministradorAsync"/>), y por la misma razón solo un
 /// Administrador emite o corrige el enlace de activación de una cuenta Administrador
 /// pendiente (<see cref="VerificarActivacionDeCuentaAdministradorAsync"/>). Dirección CAE
 /// gestiona el resto de cuentas. Y nadie deja al Tenant sin Administrador
 /// (<see cref="VerificarQueNoEsElUltimoAdministradorAsync"/>).
+/// La continuación del alta inicial desde Plataforma tiene su propia autorización global
+/// en <c>ReemisionInicialPorPlataforma</c>. Solo reemite el enlace de la primera cuenta
+/// del alta si sigue pendiente y es la única con rol Administrador habilitada.
+/// No permite corregir el correo.
 /// </para>
 /// </summary>
 public static class AutoridadSobreCuentas

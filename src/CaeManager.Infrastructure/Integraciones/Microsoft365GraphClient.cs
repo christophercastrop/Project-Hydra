@@ -1142,6 +1142,7 @@ public class Microsoft365GraphClient(
                 token.ThrowIfCancellationRequested();
                 if (enlace.ValueKind != JsonValueKind.String
                     || !Uri.TryCreate(enlace.GetString(), UriKind.Absolute, out var siguiente)
+                    || !siguiente.IsWellFormedOriginalString()
                     || siguiente.Scheme != coleccion.Scheme || siguiente.Host != coleccion.Host || siguiente.Port != coleccion.Port
                     || siguiente.UserInfo.Length != 0 || siguiente.Fragment.Length != 0
                     || !siguiente.Segments.Select(Uri.UnescapeDataString).SequenceEqual(
@@ -1174,7 +1175,7 @@ public class Microsoft365GraphClient(
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or NotSupportedException
-            || ex is OperationCanceledException && plazo.IsCancellationRequested
+            or InvalidOperationException or Polly.ExecutionRejectedException or OperationCanceledException
             || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();

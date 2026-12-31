@@ -257,8 +257,8 @@ public static class TransicionLineaBaseCompactada
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidCatalogName)
         {
-            // La base aún no existe (desarrollo, base nueva): la crea
-            // MigrateAsync, y no tiene historial que transicionar.
+            // La base aún no existe. Se creará antes de aplicar las migraciones
+            // y no tiene historial que transicionar.
             return ResultadoTransicionLineaBase.BaseSinHistoria;
         }
 

@@ -95,6 +95,7 @@ internal static class AutorizacionSubencargados
         ISesionPrivilegiadaActual sesionPrivilegiada,
         IAutorizacionAdminPlataforma autorizacion,
         ITenantsQueryContext tenants,
+        IAdministradorDelTenantPropietario administradorEnBase,
         CancellationToken cancellationToken)
     {
         var denegado = Result.Fallo<(Guid, Guid)>(ErroresSubencargado.SoloAdministradorDelTenantPropietario);
@@ -107,6 +108,9 @@ internal static class AutorizacionSubencargados
             || !await AutoridadSobreAceptacionContractual.EsAdministradorDelTenantPropietarioAsync(usuarioActual, tenantActual))
             return denegado;
         if (await autorizacion.PuedeGlobalmenteAsync(usuarioId, cancellationToken))
+            return denegado;
+        // En origen el rol efectivo procede de la sesión. La cuenta y el rol pueden haber cambiado desde el acceso.
+        if (!await administradorEnBase.EsAdministradorEnBaseAsync(usuarioId, tenantId, cancellationToken))
             return denegado;
         if (!await tenants.Tenants.AnyAsync(t => t.Id == tenantId && !t.EsPlataforma, cancellationToken))
             return denegado;

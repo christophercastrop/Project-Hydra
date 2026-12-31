@@ -238,6 +238,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var mensajeIds = mensajesCrudos.Select(m => m.Id).ToList();
         var adjuntos = mensajeIds.Count == 0 ? [] : await comunicacionesContext.AdjuntosMensaje
             .Where(a => mensajeIds.Contains(a.MensajeId))
+            .OrderBy(a => a.NombreArchivo).ThenBy(a => a.Id)
             .Select(a => new { a.MensajeId, a.Id, a.NombreArchivo, a.TipoContenido, a.TamanoBytes })
             .ToListAsync(cancellationToken);
         // El rol solo se resuelve si el hilo lleva el paquete; sin servicio de usuario, como sin rol, no hay enlace.

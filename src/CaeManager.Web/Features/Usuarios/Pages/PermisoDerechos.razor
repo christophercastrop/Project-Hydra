@@ -1,0 +1,113 @@
+@using CaeManager.Application.CapacidadesTenant
+@using CaeManager.Application.CapacidadesTenant.Commands.ConcederCapacidadTenant
+@using CaeManager.Application.CapacidadesTenant.Commands.RevocarCapacidadTenant
+@using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario
+@using CaeManager.Domain.Tenants
+@using CaeManager.Web.Features.Usuarios.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosUsuarios> Textos
+
+<Modal Visible="true" VisibleChanged="AlCerrarAsync" Titulo="@Textos["PermisoDerechos"]"
+       Ancho="AnchoModal.Pequeno" Bloqueante="_ocupado">
+    <ChildContent>
+        @if (_estado is { } estado)
+        {
+            <p><strong>@_nombre</strong> · @_email</p>
+            <p>@Textos[estado.Concedido ? "DerechosConcedido" : "DerechosSinConcesion"]</p>
+            @if (_porRol)
+            {
+                <p>@Textos["DerechosPorRol"]</p>
+            }
+            @if (!estado.Concedido && !estado.PuedeRecibir)
+            {
+                <p>@Textos["DerechosNoAdmite"]</p>
+            }
+        }
+        @if (_error)
+        {
+            <p role="alert">@Textos["DerechosError"]</p>
+        }
+        @if (_guardado)
+        {
+            <p role="status">@Textos["DerechosGuardado"]</p>
+        }
+    </ChildContent>
+    <Pie>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="() => AlCerrarAsync(false)">
+            @Textos["DerechosCerrar"]
+        </Boton>
+        @if (_estado is { } visto && (visto.Concedido || visto.PuedeRecibir) && !_guardado)
+        {
+            <Boton Variante="@(visto.Concedido ? VarianteBoton.Destructivo : VarianteBoton.Primario)"
+                   FijarAlPintar="true" OnClick="() => ConfirmarAsync(visto)" Cargando="_ocupado">
+                @Textos[visto.Concedido ? "DerechosRevocar" : "DerechosConceder"]
+            </Boton>
+        }
+    </Pie>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public UsuarioListaDto Cuenta { get; set; } = default!;
+    [Parameter] public EventCallback Cerrar { get; set; }
+    private PermisoDerechosDto? _estado;
+    private bool _ocupado, _error, _guardado, _porRol;
+    private string? _nombre, _email;
+
+    private Task AlCerrarAsync(bool visible) => !visible && !_ocupado ? Cerrar.InvokeAsync() : Task.CompletedTask;
+
+    protected override Task OnInitializedAsync() => ConsultarAsync();
+
+    private async Task ConsultarAsync()
+    {
+        try
+        {
+            var resultado = await Mediator.Send(new ObtenerCuentaUsuarioQuery(Cuenta.Id) { IncluirPermisoDerechos = true });
+            if (resultado.EsFallido || resultado.Valor.PermisoDerechos is not { } permiso)
+            {
+                _error = true;
+                return;
+            }
+
+            var actual = resultado.Valor;
+            _nombre = actual.NombreCompleto;
+            _email = actual.Email;
+            _porRol = actual.Activa && actual.Roles.Contains(CaeManager.Infrastructure.Identity.Roles.Administrador);
+            _estado = permiso;
+        }
+        catch (Exception)
+        {
+            _error = true;
+        }
+    }
+
+    private async Task ConfirmarAsync(PermisoDerechosDto visto)
+    {
+        if (_ocupado || _guardado || !ReferenceEquals(visto, _estado)) return;
+        _ocupado = true;
+        const CapacidadTenant capacidad = CapacidadTenant.DerechosDelInteresado;
+        try
+        {
+            var resultado = visto.ConcesionId is Guid concesionId
+                ? await Mediator.Send(new RevocarCapacidadTenantCommand(Cuenta.Id, capacidad, concesionId))
+                : await Mediator.Send(new ConcederCapacidadTenantCommand(Cuenta.Id, capacidad));
+            _estado = null;
+            if (resultado.EsExitoso)
+            {
+                _guardado = true;
+                await ConsultarAsync();
+            }
+            else
+                _error = true;
+        }
+        catch (Exception)
+        {
+            _estado = null;
+            _error = true;
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+}

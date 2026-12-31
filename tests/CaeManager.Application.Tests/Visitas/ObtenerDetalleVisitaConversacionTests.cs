@@ -81,6 +81,10 @@ public class ObtenerDetalleVisitaConversacionTests
             new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, cuando));
 
         public async Task<Guid?> ConversacionAsync(Visita visita, IAlcanceDatosService? alcance = null, string? rol = "GestorCae",
+            bool moduloActivo = true, IPoliticaNotaInterna? politica = null, Guid? usuario = null) =>
+            (await DetalleAsync(visita, alcance, rol, moduloActivo, politica, usuario)).ConversacionOrigenId;
+
+        public async Task<DetalleVisitaDto> DetalleAsync(Visita visita, IAlcanceDatosService? alcance, string? rol,
             bool moduloActivo = true, IPoliticaNotaInterna? politica = null, Guid? usuario = null)
         {
             var detalle = await new ObtenerDetalleVisitaQueryHandler(Centros, Empresas, new TrabajadoresQueryContextFalso(), Visitas,
@@ -89,9 +93,76 @@ public class ObtenerDetalleVisitaConversacionTests
                     new TenantActualFijo(Guid.NewGuid()), new Disponibilidad(moduloActivo))
                 .Handle(new ObtenerDetalleVisitaQuery(visita.Id), CancellationToken.None);
             detalle.Should().NotBeNull("no poder abrir el hilo no oculta la Visita");
-            return detalle!.ConversacionOrigenId;
+            return detalle!;
         }
     }
+
+    [Fact]
+    public async Task Sin_version_de_la_Visita_no_se_ofrece_reabrir_aunque_el_Centro_este_en_cartera()
+    {
+        var escenario = new Escenario();
+        var visita = escenario.Visita(escenario.Hilo());
+        Sellar(visita);
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(visita, Guid.Empty);
+        var cartera = new AlcanceDatosServiceFalso(centroIdsParaGestion: [visita.CentroId]);
+
+        var detalle = await escenario.DetalleAsync(visita, cartera, "GestorCae");
+
+        detalle.PuedeReabrirExpediente.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("GestorCae", true, true)]
+    [InlineData("GestorCae", false, false)]
+    [InlineData("GestorCae", null, false)]
+    [InlineData("CoordinadorCae", true, false)]
+    [InlineData("Consulta", true, false)]
+    [InlineData(null, true, false)]
+    public async Task Reapertura_exige_rol_efectivo_y_cartera_de_gestion_sobre_el_Centro(
+        string? rol, bool? enCartera, bool ofrecer)
+    {
+        var escenario = new Escenario();
+        var visita = escenario.Visita(escenario.Hilo());
+        Sellar(visita);
+        // La lectura siempre está permitida. null en gestión equivale a acceso sin restricción.
+        var alcance = new AlcanceDatosServiceFalso(centroIdsParaGestion: enCartera switch
+        {
+            true => [visita.CentroId],
+            false => [],
+            null => null
+        });
+
+        var detalle = await escenario.DetalleAsync(visita, alcance, rol);
+
+        detalle.PuedeReabrirExpediente.Should().Be(ofrecer);
+    }
+
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, true)]
+    [InlineData(0, true, false)]
+    [InlineData(-1, true, false)]
+    public async Task Reapertura_se_oculta_sin_sello_cancelada_o_desde_el_dia_de_inicio(
+        int dias, bool sellada, bool cancelada)
+    {
+        var escenario = new Escenario();
+        var fecha = DiaDeNegocio.Hoy().AddDays(dias);
+        var visita = new Visita(escenario.CentroId, fecha, fecha, null);
+        escenario.Visitas.Lista.Add(visita);
+        visita.RegistrarOrigenSolicitud(Guid.NewGuid(), DateTime.UtcNow.AddDays(-3));
+        if (sellada) Sellar(visita);
+        if (cancelada) visita.Cancelar(DateTime.UtcNow, "Aplazada");
+        var alcance = new AlcanceDatosServiceFalso(centroIdsParaGestion: [visita.CentroId]);
+
+        var detalle = await escenario.DetalleAsync(visita, alcance, "GestorCae");
+
+        detalle.PuedeReabrirExpediente.Should().BeFalse();
+    }
+
+    private static void Sellar(Visita visita) =>
+        visita.MarcarExpedienteCompleto(DateTime.UtcNow,
+            new ResultadoAntelacion(30m, 24m, 6m, TramoAntelacion.Urgente, AtribucionUrgencia.SolicitudTardiaCliente))
+            .Should().BeTrue();
 
     /// <summary>Con acceso a todo, para que lo único que decida sea si entra en la bandeja.</summary>
     [Theory]

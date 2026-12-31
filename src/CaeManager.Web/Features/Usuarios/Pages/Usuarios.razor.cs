@@ -109,6 +109,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private bool _cargando = true;
     private bool _errorCarga;
     private Guid? _usuarioActualId;
+    private UsuarioListaDto? _cuentaDerechos;
 
     /// <summary>
     /// Retirada de la pantalla. Cancela lo que esté en vuelo —la carga de la
@@ -150,6 +151,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     /// solo un Administrador lo concede.
     /// </summary>
     private bool _usuarioActualEsAdministrador;
+    private bool _mostrarGestionDeDerechos;
 
     /// <summary>
     /// Un Coordinador CAE (sin rol de Propiedad) abre /usuarios solo para «Asignar empresas» a su
@@ -445,6 +447,12 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             var idClaim = estadoAutenticacion.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             _usuarioActualId = Guid.TryParse(idClaim, out var id) ? id : null;
             _usuarioActualEsAdministrador = estadoAutenticacion.User.IsInRole(Roles.Administrador);
+            // Un Administrador del Operador CAE externo puede administrar cuentas por encargo.
+            // D-3 reserva las concesiones al Administrador del Tenant propietario. La consulta y
+            // los comandos vuelven a comprobar la autoridad en base de datos.
+            _mostrarGestionDeDerechos = _usuarioActualEsAdministrador
+                && Guid.TryParse(estadoAutenticacion.User.FindFirst(TenantClaimsPrincipalFactory.TipoClaimTenantId)?.Value, out var origen)
+                && !RolesReservadosAlTenantDeOrigen.EsContextoCruzado(origen, TenantActual.TenantId);
             _modoEquipo = estadoAutenticacion.User.IsInRole(Roles.CoordinadorCae)
                 && !estadoAutenticacion.User.IsInRole(Roles.Administrador)
                 && !estadoAutenticacion.User.IsInRole(Roles.DireccionCae);

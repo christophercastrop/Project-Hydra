@@ -1,5 +1,6 @@
 using CaeManager.Application.Usuarios.Queries.ObtenerAvatarPropio;
 using System.Security.Claims;
+using CaeManager.Application.DerechosInteresado;
 using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Common;
@@ -277,8 +278,26 @@ public class CabeceraRedisenadaTests : BunitContext
 
     // ---- Migas (propuesta 03) ----
 
-    private sealed class UsuarioMigas(Guid tenantOrigen) : ICurrentUserService
+    [Theory]
+    [InlineData("GestorCae", PapelActivo.Outbound, true)]
+    [InlineData("Administrador", PapelActivo.TenantDeOrigen, true)]
+    [InlineData("Consulta", PapelActivo.TenantDeOrigen, false)]
+    [InlineData("GestorCae", PapelActivo.Inbound, false)]
+    [InlineData("GestorCae", PapelActivo.OperacionQueYaNoAutoriza, false)]
+    public void La_entrada_al_registro_de_derechos_respeta_el_rol_y_el_papel(string rol, PapelActivo papel, bool visible)
     {
+        AddAuthorization().SetAuthorized("elena").SetRoles(rol);
+        Services.AddSingleton<ICurrentUserService>(new UsuarioMigas(Guid.NewGuid(), papel));
+        Services.AddSingleton<IMediator>(new MediatorFalso(_ => null));
+        Services.AddSingleton<IOptions<OpcionesLocalizacion>>(
+            Opciones.Create(new OpcionesLocalizacion { CatalanHabilitado = true }));
+        var cut = Render<MenuUsuario>(p => p.Add(m => m.Nombre, "Elena Ríos"));
+        cut.FindAll("a[href='/derechos-interesado']").Any().Should().Be(visible);
+    }
+
+    private sealed class UsuarioMigas(Guid tenantOrigen, PapelActivo papel = PapelActivo.SinPapel) : ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Marta);
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(tenantOrigen);
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
@@ -539,6 +558,16 @@ public class CabeceraRedisenadaTests : BunitContext
             puedeResolver, PuedeRevocar: false);
 
     private ToastService Toasts => Services.GetRequiredService<ToastService>();
+
+    [Fact]
+    public void Los_plazos_generan_un_unico_aviso_con_enlace_al_registro()
+    {
+        RegistrarCampana().Plazos = new(1, 2, 3);
+        var cut = Render<CampanaAvisos>();
+        cut.Find("[data-testid=campana-contador]").TextContent.Should().Be("1");
+        var aviso = cut.Find("a[href='/derechos-interesado']").TextContent;
+        aviso.Should().Contain("Vencidas (1)").And.Contain("Vencen hoy (2)").And.Contain("Próximos 7 días (3)");
+    }
 
     [Fact]
     public void Sin_avisos_la_campana_no_lleva_contador_y_el_panel_lo_dice()
@@ -1195,8 +1224,11 @@ public class CabeceraRedisenadaTests : BunitContext
         public override AntiforgeryRequestToken? GetAntiforgeryToken() => null;
     }
 
-    private sealed class MediatorFalso(Func<object, object?> responder) : IMediator
+    private sealed class MediatorFalso(Func<object, object?> responder) : IMediator, IAlertasPlazoDerechos
     {
+        public AvisosPlazoDerechos Plazos { get; set; }
+        public Task<AvisosPlazoDerechos> LeerAsync(CancellationToken cancellationToken) => Task.FromResult(Plazos);
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -1208,7 +1240,7 @@ public class CabeceraRedisenadaTests : BunitContext
             // Igual la campana: compone sus fuentes con el handler real, y cada fuente pasa por este falso.
             if (request is CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana.ObtenerAvisosCampanaQuery avisos)
                 return (Task<TResponse>)(object)new CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana
-                    .ObtenerAvisosCampanaQueryHandler(this, new CaeManager.Application.Common.PuertaAccesoDatos()).Handle(avisos, cancellationToken);
+                    .ObtenerAvisosCampanaQueryHandler(this, new CaeManager.Application.Common.PuertaAccesoDatos(), this).Handle(avisos, cancellationToken);
             return Task.FromResult((TResponse)responder(request)!);
         }
 

@@ -743,6 +743,23 @@ public partial class ConsentimientoLecturaHandlersTests
     }
 
     [Fact]
+    public async Task La_traza_del_indice_no_adelanta_la_ultima_lectura_de_una_persona()
+    {
+        var apertura = DateTime.UtcNow.AddMinutes(-1);
+        Anotar(_tenantTce, Guid.NewGuid(), apertura);
+        Anotar(_tenantTce, null, apertura.AddSeconds(1));
+        typeof(AccesoLecturaInbound).GetProperty(nameof(AccesoLecturaInbound.Tipo))!
+            .SetValue(_repositorio.Accesos.Last(), TipoAccesoLecturaInbound.IndicePendientes);
+        Anotar(_tenantTce, null, apertura.AddSeconds(2));
+        typeof(AccesoLecturaInbound).GetProperty(nameof(AccesoLecturaInbound.Tipo))!
+            .SetValue(_repositorio.Accesos.Last(), TipoAccesoLecturaInbound.EntregasSinDecidir);
+
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite());
+        var panorama = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        panorama!.TenantsTce.Single(t => t.TenantTceId == _tenantTce).UltimaLecturaUtc.Should().Be(apertura);
+    }
+
+    [Fact]
     public async Task Solo_entrega_conserva_la_lectura_por_contrato_sin_consultar_el_directorio_ni_contar_trabajadores()
     {
         var otorgante = Guid.NewGuid();

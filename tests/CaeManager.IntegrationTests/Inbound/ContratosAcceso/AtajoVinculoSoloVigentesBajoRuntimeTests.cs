@@ -96,7 +96,8 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var pantalla = Contexto(_propietario.Id, _administrador);
         var cartera = new AlcanceDatosServiceFalso();
         var puerta = new AutorizacionInboundQuePermite();
-        var lista = new ObtenerContratosAccesoQueryHandler(pantalla, cartera, PoliticaNotaInternaPruebas.Con(Roles.Administrador), puerta);
+        var lista = new ObtenerContratosAccesoQueryHandler(pantalla, cartera, PoliticaNotaInternaPruebas.Con(Roles.Administrador), puerta,
+            RecuentoAsignacionesPruebas.Para(_propietario.Id, _administrador));
         var dialogo = new ObtenerContratosReferenciaVinculoQueryHandler(pantalla, cartera, puerta);
         var inicial = (await dialogo.Handle(new(_contrato), default))!;
         inicial.FechaFin.Should().BeNull();

@@ -150,7 +150,7 @@ public class AlcanceCarteraUniversalTenantCompletoTests : IAsyncLifetime
         a.AccesoTotal.Should().BeFalse("la cartera es autoridad de Operación, no el alcance total de un rol de Propiedad");
         a.TenantEntero.Should().BeTrue("la cartera universal alcanza el Tenant entero (Cuadro de dirección)");
         a.Clientes.Should().NotBeNull().And.Contain(e.Cliente)
-            .And.NotContain([e.Propia, e.Subcontrata], "la lista de Clientes sigue siendo la de Clientes");
+            .And.NotContain([e.Propia, e.OtraPropia, e.Subcontrata], "Outbound conserva solo los Clientes empresariales");
         a.Centros.Should().NotBeNull().And.Contain([e.CentroDelCliente, e.CentroSinClienteEmpresarial]);
         a.CentrosGestion.Should().NotBeNull().And.Contain([e.CentroDelCliente, e.CentroSinClienteEmpresarial]);
         a.Empresas.Should().NotBeNull().And.Contain([e.Propia, e.OtraPropia]);
@@ -273,6 +273,35 @@ public class AlcanceCarteraUniversalTenantCompletoTests : IAsyncLifetime
         using var peticion = AmbitoPeticionInbound.Abrir();
         (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Equal(e.Cliente);
         (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, default)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Roles.GestorCae, PapelActivo.Inbound, true)]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.Inbound, true)]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.Outbound, false)]
+    public async Task Al_operar_el_Tenant_entero_solo_el_papel_Inbound_incluye_a_la_Empresa_propia_titular_del_Centro(
+        string rol, PapelActivo papel, bool incluyeTitularPropia)
+    {
+        var e = await SembrarAsync(_tenant, "A");
+        await SembrarAsync(_otroTenant, "B");
+        var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), rol, _otroTenant, porOperacion: true, papel: papel);
+        await using var contexto = CrearContexto(_tenant);
+        var alcance = new AlcanceDatosService(contexto, usuario,
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+
+        using (AmbitoPeticionInbound.Abrir())
+        {
+            (await alcance.TieneAccesoTotalAsync()).Should().BeFalse();
+            (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeTrue();
+            // Propia participa en el Centro del Cliente empresarial. Solo OtraPropia es titular de un Centro.
+            Guid[] esperados = incluyeTitularPropia ? [e.Cliente, e.OtraPropia] : [e.Cliente];
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEquivalentTo(esperados);
+            (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, CancellationToken.None))
+                .Should().Be(incluyeTitularPropia);
+        }
+
+        if (papel == PapelActivo.Inbound)
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty("la petición de Inbound ya terminó");
     }
 
     [Fact]
@@ -539,6 +568,15 @@ public class AlcanceCarteraUniversalTenantCompletoTests : IAsyncLifetime
         a.Trabajadores.Should().NotContain(e.TrabajadorDeSubcontrata);
         a.Vehiculos.Should().NotContain(e.VehiculoDeSubcontrata);
         a.Triaje.Should().BeFalse("D-6 b, A-16: bajo una Asignación de Operación acotada no se ve la cola de triaje");
+
+        // Entrar en una petición de Inbound desde el Tenant de origen tampoco amplía la cartera.
+        await using var contexto = CrearContexto(_tenant);
+        var usuario = new CurrentUserServiceFalso(gestor, Roles.GestorCae, _tenant, papel: PapelActivo.TenantDeOrigen);
+        var alcance = new AlcanceDatosService(contexto, usuario,
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        using var peticion = AmbitoPeticionInbound.Abrir();
+        (await ContratoAccesoAutorizacion.GestionableAsync(e.Cliente, alcance, CancellationToken.None)).Should().BeTrue();
+        (await ContratoAccesoAutorizacion.GestionableAsync(e.OtraPropia, alcance, CancellationToken.None)).Should().BeFalse();
     }
 
     /// <summary>

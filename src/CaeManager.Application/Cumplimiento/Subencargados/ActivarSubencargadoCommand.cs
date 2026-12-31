@@ -75,9 +75,10 @@ public class ActivarSubencargadoCommandHandler(
                 return Result.Fallo(ErroresSubencargado.AltaDeTenantDuranteLaActivacion);
 
             // Releído dentro para el reintento: tras un fallo, la transacción limpia el seguimiento y el cuerpo repetido
-            // parte del estado guardado, no del objeto que el intento anterior dejó activado. En el primer intento EF
-            // devuelve la instancia ya seguida, sin refrescarla: si otro la cambió mientras tanto, lo para el token
-            // Version al guardar (excepción de concurrencia, sin guardar nada).
+            // parte del estado guardado. El repositorio refresca también la instancia ya seguida sin cambios.
+            // La versión protege frente a cambios posteriores a esta relectura.
+            if (!await repositorio.BloquearAsync(request.SubencargadoId, ct))
+                return Result.Fallo(ConcurrenciaOptimista.Conflicto("este subencargado"));
             var aActivar = await repositorio.ObtenerAsync(request.SubencargadoId, ct);
             if (aActivar is null)
                 return Result.Fallo(ErroresSubencargado.NoEncontrado);

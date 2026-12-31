@@ -61,9 +61,7 @@ public class ConcederCapacidadTenantCommandHandler(
         if (await directorioUsuarios.ObtenerTenantDeUsuarioAsync(usuarioId, cancellationToken) != tenantId)
             return false;
 
-        foreach (var rol in AutorizacionEscrituraBehavior<ICommand, Result>.RolesConEscritura)
-            if (await directorioUsuarios.EsCuentaActivaConRolAsync(usuarioId, tenantId, rol, cancellationToken))
-                return true;
-        return false;
+        return await AutoridadCapacidadesTenant.TieneRolDeEscrituraAsync(
+            directorioUsuarios, usuarioId, tenantId, cancellationToken);
     }
 }

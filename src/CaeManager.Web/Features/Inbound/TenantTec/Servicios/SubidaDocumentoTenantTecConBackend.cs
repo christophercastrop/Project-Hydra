@@ -69,7 +69,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
 
         var requerimiento = filas.FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
         if (requerimiento is null)
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje,
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbRequisitoNoEncontrado"],
                 ListaObsoleta: true);
 
         string? archivoUrl;
@@ -146,7 +146,16 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 return SinPermiso();
 
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
+            // La lectura previa puede referirse a otro tipo o a una versión anterior del catálogo.
+            var nombreTipo = solicitud.DocumentoQueCubre ?? requerimiento.TipoDocumentoNombre;
+            string mensaje = resultado.Error.Codigo switch
+            {
+                "RequerimientoTec.RequisitoNoEncontrado" => textos["SbRequisitoNoEncontrado"],
+                "RequerimientoTec.NombrePedidoNoValido" => textos["ReqTipoNombrePedido", nombreTipo],
+                "RequerimientoTec.TipoSinCorrespondencia" => textos["SbTipoCambiado", nombreTipo],
+                _ => resultado.Error.Mensaje
+            };
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: mensaje,
                 ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
                     || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado)
                     || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado));

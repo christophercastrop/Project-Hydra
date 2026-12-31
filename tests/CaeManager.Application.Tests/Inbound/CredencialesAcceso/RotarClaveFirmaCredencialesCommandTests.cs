@@ -50,7 +50,7 @@ public class RotarClaveFirmaCredencialesCommandTests
         var e = new Entorno();
 
         var resultado = await e.Handler(usuario, sesion, autorizacion)
-            .Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual"), default);
+            .Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual", new(Entorno.KidActivo)), default);
 
         resultado.Error.Should().Be(esperado);
         e.Eventos.Should().BeEmpty("ni se guarda la auditoría ni se toca el llavero");
@@ -67,12 +67,12 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno();
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, motivo!), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, motivo!, new(Entorno.KidActivo)), default);
 
         resultado.Error.Should().Be(ErroresRotacionClaveFirma.MotivoObligatorio);
         e.Eventos.Should().BeEmpty();
         new RotarClaveFirmaCredencialesCommandValidator()
-            .Validate(new RotarClaveFirmaCredencialesCommand(false, motivo!)).IsValid.Should().BeFalse();
+            .Validate(new RotarClaveFirmaCredencialesCommand(false, motivo!, new(Entorno.KidActivo))).IsValid.Should().BeFalse();
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class RotarClaveFirmaCredencialesCommandTests
         var e = new Entorno();
         var largo = new string('x', RegistroAuditoriaPlataforma.LongitudMaximaMotivo + 1);
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(true, largo), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(true, largo, new(Entorno.KidActivo)), default);
 
         resultado.Error.Should().Be(ErroresRotacionClaveFirma.MotivoObligatorio);
         e.Eventos.Should().BeEmpty();
@@ -95,7 +95,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno();
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "  Clave expuesta en un registro  "), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "  Clave expuesta en un registro  ", new(Entorno.KidActivo)), default);
 
         resultado.EsExitoso.Should().BeTrue();
         e.Eventos.Should().Equal("guardar", $"{rotacion}:{Entorno.KidNuevo}", "confirmar");
@@ -114,7 +114,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { GuardarFalla = true };
 
-        var accion = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+        var accion = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida", new(Entorno.KidActivo)), default);
 
         await accion.Should().ThrowAsync<InvalidOperationException>().WithMessage("42501*");
         e.Eventos.Should().Equal("guardar", "deshacer");
@@ -125,7 +125,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { RotarFalla = true };
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual"), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual", new(Entorno.KidActivo)), default);
 
         resultado.Error.Should().Be(ErroresRotacionClaveFirma.LlaveroIlegible);
         e.Eventos.Should().Equal("guardar", "deshacer");
@@ -141,7 +141,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { ConfirmarFalla = true };
 
-        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Clave comprometida"), default);
+        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Clave comprometida", new(Entorno.KidActivo)), default);
 
         await intento.Should().ThrowAsync<TimeoutException>();
         e.Eventos.Should().Contain(evento => evento.StartsWith("rotar", StringComparison.Ordinal));
@@ -161,7 +161,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { AsegurarFalla = true };
 
-        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Clave comprometida"), default);
+        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Clave comprometida", new(Entorno.KidActivo)), default);
 
         await intento.Should().ThrowAsync<LlaveroSinAsegurarException>();
         e.Registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, "spki");
@@ -176,7 +176,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { GuardarFalla = true };
 
-        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual"), default);
+        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual", new(Entorno.KidActivo)), default);
 
         await intento.Should().ThrowAsync<InvalidOperationException>();
         e.Registro.Entradas.Should().NotContain(entrada => entrada.Nivel == LogLevel.Critical);
@@ -189,7 +189,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { PrimeraConfirmacionFalla = true };
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual"), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual", new(Entorno.KidActivo)), default);
 
         resultado.EsExitoso.Should().BeTrue("la rotación del primer intento ya está hecha y es la del kid auditado");
         e.Eventos.Should().Equal(
@@ -206,7 +206,7 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         var e = new Entorno { PrimeraConfirmacionFalla = true, RelevarEntreIntentos = true };
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual"), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual", new(Entorno.KidActivo)), default);
 
         resultado.Error.Should().Be(ErroresRotacionClaveFirma.RotacionYaSustituida);
         resultado.Error.Should().NotBe(ErroresRotacionClaveFirma.LlaveroIlegible);
@@ -221,11 +221,23 @@ public class RotarClaveFirmaCredencialesCommandTests
     }
 
     [Fact]
+    public async Task Una_confirmacion_obsoleta_deshace_la_fila_sin_declarar_una_rotacion_sin_auditoria()
+    {
+        var e = new Entorno();
+        var resultado = await e.Handler().Handle(
+            new RotarClaveFirmaCredencialesCommand(true, "Emergencia", new("0123456789abcdef")), default);
+
+        resultado.Error.Should().Be(ErroresRotacionClaveFirma.ClaveCambiada);
+        e.Eventos.Should().Equal("guardar", "deshacer");
+        e.Registro.Entradas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_el_llavero_ilegible_la_emergencia_sigue_y_lo_dice_en_el_detalle()
     {
         var e = new Entorno { LecturaFalla = true };
 
-        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida", new(null, VersionIlegible: "version de prueba")), default);
 
         resultado.EsExitoso.Should().BeTrue();
         e.Writer.RegistrosAnadidos.Single().Detalle.Should().Contain("llavero ilegible");
@@ -301,7 +313,13 @@ public class RotarClaveFirmaCredencialesCommandTests
 
         public void Rotar(string? kidNuevo = null) => Anotar("rotar", kidNuevo);
 
-        public void RotarDeEmergencia(string? kidNuevo = null) => Anotar("rotar-emergencia", kidNuevo);
+        public void RotarDeEmergencia(string kidNuevo, ClaveCarnesObservada esperada)
+        {
+            var actual = e.LecturaFalla ? new ClaveCarnesObservada(null, VersionIlegible: "version de prueba") : new ClaveCarnesObservada(_activa);
+            if (kidNuevo != _activa && !_retiradas.Contains(kidNuevo) && actual != esperada)
+                throw new ClaveCarnesCambiadaException();
+            Anotar("rotar-emergencia", kidNuevo);
+        }
 
         /// <summary>Otra rotación posterior: la activa pasa a retirada.</summary>
         public void Relevar()

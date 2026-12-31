@@ -193,13 +193,7 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private async Task<string> PrepararActoresDePlataformaAsync(IPage concedente)
     {
-        await Ayudas.NavegarYEsperarAsync(concedente, $"{fixture.BaseUrl}/configuracion/plataforma");
-        await BotonExacto(concedente, "Inicializar administración global").ClickAsync();
-        var confirmacion = concedente.GetByRole(AriaRole.Dialog, new() { Name = "Confirmar el acto fundacional" });
-        await confirmacion.GetByRole(AriaRole.Checkbox).CheckAsync();
-        await BotonDelDialogo(concedente, "Sí, inicializar").ClickAsync();
-        await Expect(concedente.GetByRole(AriaRole.Heading, new() { Name = "No hay nada que inicializar aquí" }))
-            .ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await fixture.ComprobarActoFundacionalAsync(concedente);
 
         var enlace = await CrearUsuarioAsync(concedente, CorreoSegundoActor, "Eva Martín", "Administrador");
         await using var contextoActivacion = await fixture.Browser.NewContextAsync();
@@ -288,7 +282,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var instrucciones = alta.Locator("p:not(.alta-enlace):not([role=status])");
         await Expect(instrucciones).ToContainTextAsync(
-            $"Copia el enlace de activación y entrégaselo a Ana Montes ({correo}) por un canal seguro. Solo se muestra esta vez y caduca en 60 minutos.");
+            $"Copia el enlace de activación y entrégaselo a Ana Montes ({correo}) por un canal seguro. Solo se muestra esta vez. Es de un solo uso y caduca en 60 minutos.");
         await Expect(alta.GetByRole(AriaRole.Status)).ToHaveTextAsync(
             "El CIF o NIF de la empresa contratista participante queda pendiente de registrar. Al registrarlo se comprobará que no conste en otra organización.");
         var enlace = alta.Locator(".alta-enlace");

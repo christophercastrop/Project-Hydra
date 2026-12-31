@@ -517,6 +517,8 @@ public sealed partial class EvaluadorAptitudInboundTests
                 var requisito = Equivalencia(new DateOnly(2026, 1, 1)).RequisitoId;
                 var retirada = EquivalenciaDocumental.Crear(_aptitud, segunda.Requisitos.Single(r => r.Id == requisito));
                 retirada.Retirar();
+                typeof(CaeManager.Domain.Common.EntidadBase).GetProperty("CreadoEnUtc")!
+                    .SetValue(retirada, HoyDelCentro.ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
                 _plantillasConsulta.Equivalencias.Add(retirada);
                 _plantillas.Plantillas.Remove(primera);
                 break;
@@ -552,6 +554,8 @@ public sealed partial class EvaluadorAptitudInboundTests
                 GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud), ModoVigenciaRequisito.Fija, 6);
             otroTipo.AnadidoEl(dia, conocida);
             var equivalencia = EquivalenciaDocumental.Crear(_aptitud, otroTipo);
+            typeof(CaeManager.Domain.Common.EntidadBase).GetProperty("CreadoEnUtc")!
+                .SetValue(equivalencia, HoyDelCentro.ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
             _plantillasConsulta.Equivalencias.Add(equivalencia);
             return equivalencia;
         }

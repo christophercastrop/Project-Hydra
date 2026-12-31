@@ -502,21 +502,24 @@ public class AceptacionContractualTenantTests
     }
 
     [Theory]
-    [InlineData("Administrador", true, true)]
-    [InlineData("Administrador", false, false)]
-    [InlineData("GestorCae", true, false)]
+    [InlineData("Administrador", true, true, true)]
+    [InlineData("Administrador", false, true, false)]
+    [InlineData("GestorCae", true, true, false)]
+    [InlineData("Administrador", true, false, false)]
     public async Task Consulta_y_reenvio_solo_para_el_Administrador_con_el_Tenant_propietario_como_origen(
-        string rol, bool origenEsElTenant, bool permitido)
+        string rol, bool origenEsElTenant, bool administradorEnBase, bool permitido)
     {
         var e = new Escenario();
         await e.Registro().RegistrarAsync(Datos(Declarada(CondicionesV1, Ahora, facultades: true), Declarada(EncargoV1, Ahora)));
         var usuario = new UsuarioActualFalso(rol, Administrador, origenEsElTenant ? Tenant : Guid.NewGuid());
         var tenant = new TenantFijo(Tenant);
+        if (!administradorEnBase) e.Administradores.Remove(Administrador);
+        var directorio = new DirectorioFalso(e.Administradores);
 
-        var consulta = await new ObtenerAceptacionesContractualesTenantQueryHandler(usuario, tenant, e.Repositorio)
+        var consulta = await new ObtenerAceptacionesContractualesTenantQueryHandler(usuario, tenant, directorio, e.Repositorio)
             .Handle(new ObtenerAceptacionesContractualesTenantQuery(), CancellationToken.None);
         var envio = new EnvioFalso();
-        var reenvio = await new ReenviarAcuseAceptacionContractualCommandHandler(usuario, tenant, envio)
+        var reenvio = await new ReenviarAcuseAceptacionContractualCommandHandler(usuario, tenant, directorio, envio)
             .Handle(new ReenviarAcuseAceptacionContractualCommand(), CancellationToken.None);
 
         consulta.EsExitoso.Should().Be(permitido);

@@ -18,7 +18,16 @@ public interface IRegistroArchivosPendientes
 /// <summary>El borrado físico solo puede ocurrir dentro del bloqueo, después de confirmar la purga.</summary>
 public interface IBorradoArchivoPurga
 {
+    /// <summary>Vincula el Documento al apunte exacto en la transacción que lo anonimiza.</summary>
+    Task<Guid> VincularAsync(Guid tenantId, Guid solicitudId, Guid documentoId, string clave,
+        int candidatos, int conArchivo, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ArchivoPurgaRegistrado>> LeerLoteAsync(
+        Guid tenantId, Guid solicitudId, CancellationToken cancellationToken);
+
     /// <returns>Falso si se ha tomado el apunte o hay una referencia, incluso en la papelera.</returns>
-    Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, string clave,
+    Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, Guid apunteId, string clave,
         Func<CancellationToken, Task> borrar, CancellationToken cancellationToken);
 }
+
+public sealed record ArchivoPurgaRegistrado(Guid DocumentoId, Guid ApunteId, string? Clave, int Candidatos);

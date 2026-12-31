@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Commands.AbrirSesionPrivilegiada;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
@@ -89,7 +90,43 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
+    [Fact]
+    public async Task El_selector_solo_muestra_cuentas_activas_propias_sin_rol_de_administracion()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        var actual = new CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual(
+            contexto, new ClienteActivoSeleccionadoFalso(_tenantA, sesion), Usuario());
+        var tenant = new TenantActualAmbiental { TenantId = _tenantA };
+        var lector = new ConsultaDestinosDeSoporte(actual, tenant, contexto, contexto, new PuertaAccesoDatos());
+        const CapacidadPrivilegio capacidad = CapacidadPrivilegio.ConcesionAdministrador;
+        var datos = await lector.ConsultarAsync(sesion, capacidad);
+        datos.Should().NotBeNull();
+        datos!.TenantPropietarioId.Should().Be(_tenantA);
+        datos.Opciones.Select(o => o.Id).Should().BeEquivalentTo(new[] { _gestoraDeA, _coordinadorDeA, _sinActivarDeA });
+        datos.Opciones.Should().OnlyContain(o => o.OperadorCaeTenantId == null);
+        datos.Opciones.Single(o => o.Id == _gestoraDeA).Version.Should().Be(await VersionAsync(contexto));
+        datos.Opciones.Single(o => o.Id == _gestoraDeA).Rol.Should().Be(Roles.GestorCae);
+        (await lector.ConsultarAsync(Guid.NewGuid(), capacidad)).Should().BeNull();
+        (await lector.ConsultarAsync(sesion, CapacidadPrivilegio.RevocacionOperadorCaeExterno)).Should().BeNull();
+        tenant.TenantId = _tenantB;
+        (await lector.ConsultarAsync(sesion, capacidad)).Should().BeNull();
+    }
+
     // ── Camino positivo ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Si_el_rol_visto_ya_no_coincide_no_sustituye_el_actual_ni_audita_una_concesion()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        var resultado = await new ConcesionAdministradorPorPlataforma(contexto, new PuertaAccesoDatos())
+            .ConcederAsync(sesion, _gestoraDeA, Motivo, _tenantA, Roles.CoordinadorCae, await VersionAsync(contexto), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Soporte.CuentaModificada");
+        (await RolesAsync(_gestoraDeA)).Should().Be("GestorCae");
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Con_la_capacidad_deja_Administrador_como_unico_rol_rota_el_sello_y_audita_al_Actor_real()
@@ -100,7 +137,7 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion))
         {
             var resultado = await new ConcesionAdministradorPorPlataforma(contexto, new PuertaAccesoDatos())
-                .ConcederAsync(sesion, _gestoraDeA, Motivo, await VersionAsync(contexto), CancellationToken.None);
+                .ConcederAsync(sesion, _gestoraDeA, Motivo, _tenantA, "GestorCae", await VersionAsync(contexto), CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
         }
 
@@ -130,6 +167,35 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
             .Select(u => u.ConcurrencyStamp).SingleAsync())!);
 
     [Fact]
+    public async Task Si_cambia_solo_el_rol_mientras_espera_la_cartera_no_lo_sustituye_por_Administrador()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        var version = await VersionAsync(contexto);
+        await using var propietario = CrearContexto(_tenantA, cadena: _cadenaConexion);
+        await using var retenedor = await propietario.Database.BeginTransactionAsync();
+        await new BloqueoCarteraUsuario(propietario).BloquearExclusivoAsync(_gestoraDeA);
+
+        var intento = new ConcesionAdministradorPorPlataforma(contexto, new PuertaAccesoDatos())
+            .ConcederAsync(sesion, _gestoraDeA, Motivo, _tenantA, Roles.GestorCae, version, CancellationToken.None);
+        await EsperarEsperaDeCandadoAsync();
+        // Cambia solo la relación de Identity. El sello de la cuenta sigue siendo el revisado.
+        var anterior = await propietario.UserRoles.SingleAsync(r => r.UserId == _gestoraDeA);
+        var consulta = await propietario.Roles.SingleAsync(r => r.Name == Roles.Consulta);
+        propietario.UserRoles.Remove(anterior);
+        propietario.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _gestoraDeA, RoleId = consulta.Id });
+        await propietario.SaveChangesAsync();
+        await retenedor.CommitAsync();
+
+        var resultado = await intento;
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Soporte.CuentaModificada");
+        (await VersionAsync(contexto)).Should().Be(version);
+        (await RolesAsync(_gestoraDeA)).Should().Be(Roles.Consulta);
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Soporte_no_restituye_Administrador_si_la_version_cambia_mientras_espera_la_cartera()
     {
         var sesion = await AbrirSesionConCapacidadAsync();
@@ -140,7 +206,7 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
         await using var retenedor = await propietario.Database.BeginTransactionAsync();
         await new BloqueoCarteraUsuario(propietario).BloquearExclusivoAsync(_gestoraDeA);
 
-        var intento = concesion.ConcederAsync(sesion, _gestoraDeA, Motivo, version, CancellationToken.None);
+        var intento = concesion.ConcederAsync(sesion, _gestoraDeA, Motivo, _tenantA, "GestorCae", version, CancellationToken.None);
         await EsperarEsperaDeCandadoAsync();
         var cuenta = await propietario.Users.SingleAsync(u => u.Id == _gestoraDeA);
         cuenta.CoordinadorUsuarioId = null;
@@ -156,7 +222,7 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
 
         var actual = await VersionAsync(contexto);
         actual.Should().NotBe(version);
-        (await concesion.ConcederAsync(sesion, _gestoraDeA, Motivo, actual, CancellationToken.None))
+        (await concesion.ConcederAsync(sesion, _gestoraDeA, Motivo, _tenantA, "GestorCae", actual, CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         (await RolesAsync(_gestoraDeA)).Should().Be("Administrador");
         (await LeerAuditoriaDeSesionAsync(sesion)).Should().ContainSingle();
@@ -172,7 +238,7 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion, perdida: perdida))
         {
             var resultado = await new ConcesionAdministradorPorPlataforma(contexto, new PuertaAccesoDatos())
-                .ConcederAsync(sesion, _gestoraDeA, Motivo, await VersionAsync(contexto), CancellationToken.None);
+                .ConcederAsync(sesion, _gestoraDeA, Motivo, _tenantA, "GestorCae", await VersionAsync(contexto), CancellationToken.None);
             resultado.EsFallido.Should().BeTrue();
             resultado.Error.Codigo.Should().Be(ConcesionConRecuperacion.ConfirmacionIncierta.Codigo);
         }

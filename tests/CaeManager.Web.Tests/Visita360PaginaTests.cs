@@ -17,6 +17,7 @@ using CaeManager.Application.Visitas.Commands.CancelarVisita;
 using CaeManager.Application.Visitas.Commands.EditarContactoVisita;
 using CaeManager.Application.Visitas.Commands.MarcarNotificadoCliente;
 using CaeManager.Application.Visitas.Commands.QuitarMarcaDocumentacionGestionada;
+using CaeManager.Application.Visitas.Commands.ReabrirExpedienteVisita;
 using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerAvisoVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
@@ -100,11 +101,17 @@ public partial class Visita360PaginaTests : BunitContext
         public IReadOnlyList<DocumentoFueraDelPaquete> SinCobertura { get; set; } = [];
         public IReadOnlyList<DocumentoFueraDelPaquete> SinArchivoEnElPaquete { get; set; } = [];
         public bool FallarSolicitudCorreo { get; set; }
+        public bool FallarReevaluacion { get; set; }
+        public TaskCompletionSource<Result>? MarcaPendiente { get; set; }
+        public bool Resellar { get; set; }
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
+            if (MarcaPendiente is { } marca
+                && request is MarcarNotificadoClienteCommand or MarcarDocumentacionGestionadaCommand or QuitarMarcaDocumentacionGestionadaCommand)
+                return (Task<TResponse>)(object)marca.Task;
             if (request is ObtenerDetalleVisitaQuery diferida && DetallesDiferidos.TryGetValue(diferida.Id, out var pendiente))
                 return (Task<TResponse>)(object)pendiente.Task;
 
@@ -159,6 +166,19 @@ public partial class Visita360PaginaTests : BunitContext
                         return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta visita"));
                     // Como el servidor: cualquier guardado de la Visita renueva su versión.
                     Detalles[c.Id] = Detalles[c.Id] with { NotificadoCliente = c.Notificado, Version = Guid.NewGuid() };
+                    return Result.Exito();
+                case ReabrirExpedienteVisitaCommand c:
+                    if (c.VersionEsperada != Detalles[c.Id].Version)
+                        return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta visita"));
+                    if (FallarReevaluacion)
+                        return Result.Fallo(Error.Crear("Visita.ReaperturaNoEvaluada", "No se pudo reevaluar."));
+                    Detalles[c.Id] = Detalles[c.Id] with
+                    {
+                        Version = Guid.NewGuid(),
+                        FechaHoraExpedienteCompletoUtc = Resellar ? DateTime.UtcNow : null,
+                        PuedeReabrirExpediente = Resellar,
+                        Tramo = Resellar ? TramoAntelacion.Urgente : null
+                    };
                     return Result.Exito();
                 case CancelarVisitaCommand c:
                     Detalles[c.Id] = Detalles[c.Id] with { EstaCancelada = true, MotivoCancelacion = c.Motivo };

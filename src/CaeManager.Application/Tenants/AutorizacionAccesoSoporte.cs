@@ -30,6 +30,9 @@ internal static class AutorizacionAccesoSoporte
 
     internal static async Task<bool> EsTenantOrigenPlataformaAsync(
         Guid? tenantOrigenId, ITenantsQueryContext dbContext, CancellationToken cancellationToken) =>
-        tenantOrigenId is not null && await dbContext.Tenants
-            .AnyAsync(t => t.Id == tenantOrigenId.Value && t.EsPlataforma, cancellationToken);
+        tenantOrigenId is { } id && await EsOrganizacionDePlataformaAsync(id, dbContext, cancellationToken);
+
+    internal static Task<bool> EsOrganizacionDePlataformaAsync(
+        Guid tenantId, ITenantsQueryContext dbContext, CancellationToken cancellationToken) =>
+        dbContext.Tenants.AnyAsync(t => t.Id == tenantId && t.EsPlataforma, cancellationToken);
 }

@@ -1,3 +1,4 @@
+using CaeManager.Application.DerechosInteresado;
 using CaeManager.Application.Common;
 using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 using CaeManager.Application.Notificaciones.Queries.ObtenerNotificacionesPendientes;
@@ -95,6 +96,7 @@ public class ObtenerAvisosCampanaQueryTests
         ((object)agrupada.Notificaciones).Should().BeSameAs(separadas[0]);
         agrupada.Propuestas.Should().BeSameAs(separadas[2]);
         agrupada.SinPrincipal.Should().BeSameAs(separadas[3]);
+        agrupada.PlazosDerechos.Should().Be(new AvisosPlazoDerechos(1, 2, 3));
         // Las solicitudes, con el mismo criterio que la campana aplicaba sobre la respuesta suelta (copiado tal cual).
         var solicitudes = (Result<BandejaIncorporacionCarteraDto>)separadas[1];
         var loQueMostrabaLaCampana = solicitudes.EsExitoso && solicitudes.Valor.EsCoordinadorCae
@@ -133,6 +135,22 @@ public class ObtenerAvisosCampanaQueryTests
     }
 
     [Fact]
+    public async Task Si_el_circuito_se_cierra_tras_la_ultima_consulta_no_se_leen_los_plazos_de_derechos()
+    {
+        var mediador = new MediadorConPuerta(RespuestasDe("Gestor CAE con cartera"));
+        mediador.AlResponder = puerta =>
+        {
+            if (mediador.Enviadas.Last() is ObtenerOperacionesSinPrincipalQuery)
+                _ = puerta.CerrarAsync(TimeSpan.Zero);
+        };
+
+        var carga = () => mediador.Send(new ObtenerAvisosCampanaQuery());
+
+        await carga.Should().ThrowAsync<OperationCanceledException>();
+        mediador.LecturasDerechos.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Si_la_puerta_se_cierra_a_media_carga_no_se_envia_ninguna_fuente_mas()
     {
         var mediador = new MediadorConPuerta(RespuestasDe("Gestor CAE con cartera"));
@@ -150,8 +168,15 @@ public class ObtenerAvisosCampanaQueryTests
     /// handler falso retiene una «conexión» como lo hace <c>TenantRlsConnectionInterceptor</c>
     /// (<see cref="PuertaAccesoDatos.RetenerHastaSalir"/>): una apertura por operación de la puerta.
     /// </summary>
-    private sealed class MediadorConPuerta(Dictionary<Type, object> respuestas) : ISender
+    private sealed class MediadorConPuerta(Dictionary<Type, object> respuestas) : ISender, IAlertasPlazoDerechos
     {
+        public int LecturasDerechos { get; private set; }
+        public Task<AvisosPlazoDerechos> LeerAsync(CancellationToken cancellationToken)
+        {
+            LecturasDerechos++;
+            return Task.FromResult(new AvisosPlazoDerechos(1, 2, 3));
+        }
+
         private readonly PuertaAccesoDatos _puerta = new();
         private readonly object _conexion = new();
 
@@ -169,7 +194,7 @@ public class ObtenerAvisosCampanaQueryTests
         private Task<TResponse> ResponderAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken)
         {
             if (request is ObtenerAvisosCampanaQuery agrupada)
-                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(this, _puerta).Handle(agrupada, cancellationToken);
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(this, _puerta, this).Handle(agrupada, cancellationToken);
 
             _puerta.RetenerHastaSalir(_conexion, () => Aperturas++, () => ValueTask.CompletedTask);
             AlResponder?.Invoke(_puerta);

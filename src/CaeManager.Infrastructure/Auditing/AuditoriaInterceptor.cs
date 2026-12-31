@@ -662,6 +662,14 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             string? datosAntes = entrada.State != EntityState.Added
                 ? SerializarValores(propiedades, sensibles, direccionDeAcceso, usarValorOriginal: true)
                 : null;
+
+            // Cada reapertura acredita su motivo normalizado, incluso si coincide con el anterior.
+            // Solo en el después de ese acto, nunca por el mero resello.
+            if (entrada.State == EntityState.Modified && entrada.Entity is Visita
+                && entrada.Property(nameof(Visita.ExpedienteReabiertoEnUtc)).IsModified
+                && !entrada.Property(nameof(Visita.MotivoReaperturaExpediente)).IsModified)
+                propiedades.Add(entrada.Property(nameof(Visita.MotivoReaperturaExpediente)));
+
             string? datosDespues = entrada.State != EntityState.Deleted
                 ? SerializarValores(propiedades, sensibles, direccionDeAcceso, usarValorOriginal: false,
                     motivoEmision: entrada.State == EntityState.Added && entrada.Entity is ClaveApi clave ? clave.MotivoEmision : null)

@@ -99,7 +99,7 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
 
         try
         {
-            _solicitudes = await Mediator.Send(new ObtenerSolicitudesPurgaQuery());
+            _solicitudes = (await Mediator.Send(new ObtenerSolicitudesPurgaQuery())).Solicitudes;
             _idEnfocado = null;
         }
         catch (Exception ex)
@@ -359,7 +359,9 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
                 return;
             }
 
-            ToastService.Mostrar($"{resultado.Valor} registro(s) anonimizados.", TonoToast.Exito);
+            ToastService.Mostrar(solicitud.BorradoPendiente
+                ? Textos["BorradoRevisado"].Value
+                : $"{resultado.Valor} registro(s) anonimizados.", TonoToast.Exito);
             _aEjecutar = null;
             await CargarAsync();
         }
@@ -389,7 +391,7 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     /// Y el alcance es el que la ejecución aplica. En Documentos, los N Documentos propuestos al detectarla, y de ellos
     /// solo los que hoy sigan cumpliendo su plazo (R4: la lista es el tope; lo que ya no lo cumple se conserva); la
     /// fecha de corte de la propuesta solo informa, porque cada Documento cuenta con el plazo de su tipo o el del Tenant
-    /// propietario. En Trabajadores la ejecución vuelve a seleccionar por la fecha de corte a quienes constan de baja en
+    /// propietario. En Trabajadores la ejecución vuelve a comprobar el corte solo entre los propuestos de baja en
     /// la Empresa o están en la papelera, sin Asignaciones activas ni Visitas posteriores al corte, así que se dice de
     /// dónde sale el número. Ese número es el tope: si hoy cumplen la regla más, la ejecución se rechaza y pide volver a
     /// detectar.
@@ -397,7 +399,12 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     /// </summary>
     private string MensajeEjecutar => _aEjecutar is not { } solicitud
         ? string.Empty
-        : string.Concat(
+        : solicitud.BorradoPendiente
+            ? Textos["ConfirmarReintento"].Value
+            : MensajePrimeraEjecucion(solicitud);
+
+    private string MensajePrimeraEjecucion(SolicitudPurgaDto solicitud) =>
+        string.Concat(
             solicitud.TipoDato == TipoDatoPurgable.Documentos
                 ? Textos["ConfirmarEjecutarDocumentos", solicitud.RegistrosAfectados].Value
                 : string.Concat(

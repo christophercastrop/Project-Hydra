@@ -1,10 +1,13 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
-using CaeManager.Application.Plataforma;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Usuarios;
+using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Tenants;
@@ -242,7 +245,7 @@ public class CrearOperadorCaeExternoCommandHandler(
         // abierta hasta el final. Abierta fuera, la cuenta se escribiría con el Tenant
         // de quien da el alta como Tenant activo y la política de alta de cuentas la
         // rechazaría.
-        using (AmbitoTenantExplicito.Establecer(tenant.Id))
+        using (AmbitoDeActivacionInicial.Abrir(tenant))
         {
             try
             {
@@ -322,5 +325,107 @@ public class CrearOperadorCaeExternoCommandHandler(
             return Result.Fallo<TenantPropietarioCreado>(escrita.Error);
 
         return Result.Exito(new TenantPropietarioCreado(tenant.Id, primerAdministradorId, tokenActivacion));
+    }
+}
+
+// Solo estos dos flujos pueden abrir la transacción de activación inicial. El Tenant
+// procede del alta o de la búsqueda autorizada en la base, nunca de un Id del formulario.
+file static class AmbitoDeActivacionInicial
+{
+    public static IDisposable Abrir(Tenant tenant) =>
+        AmbitoTenantExplicito.Establecer(tenant.Id);
+}
+
+/// <summary>Continuación del alta desde Plataforma cuando el primer enlace se pierde o caduca.</summary>
+public sealed class ReemisionInicialPorPlataforma(
+    ICurrentUserService usuario,
+    IActorAuditoria auditoria,
+    ISesionPrivilegiadaActual sesion,
+    IAutorizacionAdminPlataforma autorizacion,
+    ITenantActual actual,
+    ITenantsQueryContext tenants,
+    IAuditoriaQueryContext historial,
+    ITransaccionDeComando transaccion,
+    IAdministradoresDelTenant administradores,
+    IDirectorioUsuariosService directorio,
+    IGestionCuentasUsuario cuentas)
+{
+    internal async Task<Result<ActivacionEmitida>> EmitirAsync(
+        GenerarActivacionUsuarioCommand.ActivacionInicial solicitud, CancellationToken ct)
+    {
+        var origen = await usuario.ObtenerTenantOrigenIdAsync();
+        if (!ContextoAltaTenant.EsDeOrigen(origen, actual)
+            || await usuario.ObtenerUsuarioActualIdAsync() is not { } id
+            || await auditoria.ObtenerAsync() != ActorAuditoria.Normal(id)
+            || await sesion.RevalidarAsync(ct) is not null
+            || !await autorizacion.PuedeGlobalmenteAsync(id, ct))
+            return Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.SinAutoridad);
+
+        // El nombre se contrasta en la base. No se revela qué dato no coincide ni si
+        // hay una cuenta ya activada, desactivada o de otra organización.
+        var rechazo = AutoridadSobreCuentas.NoEncontrado;
+        if (string.IsNullOrWhiteSpace(solicitud.Organizacion) || string.IsNullOrWhiteSpace(solicitud.Correo))
+            return Result.Fallo<ActivacionEmitida>(rechazo);
+
+        var nombre = solicitud.Organizacion.Trim();
+        var destinos = await tenants.Tenants.AsNoTracking().Where(t => t.Nombre == nombre).Take(2).ToListAsync(ct);
+        if (destinos is not [var destino] || destino.Id == origen || destino.Estado != EstadoTenant.Activo
+            || await AutorizacionAccesoSoporte.EsOrganizacionDePlataformaAsync(destino.Id, tenants, ct))
+            return Result.Fallo<ActivacionEmitida>(rechazo);
+
+        using var ambito = AmbitoDeActivacionInicial.Abrir(destino);
+        ActivacionEmitida? emitida = null;
+        // Si se pierde la respuesta del COMMIT, la fila de auditoría permite recuperar
+        // la emisión sin volver a invalidar el enlace. La pantalla trata la incertidumbre.
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async token =>
+        {
+            emitida = null;
+            await administradores.BloquearAsync(destino.Id, token);
+            // Una concesión puede caducar mientras esperamos el candado. El directorio
+            // incluye las cuentas pendientes y los bloqueos temporales en el recuento.
+            if (!await autorizacion.PuedeGlobalmenteAsync(id, token)
+                || !await tenants.Tenants.AnyAsync(t => t.Id == destino.Id && t.Nombre == nombre
+                    && t.Estado == EstadoTenant.Activo, token)
+                || await AutorizacionAccesoSoporte.EsOrganizacionDePlataformaAsync(destino.Id, tenants, token))
+                return Result.Fallo(rechazo);
+
+            var habilitadas = await directorio.ObtenerCuentasActivasConRolAsync(
+                destino.Id, AutoridadSobreCuentas.Administrador, token);
+            if (habilitadas is not [var unica] || !await EsCuentaDelAltaAsync(destino.Id, unica, token))
+                return Result.Fallo(rechazo);
+
+            var cuenta = await cuentas.ObtenerAsync(unica, token);
+            if (cuenta is not { EsPropiaDelTenantActual: true, Activa: true, PendienteActivacion: true }
+                || !cuenta.Roles.Contains(AutoridadSobreCuentas.Administrador)
+                || !string.Equals(cuenta.Email, solicitud.Correo.Trim(), StringComparison.Ordinal))
+                return Result.Fallo(rechazo);
+
+            // Identity relee la cuenta, comprueba contraseña y acceso externo, rota el sello
+            // y audita. Si cambió incluso el correo entre lecturas, revertimos todo.
+            var enlace = await cuentas.GenerarTokenActivacionAsync(unica, token);
+            if (enlace.EsFallido || !VersionCuenta.Coincide(cuenta.Version, enlace.Valor.VersionAnterior))
+                return Result.Fallo(rechazo);
+
+            emitida = enlace.Valor with { UsuarioInicialId = unica };
+            return Result.Exito();
+        }, ct);
+        return resultado.EsExitoso && emitida is not null
+            ? Result.Exito(emitida)
+            : Result.Fallo<ActivacionEmitida>(rechazo);
+    }
+
+    // La única cuenta habilitada hoy podría ser posterior al alta. CrearRaizAsync
+    // registra al mismo Actor real al crear el Tenant y su primera cuenta. Si falta
+    // ese rastro o no se distingue la primera cuenta, Plataforma no puede reemitir.
+    private Task<bool> EsCuentaDelAltaAsync(Guid tenantId, Guid cuentaId, CancellationToken ct)
+    {
+        var altas = historial.RegistrosAuditoria.Where(r => r.TenantId == tenantId && r.Accion == "Creado");
+        var cuentasCreadas = altas.Where(r => r.EntidadTipo == EntidadTipoAuditoria.Usuario);
+        return cuentasCreadas.AnyAsync(c => c.EntidadId == cuentaId
+            && c.ActorRealUsuarioId != null && c.UsuarioId == c.ActorRealUsuarioId
+            && c.ViaAcceso == TipoViaAccesoAuditoria.Normal
+            && altas.Any(t => t.EntidadTipo == nameof(Tenant) && t.EntidadId == tenantId
+                && t.ActorRealUsuarioId == c.ActorRealUsuarioId && t.FechaUtc <= c.FechaUtc)
+            && !cuentasCreadas.Any(otra => otra.EntidadId != cuentaId && otra.FechaUtc <= c.FechaUtc), ct);
     }
 }

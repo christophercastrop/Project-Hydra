@@ -2761,6 +2761,7 @@ else
 
         try
         {
+            var nombreCentro = _detalle?.Nombre;
             var lote = _loteReclamacionCentro;
             var documentoIds = lote.Documentos.Select(d => d.DocumentoId).ToList();
             // CentroId viaja al Command para que la resolución de destinatarios
@@ -2777,7 +2778,15 @@ else
             };
             var (resultado, correosParaReintento) = await ReclamacionAlClienteEmpresarial.EnviarAsync(Mediator, envio);
 
-            if (!ReferenceEquals(lote, _loteReclamacionCentro)) return;
+            // La respuesta pertenece al Centro de la confirmación, aunque haya cambiado el panel.
+            if (resultado.EsExitoso)
+                ToastService.Mostrar(Textos["ReclamacionCentroEnviada", nombreCentro ?? string.Empty, documentoIds.Count], TonoToast.Exito);
+            if (!ReferenceEquals(lote, _loteReclamacionCentro))
+            {
+                if (resultado.EsFallido)
+                    ToastService.Mostrar(Textos["ReclamacionCentroFallida", nombreCentro ?? string.Empty, resultado.Error.Mensaje], TonoToast.Error);
+                return;
+            }
             if (resultado.EsFallido)
             {
                 if (correosParaReintento is not null)
@@ -2791,7 +2800,6 @@ else
                 return;
             }
 
-            ToastService.Mostrar($"Reclamación enviada — {documentoIds.Count} documento(s).", TonoToast.Exito);
             _drawerReclamacionCentroVisible = false;
             // Refresca el rastro (Ver en Comunicaciones) y el propio botón —
             // lo que se acaba de reclamar ya no debe seguir contando aquí.

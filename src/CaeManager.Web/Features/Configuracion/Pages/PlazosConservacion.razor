@@ -1,0 +1,188 @@
+@using CaeManager.Application.Configuracion
+@using CaeManager.Application.Configuracion.Commands.FijarPlazoRetencionDocumentos
+@using CaeManager.Application.TiposDocumento.Commands.FijarPlazoRetencionTipoDocumento
+@using CaeManager.Application.Retencion.Queries
+@using CaeManager.Domain.Retencion
+@using CaeManager.Web.Features.Configuracion.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosConfiguracion> Textos
+
+<Tarjeta Titulo="@Textos["ConservacionTitulo"]" Class="tarjeta-configuracion">
+    <p>@Textos["ConservacionEfecto"]</p>
+    @if (_datos is { } datos)
+    {
+        <CampoSelect Etiqueta="@Textos["ConservacionDestino"]" Valor="@(_tipo?.Id.ToString() ?? string.Empty)"
+                     Deshabilitado="Bloqueado" ValorChanged="SeleccionarTipo">
+            <option value="">@Textos["ConservacionGeneral"]</option>
+            @foreach (var tipo in datos.Tipos)
+            {
+                <option value="@tipo.Id">@tipo.Nombre</option>
+            }
+        </CampoSelect>
+        <p>@Textos["ConservacionActual", Describir(Actual, datos)]</p>
+        <CampoSelect Etiqueta="@Textos["ConservacionNuevo"]" Valor="@(_nuevo?.ToString() ?? string.Empty)"
+                     Deshabilitado="Bloqueado" ValorChanged="SeleccionarPlazo">
+            @if (_tipo is not null)
+            {
+                <option value="">@Describir(null, datos)</option>
+            }
+            @for (var anios = PlazoRetencionDocumentos.Minimo; anios <= PlazoRetencionDocumentos.Maximo; anios++)
+            {
+                <option value="@anios">@Describir(anios, datos)</option>
+            }
+        </CampoSelect>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(Bloqueado || _nuevo == Actual)"
+               OnClick="Revisar">@Textos["ConservacionRevisar"]</Boton>
+        <DialogoConfirmacion Visible="_confirmando" VisibleChanged="Cerrar" EnProgreso="_ocupado"
+            Titulo="@Textos["ConservacionTitulo"]"
+            Mensaje="@Textos["ConservacionConfirmar", _tipo?.Nombre ?? Textos["ConservacionGeneral"].Value, Describir(Actual, datos), Describir(_nuevo, datos)]"
+            TextoBotonConfirmar="@Textos["ConservacionGuardar"]" TextoBotonDescartar="@Textos["ConservacionCancelar"]"
+            OnConfirmar="GuardarAsync" />
+    }
+    else
+    {
+        <Boton Variante="VarianteBoton.Secundario" Cargando="_ocupado" OnClick="AbrirAsync">
+            @Textos["ConservacionConsultar"]
+        </Boton>
+    }
+    @if (_error)
+    {
+        <p role="alert">@Textos["ConservacionError"]</p>
+    }
+    else if (_guardado)
+    {
+        <p role="status">@Textos["ConservacionGuardado"]</p>
+    }
+</Tarjeta>
+
+@code {
+    [Parameter, EditorRequired] public Guid TenantId { get; set; }
+    private PlazosConservacionDto? _datos;
+    private PlazoPorTipoDto? _tipo;
+    private int? _nuevo;
+    private bool _ocupado, _confirmando, _error, _guardado;
+    private bool Bloqueado => _ocupado || _confirmando;
+    private int? Actual => _tipo is null ? _datos?.AniosGenerales : _tipo.AniosPropios;
+
+    private string Describir(int? valor, PlazosConservacionDto datos) => valor switch
+    {
+        null => Textos["ConservacionHereda", Describir(datos.AniosGenerales, datos)],
+        1 => Textos["ConservacionUnAnio"],
+        _ => Textos["ConservacionAnios", valor.Value]
+    };
+
+    private async Task AbrirAsync()
+    {
+        if (Bloqueado || _datos is not null) return;
+        _ocupado = true;
+        _error = _guardado = false;
+        try
+        {
+            await LeerAsync(null);
+        }
+        catch (Exception)
+        {
+            Invalidar();
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    private async Task LeerAsync(Guid? id)
+    {
+        var datos = (await Mediator.Send(new ObtenerSolicitudesPurgaQuery(SoloPlazos: true))).Plazos;
+        if (datos is null || datos.TenantId != TenantId)
+        {
+            Invalidar();
+            return;
+        }
+        _datos = datos;
+        _tipo = datos.Tipos.FirstOrDefault(t => t.Id == id);
+        _nuevo = Actual;
+    }
+
+    private void Invalidar()
+    {
+        _datos = null;
+        _tipo = null;
+        _error = true;
+        _guardado = false;
+    }
+
+    private void SeleccionarTipo(string valor)
+    {
+        if (Bloqueado || _datos is null) return;
+        if (valor.Length == 0)
+            _tipo = null;
+        else if (Guid.TryParse(valor, out var id) && _datos.Tipos.FirstOrDefault(t => t.Id == id) is { } tipo)
+            _tipo = tipo;
+        else
+            return;
+        _nuevo = Actual;
+        _guardado = false;
+    }
+
+    private void SeleccionarPlazo(string valor)
+    {
+        if (Bloqueado) return;
+        if (valor.Length == 0 && _tipo is not null)
+            _nuevo = null;
+        else if (int.TryParse(valor, out var anios) && PlazoRetencionDocumentos.EsValido(anios))
+            _nuevo = anios;
+        _guardado = false;
+    }
+
+    private void Revisar()
+    {
+        if (!Bloqueado && _nuevo != Actual) _confirmando = true;
+    }
+
+    private void Cerrar(bool visible)
+    {
+        if (!visible && !_ocupado) _confirmando = false;
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_ocupado || !_confirmando || _datos is not { } visto || _nuevo == Actual) return;
+        _ocupado = true;
+        try
+        {
+            var id = _tipo?.Id;
+            var valor = _nuevo;
+            var actual = (await Mediator.Send(new ObtenerSolicitudesPurgaQuery(SoloPlazos: true))).Plazos;
+            if (actual is null || actual.TenantId != TenantId || actual.AniosGenerales != visto.AniosGenerales
+                || (_tipo is not null && !actual.Tipos.Contains(_tipo)))
+            {
+                Invalidar();
+                return;
+            }
+
+            var resultado = _tipo is { } tipo
+                ? await Mediator.Send(new FijarPlazoRetencionTipoDocumentoCommand(tipo.Id, valor, tipo.AniosPropios, visto.AniosGenerales, visto.TenantId))
+                : await Mediator.Send(new FijarPlazoRetencionDocumentosCommand(valor!.Value, visto.AniosGenerales, visto.TenantId));
+            if (!resultado.EsExitoso)
+            {
+                Invalidar();
+                return;
+            }
+
+            await LeerAsync(id);
+            if (_datos is null || _tipo?.Id != id || Actual != valor)
+                Invalidar();
+            else
+                _guardado = true;
+        }
+        catch (Exception)
+        {
+            Invalidar();
+        }
+        finally
+        {
+            _confirmando = _ocupado = false;
+        }
+    }
+}

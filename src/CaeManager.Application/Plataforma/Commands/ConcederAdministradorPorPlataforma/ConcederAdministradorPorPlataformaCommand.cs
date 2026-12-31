@@ -41,8 +41,11 @@ namespace CaeManager.Application.Plataforma.Commands.ConcederAdministradorPorPla
 /// <param name="UsuarioId">La cuenta del Tenant que pasa a ser Administrador.</param>
 /// <param name="Motivo">La referencia de la petición (ticket o descripción), obligatoria. Se
 /// guarda en la auditoría.</param>
+/// <param name="Version">Versión de la cuenta revisada.</param>
+/// <param name="RolVisto">Rol anterior que revisó el Actor de Soporte TALVEG.</param>
+/// <param name="SesionRevisadaId">Sesión Privilegiada en la que el Actor real revisó el destino.</param>
 [AreaDelEncargo("Plataforma")]
-public record ConcederAdministradorPorPlataformaCommand(Guid UsuarioId, string Motivo, Guid Version)
+public record ConcederAdministradorPorPlataformaCommand(Guid UsuarioId, string Motivo, string RolVisto, Guid Version, Guid SesionRevisadaId)
     : ICommand, IComandoDeConcesionAdministrador;
 
 public class ConcederAdministradorPorPlataformaCommandValidator
@@ -54,6 +57,8 @@ public class ConcederAdministradorPorPlataformaCommandValidator
     public ConcederAdministradorPorPlataformaCommandValidator()
     {
         RuleFor(c => c.UsuarioId).NotEmpty().WithMessage("Indica la cuenta que pasa a ser Administrador.");
+        RuleFor(c => c.RolVisto).NotEmpty();
+        RuleFor(c => c.SesionRevisadaId).NotEmpty();
         RuleFor(c => c.Motivo)
             .Must(m => !string.IsNullOrWhiteSpace(m))
             .WithMessage("Indica el motivo y la referencia de la petición.")
@@ -76,7 +81,8 @@ public class ConcederAdministradorPorPlataformaCommandHandler(
         ConcederAdministradorPorPlataformaCommand request, CancellationToken cancellationToken)
     {
         // Sin sesión no hay camino, aunque el rol de quien llama escriba.
-        if (await sesionPrivilegiadaActual.RevalidarAsync(cancellationToken) is not { } sesion)
+        if (await sesionPrivilegiadaActual.RevalidarAsync(cancellationToken) is not { } sesion
+            || sesion.SesionId != request.SesionRevisadaId)
             return Result.Fallo(SoloPlataformaConSesion);
 
         if (sesion.Capacidad != CapacidadPrivilegio.ConcesionAdministrador)
@@ -98,6 +104,6 @@ public class ConcederAdministradorPorPlataformaCommandHandler(
             return Result.Fallo(VersionCuenta.Modificada);
 
         return await concesion.ConcederAsync(
-            sesion.SesionId, request.UsuarioId, request.Motivo.Trim(), request.Version, cancellationToken);
+            sesion.SesionId, request.UsuarioId, request.Motivo.Trim(), sesion.TenantObjetivoId, request.RolVisto, request.Version, cancellationToken);
     }
 }

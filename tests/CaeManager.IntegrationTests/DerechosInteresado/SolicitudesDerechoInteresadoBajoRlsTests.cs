@@ -95,7 +95,7 @@ public class SolicitudesDerechoInteresadoBajoRlsTests : IAsyncLifetime
         {
             var solicitudes = new SolicitudDerechoInteresadoRepository(runtime);
             var concesiones = new ConcesionCapacidadTenantRepository(runtime);
-            (await solicitudes.ListarAsync(default)).Select(s => s.Id).Should().Equal(propia);
+            (await solicitudes.ListarAsync(1, default)).Filas.Select(s => s.Id).Should().Equal(propia);
             (await solicitudes.ObtenerPorIdAsync(_solicitudAjena, default)).Should().BeNull();
             (await concesiones.TieneVigenteAsync(beneficiario, CapacidadTenant.DerechosDelInteresado, default)).Should().BeTrue();
 
@@ -110,6 +110,128 @@ public class SolicitudesDerechoInteresadoBajoRlsTests : IAsyncLifetime
             "control del instrumento: la solicitud ajena existe");
         (await propietario.ConcesionesCapacidadTenant.IgnoreQueryFilters().CountAsync(c => c.Id == _concesionAjena)).Should().Be(1,
             "control del instrumento: la concesión ajena existe");
+    }
+
+    [Fact]
+    public async Task La_lista_pagina_en_SQL_y_reserva_el_contenido_para_la_ficha_del_Tenant_propietario()
+    {
+        var propias = Enumerable.Range(0, PaginaSolicitudesDerecho.Tamano + 1).Select(_ => Solicitud()).ToArray();
+        await using (var escritura = CrearRuntime())
+        {
+            escritura.SolicitudesDerechoInteresado.AddRange(propias);
+            await escritura.SaveChangesAsync();
+            propias[0].Denegar("Motivo de prueba", _usuarioId, DateTime.UtcNow);
+            await escritura.SaveChangesAsync();
+        }
+
+        var captura = new CapturaLista();
+        await using var lectura = CrearRuntime(captura);
+        var solicitudes = new SolicitudDerechoInteresadoRepository(lectura);
+        var primera = await solicitudes.ListarAsync(1, default);
+        var segunda = await solicitudes.ListarAsync(2, default);
+        primera.Total.Should().Be(propias.Length);
+        primera.Filas.Should().HaveCount(PaginaSolicitudesDerecho.Tamano);
+        segunda.Filas.Should().ContainSingle();
+        primera.Filas.Concat(segunda.Filas).Select(s => s.Id).Should().BeEquivalentTo(propias.Select(s => s.Id));
+        captura.Consultas.Should().HaveCount(2);
+        foreach (var sql in captura.Consultas)
+        {
+            sql.Should().Contain("LIMIT").And.Contain("ORDER BY");
+            var proyeccion = sql[..sql.IndexOf("FROM", StringComparison.Ordinal)];
+            proyeccion.Split(',').Should().HaveCount(5);
+            foreach (var campo in new[] { "Id", "Tipo", "NombreInteresado", "Estado", "PlazoVencimiento" })
+                proyeccion.Should().Contain($"\"{campo}\"");
+        }
+        (await solicitudes.ObtenerPorIdAsync(propias[0].Id, default))!.MotivoDenegacion.Should().Be("Motivo de prueba");
+        (await solicitudes.ObtenerPorIdAsync(_solicitudAjena, default)).Should().BeNull();
+    }
+
+    private sealed class CapturaLista : DbCommandInterceptor
+    {
+        public List<string> Consultas { get; } = [];
+
+        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData,
+            InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("SolicitudesDerechoInteresado") && command.CommandText.Contains("NombreInteresado"))
+                Consultas.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Fact]
+    public async Task El_aviso_solo_lee_plazos_abiertos_del_Tenant_propietario_y_sigue_la_prorroga()
+    {
+        await using var runtime = CrearRuntime();
+        var solicitudes = new SolicitudDerechoInteresadoRepository(runtime);
+        var propia = Solicitud();
+        solicitudes.Agregar(propia);
+        await runtime.SaveChangesAsync();
+
+        var inicial = propia.PlazoOrdinario;
+        (await solicitudes.PlazosAbiertosHastaAsync(inicial.AddDays(-1), default)).Should().BeEmpty();
+        (await solicitudes.PlazosAbiertosHastaAsync(inicial, default)).Should().Equal(inicial);
+        propia.Prorrogar(propia.PlazoMaximoProrrogable, "Complejidad", _usuarioId, DateTime.UtcNow);
+        await runtime.SaveChangesAsync();
+        (await solicitudes.PlazosAbiertosHastaAsync(inicial, default)).Should().BeEmpty();
+        (await solicitudes.PlazosAbiertosHastaAsync(propia.PlazoVencimiento, default)).Should().Equal(propia.PlazoVencimiento);
+        propia.Denegar("Motivo", _usuarioId, DateTime.UtcNow);
+        await runtime.SaveChangesAsync();
+        (await solicitudes.PlazosAbiertosHastaAsync(propia.PlazoVencimiento, default)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_ficha_rastreada_se_actualiza_y_una_escritura_posterior_impide_denegar_con_datos_antiguos()
+    {
+        await using var circuito = CrearRuntime();
+        var solicitudes = new SolicitudDerechoInteresadoRepository(circuito);
+        var solicitud = Solicitud();
+        solicitudes.Agregar(solicitud);
+        await circuito.SaveChangesAsync();
+        var vista = solicitud.Version;
+
+        await using var otro = CrearRuntime();
+        var concurrente = await otro.SolicitudesDerechoInteresado.SingleAsync(s => s.Id == solicitud.Id);
+        concurrente.Prorrogar(concurrente.PlazoMaximoProrrogable, "Complejidad.", _usuarioId, DateTime.UtcNow);
+        await otro.SaveChangesAsync();
+
+        // La prórroga conserva el estado. Volver a abrir debe mostrar la versión nueva en el mismo circuito.
+        var actual = await solicitudes.ObtenerPorIdAsync(solicitud.Id, default);
+        actual!.Version.Should().NotBe(vista).And.Be(concurrente.Version);
+        actual.EstaProrrogada.Should().BeTrue();
+
+        // Entre la lectura del comando y su guardado se confirma otro paso también compatible con denegar.
+        concurrente.VerificarIdentidad(_usuarioId, DateTime.UtcNow);
+        await otro.SaveChangesAsync();
+        actual.Denegar("Motivo.", _usuarioId, DateTime.UtcNow);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => circuito.SaveChangesAsync());
+
+        var guardada = await circuito.SolicitudesDerechoInteresado.AsNoTracking().SingleAsync(s => s.Id == solicitud.Id);
+        guardada.Estado.Should().Be(EstadoSolicitudDerecho.IdentidadVerificada);
+        guardada.MotivoDenegacion.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dos_revocaciones_de_la_misma_concesion_conservan_al_primer_actor()
+    {
+        await using var primero = CrearRuntime();
+        await using var segundo = CrearRuntime();
+        var concesion = ConcesionCapacidadTenant.Conceder(
+            Guid.NewGuid(), CapacidadTenant.DerechosDelInteresado, _usuarioId, DateTime.UtcNow);
+        primero.ConcesionesCapacidadTenant.Add(concesion);
+        await primero.SaveChangesAsync();
+        var vista = await new ConcesionCapacidadTenantRepository(segundo)
+            .ObtenerVigenteAsync(concesion.UsuarioId, concesion.Capacidad, default);
+        vista!.Id.Should().Be(concesion.Id);
+
+        concesion.Revocar(_usuarioId, DateTime.UtcNow);
+        await primero.SaveChangesAsync();
+        vista.Revocar(Guid.NewGuid(), DateTime.UtcNow);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => segundo.SaveChangesAsync());
+
+        var guardada = await primero.ConcesionesCapacidadTenant.AsNoTracking().SingleAsync(c => c.Id == concesion.Id);
+        guardada.RevocadaPorUsuarioId.Should().Be(_usuarioId);
     }
 
     [Fact]
@@ -375,14 +497,14 @@ public class SolicitudesDerechoInteresadoBajoRlsTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime() => CrearRuntime(auditoria: null);
+    private CaeManagerDbContext CrearRuntime() => CrearRuntime(interceptor: null);
 
-    private CaeManagerDbContext CrearRuntime(AuditoriaInterceptor? auditoria)
+    private CaeManagerDbContext CrearRuntime(IInterceptor? interceptor)
     {
-        IInterceptor[] deAuditoria = auditoria is null ? [] : [auditoria];
+        IInterceptor[] adicionales = interceptor is null ? [] : [interceptor];
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
-            .AddInterceptors(deAuditoria)
+            .AddInterceptors(adicionales)
             .AddInterceptors(
                 new TenantSelladoInterceptor(_tenantDeLaPeticion),
                 new ConcurrenciaOptimistaInterceptor(),

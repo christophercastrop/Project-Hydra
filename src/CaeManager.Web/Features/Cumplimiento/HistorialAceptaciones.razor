@@ -1,0 +1,98 @@
+@using CaeManager.Application.Cumplimiento.AceptacionContractual
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Cumplimiento.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosAceptacionContractual> Textos
+
+@if (_aceptaciones is not null)
+{
+    <Tarjeta Titulo="@Textos["HistorialTitulo"]" Class="tarjeta-configuracion">
+        @if (_aceptaciones.Count == 0)
+        {
+            <p>@Textos["HistorialVacio"]</p>
+        }
+        else
+        {
+            <ul class="historial-aceptaciones">
+                @foreach (var fila in _aceptaciones)
+                {
+                    <li @key="fila.Id">
+                        <a href="@TextoAceptado(fila)" target="_blank" rel="noopener noreferrer">
+                            @Textos["HistorialVersion", fila.Documento, fila.Version]
+                        </a>
+                        <div>@Textos["HistorialFecha", fila.AceptadaEnUtc.EnHoraPeninsular()]</div>
+                        @if (fila.UltimoAcuseEnUtc is DateTime acuse)
+                        {
+                            <div>@Textos["HistorialAcuse", acuse.EnHoraPeninsular()]</div>
+                        }
+                    </li>
+                }
+            </ul>
+            <p>@Textos["HistorialDestino"]</p>
+            <Boton Variante="VarianteBoton.Secundario" Cargando="_enviando" OnClick="ReenviarAsync">
+                @Textos["HistorialReenviar"]
+            </Boton>
+        }
+    </Tarjeta>
+}
+@if (_error is not null)
+{
+    <p role="alert">@_error</p>
+}
+@if (_enviado)
+{
+    <p role="status">@Textos["HistorialEnviado"]</p>
+}
+
+@code {
+    private IReadOnlyList<AceptacionContractualTenantDto>? _aceptaciones;
+    private bool _enviando, _enviado;
+    private string? _error;
+
+    private static string TextoAceptado(AceptacionContractualTenantDto fila) =>
+        $"/legal/contrato/{Uri.EscapeDataString(fila.Documento)}/{Uri.EscapeDataString(fila.Version)}";
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _aceptaciones = null;
+        try
+        {
+            var respuesta = await Mediator.Send(new ObtenerAceptacionesContractualesTenantQuery());
+            if (respuesta.EsExitoso)
+                _aceptaciones = respuesta.Valor;
+        }
+        catch (Exception)
+        {
+            _error = Textos["HistorialErrorCarga"];
+        }
+    }
+
+    private async Task ReenviarAsync()
+    {
+        if (_enviando || _aceptaciones is not { Count: > 0 }) return;
+        _enviando = true;
+        _enviado = false;
+        _error = null;
+        try
+        {
+            var respuesta = await Mediator.Send(new ReenviarAcuseAceptacionContractualCommand());
+            _enviado = respuesta.EsExitoso;
+            if (respuesta.EsFallido)
+                _error = Textos["HistorialSinConfirmar"];
+        }
+        catch (Exception)
+        {
+            _error = Textos["HistorialSinConfirmar"];
+        }
+        finally
+        {
+            _enviando = false;
+        }
+
+        // También tras un rechazo. Si ha cambiado la autoridad, se retira la lista.
+        await CargarAsync();
+    }
+}

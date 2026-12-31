@@ -563,6 +563,7 @@ public class Microsoft365BuzonCompartidoRutasTests
 
     [Theory]
     [InlineData("http://graph.microsoft.com/v1.0/me/messages/m/attachments?$skip=1")]
+    [InlineData(Raiz + "me/messages/m/attachments?$skip=dos tres")]
     [InlineData("https://otro.example/v1.0/me/messages/m/attachments?$skip=1")]
     [InlineData("https://graph.microsoft.com:8443/v1.0/me/messages/m/attachments?$skip=1")]
     [InlineData("https://graph.microsoft.com/v1.0/users/otro/messages/m/attachments?$skip=1")]
@@ -616,6 +617,94 @@ public class Microsoft365BuzonCompartidoRutasTests
         var completo = await cliente.ObtenerMensajeAsync("token", Propio, "m", CancellationToken.None);
         completo.Valor.Adjuntos.Select(a => a.AdjuntoExternoId).Should().Equal("a", "b");
         handler.Peticiones.Should().HaveCount(4);
+    }
+
+    private static string MensajePaginado(string enlace) => $$$"""
+        {"from":{"emailAddress":{"address":"origen@ejemplo.test"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+         "conversationId":"hilo","body":{"content":"Hola"},"hasAttachments":true,
+         "attachments":[{"id":"a","name":"doc.pdf"}],"attachments@odata.nextLink":"{{{enlace}}}"}
+        """;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_expansion_estable_se_completa_en_una_lectura_sin_repetir_adjuntos(bool compartido)
+    {
+        var buzon = compartido ? Compartido : Propio;
+        var ruta = (compartido ? RaizCompartido : Raiz + "me") + "/messages/m/attachments";
+        var segunda = ruta + "?$skiptoken=dos%2B%2F%3D";
+        var tercera = ruta + "?$skiptoken=tres";
+        var handler = new RespuestaPorPeticionHandler(peticion =>
+        {
+            peticion.Method.Should().Be(HttpMethod.Get);
+            peticion.Headers.Authorization!.Parameter.Should().Be("token");
+            peticion.Headers.GetValues("Prefer").Should().Contain("IdType=\"ImmutableId\"");
+            var url = peticion.RequestUri!.AbsoluteUri;
+            if (url == segunda)
+                return Json(HttpStatusCode.OK, $$$"""
+                    {"value":[{"id":"a"},{"id":"A","name":"doc.pdf"}],"@odata.nextLink":"{{{tercera}}}"}
+                    """);
+            if (url == tercera)
+                return Json(HttpStatusCode.OK, """
+                    {"value":[{"id":"b","name":"logo.png","isInline":true,"contentId":"logo","size":12}]}
+                    """);
+            return Json(HttpStatusCode.OK, MensajePaginado(segunda));
+        });
+
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", buzon, "m", CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.MensajeExternoId.Should().Be("m");
+        resultado.Valor.Adjuntos.Select(a => a.AdjuntoExternoId).Should().Equal("a", "A", "b");
+        resultado.Valor.Adjuntos.Select(a => a.NombreArchivo).Should().Equal("doc.pdf", "doc.pdf", "logo.png");
+        resultado.Valor.Adjuntos[2].IsInline.Should().BeTrue();
+        resultado.Valor.Adjuntos[2].ContentId.Should().Be("logo");
+        handler.Peticiones.Should().HaveCount(3);
+        handler.Peticiones.Skip(1).Select(p => p.Url).Should().Equal(segunda, tercera);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "{}")]
+    [InlineData(HttpStatusCode.NotFound, """{"error":{"code":"ErrorItemNotFound"}}""")]
+    [InlineData(HttpStatusCode.OK, "ilegible")]
+    [InlineData(HttpStatusCode.OK, "{}")]
+    [InlineData(HttpStatusCode.OK, """{"value":[null]}""")]
+    [InlineData(HttpStatusCode.OK, """{"value":[{"name":"sin-id"}]}""")]
+    [InlineData(HttpStatusCode.OK, """{"value":[],"@odata.nextLink":false}""")]
+    [InlineData(HttpStatusCode.OK, """{"value":[],"@odata.nextLink":"\ud800"}""")]
+    [InlineData(HttpStatusCode.OK, """{"value":[],"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/messages/m/attachments?$skip=1"}""")]
+    public async Task Una_pagina_fallida_o_ciclica_deja_el_correo_en_espera(HttpStatusCode estado, string pagina)
+    {
+        const string enlace = Raiz + "me/messages/m/attachments?$skip=1";
+        var lecturas = 0;
+        var handler = new RespuestaPorPeticionHandler(peticion =>
+            peticion.RequestUri!.AbsoluteUri != enlace ? Json(HttpStatusCode.OK, MensajePaginado(enlace))
+                : ++lecturas == 1 ? Json(estado, pagina) : Json(HttpStatusCode.OK, """{"value":[{"id":"b"}]}"""));
+        var cliente = Cliente(handler);
+
+        var parcial = await cliente.ObtenerMensajeAsync("token", Propio, "m", CancellationToken.None);
+        parcial.EsFallido.Should().BeTrue();
+        parcial.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+        handler.Peticiones.Should().HaveCount(2);
+
+        var completo = await cliente.ObtenerMensajeAsync("token", Propio, "m", CancellationToken.None);
+        completo.EsExitoso.Should().BeTrue();
+        completo.Valor.Adjuntos.Select(a => a.AdjuntoExternoId).Should().Equal("a", "b");
+    }
+
+    [Theory]
+    [InlineData("https://ejemplo.test/v1.0/me/messages/m/attachments?$skip=1")]
+    [InlineData("http://graph.microsoft.com/v1.0/me/messages/m/attachments?$skip=1")]
+    [InlineData(Raiz + "users/otro/messages/m/attachments?$skip=1")]
+    [InlineData(Raiz + "me/messages/otro/attachments?$skip=1")]
+    [InlineData(Raiz + "me/messages/m/attachments/a/$value")]
+    public async Task No_se_pide_una_continuacion_fuera_de_la_coleccion(string enlace)
+    {
+        var handler = new RespuestaPorPeticionHandler(_ => Json(HttpStatusCode.OK, MensajePaginado(enlace)));
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "m", CancellationToken.None);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+        handler.Peticiones.Should().ContainSingle();
     }
 
     /// <summary>Un adjunto sin nombre no retiene el correo ni se pierde: los dos llegan, y él con un nombre por defecto.</summary>

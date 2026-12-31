@@ -4,6 +4,7 @@ using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Usuarios.Queries.ObtenerOperacionesSinPrincipal;
 using CaeManager.Application.Common;
+using CaeManager.Application.DerechosInteresado;
 using MediatR;
 
 namespace CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
@@ -11,17 +12,18 @@ namespace CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 /// <summary>
 /// Las fuentes del Núcleo que lee la campana de avisos, en un solo despacho: notificaciones del usuario,
 /// solicitudes de incorporación a cartera pendientes, propuestas de apoyo recibidas y la alerta de Asignaciones
-/// de Operación sin principal.
+/// de Operación sin principal. Añade los recuentos de plazos autorizados por D-3.
 ///
 /// <para>
-/// <b>No lee nada por sí misma.</b> Envía por el mediador las mismas cuatro Queries que la campana enviaba una
+/// Envía por el mediador las mismas cuatro Queries que la campana enviaba una
 /// a una, con los mismos argumentos y en el mismo orden, y devuelve sus respuestas sin ampliarlas (de las
 /// solicitudes, solo las que la campana mostraba: ver <see cref="AvisosCampanaDto.Solicitudes"/>). Cada una
 /// sigue pasando por su pipeline completo y decide su propio Tenant, alcance, cartera y autorización; aquí
 /// no se amplía, se cruza ni se filtra nada. Lo que se gana es la operación de acceso a datos: los envíos
 /// anidados reentran en la puerta que ya tiene este despacho (<see cref="Common.PuertaAccesoDatos"/>), así que
 /// las cuatro comparten una sola espera de puerta y una sola conexión con su contexto RLS firmado, en vez de
-/// cuatro.
+/// cuatro. En la misma operación, IAlertasPlazoDerechos comprueba la autoridad del Tenant propietario
+/// antes de consultar únicamente los vencimientos abiertos. No se envían datos de la ficha a la campana.
 /// </para>
 ///
 /// <para>
@@ -44,9 +46,12 @@ public record AvisosCampanaDto(
     IReadOnlyList<NotificacionDto> Notificaciones,
     IReadOnlyList<SolicitudIncorporacionCarteraDto> Solicitudes,
     PropuestasApoyoPendientesDto Propuestas,
-    AlertaDePrincipal SinPrincipal);
+    AlertaDePrincipal SinPrincipal)
+{
+    public AvisosPlazoDerechos PlazosDerechos { get; init; }
+}
 
-public class ObtenerAvisosCampanaQueryHandler(ISender mediador, PuertaAccesoDatos puerta)
+public class ObtenerAvisosCampanaQueryHandler(ISender mediador, PuertaAccesoDatos puerta, IAlertasPlazoDerechos alertasDerechos)
     : IRequestHandler<ObtenerAvisosCampanaQuery, AvisosCampanaDto>
 {
     public async Task<AvisosCampanaDto> Handle(ObtenerAvisosCampanaQuery request, CancellationToken cancellationToken)
@@ -64,7 +69,11 @@ public class ObtenerAvisosCampanaQueryHandler(ISender mediador, PuertaAccesoDato
             ? solicitudes.Valor.Pendientes.Where(s => s.PuedeResolver).ToList()
             : [];
 
-        return new AvisosCampanaDto(notificaciones, resolubles, propuestas, sinPrincipal);
+        SiLaPuertaSeCerroCancelar();
+        return new AvisosCampanaDto(notificaciones, resolubles, propuestas, sinPrincipal)
+        {
+            PlazosDerechos = await alertasDerechos.LeerAsync(cancellationToken)
+        };
     }
 
     /// <summary>

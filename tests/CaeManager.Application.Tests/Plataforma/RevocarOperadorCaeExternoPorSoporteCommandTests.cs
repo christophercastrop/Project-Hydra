@@ -19,9 +19,22 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
 {
     private const string Motivo = "Petición del Administrador del Tenant propietario, ticket SOP-1234";
 
+    private readonly Guid _sesionId = Guid.NewGuid();
     private readonly Guid _tenantPropietario = Guid.NewGuid();
     private readonly Guid _delegacion = Guid.NewGuid();
     private readonly RevocacionFalsa _puerta = new();
+
+    [Fact]
+    public async Task Otra_sesion_con_la_misma_capacidad_y_organizacion_exige_otra_revision()
+    {
+        var sesion = Sesion(CapacidadPrivilegio.RevocacionOperadorCaeExterno);
+        var comando = new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, Guid.NewGuid());
+
+        var resultado = await Handler(sesion, _tenantPropietario).Handle(comando, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        _puerta.Llamadas.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Con_la_sesion_de_la_capacidad_en_su_Tenant_objetivo_revoca_por_la_puerta_de_la_base()
@@ -29,11 +42,11 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
         var sesion = Sesion(CapacidadPrivilegio.RevocacionOperadorCaeExterno);
 
         var resultado = await Handler(sesion, _tenantPropietario)
-            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, "  " + Motivo + "  "), CancellationToken.None);
+            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, "  " + Motivo + "  ", 3, _sesionId), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _puerta.Llamadas.Should().ContainSingle()
-            .Which.Should().Be((sesion.SesionId, _delegacion, Motivo), "la sesión que ampara el acto viaja a la base con el motivo");
+            .Which.Should().Be((sesion.SesionId, _delegacion, Motivo, 3), "la sesión que ampara el acto viaja a la base con el motivo");
     }
 
     [Fact]
@@ -42,7 +55,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
         // Es el caso del Administrador del Tenant propietario o de cualquier usuario de negocio:
         // AutorizacionEscrituraBehavior deja pasar su rol de escritura, y este handler no.
         var resultado = await Handler(null, _tenantPropietario)
-            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo), CancellationToken.None);
+            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, _sesionId), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("DelegacionTenant.SoloSoporteConSesionPrivilegiada");
         _puerta.Llamadas.Should().BeEmpty();
@@ -56,7 +69,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
     public async Task Una_sesion_de_otra_capacidad_falla(CapacidadPrivilegio capacidad)
     {
         var resultado = await Handler(Sesion(capacidad), _tenantPropietario)
-            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo), CancellationToken.None);
+            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, _sesionId), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("DelegacionTenant.SesionSinCapacidad");
         _puerta.Llamadas.Should().BeEmpty();
@@ -68,7 +81,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
         var sesion = Sesion(CapacidadPrivilegio.RevocacionOperadorCaeExterno) with { UsuarioSimuladoId = Guid.NewGuid() };
 
         var resultado = await Handler(sesion, _tenantPropietario)
-            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo), CancellationToken.None);
+            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, _sesionId), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("DelegacionTenant.ActorNoTitular");
         _puerta.Llamadas.Should().BeEmpty();
@@ -78,7 +91,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
     public async Task Una_sesion_sobre_otro_Tenant_falla()
     {
         var resultado = await Handler(Sesion(CapacidadPrivilegio.RevocacionOperadorCaeExterno), Guid.NewGuid())
-            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo), CancellationToken.None);
+            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, _sesionId), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("DelegacionTenant.FueraDelTenantObjetivo");
         _puerta.Llamadas.Should().BeEmpty();
@@ -90,7 +103,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
         _puerta.Respuesta = Result.Fallo(Error.Crear("DelegacionTenant.NoEncontrada", "No encontramos esa delegación."));
 
         var resultado = await Handler(Sesion(CapacidadPrivilegio.RevocacionOperadorCaeExterno), _tenantPropietario)
-            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo), CancellationToken.None);
+            .Handle(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, _sesionId), CancellationToken.None);
 
         resultado.Error!.Codigo.Should().Be("DelegacionTenant.NoEncontrada");
     }
@@ -102,7 +115,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
     public void Sin_motivo_no_valida(string? motivo)
     {
         new RevocarOperadorCaeExternoPorSoporteCommandValidator()
-            .Validate(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, motivo!))
+            .Validate(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, motivo!, 3, _sesionId))
             .IsValid.Should().BeFalse();
     }
 
@@ -110,7 +123,7 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
     public void Un_motivo_de_mas_de_500_caracteres_no_valida()
     {
         new RevocarOperadorCaeExternoPorSoporteCommandValidator()
-            .Validate(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, new string('x', 501)))
+            .Validate(new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, new string('x', 501), 3, _sesionId))
             .IsValid.Should().BeFalse();
     }
 
@@ -118,14 +131,14 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
     public void Sin_delegacion_no_valida()
     {
         new RevocarOperadorCaeExternoPorSoporteCommandValidator()
-            .Validate(new RevocarOperadorCaeExternoPorSoporteCommand(Guid.Empty, Motivo))
+            .Validate(new RevocarOperadorCaeExternoPorSoporteCommand(Guid.Empty, Motivo, 3, _sesionId))
             .IsValid.Should().BeFalse();
     }
 
     [Fact]
     public void Es_el_comando_marcado_de_la_capacidad_y_un_comando()
     {
-        var comando = new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo);
+        var comando = new RevocarOperadorCaeExternoPorSoporteCommand(_delegacion, Motivo, 3, _sesionId);
 
         comando.Should().BeAssignableTo<IComandoDeRevocacionOperadorCaeExterno>();
         comando.Should().BeAssignableTo<ICommand>();
@@ -134,21 +147,21 @@ public class RevocarOperadorCaeExternoPorSoporteCommandTests
     }
 
     private SesionPrivilegiadaActiva Sesion(CapacidadPrivilegio capacidad) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), _tenantPropietario, capacidad, null);
+        new(_sesionId, Guid.NewGuid(), _tenantPropietario, capacidad, null);
 
     private RevocarOperadorCaeExternoPorSoporteCommandHandler Handler(SesionPrivilegiadaActiva? sesion, Guid? tenantActivo) =>
         new(new SesionFalsa(sesion), new TenantActualFalso(tenantActivo), _puerta);
 
     private sealed class RevocacionFalsa : IRevocacionOperadorCaeExternoPorSoporte
     {
-        public List<(Guid Sesion, Guid Delegacion, string Motivo)> Llamadas { get; } = [];
+        public List<(Guid Sesion, Guid Delegacion, string Motivo, int Revocaciones)> Llamadas { get; } = [];
 
         public Result Respuesta { get; set; } = Result.Exito();
 
         public Task<Result> RevocarAsync(
-            Guid sesionPrivilegiadaId, Guid delegacionTenantId, string motivo, CancellationToken cancellationToken)
+            Guid sesionPrivilegiadaId, Guid delegacionTenantId, string motivo, int revocacionesVistas, CancellationToken cancellationToken)
         {
-            Llamadas.Add((sesionPrivilegiadaId, delegacionTenantId, motivo));
+            Llamadas.Add((sesionPrivilegiadaId, delegacionTenantId, motivo, revocacionesVistas));
             return Task.FromResult(Respuesta);
         }
     }

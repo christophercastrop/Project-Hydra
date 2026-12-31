@@ -6,6 +6,7 @@
 @using CaeManager.Application.Tenants
 @using CaeManager.Application.Tenants.Commands.CrearTenantPropietario
 @using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma
+@using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario
 @using CaeManager.Web.Features.Plataforma.Recursos
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
@@ -38,13 +39,20 @@
         {
             <AvisoFormulario Mensaje="@Textos["AltaIncierta"]" />
         }
-        else if (_creada)
+        else if (_creada || _renovada)
         {
-            <Tarjeta Titulo="@Textos["AltaCreada", _nombre]">
+            <Tarjeta Titulo="@(_renovada ? Textos["RenovacionLista", _nombre] : Textos["AltaCreada", _nombre])">
                 <div class="alta-datos">
                     @if (_enlace is not null)
                     {
-                        <p>@Textos["AltaEntrega", _persona, _correo, EnlacesPublicos.MinutosCaducidadActivacion]</p>
+                        @if (_renovada)
+                        {
+                            <p>@Textos["RenovacionEntrega", _correo, EnlacesPublicos.MinutosCaducidadActivacion]</p>
+                        }
+                        else
+                        {
+                            <p>@Textos["AltaEntrega", _persona, _correo, EnlacesPublicos.MinutosCaducidadActivacion]</p>
+                        }
                         <p class="alta-enlace">@_enlace</p>
                         <div class="alta-acciones">
                             <BotonCopiar Valor="@_enlace" Texto="@Textos["AltaCopiar"]" Etiqueta="@Textos["AltaEtiqueta"]"
@@ -52,13 +60,28 @@
                             <Boton Variante="VarianteBoton.Secundario" OnClick="() => _enlace = null">@Textos["AltaOcultar"]</Boton>
                         </div>
                     }
-                    <p role="status">@Textos["AltaPendiente"]</p>
+                    <p role="status">@(_renovada ? Textos["RenovacionAnterior"] : Textos["AltaPendiente"])</p>
                 </div>
             </Tarjeta>
         }
         else if (!ContextoAltaTenant.EsDeOrigen(_tenantOrigenId, TenantActual))
         {
             <AvisoFormulario Mensaje="@Textos["AltaVuelveAOrigen"]" />
+        }
+        else if (_renovar)
+        {
+            <Tarjeta Titulo="@Textos["RenovacionTitulo"]">
+                <div class="alta-datos">
+                    <p>@Textos["RenovacionCondiciones"]</p>
+                    <CampoTexto Etiqueta="@Textos["AltaNombre"]" @bind-Valor="_nombre" Deshabilitado="_enCurso" />
+                    <CampoTexto Etiqueta="@Textos["AltaCorreo"]" Type="email" @bind-Valor="_correo" Deshabilitado="_enCurso" />
+                    @if (_error is not null)
+                    {
+                        <AvisoFormulario Mensaje="@_error" />
+                    }
+                    @Acciones(true)
+                </div>
+            </Tarjeta>
         }
         else
         {
@@ -84,33 +107,40 @@
             {
                 <AvisoFormulario Mensaje="@_error" />
             }
-            <div class="alta-acciones">
-                <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeCrear)" Cargando="_enCurso"
-                       OnClick="CrearAsync">@Textos["AltaCrear"]</Boton>
-            </div>
+            @Acciones(false)
         }
     </div>
 </LimiteDeErrores>
 
 @code {
+    private RenderFragment Acciones(bool renovar) => @<div class="alta-acciones">
+        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(renovar ? !PuedeRenovar : !PuedeCrear)" Cargando="_enCurso"
+               OnClick="() => renovar ? RenovarAsync() : CrearAsync()">@(renovar ? Textos["RenovacionGenerar"] : Textos["AltaCrear"])</Boton>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enCurso"
+               OnClick="CambiarFormulario">@(renovar ? Textos["AltaTitulo"] : Textos["RenovacionTitulo"])</Boton>
+    </div>;
+
     private bool? _permitido;
     private Guid? _tenantOrigenId;
     private bool _enCurso;
     private bool _confirmada;
     private bool _creada;
+    private bool _renovar;
+    private bool _renovada;
     private bool _incierta;
     private string _nombre = "", _razon = "", _cif = "", _correo = "", _persona = "";
     private string? _error;
     private string? _enlace;
 
-    private bool PuedeCrear => _permitido == true && !_enCurso && !_creada && !_incierta && _confirmada
+    private bool PuedeCrear => _permitido == true && !_renovar && !_enCurso && !_creada && !_incierta && _confirmada
         && !string.IsNullOrWhiteSpace(_nombre) && !string.IsNullOrWhiteSpace(_razon)
         && !string.IsNullOrWhiteSpace(_cif) && !string.IsNullOrWhiteSpace(_correo) && !string.IsNullOrWhiteSpace(_persona);
 
     protected override async Task OnInitializedAsync()
     {
         var permitido = await Mediator.Send(new EsAdministradorPlataformaQuery(LecturaVigente: true))
-            && await Mediator.Send(new ObtenerIdentidadPlataformaQuery()) is { CapacidadActiva: null, UsuarioSimuladoId: null };
+            && await Mediator.Send(new ObtenerIdentidadPlataformaQuery()) is
+                { ViaAcceso: TipoViaAcceso.Normal, CapacidadActiva: null, UsuarioSimuladoId: null };
         if (permitido)
             _tenantOrigenId = await UsuarioActual.ObtenerTenantOrigenIdAsync();
         _permitido = permitido;
@@ -141,6 +171,57 @@
         [ErroresCrearTenantPropietario.CifNoValido.Codigo] = "AltaCifInvalido",
         [ErroresCrearTenantPropietario.FalloTecnico.Codigo] = "AltaFalloTecnico",
     };
+
+    private void CambiarFormulario()
+    {
+        if (_enCurso || _creada || _renovada || _incierta) return;
+        _renovar = !_renovar;
+        _confirmada = false;
+        _error = null;
+        _nombre = _razon = _cif = _correo = _persona = "";
+    }
+
+    private bool PuedeRenovar => _permitido == true && _renovar && !_renovada && !_enCurso
+        && !string.IsNullOrWhiteSpace(_nombre) && !string.IsNullOrWhiteSpace(_correo);
+
+    private async Task RenovarAsync()
+    {
+        if (!PuedeRenovar) return;
+        var basePublica = Enlaces.ObtenerBase(Navegacion.BaseUri);
+        if (basePublica is null)
+        {
+            _error = Textos["AltaSinBase"];
+            return;
+        }
+
+        _enCurso = true;
+        _error = null;
+        var nombre = _nombre.Trim();
+        var correo = _correo.Trim();
+        try
+        {
+            var resultado = await Mediator.Send(GenerarActivacionUsuarioCommand.DesdePlataforma(nombre, correo));
+            if (resultado.EsFallido || resultado.Valor.UsuarioInicialId is not { } id)
+            {
+                _error = Textos["RenovacionRechazada"];
+                return;
+            }
+
+            _nombre = nombre;
+            _correo = correo;
+            _enlace = EnlacesPublicos.Activacion(basePublica, id, resultado.Valor.TokenCodificado);
+            _renovada = true;
+        }
+        catch (Exception ex)
+        {
+            Registro.LogError("No se pudo confirmar la reemisión inicial. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            _error = Textos["RenovacionIncierta"];
+        }
+        finally
+        {
+            _enCurso = false;
+        }
+    }
 
     private async Task CrearAsync()
     {

@@ -1727,4 +1727,10 @@
   <data name="SbActualizaEquivalente" xml:space="preserve">
     <value>Puja un altre document de tipus «{0}». És el que cobreix «{1}».</value>
   </data>
+  <data name="SbRequisitoNoEncontrado" xml:space="preserve">
+    <value>Aquest requisit ja no es demana: el contracte d’accés o el seu Centre no estan actius, o el requisit ha canviat. Torna a carregar la llista.</value>
+  </data>
+  <data name="SbTipoCambiado" xml:space="preserve">
+    <value>El catàleg ja no permet identificar un únic tipus de document vàlid per a «{0}». Torna a carregar la llista per revisar-ne el motiu.</value>
+  </data>
 </root>

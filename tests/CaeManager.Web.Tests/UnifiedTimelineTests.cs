@@ -236,6 +236,49 @@ public class UnifiedTimelineTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData("es-ES", "Siguiente", "Página 2 de 2")]
+    [InlineData("ca-ES", "Següent", "Pàgina 2 de 2")]
+    public void Cada_mensaje_pagina_sus_adjuntos_y_respeta_el_permiso_en_la_ultima_pagina(
+        string cultura, string siguiente, string estado)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        try
+        {
+            var hora = DateTime.UtcNow;
+            var adjuntos = Enumerable.Range(1, 22).Select(i =>
+                new AdjuntoDetalleDto(Guid.NewGuid(), $"doc-{i}.pdf", "application/pdf", 1024, RolPuedeDescargar: i != 22)).ToArray();
+            var otro = adjuntos.Select(a => a with { Id = Guid.NewGuid(), NombreArchivo = "otro-" + a.NombreArchivo }).ToArray();
+            Guid? recibido = null;
+            var cut = Render<UnifiedTimeline>(p => p
+                .Add(x => x.Mensajes, [CrearMensaje(hora, adjuntos: adjuntos), CrearMensaje(hora.AddMinutes(1), adjuntos: otro)])
+                .Add(x => x.Participantes, [])
+                .Add(x => x.OnActualizarDocumentoDesdeAdjunto, id => recibido = id));
+
+            const string primera = ".timeline-adjuntos";
+            var nombres = cut.FindAll(primera)[0].QuerySelectorAll(".timeline-adjunto-nombre").Select(e => e.TextContent).ToList();
+            nombres.Should().HaveCount(20);
+            cut.FindAll($"{primera} button[aria-label='{siguiente}']")[0].Click();
+            var ultima = cut.FindAll(primera)[0];
+            ultima.TextContent.Should().Contain(estado);
+            nombres.AddRange(ultima.QuerySelectorAll(".timeline-adjunto-nombre").Select(e => e.TextContent));
+            nombres.Should().Equal(adjuntos.Select(a => a.NombreArchivo));
+            ultima.QuerySelectorAll("a").Should().ContainSingle().Which.GetAttribute("href")
+                .Should().Be($"/comunicaciones/adjuntos/{adjuntos[20].Id}/archivo");
+            ultima.QuerySelectorAll(".timeline-adjunto-actualizar-documento").Single().Click();
+            recibido.Should().Be(adjuntos[20].Id);
+            cut.FindAll(primera)[1].QuerySelectorAll(".timeline-adjunto-nombre").Should().HaveCount(20);
+            cut.FindAll($"{primera} button[aria-label='Anterior']")[0].Click();
+            cut.FindAll(primera)[0].QuerySelectorAll(".timeline-adjunto-nombre").Select(e => e.TextContent)
+                .Should().Equal(adjuntos.Take(20).Select(a => a.NombreArchivo));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public void Un_adjunto_muestra_el_boton_actualizar_documentacion_y_dispara_el_callback_con_su_id()
     {

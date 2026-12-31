@@ -50,7 +50,7 @@ public sealed class LlaveroAseguradoEnDiscoTests : IDisposable
     private static void Rotar(LlaveroCredencialAcceso llavero, bool emergencia)
     {
         if (emergencia)
-            llavero.RotarDeEmergencia(Kid);
+            llavero.RotarDeEmergencia(Kid, llavero.ConsultarActiva().Activa);
         else
             llavero.Rotar(Hoy, Kid);
     }

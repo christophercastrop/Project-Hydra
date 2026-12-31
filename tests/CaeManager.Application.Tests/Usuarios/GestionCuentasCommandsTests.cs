@@ -1,3 +1,4 @@
+using CaeManager.Application.CapacidadesTenant;
 using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
@@ -16,6 +17,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
 using CaeManager.Application.Usuarios.Queries.ObtenerEmpresasAsignablesEnAlta;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Tenants;
 using FluentAssertions;
 using Xunit;
 
@@ -2373,6 +2375,41 @@ public partial class GestionCuentasCommandsTests
 
     private static CuentaUsuario CuentaPropia(string? rol, bool pendiente = false, Guid? id = null) =>
         new(id ?? Cuenta, "c@x.test", "C", true, rol is null ? [] : [rol], pendiente, true, false, VersionLeida);
+
+    [Fact]
+    public async Task La_ficha_solo_consulta_la_concesion_bajo_peticion_y_para_una_cuenta_propia()
+    {
+        var cuentas = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
+        var autoridad = new AutoridadPermiso();
+        var handler = new ObtenerCuentaUsuarioQueryHandler(cuentas, ActorCon("Administrador"), autoridad);
+        var consulta = new ObtenerCuentaUsuarioQuery(Cuenta);
+        (await handler.Handle(consulta, default)).Valor.PermisoDerechos.Should().BeNull();
+        autoridad.Lecturas.Should().BeEmpty();
+
+        var explicita = consulta with { IncluirPermisoDerechos = true };
+        (await handler.Handle(explicita, default)).Valor.PermisoDerechos.Should().Be(autoridad.Permiso);
+        autoridad.Lecturas.Should().Equal(Cuenta);
+        cuentas[Cuenta] = CuentaPropia("GestorCae") with { EsPropiaDelTenantActual = false };
+        (await handler.Handle(explicita, default)).Error.Should().Be(AutoridadSobreCuentas.NoEncontrado);
+        autoridad.Lecturas.Should().Equal(Cuenta);
+    }
+
+    private sealed class AutoridadPermiso : IAutoridadCapacidadesTenant
+    {
+        public PermisoDerechosDto Permiso { get; } = new(Guid.NewGuid(), false);
+        public List<Guid> Lecturas { get; } = [];
+        public Task<PermisoDerechosDto?> ConsultarPermisoDerechosAsync(Guid usuarioId, CancellationToken cancellationToken)
+        {
+            Lecturas.Add(usuarioId);
+            return Task.FromResult<PermisoDerechosDto?>(Permiso);
+        }
+
+        public Task<bool> EsAdministradorDelTenantPropietarioAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<bool> TieneCapacidadAsync(CapacidadTenant capacidad, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 
     private sealed class TenantFijo(Guid tenantId) : ITenantActual
     {

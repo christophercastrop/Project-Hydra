@@ -702,6 +702,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(confirmacion).ToHaveTextAsync($"Entrada de {trabajador} registrada.", new() { Timeout = EsperaMs });
 
         await LeerEnPorteriaAsync(porteria, centro, token);
+        await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0);
         await porteria.Locator("[data-accion=registrar-salida]").ClickAsync();
         await Expect(confirmacion).ToHaveTextAsync($"Salida de {trabajador} registrada.", new() { Timeout = EsperaMs });
     }

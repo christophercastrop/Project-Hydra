@@ -2608,6 +2608,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 return;
 
             // Cada comprobación parte de fuera del Centro de Trabajo. B037 impide dos entradas seguidas.
+            (await EntrarAsync(porteria, portero, credencial)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
             var centro = _contrato.CentroId;
             var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
             var salir = new RegistrarSalidaCommandHandler(new FirmanteQueAcepta(credencial, centro),

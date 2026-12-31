@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Derechos del interesado</value>
+  </data>
+  <data name="Nueva" xml:space="preserve">
+    <value>Nueva solicitud</value>
+  </data>
+  <data name="Derecho" xml:space="preserve">
+    <value>Derecho solicitado</value>
+  </data>
+  <data name="Canal" xml:space="preserve">
+    <value>Canal de entrada</value>
+  </data>
+  <data name="Elegir" xml:space="preserve">
+    <value>Elige una opción</value>
+  </data>
+  <data name="Recepcion" xml:space="preserve">
+    <value>Fecha de recepción</value>
+  </data>
+  <data name="Nombre" xml:space="preserve">
+    <value>Nombre de la persona interesada</value>
+  </data>
+  <data name="Descripcion" xml:space="preserve">
+    <value>Descripción (opcional)</value>
+  </data>
+  <data name="Registrar" xml:space="preserve">
+    <value>Registrar solicitud</value>
+  </data>
+  <data name="Registrada" xml:space="preserve">
+    <value>Solicitud registrada.</value>
+  </data>
+  <data name="Longitud" xml:space="preserve">
+    <value>El texto no puede superar los {0} caracteres.</value>
+  </data>
+  <data name="AltaIncierta" xml:space="preserve">
+    <value>No se pudo confirmar el alta. Antes de repetirla, pide a quien tramita estas solicitudes en la organización seleccionada que compruebe el registro.</value>
+  </data>
+  <data name="OtraSolicitud" xml:space="preserve">
+    <value>Registrar otra solicitud</value>
+  </data>
+  <data name="Incierta" xml:space="preserve">
+    <value>No se pudo confirmar la operación. Comprueba el registro antes de repetirla.</value>
+  </data>
+  <data name="Registro" xml:space="preserve">
+    <value>Solicitudes por vencimiento</value>
+  </data>
+  <data name="ErrorLectura" xml:space="preserve">
+    <value>No se ha podido consultar el registro o la solicitud ya no está disponible.</value>
+  </data>
+  <data name="Recargar" xml:space="preserve">
+    <value>Volver a consultar el registro</value>
+  </data>
+  <data name="SinVisibles" xml:space="preserve">
+    <value>No hay solicitudes visibles para tu cuenta. Para consultarlas necesitas permiso de tramitación.</value>
+  </data>
+  <data name="Vencimiento" xml:space="preserve">
+    <value>Vencimiento el {0:d}</value>
+  </data>
+  <data name="Hoy" xml:space="preserve">
+    <value>Vence hoy</value>
+  </data>
+  <data name="Vencida" xml:space="preserve">
+    <value>Plazo vencido</value>
+  </data>
+  <data name="Ficha" xml:space="preserve">
+    <value>Detalle de la solicitud</value>
+  </data>
+  <data name="Volver" xml:space="preserve">
+    <value>Volver al registro</value>
+  </data>
+  <data name="RecibidaEl" xml:space="preserve">
+    <value>Recibida el {0:d}</value>
+  </data>
+  <data name="Prorrogada" xml:space="preserve">
+    <value>Plazo original hasta el {0:d}. Motivo de la prórroga — {1}</value>
+  </data>
+  <data name="MotivoNoDisponible" xml:space="preserve">
+    <value>No consta</value>
+  </data>
+  <data name="NuevoPlazo" xml:space="preserve">
+    <value>Nuevo vencimiento</value>
+  </data>
+  <data name="Resultado" xml:space="preserve">
+    <value>Resultado (opcional)</value>
+  </data>
+  <data name="Motivo" xml:space="preserve">
+    <value>Motivo obligatorio</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Confirmar" xml:space="preserve">
+    <value>Confirmar «{0}»</value>
+  </data>
+  <data name="Cambio" xml:space="preserve">
+    <value>La solicitud ha cambiado o ya no está disponible. Vuelve al registro para comprobarlo.</value>
+  </data>
+  <data name="Verificar" xml:space="preserve">
+    <value>Marcar la identidad como verificada</value>
+  </data>
+  <data name="Iniciar" xml:space="preserve">
+    <value>Iniciar tramitación</value>
+  </data>
+  <data name="Prorrogar" xml:space="preserve">
+    <value>Prorrogar el plazo</value>
+  </data>
+  <data name="Resolver" xml:space="preserve">
+    <value>Resolver solicitud</value>
+  </data>
+  <data name="Denegar" xml:space="preserve">
+    <value>Denegar solicitud</value>
+  </data>
+  <data name="Acceso" xml:space="preserve">
+    <value>Acceso</value>
+  </data>
+  <data name="Rectificacion" xml:space="preserve">
+    <value>Rectificación</value>
+  </data>
+  <data name="Supresion" xml:space="preserve">
+    <value>Supresión</value>
+  </data>
+  <data name="Limitacion" xml:space="preserve">
+    <value>Limitación</value>
+  </data>
+  <data name="Portabilidad" xml:space="preserve">
+    <value>Portabilidad</value>
+  </data>
+  <data name="Oposicion" xml:space="preserve">
+    <value>Oposición</value>
+  </data>
+  <data name="DecisionesAutomatizadas" xml:space="preserve">
+    <value>Decisiones automatizadas</value>
+  </data>
+  <data name="CorreoElectronico" xml:space="preserve">
+    <value>Correo electrónico</value>
+  </data>
+  <data name="CorreoPostal" xml:space="preserve">
+    <value>Correo postal</value>
+  </data>
+  <data name="Presencial" xml:space="preserve">
+    <value>Presencial</value>
+  </data>
+  <data name="Telefono" xml:space="preserve">
+    <value>Teléfono</value>
+  </data>
+  <data name="Otro" xml:space="preserve">
+    <value>Otro</value>
+  </data>
+  <data name="Recibida" xml:space="preserve">
+    <value>Recibida</value>
+  </data>
+  <data name="IdentidadVerificada" xml:space="preserve">
+    <value>Identidad verificada</value>
+  </data>
+  <data name="EnCurso" xml:space="preserve">
+    <value>En tramitación</value>
+  </data>
+  <data name="Resuelta" xml:space="preserve">
+    <value>Resuelta</value>
+  </data>
+  <data name="Denegada" xml:space="preserve">
+    <value>Denegada</value>
+  </data>
+  <data name="Reenviada" xml:space="preserve">
+    <value>Reenviada</value>
+  </data>
+  <data name="Proxima" xml:space="preserve">
+    <value>Vence en los próximos 7 días</value>
+  </data>
+  <data name="ErrorRegistro" xml:space="preserve">
+    <value>No se ha podido registrar la solicitud. Revisa los datos y el permiso de escritura.</value>
+  </data>
+  <data name="ErrorPaso" xml:space="preserve">
+    <value>No se ha podido completar el paso. Vuelve al registro para comprobar el estado de la solicitud.</value>
+  </data>
+</root>

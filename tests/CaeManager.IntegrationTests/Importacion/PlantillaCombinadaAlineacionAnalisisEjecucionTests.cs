@@ -84,6 +84,44 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         (await verificacion.Centros.CountAsync(c => c.Nombre == NombreCentro && c.ClienteId == clienteId)).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Solo_se_escriben_las_referencias_al_nombre_nuevo_si_se_aplica_el_cambio(bool reemplazar)
+    {
+        const string anterior = "Empresa Norte S.L.";
+        const string nuevo = "Empresa Norte Renovada S.L.";
+        const string cif = "B12345674";
+        var existente = Empresa.CrearComoCliente(anterior, cif, false, notas: null, ejecutivoUsuarioId: null);
+        await SembrarAsync(existente, new Empresa(EmpresaProveedora));
+        using var libro = NuevoLibroBase();
+        var clientes = libro.Worksheets.Worksheet("Clientes");
+        clientes.Cell(2, 1).Value = nuevo;
+        clientes.Cell(2, 2).Value = cif;
+        clientes.Cell(2, 3).Value = "N";
+        var empresas = libro.Worksheets.Worksheet("Empresas");
+        empresas.Cell(2, 1).Value = EmpresaProveedora;
+        empresas.Cell(2, 2).Value = nuevo;
+        EscribirCentro(libro, nuevo, EmpresaProveedora);
+
+        var plan = await AnalizarAsync(libro);
+        plan.Omitidos.Should().BeEmpty();
+        plan.Clientes.Should().ContainSingle().Which.YaExiste.Should().BeTrue();
+        plan.Empresas.Should().ContainSingle().Which.ClientesAsociados.Should().Equal(nuevo);
+        plan.Centros.Should().ContainSingle();
+
+        var resultado = await EjecutarAsync(plan, reemplazar);
+
+        if (reemplazar)
+            resultado.Omitidos.Should().BeEmpty();
+        else
+            resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 2), ("Centros", 2));
+        await using var verificacion = CrearContexto();
+        (await verificacion.Empresas.SingleAsync(e => e.Id == existente.Id)).RazonSocial.Should().Be(reemplazar ? nuevo : anterior);
+        (await verificacion.RelacionesEmpresariales.CountAsync()).Should().Be(reemplazar ? 1 : 0);
+        (await verificacion.Centros.CountAsync()).Should().Be(reemplazar ? 1 : 0);
+    }
+
     /// <summary>
     /// El mismo defecto por la hoja "Empresas", y aquí el descarte era
     /// totalmente silencioso: la escritura filtraba los clientes asociados que

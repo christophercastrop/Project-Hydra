@@ -1,6 +1,5 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
-using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -9,7 +8,6 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,7 +17,7 @@ namespace CaeManager.Infrastructure.Inbound.Validacion;
 /// <summary>
 /// Aplica las decisiones de Validar cuya ventana de Deshacer ya pasó, aunque quien las tomó haya cerrado la validación
 /// (issue 761). Apagado salvo con <see cref="AplicacionDecisionesEnServidor.Clave"/> y la validación de Inbound encendidas;
-/// las dos se leen en cada ciclo. Con <see cref="AplicacionDecisionesEnServidor.Completa"/> en falso no arranca.
+/// las dos se leen en cada ciclo y antes de cada decisión. Solo en staging.
 ///
 /// <para>
 /// <b>Con qué autoridad.</b> Con la de quien decidió, comprobada otra vez ahora y solo para esa decisión: un ámbito de
@@ -46,7 +44,7 @@ public sealed class AplicacionDecisionesInboundHostedService(
     IEleccionLiderService eleccionLider,
     TimeProvider reloj,
     ILogger<AplicacionDecisionesInboundHostedService> logger,
-    IConfiguration configuracion) : BackgroundService
+    AplicacionDecisionesEnServidor aplicacion) : BackgroundService
 {
     /// <summary>Clave de la elección de líder.</summary>
     public const string ClaveDeLider = "aplicacion-decisiones-inbound";
@@ -72,12 +70,8 @@ public sealed class AplicacionDecisionesInboundHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!AplicacionDecisionesEnServidor.Completa)
-        {
-            if (Encendido())
-                logger.LogWarning("{Clave} está encendida, pero esta versión todavía no aplica decisiones desde el servidor.", AplicacionDecisionesEnServidor.Clave);
+        if (!aplicacion.Disponible)
             return;
-        }
 
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
@@ -86,7 +80,7 @@ public sealed class AplicacionDecisionesInboundHostedService(
             var espera = Intervalo;
             try
             {
-                if (Encendido())
+                if (aplicacion.Encendida)
                     await eleccionLider.IntentarEjecutarComoLiderAsync(ClaveDeLider, ProcesarAsync, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -117,13 +111,12 @@ public sealed class AplicacionDecisionesInboundHostedService(
         return espera < EsperaMaxima ? espera : EsperaMaxima;
     }
 
-    private bool Encendido() =>
-        AplicacionDecisionesEnServidor.EstaHabilitada(configuracion[AplicacionDecisionesEnServidor.Clave])
-        && new DisponibilidadColaInicioInbound(() => configuracion[DisponibilidadColaInicioInbound.Clave]).Habilitada;
-
     /// <summary>Un ciclo sobre todos los Tenants, uno a uno. Interno para los tests, sin elección de líder ni espera.</summary>
     internal async Task ProcesarAsync(CancellationToken stoppingToken)
     {
+        if (!aplicacion.Encendida)
+            return;
+
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
         // Lo que ya no se reintenta (aplicado, deshecho o descartado desde otra vía) no se guarda para siempre.
@@ -143,13 +136,19 @@ public sealed class AplicacionDecisionesInboundHostedService(
         {
             stoppingToken.ThrowIfCancellationRequested();
             // Se puede apagar a mitad de un ciclo largo.
-            if (!Encendido())
+            if (!aplicacion.Encendida)
                 return;
             using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
             try
             {
                 foreach (var pendiente in await PendientesAsync(tenantId, stoppingToken))
+                {
+                    // La que ya se inició termina su transacción. Las demás siguen disponibles para la pantalla o el relevo.
+                    stoppingToken.ThrowIfCancellationRequested();
+                    if (!aplicacion.Encendida)
+                        return;
                     await AplicarAsync(tenantId, pendiente, stoppingToken);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

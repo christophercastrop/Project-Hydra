@@ -1,4 +1,4 @@
-using CaeManager.Application.BandejaSalida;
+global using EventoLeido = CaeManager.Application.BandejaSalida.EventoBandejaSalidaLeido;
 using CaeManager.Application.Common;
 using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Common;
@@ -163,7 +163,7 @@ public sealed class DespachadorBandejaSalida(
     /// </summary>
     internal async Task DespacharEventoAsync(Guid tenantId, Guid eventoId, CancellationToken cancellationToken)
     {
-        EventoBandejaSalidaLeido leido;
+        EventoLeido leido;
         List<string> suscriptores;
         using (AmbitoTenantExplicito.Establecer(tenantId))
         using (var ambito = ambitoFactory.CreateScope())
@@ -174,9 +174,9 @@ public sealed class DespachadorBandejaSalida(
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
                 return;
 
-            leido = new EventoBandejaSalidaLeido(
+            leido = new EventoLeido(
                 evento.Id, evento.Tipo, evento.VersionEsquema, evento.AgregadoId, evento.Payload, evento.OcurridoEnUtc);
-            suscriptores = ambito.ServiceProvider.GetServices<ISuscriptorEventoBandejaSalida>()
+            suscriptores = ambito.ServiceProvider.GetServices<ISuscriptorDeEventos>()
                 .Where(s => s.Atiende(evento.Tipo))
                 .Select(s => s.Nombre)
                 .Distinct(StringComparer.Ordinal)
@@ -293,12 +293,12 @@ public sealed class DespachadorBandejaSalida(
     }
 
     private async Task ProcesarConSuscriptorAsync(
-        Guid tenantId, EventoBandejaSalidaLeido evento, string nombreSuscriptor, CancellationToken cancellationToken)
+        Guid tenantId, EventoLeido evento, string nombreSuscriptor, CancellationToken cancellationToken)
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
         using var ambito = ambitoFactory.CreateScope();
         var dbContext = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-        var suscriptor = ambito.ServiceProvider.GetServices<ISuscriptorEventoBandejaSalida>()
+        var suscriptor = ambito.ServiceProvider.GetServices<ISuscriptorDeEventos>()
             .First(s => string.Equals(s.Nombre, nombreSuscriptor, StringComparison.Ordinal));
 
         try

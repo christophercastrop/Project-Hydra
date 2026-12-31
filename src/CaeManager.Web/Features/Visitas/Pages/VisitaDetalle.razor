@@ -153,6 +153,10 @@
                             @* Deshacer: una marca puesta por error vuelve a «Por gestionar». *@
                             <ItemMenuAccion OnClick="QuitarMarcaDocumentacionGestionadaAsync">@Textos["BotonQuitarMarcaDocumentacionGestionada"]</ItemMenuAccion>
                         }
+                        @if (PuedeAbrirReapertura)
+                        {
+                            <ItemMenuAccion OnClick="AbrirReapertura">@Textos["AccionReabrirExpediente"]</ItemMenuAccion>
+                        }
                         <ItemMenuAccion OnClick="AbrirCancelar" Destructivo="true">@Textos["Visita360CancelarVisita"]</ItemMenuAccion>
                     </MenuAcciones>
                 }
@@ -470,7 +474,23 @@
     <CampoTextarea Etiqueta="@Textos["EtiquetaMotivoOpcional"]" Valor="@_motivoReactivacion" ValorChanged="v => _motivoReactivacion = v" Filas="2" />
 </DialogoConfirmacion>
 
-@* Salir con un «Motivo» escrito en alguno de los dos diálogos pregunta; el cierre del propio diálogo lo
+<DialogoConfirmacion
+    Visible="_confirmarReaperturaVisible"
+    VisibleChanged="v => _confirmarReaperturaVisible = v"
+    HayCambios="() => HayMotivoSinConfirmar(_confirmarReaperturaVisible, _motivoReapertura)"
+    Titulo="@Textos["ConfirmarReaperturaTitulo", _detalle?.CentroNombre ?? string.Empty]"
+    Mensaje="@Textos["ConfirmarReaperturaMensaje"]"
+    TextoBotonConfirmar="@Textos["AccionReabrirExpediente"]"
+    TextoBotonDescartar="@Textos["BotonVolver"]"
+    VarianteConfirmar="VarianteBoton.Primario"
+    EnProgreso="_reabriendo"
+    ConfirmarDeshabilitado="!MotivoReaperturaValido"
+    OnConfirmar="ConfirmarReaperturaAsync">
+    <CampoTextarea Etiqueta="@Textos["EtiquetaMotivo"]" @bind-Valor="_motivoReapertura" Filas="2"
+                   Deshabilitado="_reabriendo" MensajeError="@ErrorMotivoReapertura" />
+</DialogoConfirmacion>
+
+@* Salir con un «Motivo» escrito en alguno de los diálogos pregunta; el cierre del propio diálogo lo
    pregunta el DialogoConfirmacion con ese mismo HayCambios. *@
 <AvisoCambiosSinGuardar HayCambios="HayMotivoEnAlgunDialogo" AlDescartar="CerrarDialogosDescartando" />
 

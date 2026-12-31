@@ -123,6 +123,9 @@ public partial class AccesoFisicoRecorridoE2ETests
             await DarDeAltaTrabajadorAsync(contratista, Demo.Contratista, Demo.Dni, "Nube", "Ensayo Uno");
             await AsignarTrabajadorAsync(contratista, cliente, contrato);
 
+            paso = "Después del paso 23, comprobar la operación externa de Valida y su retirada";
+            await OperacionExternaInbound.ComprobarAsync(fixture, contrato, Demo.Trabajador, detalle => paso = detalle);
+
             paso = "Pasos 24 y 25: subir solo el certificado de aptitud médica";
             var hoy = Ayudas.HoyDeNegocio();
             await RequerimientoAsync(contratista, EntregaEpi, "Pendiente de subir");
@@ -365,10 +368,18 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(contratista.GetByRole(AriaRole.Row, new() { Name = Demo.Trabajador }))
             .ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
 
+        await AbrirAsync(cliente, "contratos");
+        var estado = cliente.Locator($"tr[data-contrato='{contrato}'] td.col-estado");
+        await Expect(estado).ToContainTextAsync("1 asignación por decidir", new() { Timeout = EsperaMs });
+
         await AbrirTrabajadoresAsync(cliente, contrato);
         var fila = cliente.Locator("[data-pieza=asignaciones]").GetByRole(AriaRole.Row, new() { Name = Demo.Trabajador });
         await fila.GetByRole(AriaRole.Button, new() { Name = $"Confirmar asignación de {Demo.Trabajador}" }).ClickAsync();
         await Expect(fila.Locator(".asig-confirmada")).ToHaveTextAsync("Confirmada", new() { Timeout = EsperaMs });
+
+        await AbrirAsync(cliente, "contratos");
+        await Expect(estado).ToContainTextAsync("Activo", new() { Timeout = EsperaMs });
+        await Expect(estado).Not.ToContainTextAsync("por decidir");
     }
 
     private async Task<ILocator> RequerimientoAsync(IPage contratista, string tipo, string? estado = null)

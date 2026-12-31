@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Titulo" xml:space="preserve"><value>Subencarregats del tractament</value></data>
+  <data name="Consultar" xml:space="preserve"><value>Consulta els subencarregats</value></data>
+  <data name="Actualizar" xml:space="preserve"><value>Actualitza el catàleg</value></data>
+  <data name="Vacio" xml:space="preserve"><value>No hi ha subencarregats en aquesta vista.</value></data>
+  <data name="Propuesto" xml:space="preserve"><value>Proposat</value></data>
+  <data name="Avisado" xml:space="preserve"><value>Avisat</value></data>
+  <data name="Activo" xml:space="preserve"><value>Actiu</value></data>
+  <data name="Retirado" xml:space="preserve"><value>Retirat</value></data>
+  <data name="Objetado" xml:space="preserve"><value>La teva organització ja va registrar l’objecció.</value></data>
+  <data name="Referencia" xml:space="preserve"><value>Referència {0}</value></data>
+  <data name="Fecha" xml:space="preserve"><value>Data mínima d’activació del catàleg · {0:dd/MM/yyyy HH:mm} UTC</value></data>
+  <data name="Proponer" xml:space="preserve"><value>Proposa un subencarregat</value></data>
+  <data name="Avisar" xml:space="preserve"><value>Envia avisos</value></data>
+  <data name="Activar" xml:space="preserve"><value>Activa el subencarregat</value></data>
+  <data name="Retirar" xml:space="preserve"><value>Retira el subencarregat</value></data>
+  <data name="Objetar" xml:space="preserve"><value>Registra una objecció</value></data>
+  <data name="Nombre" xml:space="preserve"><value>Nom</value></data>
+  <data name="Finalidad" xml:space="preserve"><value>Finalitat del tractament (màxim {0} caràcters)</value></data>
+  <data name="Ubicacion" xml:space="preserve"><value>Ubicació, transferències i garanties (màxim {0} caràcters)</value></data>
+  <data name="Motivo" xml:space="preserve"><value>Motiu (màxim {0} caràcters)</value></data>
+  <data name="Efecto" xml:space="preserve"><value>Efecte de l’objecció</value></data>
+  <data name="Elegir" xml:space="preserve"><value>Tria l’efecte</value></data>
+  <data name="Ia" xml:space="preserve"><value>Exclusió d’IA per organització</value></data>
+  <data name="Resolucion" xml:space="preserve"><value>Sense exclusió tècnica per organització</value></data>
+  <data name="AlProponer" xml:space="preserve"><value>Desa sense enviar avisos.</value></data>
+  <data name="AlAvisar" xml:space="preserve"><value>Envia els avisos pendents per correu electrònic a totes les organitzacions afectades.</value></data>
+  <data name="AlActivar" xml:space="preserve"><value>Comprova el termini de {0} dies per organització i activa.</value></data>
+  <data name="AlRetirar" xml:space="preserve"><value>Retira del catàleg de totes les organitzacions.</value></data>
+  <data name="AlObjetar" xml:space="preserve"><value>Registra el motiu per a la teva organització.</value></data>
+  <data name="Confirmar" xml:space="preserve"><value>Confirma «{0}»</value></data>
+  <data name="Cancelar" xml:space="preserve"><value>Cancel·la</value></data>
+  <data name="ErrorLectura" xml:space="preserve"><value>No hem pogut consultar el catàleg.</value></data>
+  <data name="Incierto" xml:space="preserve"><value>No hem pogut confirmar el resultat. Comprova el catàleg i el registre d’activitat abans de repetir l’operació.</value></data>
+  <data name="Propuesta" xml:space="preserve"><value>Proposta registrada amb referència {0}.</value></data>
+  <data name="BalanceInterrumpido" xml:space="preserve"><value>S’ha interromput l’enviament. Organitzacions avisades ara {0} · Amb avís anterior {1} · Sense confirmar {2} · Sense destinatari {3}</value></data>
+  <data name="Balance" xml:space="preserve"><value>Organitzacions avisades ara {0} · Amb avís anterior {1} · Sense confirmar {2} · Sense destinatari {3}</value></data>
+  <data name="Activado" xml:space="preserve"><value>Subencarregat activat.</value></data>
+  <data name="Retirada" xml:space="preserve"><value>Subencarregat retirat.</value></data>
+  <data name="Registrada" xml:space="preserve"><value>Objecció registrada.</value></data>
+  <data name="Acceso" xml:space="preserve"><value>No tens accés a aquesta operació.</value></data>
+  <data name="Verificacion" xml:space="preserve"><value>Comprova la verificació en dos passos de la sessió.</value></data>
+  <data name="Plazo" xml:space="preserve"><value>No s’ha pogut activar. Revisa l’estat i els avisos confirmats amb almenys {0} dies d’antelació per a cada organització.</value></data>
+  <data name="Cambio" xml:space="preserve"><value>El catàleg ha canviat. Torna a consultar-lo.</value></data>
+  <data name="ErrorOperacion" xml:space="preserve"><value>No s’ha pogut completar l’operació. Torna a consultar el catàleg.</value></data>
+  <data name="Servicio" xml:space="preserve"><value>Finalitat</value></data>
+  <data name="Lugar" xml:space="preserve"><value>Ubicació, transferències i garanties</value></data>
+</root>

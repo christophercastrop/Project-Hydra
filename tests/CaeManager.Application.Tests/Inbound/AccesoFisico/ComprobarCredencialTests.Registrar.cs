@@ -438,6 +438,17 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task Otra_credencial_del_mismo_Trabajador_no_puede_abrir_una_segunda_entrada()
+    {
+        EnRegla();
+        var abierta = EntradaYaRegistrada(_centro, Guid.NewGuid());
+        _registros.Filas.Add(abierta);
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().ContainSingle().Which.Should().BeSameAs(abierta);
+    }
+
+    [Fact]
     public async Task Una_clave_nueva_no_duplica_la_entrada_abierta_y_el_reintento_conserva_la_original()
     {
         EnRegla();
@@ -612,6 +623,10 @@ public partial class ComprobarCredencialTests
         (await Salir(Token())).EsExitoso.Should().BeTrue();
         var salida = _registros.Filas[^1];
         (salida.Tipo, salida.ParticipacionContratoAccesoId).Should().Be((TipoRegistroAcceso.Salida, (Guid?)suya));
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada,
+            "tras la salida, solo la retirada de la participación impide volver a entrar");
+        _registros.Filas.Should().HaveCount(2);
     }
 
     [Fact]

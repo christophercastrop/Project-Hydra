@@ -108,6 +108,32 @@ public class LectoresInboundGuardadosTests
         }
     }
 
+    [Fact]
+    public void La_lectura_de_Sistema_para_el_indice_confirma_su_traza_fuera_de_la_transaccion()
+    {
+        const string clase = "LectorIndiceInboundEnBase";
+        var fuente = File.ReadAllText(RutaEnSrc($"CaeManager.Infrastructure/Inbound/Autorizacion/{clase}.cs"));
+        Protegido(fuente).Should().BeTrue();
+        Protegido(fuente.Replace("ExigirFueraDeTransaccion();", "", StringComparison.Ordinal)).Should().BeFalse();
+        Protegido(fuente.Replace("dbContext.Database.CurrentTransaction is not null || ", "", StringComparison.Ordinal))
+            .Should().BeFalse();
+        Protegido(fuente.Replace(" || System.Transactions.Transaction.Current is not null", "", StringComparison.Ordinal))
+            .Should().BeFalse();
+
+        static bool Protegido(string codigo)
+        {
+            var metodos = CSharpSyntaxTree.ParseText(codigo).GetRoot().DescendantNodes()
+                .OfType<MethodDeclarationSyntax>().ToDictionary(m => m.Identifier.ValueText);
+            static string Texto(SyntaxNode nodo) => string.Concat(nodo.DescendantTokens().Select(t => t.Text));
+            return metodos["ExigirFueraDeTransaccion"].Body?.Statements is [IfStatementSyntax { Statement: ThrowStatementSyntax } guarda]
+                && Texto(guarda.Condition) == "dbContext.Database.CurrentTransactionisnotnull||System.Transactions.Transaction.Currentisnotnull"
+                && metodos["LeerAsync"].Body?.Statements is [var primero, var lectura, ..]
+                && Texto(primero) == "ExigirFueraDeTransaccion();"
+                && Texto(lectura) == "varfilas=awaitdbContext.Tenants.Where(t=>t.Id==dbContext.TenantPropietarioId)"
+                    + ".Select(t=>(Guid?)t.Id).DefaultIfEmpty().SelectMany(_=>Documentos(contratoId)).ToListAsync(ct);";
+        }
+    }
+
     [Theory]
     [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync", "AperturaSombraAsync" })]
     [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]

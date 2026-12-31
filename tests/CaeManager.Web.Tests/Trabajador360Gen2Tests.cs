@@ -122,6 +122,8 @@ public partial class Trabajador360Gen2Tests : BunitContext
 
         public Result ResultadoReactivar { get; set; } = Result.Exito();
 
+        public bool EntregaParcialSinDesglose { get; set; }
+
         /// <summary>Si tiene valor, el servidor rechaza el envío de la reclamación / la creación de la gestión con ese motivo.</summary>
         public string? FallaEnviarReclamacionCon { get; set; }
         public Guid? SinAgendaPara { get; set; }
@@ -150,6 +152,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
             Tokens.Add((request, cancellationToken));
             if (Retener?.Invoke(request) is { } retenida)
                 await retenida;
+            if (request is EnviarReclamacionCommand) EnviosReclamacion++;
             return (TResponse)Responder(request)!;
         }
 
@@ -202,7 +205,9 @@ public partial class Trabajador360Gen2Tests : BunitContext
             PrepararVistaPreviaReclamacionCommand p => Result.Exito(new ReclamacionPreparada(
                 p.TitularId, "Empresa Norte", p.DocumentoIds, ["norte@example.invalid"], [], "Asunto", "Cuerpo")
             { Idioma = IdiomaVistaPrevia }),
-            EnviarReclamacionCommand when FallaEnviarReclamacionCon is { } motivo && ++EnviosReclamacion >= FallaEnviarReclamacionDesdeElEnvio => Result.Fallo<EnvioReclamacionResultado>(Error.Crear("reclamacion.rechazada", motivo)),
+            EnviarReclamacionCommand when EntregaParcialSinDesglose && EnviosReclamacion == 1 =>
+                Result.Fallo<EnvioReclamacionResultado>(Error.Crear(RegistroEnvioReclamacionService.CodigoEnvioParcial, "Entrega parcial.")),
+            EnviarReclamacionCommand when FallaEnviarReclamacionCon is { } motivo && EnviosReclamacion >= FallaEnviarReclamacionDesdeElEnvio => Result.Fallo<EnvioReclamacionResultado>(Error.Crear("reclamacion.rechazada", motivo)),
             EnviarReclamacionCommand c => Result.Exito(new EnvioReclamacionResultado(c.DocumentoIds, ["cliente@ejemplo.com"])),
             CrearGestionesParaTrabajadorCommand when FallaCrearGestionCon is { } motivo => Result.Fallo<ResultadoCrearGestionesDto>(Error.Crear("gestion.rechazada", motivo)),
             CrearGestionesParaTrabajadorCommand => Result.Exito(new ResultadoCrearGestionesDto(1)),
@@ -3043,6 +3048,29 @@ public partial class Trabajador360Gen2Tests : BunitContext
 
         cut.Find(".cabecera-identidad h1").TextContent.Trim().Should().StartWith("Eider Lasa Arrieta");
         cajon.Instance.Visible.Should().BeFalse("lo que se estaba eligiendo era del trabajador anterior");
+    }
+
+    [Fact]
+    public async Task Una_entrega_parcial_sin_desglose_no_se_repite_al_reintentar_el_otro_envio()
+    {
+        var id = Guid.NewGuid();
+        var mediador = ConDosClientesEmpresarialesQueReclamar(id);
+        mediador.EntregaParcialSinDesglose = true;
+        mediador.FallaEnviarReclamacionCon = "Envío rechazado.";
+        var cut = Renderizar(id);
+        await AbrirModalReclamarAsync(cut);
+        await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
+
+        var casillas = cut.FindAll(".reclamacion-destinatarios input[type=checkbox]");
+        casillas[0].HasAttribute("disabled").Should().BeTrue();
+        casillas[0].HasAttribute("checked").Should().BeFalse();
+        casillas[1].HasAttribute("checked").Should().BeTrue();
+        await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
+
+        var envios = mediador.Enviadas.OfType<EnviarReclamacionCommand>().ToList();
+        envios.Should().HaveCount(3);
+        envios[2].ClienteId.Should().Be(envios[1].ClienteId);
+        envios[2].ClienteId.Should().NotBe(envios[0].ClienteId);
     }
 
     [Fact]

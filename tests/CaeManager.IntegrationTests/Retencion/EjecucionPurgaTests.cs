@@ -1,7 +1,10 @@
+using System.Text.Json;
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Retencion;
 using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
@@ -73,6 +76,75 @@ public class EjecucionPurgaTests : IAsyncLifetime
 
     public async Task DisposeAsync() =>
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+
+    [Fact]
+    public async Task La_lectura_del_lote_rechaza_clave_ajena_filas_ausentes_y_recuentos_dispares()
+    {
+        await using var contexto = CrearContexto();
+        var incompleto = new ObjetivoPurgaRegistrado(Guid.NewGuid(), Guid.NewGuid(), 2, null, 2);
+        incompleto.Registrar(contexto);
+        var dispar = new ObjetivoPurgaRegistrado(Guid.NewGuid(), Guid.NewGuid(), 2, Guid.NewGuid(), 2);
+        dispar.Registrar(contexto);
+        (dispar with { ObjetivoId = Guid.NewGuid(), Candidatos = 3 }).Registrar(contexto);
+        var ajeno = new ObjetivoPurgaRegistrado(Guid.NewGuid(), Guid.NewGuid(), 1, null, 1);
+        var claveDeOtro = (ajeno with { ObjetivoId = Guid.NewGuid() }).ClaveIdempotencia;
+        contexto.EventosBandejaSalida.Add(EventoBandejaSalida.Registrar(ajeno.Tipo, ajeno.VersionEsquema,
+            ajeno.SolicitudId, JsonSerializer.Serialize(ajeno), claveDeOtro, DateTime.UtcNow));
+        await contexto.SaveChangesAsync();
+
+        foreach (var fila in new[] { incompleto, dispar, ajeno })
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                ObjetivoPurgaRegistrado.LeerLoteAsync(contexto, _tenant, fila.SolicitudId, default));
+    }
+
+    [Fact]
+    public async Task Un_lote_de_archivos_o_con_mas_candidatos_no_identifica_los_Trabajadores_propuestos()
+    {
+        await using var contexto = CrearContexto();
+        var conArchivo = new ObjetivoPurgaRegistrado(Guid.NewGuid(), Guid.NewGuid(), 1, Guid.NewGuid(), 1);
+        var conMasCandidatos = new ObjetivoPurgaRegistrado(Guid.NewGuid(), Guid.NewGuid(), 1, null, 2);
+        conArchivo.Registrar(contexto);
+        conMasCandidatos.Registrar(contexto);
+        await contexto.SaveChangesAsync();
+
+        var repo = new SolicitudPurgaRepository(contexto);
+        foreach (var fila in new[] { conArchivo, conMasCandidatos })
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repo.TrabajadoresPropuestosAsync(_tenant, fila.SolicitudId, default));
+    }
+
+    [Fact]
+    public async Task El_despacho_contrasta_el_tipo_y_los_recuentos_del_evento_con_la_solicitud_de_Trabajadores()
+    {
+        var trabajador = Guid.NewGuid();
+        var id = await SembrarSolicitudDeTrabajadoresProgramadaAsync([trabajador]);
+        await using var contexto = CrearContexto();
+        var suscriptor = new ComprobarObjetivoPurga(contexto, TimeProvider.System);
+        var valido = new ObjetivoPurgaRegistrado(id, trabajador, 1, null, 1);
+        Task Procesar(ObjetivoPurgaRegistrado fila) => suscriptor.ProcesarAsync(new EventoBandejaSalidaLeido(
+            Guid.NewGuid(), fila.Tipo, fila.VersionEsquema, id, JsonSerializer.Serialize(fila), DateTime.UtcNow), default);
+
+        await Procesar(valido);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Procesar(valido with { Cantidad = 2, Candidatos = 2 }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Procesar(valido with { Candidatos = 2 }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Procesar(valido with { ApunteId = Guid.NewGuid() }));
+    }
+
+    [Fact]
+    public void La_propuesta_de_Trabajadores_exige_una_lista_completa_sin_repetidos_y_del_tipo_correcto()
+    {
+        using var contexto = CrearContexto();
+        var repo = new SolicitudPurgaRepository(contexto);
+        var trabajadores = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, 2, _hoy.AddYears(-5));
+        var documentos = new SolicitudPurga(TipoDatoPurgable.Documentos, 2, _hoy.AddYears(-5));
+        var id = Guid.NewGuid();
+
+        Assert.Throws<InvalidOperationException>(() => repo.AgregarTrabajadoresPropuestos(trabajadores, [id]));
+        Assert.Throws<InvalidOperationException>(() => repo.AgregarTrabajadoresPropuestos(trabajadores, [id, id]));
+        Assert.Throws<InvalidOperationException>(() => repo.AgregarTrabajadoresPropuestos(trabajadores, [id, Guid.Empty]));
+        Assert.Throws<InvalidOperationException>(() => repo.AgregarTrabajadoresPropuestos(documentos, [id, Guid.NewGuid()]));
+        contexto.EventosBandejaSalida.Local.Should().BeEmpty();
+    }
 
     /// <summary>
     /// El plazo cuenta desde la fecha más tardía del cese, que aquí es el envío a la papelera, de hoy: se detecta y se
@@ -211,6 +283,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
             versionProgramada = deAyer.Cambiar("soldador", ["soldadura"], ["polvo"], "01234567890123", hoy.AddDays(1))!;
             siembra.PerfilesTrabajador.Add(deAyer);
             siembra.SolicitudesPurga.Add(solicitud);
+            new SolicitudPurgaRepository(siembra).AgregarTrabajadoresPropuestos(solicitud, [trabajadorDeBajaId]);
             await siembra.SaveChangesAsync();
             siembra.PerfilesTrabajador.Add(versionProgramada);
             await siembra.SaveChangesAsync();
@@ -733,6 +806,113 @@ public class EjecucionPurgaTests : IAsyncLifetime
         incidencia.Tipo.Should().Be(TipoIncidenciaPurga.ArchivoEnUso);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_perder_la_respuesta_el_reinicio_solo_borra_si_sigue_libre(bool reaparece)
+    {
+        const string clave = "tenant/medico.pdf";
+        var (_, solicitudId) = await SembrarDocumentoPurgableAsync(clave);
+        var almacen = new AlmacenamientoArchivosFalso();
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using (var primero = CrearContexto(perdida: perdida))
+            await Assert.ThrowsAsync<ConfirmacionDeComandoInciertaException>(() =>
+                CrearEjecucion(primero, almacen).EjecutarAsync(solicitudId, _hoy));
+        perdida.Provocada.Should().BeTrue();
+        almacen.Borrados.Should().BeEmpty();
+
+        await using (var sinVolumen = CrearContexto(comoRuntime: true))
+        {
+            var caido = new AlmacenamientoArchivosFalso { SinVolumen = true };
+            await Assert.ThrowsAsync<IOException>(() => CrearEjecucion(sinVolumen, caido).EjecutarAsync(solicitudId, _hoy));
+            caido.Borrados.Should().BeEmpty();
+        }
+        if (reaparece)
+            await SembrarDocumentoAsync(_hoy.AddYears(-7), _hoy.AddYears(1), clave);
+
+        await using (var reinicio = CrearContexto(comoRuntime: true))
+            (await CrearEjecucion(reinicio, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(reaparece ? 0 : 1);
+        await using var final = CrearContexto(comoRuntime: true);
+        (await final.EventosBandejaSalida.CountAsync(e => e.AgregadoId == solicitudId)).Should().Be(1,
+            "el reintento no vuelve a registrar la anonimización");
+        (await final.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).ResultadoEjecucion.Should()
+            .Be(reaparece ? ResultadoEjecucionPurga.ConIncidencias : ResultadoEjecucionPurga.Completa);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CrearEjecucion(final, almacen).EjecutarAsync(solicitudId, _hoy));
+        almacen.Borrados.Should().HaveCount(reaparece ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task El_apunte_de_otra_subida_con_la_misma_clave_no_sustituye_al_original()
+    {
+        const string clave = "tenant/medico.pdf";
+        var (_, solicitudId) = await SembrarDocumentoPurgableAsync(clave);
+        var almacen = new AlmacenamientoArchivosFalso();
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using (var primero = CrearContexto(perdida: perdida))
+            await Assert.ThrowsAsync<ConfirmacionDeComandoInciertaException>(() =>
+                CrearEjecucion(primero, almacen).EjecutarAsync(solicitudId, _hoy));
+
+        await using (var otro = CrearContexto(comoRuntime: true, tenantPropietario: Guid.NewGuid()))
+        {
+            var repositorio = new SolicitudPurgaRepository(otro);
+            (await repositorio.ObtenerPorIdAsync(solicitudId)).Should().BeNull();
+            (await repositorio.ConLoteDeArchivosAsync([solicitudId], default)).Should().BeEmpty();
+        }
+
+        await using (var cambio = CrearContexto())
+        {
+            var original = await cambio.ArchivosPendientesDeReferencia.SingleAsync();
+            cambio.ArchivosPendientesDeReferencia.Remove(original);
+            await cambio.SaveChangesAsync();
+            await new RegistroArchivosPendientes(cambio).ApuntarAsync(_tenant, clave, default);
+            (await cambio.ArchivosPendientesDeReferencia.SingleAsync()).Id.Should().NotBe(original.Id);
+        }
+
+        await using var reintento = CrearContexto(comoRuntime: true);
+        (await CrearEjecucion(reintento, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
+        almacen.Borrados.Should().BeEmpty();
+        (await reintento.IncidenciasPurga.SingleAsync(i => i.SolicitudPurgaId == solicitudId))
+            .Tipo.Should().Be(TipoIncidenciaPurga.ArchivoEnUso);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_cierre_tras_borrar_el_reintento_comprueba_la_ausencia()
+    {
+        const string clave = "tenant/medico.pdf";
+        var (_, solicitudId) = await SembrarDocumentoPurgableAsync(clave);
+        var almacen = new AlmacenamientoArchivosFalso();
+        var corte = new AntesDeGuardar(_ => almacen.Borrados.Count == 0
+            ? Task.CompletedTask
+            : Task.FromException(new IOException("Fallo al registrar el resultado.")));
+        await using (var primero = CrearContexto(interceptorGuardado: corte))
+            await Assert.ThrowsAsync<IOException>(() => CrearEjecucion(primero, almacen).EjecutarAsync(solicitudId, _hoy));
+
+        almacen.Borrados.Should().Equal(clave);
+        await using var reintento = CrearContexto(comoRuntime: true);
+        (await reintento.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).ResultadoEjecucion.Should().BeNull();
+        (await CrearEjecucion(reintento, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+        almacen.Borrados.Should().Equal(clave);
+        (await reintento.SolicitudesPurga.AsNoTracking().SingleAsync(s => s.Id == solicitudId))
+            .ResultadoEjecucion.Should().Be(ResultadoEjecucionPurga.Completa);
+    }
+
+    [Fact]
+    public async Task Tras_revertir_el_reinicio_no_encuentra_una_orden_de_borrado()
+    {
+        var (id, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso();
+        var antes = new AntesDeGuardar(_ => throw new IOException("Corte antes de confirmar."));
+        await using (var primero = CrearContexto(interceptorGuardado: antes))
+            await Assert.ThrowsAsync<IOException>(() => CrearEjecucion(primero, almacen).EjecutarAsync(solicitudId, _hoy));
+        await using var reinicio = CrearContexto(comoRuntime: true);
+        (await reinicio.EventosBandejaSalida.AnyAsync(e => e.AgregadoId == solicitudId)).Should().BeFalse();
+        (await reinicio.Documentos.SingleAsync(d => d.Id == id)).ArchivoUrl.Should().Be("tenant/medico.pdf");
+        (await reinicio.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).Estado.Should().Be(EstadoSolicitudPurga.Programada);
+        almacen.Borrados.Should().BeEmpty();
+        (await CrearEjecucion(reinicio, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+        almacen.Borrados.Should().Equal("tenant/medico.pdf");
+    }
+
     [Fact]
     public async Task El_borrado_conserva_el_candado_del_guardado_hasta_terminar()
     {
@@ -1084,12 +1264,113 @@ public class EjecucionPurgaTests : IAsyncLifetime
         documento.ArchivoUrl.Should().Be("tenant/sin-lista.pdf");
     }
 
+    [Fact]
+    public async Task Un_candidato_nuevo_no_sustituye_al_propuesto_aunque_coincida_la_cantidad()
+    {
+        var inicial = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        Guid solicitudId;
+        await using (var db = CrearContexto())
+        {
+            var deteccion = new DeteccionPurgaService(db, db, db, db, db, db, new SolicitudPurgaRepository(db),
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }),
+                new TenantActualAmbiental { TenantId = _tenant }, db);
+            await deteccion.DetectarAsync(_hoy);
+            var solicitud = await db.SolicitudesPurga.SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
+            solicitud.Programar(_hoy, _usuarioAutorizador, _hoy);
+            await db.SaveChangesAsync();
+            solicitudId = solicitud.Id;
+        }
+
+        await SembrarVisitaAsync(inicial, _hoy);
+        var nuevo = await SembrarTrabajadorAsync("87654321X", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        await using (var db = CrearContexto(comoRuntime: true))
+            (await CrearEjecucion(db).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
+
+        await using var fin = CrearContexto();
+        (await fin.Trabajadores.IgnoreQueryFilters().Where(t => t.Id == inicial || t.Id == nuevo)
+            .Select(t => t.AnonimizadoEnUtc).ToListAsync()).Should().HaveCount(2).And.OnlyContain(fecha => fecha == null);
+    }
+
+    [Fact]
+    public async Task Una_propuesta_historica_sin_identificadores_no_autoriza_ningun_Trabajador()
+    {
+        var id = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, 1, _hoy.AddYears(-5));
+        solicitud.Programar(_hoy, _usuarioAutorizador, _hoy);
+        await using (var db = CrearContexto())
+        {
+            db.SolicitudesPurga.Add(solicitud);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = CrearContexto(comoRuntime: true))
+        {
+            var fallo = await Assert.ThrowsAsync<InvalidOperationException>(() => CrearEjecucion(db).EjecutarAsync(solicitud.Id, _hoy));
+            fallo.Message.Should().Be(EjecucionPurgaService.SinListaDeTrabajadores);
+        }
+        await using var fin = CrearContexto();
+        (await fin.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == id)).EstaAnonimizado.Should().BeFalse();
+        (await fin.SolicitudesPurga.SingleAsync()).Estado.Should().Be(EstadoSolicitudPurga.Programada);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task La_actividad_confirmada_durante_el_guardado_revierte_la_purga(bool documentos, bool visita)
+    {
+        var cese = _hoy.AddYears(-6);
+        var id = await SembrarTrabajadorAsync("12345678Z", cese, conBajaEnLaEmpresa: true);
+        Guid solicitudId;
+        if (documentos)
+        {
+            await using var db = CrearContexto();
+            var tipo = new TipoDocumento("Formación", 12, false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+            db.TiposDocumento.Add(tipo);
+            await db.SaveChangesAsync();
+            var documento = Documento.DeTrabajador(id, tipo.Id, cese.AddMonths(-1),
+                VigenciaDocumento.VenceEl(_hoy.AddYears(1)), "tenant/formacion.pdf");
+            db.Documentos.Add(documento);
+            await db.SaveChangesAsync();
+            solicitudId = await DetectarYProgramarDocumentosAsync([documento.Id]);
+        }
+        else
+            solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync([id]);
+
+        var alta = new AntesDeGuardar(async ct =>
+        {
+            if (visita)
+                await SembrarVisitaAsync(id, _hoy);
+            else
+            {
+                await using var otra = CrearContexto();
+                var asignacion = await otra.Asignaciones.SingleAsync(a => a.TrabajadorId == id, ct);
+                await otra.Asignaciones.Where(a => a.Id == asignacion.Id)
+                    .ExecuteUpdateAsync(a => a.SetProperty(x => x.FechaBaja, _hoy), ct);
+            }
+        });
+        var almacen = new AlmacenamientoArchivosFalso();
+        await using (var db = CrearContexto(comoRuntime: true, interceptorGuardado: alta))
+        {
+            var fallo = await Assert.ThrowsAsync<InvalidOperationException>(() => CrearEjecucion(db, almacen).EjecutarAsync(solicitudId, _hoy));
+            fallo.Message.Should().Be(EjecucionPurgaService.ActividadModificada);
+        }
+        await using var fin = CrearContexto();
+        (await fin.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).Estado.Should().Be(EstadoSolicitudPurga.Programada);
+        (await fin.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == id)).EstaAnonimizado.Should().BeFalse();
+        if (documentos)
+            (await fin.Documentos.IgnoreQueryFilters().SingleAsync(d => d.TrabajadorId == id)).ArchivoUrl.Should().Be("tenant/formacion.pdf");
+        (await fin.ArchivosPendientesDeReferencia.AnyAsync()).Should().BeFalse();
+        almacen.Borrados.Should().BeEmpty();
+    }
+
     /// <summary>Terminar la Asignación no es un cese: quien sigue contratado conserva sus datos aunque haya una propuesta autorizada.</summary>
     [Fact]
     public async Task Un_Trabajador_contratado_con_la_Asignacion_terminada_antes_del_corte_no_se_anonimiza()
     {
         var trabajadorId = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: false);
-        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 1);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync([trabajadorId]);
 
         await using (var contextoEjecucion = CrearContexto())
             (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
@@ -1113,7 +1394,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
     {
         var conVisita = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
         var sinVisita = await SembrarTrabajadorAsync("87654321X", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
-        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 2);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync([conVisita, sinVisita]);
         await SembrarVisitaAsync(conVisita, _hoy.AddYears(-5).AddDays(1));
 
         await using (var contextoEjecucion = CrearContexto())
@@ -1175,9 +1456,9 @@ public class EjecucionPurgaTests : IAsyncLifetime
     [Fact]
     public async Task Con_mas_Trabajadores_que_los_que_registro_la_propuesta_no_se_ejecuta()
     {
-        await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var trabajadorId = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync([trabajadorId]);
         await SembrarTrabajadorAsync("87654321X", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
-        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 1);
 
         await using (var contextoEjecucion = CrearContexto())
         {
@@ -1210,10 +1491,11 @@ public class EjecucionPurgaTests : IAsyncLifetime
         return trabajador.Id;
     }
 
-    private async Task<Guid> SembrarSolicitudDeTrabajadoresProgramadaAsync(int registrosAfectados)
+    private async Task<Guid> SembrarSolicitudDeTrabajadoresProgramadaAsync(IReadOnlyCollection<Guid> ids)
     {
         await using var contexto = CrearContexto();
-        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, registrosAfectados, _hoy.AddYears(-5));
+        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, ids.Count, _hoy.AddYears(-5));
+        new SolicitudPurgaRepository(contexto).AgregarTrabajadoresPropuestos(solicitud, ids);
         solicitud.Programar(_hoy, _usuarioAutorizador, _hoy);
         contexto.SolicitudesPurga.Add(solicitud);
         await contexto.SaveChangesAsync();

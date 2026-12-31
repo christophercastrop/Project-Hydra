@@ -1995,7 +1995,13 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
                 if (resultado.EsFallido && resultado.Error.Codigo == CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia
                     && _sugerenciaVisitaCorreoId is { } sugerenciaId && await AbrirLaYaCreadaAsync(sugerenciaId, _cargaFormulario, Textos["ToastVisitaYaCreadaAlGuardar"]))
                     return;
-                mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
+                mensajeError = !resultado.EsFallido ? null : resultado.Error.Codigo switch
+                {
+                    CrearVisitaCommandHandler.CodigoCentroDeOtroCliente => Textos["ErrorCentroOtroCliente"],
+                    CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia => Textos["ErrorVisitaYaCreada"],
+                    CrearVisitaCommandHandler.CodigoConversacionCambiada => Textos["ErrorConversacionCambiada"],
+                    _ => resultado.Error.Mensaje
+                };
                 if (resultado.EsFallido && resultado.Error.Codigo == CrearVisitaCommandHandler.CodigoCentroDeOtroCliente)
                     _servidorDiceCentroDeOtroCliente = true;
             }

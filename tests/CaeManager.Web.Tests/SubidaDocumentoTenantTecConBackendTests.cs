@@ -270,6 +270,25 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         comando.TipoEquivalenteNombre.Should().Be(documentoQueCubre);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_rechazo_del_tipo_equivalente_identifica_el_documento_que_se_intento_subir(bool nombreNoValido)
+    {
+        var fila = Fila("Curso de trabajos en altura", "Luis Gómez Ara");
+        const string equivalente = "Formación en altura";
+        var error = nombreNoValido
+            ? SubirDocumentoRequerimientoTecErrores.NombrePedidoNoValido(equivalente)
+            : SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia(equivalente, 0);
+        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(error));
+
+        var respuesta = await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(
+            Solicitud(fila.Id, PdfDeUnaPagina()) with { DocumentoQueCubre = equivalente });
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain(equivalente).And.NotContain(fila.TipoDocumentoNombre);
+    }
+
     [Fact]
     public async Task El_siguiente_pendiente_no_es_uno_que_ya_cubre_un_equivalente()
     {
@@ -997,6 +1016,48 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.Mensaje.Should().Contain("formacion.pdf").And.Contain("contenido");
         mediador.Subidas.Should().BeEmpty();
         almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", false, "Este requisito ya no se pide")]
+    [InlineData("ca-ES", false, "Aquest requisit ja no es demana")]
+    [InlineData("es-ES", true, "un único tipo de documento válido para «Formación en altura»")]
+    [InlineData("ca-ES", true, "un únic tipus de document vàlid per a «Formación en altura»")]
+    public void La_confirmacion_traduce_el_rechazo_si_el_Centro_o_el_catalogo_cambian(string cultura, bool tipo, string esperado)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            var fila = Fila("Formación en altura", "Luis Gómez Ara");
+            var error = tipo
+                ? SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia("Formación en altura", 0)
+                : SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado;
+            var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(error));
+            var listado = new MediadorDePrueba([fila]) { ConVeredictosEsperado = true };
+            Services.AddSingleton<IMediator>(mediador);
+            Services.AddSingleton<IFileStorageService>(new AlmacenEnMemoria());
+            Services.AddSingleton<IConversorWordPdfService>(new ConversorQueNadieDebeTocar());
+            Services.AddSingleton<ICombinadorPdfSubida>(new CombinadorPdfDePrueba());
+            Services.AddSingleton(Presupuesto());
+            Services.AddScoped<IRequerimientosTenantTec>(sp => new RequerimientosTenantTecConBackend(
+                listado, sp.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()));
+            Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
+            var textos = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>();
+            var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
+            cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Formación en altura"));
+            cut.FindComponent<InputFile>().UploadFiles(
+                InputFileContent.CreateFromBinary(PdfDeUnaPagina(), "formacion.pdf", contentType: "application/pdf"));
+            cut.FindAll(".sub-campos input")[0].Input(Emision.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            BotonDelDialogo(cut, textos["Subir"].Value).Click();
+
+            cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain(esperado));
+            mediador.Subidas.Should().ContainSingle();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

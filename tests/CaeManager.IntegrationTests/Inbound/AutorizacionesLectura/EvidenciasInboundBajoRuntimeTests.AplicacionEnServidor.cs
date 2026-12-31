@@ -6,17 +6,20 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidaci
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Infrastructure.Persistence.ContextoRls;
+using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -490,6 +493,150 @@ public partial class EvidenciasInboundBajoRuntimeTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_apagar_con_una_validacion_pendiente_la_cola_o_el_servidor_al_reactivar_la_aplican_una_vez(bool abrirCola)
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+        var configuracion = aplicacion.GetRequiredService<IConfiguration>();
+        configuracion[AplicacionDecisionesEnServidor.Clave] = "false";
+        await servicio.ProcesarAsync(default);
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        CopiasDelTenantPropietario().Should().BeEmpty();
+
+        if (abrirCola)
+        {
+            await using var pantalla = AbrirContexto();
+            var cola = CrearMaterializacion(pantalla, pantalla, reloj);
+            (await cola.Handle(new MaterializarVeredictosInboundCommand(), default)).Valor.Should().Be(1);
+        }
+
+        configuracion[AplicacionDecisionesEnServidor.Clave] = "true";
+        await servicio.ProcesarAsync(default);
+        await servicio.ProcesarAsync(default);
+        var decision = await DecisionAsync(alta);
+        decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
+        CopiasDelTenantPropietario().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task El_servidor_no_acredita_el_numero_de_identidad_corregido_con_una_decision_anterior()
+    {
+        await using (var tce = AbrirContexto())
+        {
+            var ajuste = ConfiguracionInboundTenant.PorOmision();
+            ajuste.CambiarRevalidacionIdentidad(_cliente, true, _usuarioLector, DateTime.UtcNow);
+            tce.ConfiguracionesInboundTenant.Add(ajuste);
+            await tce.SaveChangesAsync();
+        }
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var persona = await tec.Trabajadores.SingleAsync(t => t.Id == _ana);
+            persona.CorregirDocumentoIdentidad("X1234567L");
+            await tec.SaveChangesAsync();
+        }
+
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+        await servicio.ProcesarAsync(default);
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        await using var lectura = AbrirContexto();
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        CopiasDelTenantPropietario().Should().BeEmpty();
+        var cola = new ObtenerColaValidacionInboundQueryHandler(lectura, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(lectura),
+            lectura, lectura, lectura, lectura, lectura, new AutorizacionInboundQuePermite(), lectura);
+        (await cola.Handle(new(), default)).Select(p => p.DocumentoOrigenId).Should().Contain(_formacion);
+    }
+
+    [Fact]
+    public async Task La_ranura_entrante_solo_aplica_cuando_Postgres_le_entrega_el_liderazgo()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var saliente = AplicacionSinSesion(reloj);
+        await using var entrante = AplicacionSinSesion(reloj);
+        var anterior = saliente.GetRequiredService<IEleccionLiderService>();
+        var observador = new EleccionObservada(entrante.GetRequiredService<IEleccionLiderService>());
+        using var servicio = ActivatorUtilities.CreateInstance<AplicacionDecisionesInboundHostedService>(entrante, observador);
+        const string clave = AplicacionDecisionesInboundHostedService.ClaveDeLider;
+
+        // El propio servicio debe pedir el liderazgo en cada ciclo, también tras perder el primero.
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            var adquirido = await anterior.IntentarEjecutarComoLiderAsync(clave, async ct =>
+            {
+                await servicio.StartAsync(ct);
+                (await observador.PrimerIntento.Task.WaitAsync(ct)).Should().Be((clave, false));
+                (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+                CopiasDelTenantPropietario().Should().BeEmpty();
+            }, plazo.Token);
+            adquirido.Should().BeTrue();
+            (await observador.CicloComoLider.Task.WaitAsync(plazo.Token)).Should().Be(clave);
+        }
+        finally
+        {
+            await servicio.StopAsync(CancellationToken.None);
+        }
+
+        var decision = await DecisionAsync(alta);
+        decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
+        CopiasDelTenantPropietario().Should().HaveCount(1);
+    }
+
+    private sealed class EleccionObservada(IEleccionLiderService real) : IEleccionLiderService
+    {
+        public TaskCompletionSource<(string Clave, bool Adquirido)> PrimerIntento { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<string> CicloComoLider { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<bool> IntentarEjecutarComoLiderAsync(
+            string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken)
+        {
+            var adquirido = await real.IntentarEjecutarComoLiderAsync(clave, trabajo, cancellationToken);
+            PrimerIntento.TrySetResult((clave, adquirido));
+            if (adquirido)
+                CicloComoLider.TrySetResult(clave);
+            return adquirido;
+        }
+    }
+
+    [Fact]
+    public async Task Al_perder_la_lectura_entre_la_copia_y_la_confirmacion_no_se_aplica_ni_se_descarta()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+        await using var cerrojo = await BloquearDecisionAsync(alta);
+        var aplicando = servicio.ProcesarAsync(CancellationToken.None);
+        try
+        {
+            (await EsperaAlBloqueanteAsync(cerrojo.ProcessID, aplicando)).Should().BeTrue();
+            CopiasDelTenantPropietario().Should().HaveCount(1);
+            await using var propietario = Contexto(_contratista.Id, _usuarioContratista);
+            var consentimiento = await propietario.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+            consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
+            await propietario.SaveChangesAsync();
+        }
+        finally
+        {
+            await cerrojo.CloseAsync();
+            await aplicando;
+        }
+
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        await using var lectura = AbrirContexto();
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        CopiasDelTenantPropietario().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Dos_servicios_a_la_vez_dejan_una_sola_evidencia_y_una_sola_copia()
     {
@@ -511,6 +658,50 @@ public partial class EvidenciasInboundBajoRuntimeTests
         decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         await using var lectura = Contexto(_lector.Id);
         (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
+        CopiasDelTenantPropietario().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Al_apagar_la_ranura_saliente_con_dos_servidores_en_la_misma_decision_el_relevo_confirma_una_vez()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var saliente = AplicacionSinSesion(reloj);
+        await using var entrante = AplicacionSinSesion(reloj);
+        using var anterior = Servicio(saliente);
+        using var relevo = Servicio(entrante);
+        using var parada = new CancellationTokenSource();
+        await using var cerrojo = await BloquearDecisionAsync(alta);
+        var primero = anterior.ProcesarAsync(parada.Token);
+        (await EsperaAlBloqueanteAsync(cerrojo.ProcessID, primero)).Should().BeTrue();
+        var segundo = relevo.ProcesarAsync(default);
+        try
+        {
+            (await EsperanDosAsync()).Should().BeTrue();
+            CopiasDelTenantPropietario().Should().HaveCount(2, "ambas ranuras han preparado la copia antes de confirmar");
+            saliente.GetRequiredService<IConfiguration>()[AplicacionDecisionesEnServidor.Clave] = "false";
+            await parada.CancelAsync();
+            await FluentActions.Awaiting(() => primero).Should().ThrowAsync<OperationCanceledException>();
+            (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+            CopiasDelTenantPropietario().Should().HaveCount(1, "solo queda la copia preparada por la ranura entrante");
+        }
+        finally
+        {
+            await cerrojo.CloseAsync();
+            await segundo;
+        }
+
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.Materializado,
+            "la ranura entrante debe confirmar en el relevo, antes de cualquier reintento");
+        await anterior.ProcesarAsync(default);
+        await relevo.ProcesarAsync(default);
+        await using var pantalla = AbrirContexto();
+        (await CrearMaterializacion(pantalla, pantalla, reloj).Handle(new MaterializarVeredictosInboundCommand(), default))
+            .Valor.Should().Be(0);
+        var decision = await DecisionAsync(alta);
+        decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        (await pantalla.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
+        var auditoria = await pantalla.RegistrosAuditoria.SingleAsync(r => r.EntidadId == decision.EvidenciaId!.Value);
+        (auditoria.TipoActor, auditoria.ActorRealUsuarioId).Should().Be((TipoActorAuditoria.Sistema, (Guid?)_usuarioLector));
         CopiasDelTenantPropietario().Should().HaveCount(1);
     }
 
@@ -644,7 +835,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
     private static AplicacionDecisionesInboundHostedService Servicio(ServiceProvider aplicacion) =>
         new(aplicacion.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, aplicacion.GetRequiredService<TimeProvider>(),
-            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, aplicacion.GetRequiredService<IConfiguration>());
+            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, aplicacion.GetRequiredService<AplicacionDecisionesEnServidor>());
 
     private ServiceProvider AplicacionSinSesion(TimeProvider reloj)
     {
@@ -656,11 +847,13 @@ public partial class EvidenciasInboundBajoRuntimeTests
             ["ConnectionStrings:CaeManagerDbRuntime"] = BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             ["DataProtection:PermitirClavesSinCifrar"] = "true",
             ["AlmacenamientoArchivos:Ruta"] = _rutaArchivos,
+            ["Despliegue:Identificador"] = "staging",
             [AplicacionDecisionesEnServidor.Clave] = "true",
             [DisponibilidadColaInicioInbound.Clave] = "true",
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        builder.Services.AddValidacionInbound(builder.Configuration);
         // El de la prueba: la decisión, el servicio, el comando y el disparador miran la misma hora.
         builder.Services.AddSingleton(reloj);
         // Salvo la firma del contexto RLS: PostgreSQL comprueba su caducidad con la hora real.

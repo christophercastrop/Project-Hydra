@@ -22,4 +22,13 @@
     <value>S'anonimitzaran els {0} Documents proposats que avui encara compleixin el seu termini de conservació i se n'esborraran els fitxers associats; els que ja no el compleixin (vigència corregida o termini allargat) es conserven. </value>
     <comment>Confirmació d'«Executar ara» per a una proposta de Documents. {0}: quants Documents es van proposar en detectar-la.</comment>
   </data>
+  <data name="ReintentarBorrado" xml:space="preserve">
+    <value>Torna a provar la supressió</value>
+  </data>
+  <data name="ConfirmarReintento" xml:space="preserve">
+    <value>Els Documents ja es van anonimitzar. Es tornarà a comprovar si es poden suprimir els fitxers pendents d’aquesta sol·licitud. La supressió és irreversible.</value>
+  </data>
+  <data name="BorradoRevisado" xml:space="preserve">
+    <value>S’ha registrat el resultat de la supressió. Revisa si hi ha incidències.</value>
+  </data>
 </root>

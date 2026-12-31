@@ -250,8 +250,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         foreach (var c in clientes) nombresClientesDisponibles.Add(c.RazonSocial);
 
-        // A qué Cliente existente lleva cada nombre, como en la escritura: el que declara la hoja Clientes, al de su CIF (aunque en
-        // el sistema se llame de otra forma, o su nombre solo cambie en mayúsculas del de otro); los demás, por la razón social.
+        // El análisis identifica por CIF para reconocer los Centros incluso si Reemplazar cambia la razón social.
+        // La confirmación comprueba si el nombre declarado se aplicó antes de admitir las referencias.
         var idsPorCif = clientesExistentes.Where(c => c.Cif is not null && cifsExistentes.Contains(c.Cif))
             .ToDictionary(c => c.Cif!, c => c.Id, StringComparer.OrdinalIgnoreCase);
         var declarados = clientes.ToLookup(c => c.RazonSocial, StringComparer.OrdinalIgnoreCase);

@@ -38,18 +38,32 @@ internal sealed record EstadoDeAccesoDelegado(
         ITenantsQueryContext tenantsContext, Guid id, CancellationToken cancellationToken) =>
         (await LeerEnLoteAsync(tenantsContext, [id], cancellationToken)).SingleOrDefault();
 
-    internal static Task<List<EstadoDeAccesoDelegado>> LeerEnLoteAsync(
-        ITenantsQueryContext tenantsContext, Guid[] ids, CancellationToken cancellationToken) =>
+    internal sealed class Vinculo
+    {
+        public Guid Id { get; init; }
+        public Guid OperadorTenantId { get; init; }
+        public Guid TenantPropietarioId { get; init; }
+        public bool EsDeOperadorExterno { get; init; }
+        public bool Activa { get; init; }
+        public int Revocaciones { get; init; }
+    }
+
+    internal static IQueryable<Vinculo> Vinculos(ITenantsQueryContext tenantsContext) =>
         tenantsContext.DelegacionesTenant
-            .Where(d => ids.Contains(d.Id))
-            .Select(d => new
+            .Select(d => new Vinculo
             {
-                d.Id,
+                Id = d.Id,
                 OperadorTenantId = d.TenantConsultoraId,
                 TenantPropietarioId = d.TenantClienteId,
                 EsDeOperadorExterno = d.Proposito == PropositoDelegacion.OperadorExterno,
-                d.Activa,
-            })
+                Activa = d.Activa,
+                Revocaciones = d.Revocaciones,
+            });
+
+    internal static Task<List<EstadoDeAccesoDelegado>> LeerEnLoteAsync(
+        ITenantsQueryContext tenantsContext, Guid[] ids, CancellationToken cancellationToken) =>
+        Vinculos(tenantsContext)
+            .Where(d => ids.Contains(d.Id))
             .Select(a => new EstadoDeAccesoDelegado(
                 a.Id, a.OperadorTenantId, a.TenantPropietarioId, a.EsDeOperadorExterno, a.Activa,
                 tenantsContext.Tenants.Any(t => t.Id == a.TenantPropietarioId && t.EsPlataforma),

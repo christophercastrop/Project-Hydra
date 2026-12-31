@@ -595,4 +595,14 @@
   <data name="Autorizacion.SoloLectura" xml:space="preserve">
     <value>Tu rol solo permite consultar datos. No puedes crearlos, editarlos ni eliminarlos.</value>
   </data>
+  <data name="PermisoDerechos" xml:space="preserve"><value>Derechos del interesado</value></data>
+  <data name="DerechosConcedido" xml:space="preserve"><value>Esta cuenta tiene una concesión vigente.</value></data>
+  <data name="DerechosSinConcesion" xml:space="preserve"><value>Esta cuenta no tiene una concesión vigente.</value></data>
+  <data name="DerechosPorRol" xml:space="preserve"><value>Acceso por el rol de Administrador de la organización</value></data>
+  <data name="DerechosNoAdmite" xml:space="preserve"><value>Para recibir el permiso, la cuenta debe estar activa y tener un rol de escritura.</value></data>
+  <data name="DerechosError" xml:space="preserve"><value>No se ha podido confirmar el estado del permiso. Vuelve a abrir la cuenta para comprobarlo.</value></data>
+  <data name="DerechosCerrar" xml:space="preserve"><value>Cerrar</value></data>
+  <data name="DerechosGuardado" xml:space="preserve"><value>Cambio guardado.</value></data>
+  <data name="DerechosRevocar" xml:space="preserve"><value>Revocar permiso</value></data>
+  <data name="DerechosConceder" xml:space="preserve"><value>Conceder permiso</value></data>
 </root>

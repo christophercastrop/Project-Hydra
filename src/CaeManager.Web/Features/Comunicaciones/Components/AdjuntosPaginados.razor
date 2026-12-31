@@ -1,0 +1,30 @@
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@typeparam TAdjunto
+@inject IStringLocalizer<TextosRepartoAdjuntos> Textos
+
+@* Solo se pagina la presentación. El reparto conserva la edición, los recuentos y las acciones de todo el grupo. *@
+@foreach (var adjunto in Adjuntos.Skip((_pagina - 1) * TamanoPagina).Take(TamanoPagina))
+{
+    @ChildContent(adjunto)
+}
+@if (TotalPaginas > 1)
+{
+    <PaginadorSimple PaginaActual="_pagina" TotalPaginas="TotalPaginas" TotalElementos="Adjuntos.Count"
+                     TamanoPagina="TamanoPagina" OpcionesTamanoPagina="@(Array.Empty<int>())"
+                     ElementosEnPagina="@(Math.Min(TamanoPagina, Adjuntos.Count - (_pagina - 1) * TamanoPagina))"
+                     MostrarEstadoPagina="true" Etiqueta="@Textos["Titulo"].Value"
+                     PaginaActualChanged="CambiarPagina" />
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TAdjunto> Adjuntos { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<TAdjunto> ChildContent { get; set; } = default!;
+
+    private const int TamanoPagina = 20;
+    private int _pagina = 1;
+    private int TotalPaginas => Math.Max(1, (Adjuntos.Count + TamanoPagina - 1) / TamanoPagina);
+
+    protected override void OnParametersSet() => CambiarPagina(_pagina);
+    private void CambiarPagina(int pagina) => _pagina = Math.Clamp(pagina, 1, TotalPaginas);
+}

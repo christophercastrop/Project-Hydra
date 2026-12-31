@@ -16,7 +16,10 @@ public record GestionAprovisionamientoDto(
     OpcionesConcesionDto? Opciones, IReadOnlyList<AprovisionamientoRevocableDto> Revocables);
 
 [AreaDelEncargo("Plataforma")]
-public record ObtenerGestionAprovisionamientoQuery : IRequest<GestionAprovisionamientoDto?>;
+public record ObtenerGestionAprovisionamientoQuery : IRequest<GestionAprovisionamientoDto?>
+{
+    public CapacidadPrivilegio Capacidad { get; init; } = CapacidadPrivilegio.Aprovisionamiento;
+}
 
 public class ObtenerGestionAprovisionamientoQueryHandler(
     IConcesionesAprovisionamientoQueryContext contexto,
@@ -30,6 +33,7 @@ public class ObtenerGestionAprovisionamientoQueryHandler(
     public async Task<GestionAprovisionamientoDto?> Handle(
         ObtenerGestionAprovisionamientoQuery request, CancellationToken cancellationToken)
     {
+        if (!ConcesionesEnPantalla.Admiten(request.Capacidad)) return null;
         var actor = await actorAuditoria.ObtenerAsync();
         if (actor.ActorRealUsuarioId is not { } id || id == Guid.Empty
             || actor.UsuarioSimuladoId is not null || actor.Via != TipoViaAcceso.Normal
@@ -61,7 +65,7 @@ public class ObtenerGestionAprovisionamientoQueryHandler(
         var ahora = DateTime.UtcNow;
         var filas = await contexto.ConcesionesPrivilegio
             .Where(c => (c.UsuarioPlataformaId == id || c.ConcedidaPorUsuarioId == id)
-                && c.Capacidad == CapacidadPrivilegio.Aprovisionamiento
+                && c.Capacidad == request.Capacidad
                 && c.Estado == EstadoConcesionPrivilegio.Vigente
                 && c.VigenciaDesde <= ahora && (c.VigenciaHasta == null || ahora < c.VigenciaHasta))
             .OrderByDescending(c => c.VigenciaDesde).ThenBy(c => c.Id)

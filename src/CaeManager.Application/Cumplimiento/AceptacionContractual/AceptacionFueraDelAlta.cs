@@ -281,8 +281,8 @@ public class AceptarDocumentosContractualesCommandHandler(
 
         // El acuse sale después del guardado y con su propia bandeja de salida (Preparado y luego Enviado o
         // NoConfirmado), nunca dentro de la transacción de la aceptación. Su fallo no deshace lo aceptado, que ya
-        // está registrado y queda en el aviso del log. ReenviarAcuseAceptacionContractualCommand existe, pero hoy
-        // ninguna pantalla lo ofrece: el reenvío desde la interfaz es un incremento propio.
+        // está registrado y queda en el aviso del log. El Administrador del Tenant propietario puede
+        // pedir el reenvío en Configuración → Organización.
         try
         {
             var acuse = await envioAcuse.EnviarAsync(usuarioId, CancellationToken.None);

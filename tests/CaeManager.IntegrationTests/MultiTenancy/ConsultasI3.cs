@@ -270,8 +270,8 @@ internal sealed class ConsultasI3(EscalaYAislamientoFixture datos, LadoOperadorC
         _verificadas.Add(consulta.GetType());
 
         var purga = new ObtenerSolicitudesPurgaQuery();
-        (await EnviarAsync(propio, D, purga)).Select(x => x.Id).Should().Contain(solicitudId);
-        (await EnviarAsync(otro, D, purga)).Select(x => x.Id).Should().NotContain(solicitudId);
+        (await EnviarAsync(propio, D, purga)).Solicitudes.Select(x => x.Id).Should().Contain(solicitudId);
+        (await EnviarAsync(otro, D, purga)).Solicitudes.Select(x => x.Id).Should().NotContain(solicitudId);
         _verificadas.Add(purga.GetType());
     }
 

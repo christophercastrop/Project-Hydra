@@ -269,7 +269,7 @@ public class PorteriaCentroTests : BunitContext
     }
 
     // Decisión del 2026-12-24: la salida solo se ofrece con una entrada abierta que la credencial puede cerrar, y se dice desde
-    // cuándo está dentro. El veredicto no cambia nada de esto (D-4); «Registrar entrada» tampoco depende de la entrada abierta.
+    // cuándo está dentro. El veredicto no impide salir (D-4). B037 impide registrar otra entrada hasta cerrar la anterior.
     [Theory]
     [InlineData(ResultadoComprobacionCredencial.Autorizado, false, true, "registrar-salida")]
     [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, false, true, "registrar-salida")]
@@ -996,7 +996,7 @@ public class PorteriaCentroTests : BunitContext
     {
         var dto = boton == BotonDeRegistro.SoloSalida
             ? ComprobacionCredencialDto.NoValida with { SoloSalida = true, EntradaAbiertaId = EntradaId, Nombre = "Lucía Ferrer Gil" }
-            : Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: boton == BotonDeRegistro.Salida ? EntroEnUtc : null);
+            : Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: boton == BotonDeRegistro.Entrada ? null : EntroEnUtc);
         var accion = boton == BotonDeRegistro.Entrada ? "registrar-entrada" : "registrar-salida";
         _mediador.Comprobacion = Result.Exito(dto);
         var cut = await AbrirAsync();
@@ -1077,6 +1077,7 @@ public class PorteriaCentroTests : BunitContext
         cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudo completar"), Plazo);
         _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc));
         await LeerAsync(cut);
+        var claveEntradaActual = (Guid)ComprobacionVigente(cut);
         cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
         cut.Find("[data-accion=registrar-salida]").Click();
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-confirmacion]").Should().ContainSingle(), Plazo);
@@ -1084,6 +1085,7 @@ public class PorteriaCentroTests : BunitContext
         var entrada = Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which;
         var salida = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
         salida.ClaveIdempotencia.Should().NotBe(entrada.ClaveIdempotencia);
+        salida.ClaveIdempotencia.Should().NotBe(claveEntradaActual, "cada movimiento tiene su propia clave en la misma comprobación");
     }
 
     [Fact]

@@ -62,6 +62,7 @@ public class NucleoPorPapelInboundTests
         "CaeManager.Web.Features.Configuracion.Pages.OrganizacionLogo",
         "CaeManager.Web.Features.Configuracion.Pages.SeleccionarClienteLecturaIa",
         "CaeManager.Web.Features.ContactoSeguridad.Pages.ContactosSeguridadPlataforma",
+        "CaeManager.Web.Features.Cumplimiento.SolicitudesDerechos",
         "CaeManager.Web.Features.Delegaciones.Pages.Delegaciones",
         "CaeManager.Web.Features.Documentos.Pages.DocumentoDetalle",
         "CaeManager.Web.Features.Documentos.Pages.Documentos",

@@ -151,6 +151,8 @@ if (-not $SoloMigrar) {
 
     & $createdb -U $PgUser -h $PgHost -p $PgPort $Database
     if ($LASTEXITCODE -ne 0) { throw "createdb fallo (codigo $LASTEXITCODE)." }
+    # Solo la base recien creada. -SoloMigrar no acredita la retirada de versiones anteriores.
+    $cadenaConexion += ";Options=-c talveg.inbound_04=sin_anteriores_al_corte_3:$Database"
 }
 
 Escribir "Aplicando migraciones sobre '$Database'..."

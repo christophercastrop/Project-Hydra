@@ -44,6 +44,9 @@ public record ContratoAccesoDto(
     /// <summary>Solo en la vista previa de retirada. Sin dato y cero afectados son resultados distintos.</summary>
     public EfectoRetiradaParticipacionDto? EfectoRetirada { get; init; }
 
+    /// <summary>Solo en la página del listado. Sin cifra autorizada o disponible no se muestra el aviso.</summary>
+    public int? AsignacionesPorDecidir { get; init; }
+
     /// <summary>Nombre propio del contrato, o nulo si no tiene.</summary>
     public string? Nombre { get; init; }
 

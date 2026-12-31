@@ -1,0 +1,105 @@
+@using CaeManager.Application.DerechosInteresado.Commands.RegistrarSolicitudDerechoInteresado
+@using CaeManager.Domain.DerechosInteresado
+@using CaeManager.Web.Features.Cumplimiento.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosDerechos> T
+@inject MediatR.IMediator Mediator
+
+<Tarjeta Titulo="@T["Nueva"]">
+    <div class="registro-derecho">
+        @if (_incierta)
+        {
+            <p role="alert">@T["AltaIncierta"]</p>
+            <Boton Variante="VarianteBoton.Secundario" OnClick="NuevaSolicitud">@T["OtraSolicitud"]</Boton>
+        }
+        else
+        {
+            <CampoSelect Etiqueta="@T["Derecho"]" @bind-Valor="_tipo" Deshabilitado="_guardando">
+                <option value="">@T["Elegir"]</option>
+                @foreach (var tipo in Tipos)
+                {
+                    <option value="@tipo">@T[tipo.ToString()]</option>
+                }
+            </CampoSelect>
+            <CampoSelect Etiqueta="@T["Canal"]" @bind-Valor="_canal" Deshabilitado="_guardando">
+                <option value="">@T["Elegir"]</option>
+                @foreach (var canal in Canales)
+                {
+                    <option value="@canal">@T[canal.ToString()]</option>
+                }
+            </CampoSelect>
+            <CampoFecha Etiqueta="@T["Recepcion"]" @bind-Valor="_fecha" @bind-NoValido="_fechaInvalida" Maximo="@Hoy()" Deshabilitado="_guardando" />
+            <CampoTexto Etiqueta="@T["Nombre"]" @bind-Valor="_nombre" maxlength="@SolicitudDerechoInteresado.LongitudMaximaNombreInteresado" Deshabilitado="_guardando" />
+            <CampoTextarea Etiqueta="@T["Descripcion"]" @bind-Valor="_descripcion" Deshabilitado="_guardando" />
+            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeRegistrar)" Cargando="_guardando" OnClick="RegistrarAsync">@T["Registrar"]</Boton>
+            @if (_error is not null)
+            {
+                <p role="alert">@_error</p>
+            }
+            @if (_registrada)
+            {
+                <p role="status">@T["Registrada"]</p>
+            }
+        }
+    </div>
+</Tarjeta>
+
+@code {
+    private static readonly TipoDerechoInteresado[] Tipos = Enum.GetValues<TipoDerechoInteresado>();
+    private static readonly CanalEntradaSolicitudDerecho[] Canales = Enum.GetValues<CanalEntradaSolicitudDerecho>();
+
+    [Parameter, EditorRequired] public EventCallback AlRegistrar { get; set; }
+    private string _nombre = "", _descripcion = "", _tipo = "", _canal = "";
+    private DateOnly? _fecha = Hoy();
+    private bool _fechaInvalida, _guardando, _registrada, _incierta;
+    private string? _error;
+    private bool PuedeRegistrar => !_incierta && !_guardando && !_fechaInvalida && _fecha is not null && _fecha <= Hoy()
+        && !string.IsNullOrWhiteSpace(_nombre) && _nombre.Trim().Length <= SolicitudDerechoInteresado.LongitudMaximaNombreInteresado
+        && Enum.IsDefined(typeof(TipoDerechoInteresado), _tipo) && Enum.IsDefined(typeof(CanalEntradaSolicitudDerecho), _canal);
+
+    private void NuevaSolicitud()
+    {
+        _fecha = Hoy();
+        _fechaInvalida = _incierta = false;
+    }
+
+    private async Task RegistrarAsync()
+    {
+        if (!PuedeRegistrar || _fecha is not DateOnly fecha) return;
+        _registrada = false;
+        _error = null;
+        if (_descripcion.Trim().Length > SolicitudDerechoInteresado.LongitudMaximaDescripcion)
+        {
+            _error = T["Longitud", SolicitudDerechoInteresado.LongitudMaximaDescripcion];
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var resultado = await Mediator.Send(new RegistrarSolicitudDerechoInteresadoCommand(
+                Enum.Parse<TipoDerechoInteresado>(_tipo), Enum.Parse<CanalEntradaSolicitudDerecho>(_canal),
+                fecha, _nombre.Trim(), null, string.IsNullOrWhiteSpace(_descripcion) ? null : _descripcion.Trim()));
+            if (resultado.EsFallido)
+            {
+                _error = T["ErrorRegistro"];
+                return;
+            }
+
+            _nombre = _descripcion = _tipo = _canal = "";
+            _fecha = Hoy();
+            _registrada = true;
+        }
+        catch (Exception)
+        {
+            _nombre = _descripcion = _tipo = _canal = "";
+            _incierta = true;
+        }
+        finally
+        {
+            _guardando = false;
+        }
+
+        await AlRegistrar.InvokeAsync();
+    }
+}

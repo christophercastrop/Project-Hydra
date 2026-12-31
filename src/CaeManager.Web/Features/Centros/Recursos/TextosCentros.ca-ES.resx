@@ -1084,4 +1084,10 @@
   <data name="AsignarTrabajadorAlCentro" xml:space="preserve"><value>Assignar {0} al centre {1}</value></data>
   <data name="AsignacionFaltabaUno" xml:space="preserve"><value>En fer la comprovació faltava 1 document. El detall és al final.</value></data>
   <data name="AsignacionFaltabanVarios" xml:space="preserve"><value>En fer la comprovació faltaven {0} documents. El detall és al final.</value></data>
+  <data name="ReclamacionCentroEnviada" xml:space="preserve">
+    <value>Reclamació enviada per a «{0}». Documents reclamats: {1}.</value>
+  </data>
+  <data name="ReclamacionCentroFallida" xml:space="preserve">
+    <value>Reclamació de «{0}»: {1}</value>
+  </data>
 </root>

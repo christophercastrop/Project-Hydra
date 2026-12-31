@@ -185,7 +185,7 @@ public class RegistrarSalidaCommandHandler(
 /// <summary>
 /// Tras autorizar y resolver los reintentos, la credencial identifica al Trabajador cuyo registro se serializa.
 /// Dentro de la transacción se vuelven a decidir la autorización, la clave y la aptitud. Dos salidas no pueden
-/// cerrar la misma entrada. Las entradas se ordenan, sin prohibir una segunda entrada.
+/// cerrar la misma entrada. Mientras siga abierta, se rechaza una segunda entrada (B037).
 /// </summary>
 internal sealed class RegistradorAcceso(
     ComprobadorCredencialEnCentro comprobador, IRegistroAccesoRepository registros, ITransaccionDeComando transaccion,

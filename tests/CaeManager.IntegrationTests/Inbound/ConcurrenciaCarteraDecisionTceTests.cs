@@ -163,7 +163,7 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             await using var transaccion = await db.Database.BeginTransactionAsync(ct);
             var sello = await db.Users.Where(u => u.Id == gestora.Id).Select(u => u.ConcurrencyStamp).SingleAsync(ct);
             var concesion = await new ConcesionAdministradorPorPlataforma(db, new PuertaAccesoDatos())
-                .ConcederAsync(plataforma.SesionId, gestora.Id, "Reposición del Administrador del Tenant TCE", Guid.Parse(sello!), ct);
+                .ConcederAsync(plataforma.SesionId, gestora.Id, "Reposición del Administrador del Tenant TCE", contrato.TenantId, Roles.GestorCae, Guid.Parse(sello!), ct);
             concesion.EsExitoso.Should().BeTrue(concesion.Error.Mensaje);
             await transaccion.CommitAsync(ct);
         }

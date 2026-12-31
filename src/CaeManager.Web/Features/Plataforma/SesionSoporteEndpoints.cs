@@ -143,10 +143,13 @@ public static class SesionSoporteEndpoints
         // Como cualquier emisión de la cookie de contexto: pasa a ser la selección vigente (D-6 b, R-2).
         CookieDeContextoTenant.RegistrarSeleccionVigente(httpContext, token);
 
-        // A la raíz, no a returnUrl: la pantalla desde la que se abre es de
-        // plataforma y no existe dentro del tenant visitado. Y bajo sesión
-        // privilegiada el principal se queda sin claims de rol, así que muchas rutas
-        // fallarían cerradas — aterrizar en "/" es lo único que se puede prometer.
+        // Estas intervenciones se atienden en una página sin rol de negocio.
+        // La ruta es fija y la acción disponible la decide la sesión revalidada.
+        if (returnUrl is "/plataforma/abrir-aprovisionamiento?acto=administrador"
+            or "/plataforma/abrir-aprovisionamiento?acto=revocacion")
+            return Results.LocalRedirect("/configuracion/plataforma");
+
+        // El resto vuelve a la raíz, nunca a una URL aportada por quien abre.
         return Results.LocalRedirect("/");
     }
 

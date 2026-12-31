@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Plataforma;
 
 namespace CaeManager.Application.Plataforma;
 
@@ -13,6 +14,7 @@ public sealed record CuentaDePlataforma
 {
     public required Guid Id { get; init; }
     public required Guid TenantId { get; init; }
+    public string? SelloDeConcurrencia { get; init; }
     public required bool Activada { get; init; }
     public required string? Rol { get; init; }
     public required string Nombre { get; init; }
@@ -31,6 +33,13 @@ public interface IConcesionesAprovisionamientoQueryContext : IPlataformaQueryCon
     Task<Dictionary<Guid, string>> NombresDeBeneficiariosAsync(
         Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken);
     IQueryable<OrganizacionObjetivo> OrganizacionesObjetivo { get; }
+}
+
+internal static class ConcesionesEnPantalla
+{
+    internal static bool Admiten(CapacidadPrivilegio capacidad) =>
+        capacidad is CapacidadPrivilegio.Aprovisionamiento or CapacidadPrivilegio.ConcesionAdministrador
+            or CapacidadPrivilegio.RevocacionOperadorCaeExterno;
 }
 
 internal static class CuentasDeAprovisionamiento

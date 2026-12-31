@@ -1886,6 +1886,9 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
             await hubSentry.FlushAsync(TimeSpan.FromSeconds(5));
     }
 
+    if (servicios.GetRequiredService<IHostEnvironment>().IsDevelopment())
+        await CaeManager.Infrastructure.Persistence.Migraciones.ConexionMigracionesEf.PrepararBaseNuevaLocalAsync(dbContextMigraciones);
+
     await dbContextMigraciones.Database.MigrateAsync();
 
     // P6: la clave del contexto RLS firmado la registra quien tiene la

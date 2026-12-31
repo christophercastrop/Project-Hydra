@@ -7,6 +7,25 @@ namespace CaeManager.E2ETests;
 public class PlataformaE2ETests(WebAppFixtureConSegundoTenant fixture)
 {
     [Fact]
+    public async Task Desde_Plataforma_se_puede_volver_a_la_activacion_sin_crear_otra_organizacion()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        await using var traza = TrazaAlFallar.Armar(contexto);
+        var plataforma = await AbrirComoAdminPlataformaAsync(contexto);
+        await plataforma.Locator("a[href='/plataforma/alta-organizacion']").ClickAsync();
+        await plataforma.GetByRole(AriaRole.Button, new() { Name = "Renovar la activación del primer Administrador", Exact = true })
+            .ClickAsync();
+        var generar = plataforma.GetByRole(AriaRole.Button, new() { Name = "Generar enlace nuevo", Exact = true });
+        await Expect(generar).ToBeDisabledAsync();
+        await plataforma.GetByLabel("Nombre de la organización").FillAsync($"Sin alta {Guid.NewGuid():N}");
+        await plataforma.GetByLabel("Correo electrónico").FillAsync("sin-alta@ejemplo.test");
+        await generar.ClickAsync();
+        await Expect(plataforma.GetByRole(AriaRole.Alert)).ToContainTextAsync("No se pudo generar el enlace");
+        await Expect(plataforma.Locator(".alta-enlace")).ToHaveCountAsync(0);
+        traza.Superada();
+    }
+
+    [Fact]
     public async Task Administracion_global_distingue_al_Actor_real_del_Usuario_simulado_y_reserva_las_acciones_de_plataforma()
     {
         await using var contexto = await fixture.Browser.NewContextAsync();
@@ -23,6 +42,9 @@ public class PlataformaE2ETests(WebAppFixtureConSegundoTenant fixture)
         await Expect(plataforma.Locator("a[href='/plataforma/alta-organizacion'] strong")).ToHaveTextAsync("Alta de organización");
         await Expect(plataforma.Locator("#rotacion-carnes")).ToHaveTextAsync("Clave de firma de los carnés de acceso");
 
+        await Expect(plataforma.GetByRole(AriaRole.Button, new() { Name = "Consultar subencargados", Exact = true }))
+            .ToBeVisibleAsync();
+
         await using var otroContexto = await fixture.Browser.NewContextAsync();
         var gestorCae = await otroContexto.NewPageAsync();
         await Ayudas.IniciarSesionAsync(gestorCae, fixture.BaseUrl, Ayudas.EmailPrueba("gestorcae", 1), Ayudas.ContrasenaUsuariosPrueba);
@@ -32,6 +54,8 @@ public class PlataformaE2ETests(WebAppFixtureConSegundoTenant fixture)
             .ToBeVisibleAsync(new() { Timeout = 15_000 });
         await Expect(gestorCae.Locator("a[href='/plataforma/alta-organizacion']")).ToHaveCountAsync(0);
         await Expect(gestorCae.Locator("#rotacion-carnes")).ToHaveCountAsync(0);
+        await Expect(gestorCae.GetByRole(AriaRole.Button, new() { Name = "Consultar subencargados", Exact = true }))
+            .ToHaveCountAsync(0);
         traza.Superada();
     }
 
@@ -50,6 +74,8 @@ public class PlataformaE2ETests(WebAppFixtureConSegundoTenant fixture)
         var invalidar = Boton("Rotar e invalidar todos los carnés");
         await Expect(invalidar).ToBeDisabledAsync();
         await motivo.FillAsync("Simulacro de emergencia de la organización ficticia");
+        await Expect(invalidar).ToBeDisabledAsync();
+        await seccion.GetByRole(AriaRole.Checkbox, new() { Name = "Confirmo que es una nueva emergencia y que se invalidarán también los carnés renovados.", Exact = true }).CheckAsync();
         await Expect(invalidar).ToBeEnabledAsync();
         await Boton("Cancelar").ClickAsync();
         await Expect(seccion.Locator("p[role=status]")).ToHaveCountAsync(0);
@@ -64,6 +90,14 @@ public class PlataformaE2ETests(WebAppFixtureConSegundoTenant fixture)
         await conservar.ClickAsync();
         await Expect(seccion.Locator("p[role=status]")).ToHaveTextAsync("Clave rotada. Se conservan los carnés anteriores.", new() { Timeout = 15_000 });
         await Expect(Boton("Rotación ordinaria")).ToBeEnabledAsync();
+        var auditoria = seccion.Locator("dl");
+        await Expect(auditoria).ToContainTextAsync("Rotación ordinaria");
+        await Expect(auditoria).ToContainTextAsync("Actor real");
+        var claves = auditoria.Locator("code");
+        await Expect(claves).ToHaveCountAsync(2);
+        var identificadores = await claves.AllTextContentsAsync();
+        Assert.All(identificadores, kid => Assert.Matches("^[0-9a-f]{16}$", kid));
+        Assert.Single(identificadores.Distinct());
         traza.Superada();
     }
 

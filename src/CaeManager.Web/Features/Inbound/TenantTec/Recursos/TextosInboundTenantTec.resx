@@ -1727,4 +1727,10 @@
   <data name="SbActualizaEquivalente" xml:space="preserve">
     <value>Sube otro documento de tipo «{0}». Es el que cubre «{1}».</value>
   </data>
+  <data name="SbRequisitoNoEncontrado" xml:space="preserve">
+    <value>Este requisito ya no se pide: el contrato de acceso o su Centro no están activos, o el requisito ha cambiado. Vuelve a cargar la lista.</value>
+  </data>
+  <data name="SbTipoCambiado" xml:space="preserve">
+    <value>El catálogo ya no permite identificar un único tipo de documento válido para «{0}». Vuelve a cargar la lista para revisar el motivo.</value>
+  </data>
 </root>

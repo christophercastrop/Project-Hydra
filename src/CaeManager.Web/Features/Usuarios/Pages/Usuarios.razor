@@ -188,6 +188,12 @@
                                 <ItemMenuAccion OnClick="() => AbrirEditarAsync(usuario.Id)">
                                     Editar
                                 </ItemMenuAccion>
+                                @if (_mostrarGestionDeDerechos && !usuario.EsOperadorDelegado)
+                                {
+                                    <ItemMenuAccion OnClick="() => _cuentaDerechos = usuario">
+                                        @TextosUsuarios["PermisoDerechos"]
+                                    </ItemMenuAccion>
+                                }
                                 @if (usuario.PendienteActivacion)
                                 {
                                     @* Reenviar y Eliminar solo tienen sentido antes de que la
@@ -270,6 +276,10 @@
         </text>, PieDelListado(vistaLista))
     }
 </div>
+@if (_cuentaDerechos is { } cuenta)
+{
+    <PermisoDerechos @key="cuenta.Id" Cuenta="cuenta" Cerrar="() => _cuentaDerechos = null" />
+}
 @* «Guardar» queda deshabilitado mientras viaja la comprobación del CIF: guardar en ese instante decidiría con un resultado que
    todavía no ha llegado. El kit ya impide el doble clic en el cliente; GuardarAsync lo impide además en el servidor, que es
    donde cuenta. *@

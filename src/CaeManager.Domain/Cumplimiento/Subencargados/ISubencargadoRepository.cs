@@ -10,6 +10,18 @@ public interface ISubencargadoRepository
 {
     void Agregar(Subencargado subencargado);
 
+    /// <summary>Catálogo sin seguimiento. Fuera de Plataforma solo se muestran los avisados y activos.</summary>
+    Task<IReadOnlyList<Subencargado>> ListarAsync(bool plataforma, CancellationToken cancellationToken);
+
+    /// <summary>Solo los identificadores objetados en el Tenant propietario de la sesión.</summary>
+    Task<IReadOnlySet<Guid>> ObjetadosAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Serializa la retirada, la activación, la objeción y la preparación de cada aviso hasta el fin de la
+    /// transacción. Tras tomarlo se relee el catálogo. Si se agota la espera hay que deshacer la transacción.
+    /// </summary>
+    Task<bool> BloquearAsync(Guid subencargadoId, CancellationToken cancellationToken);
+
     /// <summary>Con seguimiento, para cambiar su estado.</summary>
     Task<Subencargado?> ObtenerAsync(Guid subencargadoId, CancellationToken cancellationToken = default);
 

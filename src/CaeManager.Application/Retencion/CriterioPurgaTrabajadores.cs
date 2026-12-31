@@ -17,8 +17,8 @@ namespace CaeManager.Application.Retencion;
 /// retrasa el inicio: por sí sola no es un cese;</item>
 /// <item>purgable si esa fecha es ≤ corte. Un Trabajador ya anonimizado nunca lo es.</item>
 /// </list>
-/// Lo usan la detección, para contar y proponer, y la ejecución, que vuelve a seleccionar con la fecha de corte
-/// guardada en la propuesta. Es una expresión aparte de la de Documentos porque allí el corte es una columna de cada
+/// Lo usan la detección, para contar y proponer, y la ejecución, que limita la selección a los identificadores
+/// propuestos que siguen cumpliendo el corte. Es una expresión aparte de la de Documentos porque allí el corte es una columna de cada
 /// fila; <c>CriterioPurgaTrabajadoresTests</c> comprueba que las dos coinciden en qué es un cese y desde cuándo cuenta.
 /// <para>
 /// No acota por Tenant propietario: lo hace quien llama, sobre las tres fuentes que pasa. La de Trabajadores tiene que

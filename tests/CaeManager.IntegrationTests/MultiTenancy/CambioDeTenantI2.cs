@@ -176,7 +176,7 @@ public class CambioDeTenantI2
         yield return new App.Cumplimiento.AceptacionContractual.ReenviarAcuseAceptacionContractualCommand();
         yield return new App.Cumplimiento.Commands.RevocarInstruccionTratamientoIaTenantPropietario.RevocarInstruccionTratamientoIaTenantPropietarioCommand(tenant, "Prueba I2");
         yield return new App.Cumplimiento.Subencargados.AvisarCambioSubencargadoCommand(id);
-        yield return new App.Cumplimiento.Subencargados.RetirarSubencargadoCommand(id, "Prueba I2");
+        yield return new App.Cumplimiento.Subencargados.RetirarSubencargadoCommand(id, "Prueba I2", Guid.NewGuid());
         yield return new App.Dashboard.ReabrirMesCuadroDireccionCommand(tenant, 1, 1, "Prueba I2");
         yield return new App.DerechosInteresado.Commands.RegistrarSolicitudDerechoInteresado.RegistrarSolicitudDerechoInteresadoCommand(default, default, dia, "Prueba I2", null, null);
         yield return new App.Documentos.Commands.AplicarDeteccionIaDocumento.AplicarDeteccionIaDocumentoCommand(id);
