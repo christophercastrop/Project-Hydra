@@ -1,5 +1,6 @@
 #!/bin/bash
-# Solo recibe el entorno y la imagen del relevo. No acepta SQL ni opciones de CI.
+# Tras el up el relevo pide «posterior <color> transitoria». Sin el último
+# argumento la posterior solo lee con un rol existente, sin administrar permisos.
 set -euo pipefail
 
 # No usar DROP OWNED ni CASCADE. Un objeto o permiso adicional debe impedir
@@ -57,8 +58,12 @@ preparar_previa() {
     local ruta=deploy/bootstrap/comprobacion-previa.sql
     local -a repo=(git --no-replace-objects -C "$directorio/..")
     cabeza="$("${repo[@]}" rev-parse --verify HEAD)" || return 1
-    # Una regla de otra versión en el propio SHA no autoriza ni la instalación.
-    [ "$cabeza" != "$sha" ] || [ "$corresponde" = si ] || return 1
+    # Si la regla del propio SHA es de otra versión, retirar al salir los
+    # restos marcados de un intento anterior sin instalar ni consultar nada.
+    if [ "$cabeza" = "$sha" ] && [ "$corresponde" != si ]; then
+        retirar_en="$db"
+        return 1
+    fi
     if [ "$cabeza" != "$sha" ]; then corresponde=no; fi
     local -a psql=(timeout -k 5 60 docker exec -i "$db" psql -X -w -qAt -U postgres -d caemanager -v ON_ERROR_STOP=1)
     estado="$("${psql[@]}" -f - <<'SQL'
@@ -97,10 +102,10 @@ SQL
         ausente) ;;
         *) return 1 ;;
     esac
-    if [ "$cabeza" != "$sha" ]; then
-        # volver-atras.sh no cambia el checkout. Sin el SHA exacto nunca
-        # ejecutar un blob como postgres ni habilitar el recuento transversal.
-        # Solo se permite leer la historia si ya coincide con la imagen.
+    if [ "$fase" = posterior ] || [ "$cabeza" != "$sha" ]; then
+        # La posterior y la vuelta a otro SHA solo necesitan el historial.
+        # Nunca ejecutar aquí un blob como postgres ni instalar el recuento.
+        solo_historia=true
         retirar_en="$db"
         "${psql[@]}" -v "destino=$destino" -v solo_historia=1 -f - <<'SQL' || return 1
 BEGIN;
@@ -111,6 +116,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('talveg.comprobacion_previa', 0));
 SELECT current_database() = 'caemanager' AND NOT pg_is_in_recovery()
        AND NOT EXISTS (SELECT FROM pg_prepared_xacts WHERE database = current_database())
        AND count(*) FILTER (WHERE "MigrationId" = '20261229010300_AnadeCorreccionEvidenciasInbound') = 1
+       AND bool_and(strpos("MigrationId", ',') = 0)
        AND coalesce(string_agg("MigrationId", ',' ORDER BY "MigrationId" COLLATE "C"), '') = :'destino'
        AS misma_historia FROM public."__EFMigrationsHistory"
 \gset
@@ -123,7 +129,7 @@ GRANT USAGE ON SCHEMA public TO cae_previa;
 GRANT SELECT ("MigrationId") ON public."__EFMigrationsHistory" TO cae_previa;
 COMMIT;
 \else
-DO $$ BEGIN RAISE EXCEPTION 'La vuelta requiere la misma historia'; END $$;
+DO $$ BEGIN RAISE EXCEPTION 'Se requiere la misma historia'; END $$;
 \endif
 SQL
         return 0
@@ -143,7 +149,18 @@ SET LOCAL statement_timeout = '30s';
 SET LOCAL lock_timeout = '3s';
 SET LOCAL row_security = off;
 SQL
+    printf '\\set solo_historia %s\n' "$solo_historia" || return 1
     cat "$generica" || return 1
+    if [ "$fase" = posterior ]; then
+        # La misma instantánea debe acreditar el inventario completo. Nunca
+        # aplicar recuentos de partida ni admitir un prefijo tras el migrador.
+        cat <<'SQL'
+
+SELECT CASE WHEN :'generica'::boolean AND NOT :'avanza'::boolean THEN 'APTO' ELSE 'NO APTO' END;
+COMMIT;
+SQL
+        return
+    fi
     # Cuando el esquema coincide (también en volver-atras.sh) no hay que
     # aplicar las condiciones de partida de una migración futura.
     printf '\n%s\n' '\if :avanza' || return 1
@@ -163,8 +180,8 @@ SQL
 }
 
 comprobar() {
-    [ "$#" = 2 ] && [[ "$2" =~ ^[0-9a-f]{40}$ ]] || return 1
-    local directorio db destino registro generica propia cabecera fichero corresponde=no
+    [[ "$2" =~ ^[0-9a-f]{40}$ ]] || return 1
+    local directorio db destino registro generica propia cabecera fichero corresponde=no id_imagen solo_historia=false
     case "$1" in
         staging) db=caemanager-staging-db ;;
         produccion) db=caemanager-db ;;
@@ -176,21 +193,39 @@ comprobar() {
     for fichero in "$generica" "$propia"; do
         [ -f "$fichero" ] && [ -s "$fichero" ] && [ ! -L "$fichero" ] || return 1
     done
-    registro="$(source "$directorio/volcado-logs.sh" && registro_privado "previa-$1")" || return 1
+    registro="$(source "$directorio/volcado-logs.sh" && registro_privado "$fase-$1")" || return 1
     exec 2>>"$registro" || return 1
     destino="$(timeout -k 5 15 docker inspect -f '{{index .Config.Labels "es.talveg.migraciones-ef"}}' "caemanager:$2")" || return 1
     [[ "$destino" =~ ^[0-9]{14}_[[:alnum:]_]+(,[0-9]{14}_[[:alnum:]_]+)*$ ]] || return 1
     tr ',' '\n' <<< "$destino" | LC_ALL=C sort -cu || return 1
-    IFS= read -r cabecera < "$propia" || return 1
-    case "$cabecera" in
-        "-- ultima-migracion ${destino##*,}"|"-- sha $2")
-            corresponde=si ;;
-        *) echo "Comprobación de otra versión" >&2 ;;
-    esac
-    preparar_previa "$directorio" "$2" "$db" "$destino" >>"$registro" || return 1
+    if [ "$fase" = posterior ]; then
+        # Un tag reasignado puede conservar el mismo inventario de migraciones.
+        id_imagen="$(timeout -k 5 15 docker inspect -f '{{.Id}}' "caemanager:$2")" || return 1
+        [[ "$id_imagen" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+    fi
+    if [ "$fase" = previa ] || [ "${5:-}" = transitoria ]; then
+        IFS= read -r cabecera < "$propia" || return 1
+        case "$cabecera" in
+            "-- ultima-migracion ${destino##*,}"|"-- sha $2")
+                corresponde=si ;;
+            *) echo "Comprobación de otra versión" >&2 ;;
+        esac
+        preparar_previa "$directorio" "$2" "$db" "$destino" >>"$registro" || return 1
+    fi
     consultas | timeout -k 5 60 docker exec -i "$db" psql -X -w -qAt -U cae_previa -d caemanager \
         -v ON_ERROR_STOP=1 -v "destino=$destino" -f - \
-        | tee -a "$registro" | cmp -s - <(printf 'APTO\n')
+        | tee -a "$registro" | cmp -s - <(printf 'APTO\n') || return 1
+    if [ "$fase" = posterior ]; then
+        # La retirada también puede tardar. Comprobar la candidata al final.
+        if [ -n "$retirar_en" ]; then
+            retirar_previa >&2 || return 1
+            retirar_en=
+        fi
+        # La consulta puede durar más que un intervalo de salud de Compose.
+        # Confirmar en una sola lectura la candidata que se va a publicar.
+        timeout -k 5 15 docker inspect -f '{{.Image}} {{.Config.Image}} {{.State.Running}} {{.State.Health.Status}} {{index .Config.Labels "es.talveg.migraciones-ef"}}' \
+            "${db%-db}-app-$4" | cmp -s - <(printf '%s caemanager:%s true healthy %s\n' "$id_imagen" "$2" "$destino") || return 1
+    fi
 }
 
 # Armar la retirada antes del COMMIT. Ni siquiera un APTO de psql habilita
@@ -207,11 +242,17 @@ finalizar() {
         echo APTO >&3
         exit 0
     fi
-    echo 'NO APTO PREVIA' >&3
+    echo "NO APTO ${fase^^}" >&3
     exit 1
 }
 # Reservar la salida pública también si la señal llega con stdout redirigido.
 exec 3>&1 >/dev/null 2>/dev/null
+fase=previa
 trap finalizar EXIT
 trap 'exit 1' HUP INT TERM
+if [[ ( $# = 4 || ( $# = 5 && $5 = transitoria ) ) && $3 = posterior && ( $4 = azul || $4 = verde ) ]]; then
+    fase=posterior
+elif [ "$#" != 2 ]; then
+    exit 1
+fi
 comprobar "$@" || exit 1

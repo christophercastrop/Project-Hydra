@@ -15,14 +15,21 @@ set -euo pipefail
 
 # El historial solo registra relevos completados. Si el migrador avanzó pero
 # Caddy no conmutó, todavía figura 02A. Ni un reintento de ese SHA ni el
-# despliegue del otro entorno deben retirar la previa del checkout compartido.
+# despliegue del otro entorno deben retirar la previa ni la posterior del checkout compartido.
 # La vuelta con inventario idéntico usa volver-atras.sh, sin cambiar el checkout.
 exigir_previa_en_destino() {
-  local ruta
-  for ruta in comprobacion-previa.sh previa/generica.sql previa/corte-cuatro.sql; do
-    git cat-file -e "$1:deploy/$ruta" || return 1
+  local ruta objeto
+  for ruta in relevo-app.sh resolve-deploy-sha.sh comprobacion-previa.sh previa/generica.sql previa/corte-cuatro.sql bootstrap/comprobacion-previa.sql volcado-logs.sh; do
+    objeto="$(git ls-tree "$1" -- "deploy/$ruta")" || return 1
+    [[ "$objeto" == "100644 blob "* || "$objeto" == "100755 blob "* ]] || return 1
+    [ "$(git cat-file -s "$1:deploy/$ruta")" -gt 0 ] || return 1
   done
   git show "$1:deploy/relevo-app.sh" | grep -Fx '    comprobar_previa "$entorno" "$sha" || return 1' >/dev/null || return 1
+  git show "$1:deploy/relevo-app.sh" | grep -Fx '    if ! comprobar_base "$entorno" "$sha" posterior "$nueva" transitoria; then' >/dev/null || return 1
+  # Una integración parcial puede conservar la llamada con cinco argumentos
+  # y recuperar el guion antiguo, que la rechazaría después de migrar.
+  git show "$1:deploy/comprobacion-previa.sh" | grep -Fx '    if [ "$fase" = previa ] || [ "${5:-}" = transitoria ]; then' >/dev/null || return 1
+  git show "$1:deploy/comprobacion-previa.sh" | grep -Fx '    fase=posterior' >/dev/null || return 1
   git show "$1:deploy/resolve-deploy-sha.sh" | grep -Fx 'if ! exigir_previa_en_destino "$SHA"; then' >/dev/null
 }
 
@@ -67,7 +74,7 @@ if ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
 fi
 
 if ! exigir_previa_en_destino "$SHA"; then
-  echo "El destino no conserva la comprobación previa del relevo. Se mantiene el checkout actual." >&2
+  echo "El destino no conserva ambas comprobaciones del relevo. Se mantiene el checkout actual." >&2
   exit 1
 fi
 

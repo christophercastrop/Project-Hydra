@@ -165,6 +165,8 @@ services:
       # hasta resolver D-12 (quien sube puede validar) y B-22 (la copia de un rechazo no se borra).
       # Para apagarla, quitar la opción o ponerla en "false" aquí: este valor gana al de `.env.staging`.
       Inbound__Validacion__Habilitado: "true"
+      # EB-1. Para devolver las pendientes a la pantalla, poner a "false" y renovar ambas ranuras.
+      Inbound__Validacion__AplicarEnServidor: "true"
     volumes:
       - caemanager-staging-data:/data
       # P44b — certificado de cliente del conector de Microsoft 365 (PEM); ver el

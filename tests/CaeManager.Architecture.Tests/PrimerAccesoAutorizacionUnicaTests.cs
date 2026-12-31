@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -90,6 +91,18 @@ public class PrimerAccesoAutorizacionUnicaTests
         Valor(Servicio(fichero, "app-azul"), "Inbound__Validacion__Habilitado").Should().Be(esperado);
         Servicio(fichero, "app-verde").Should().NotContain(l => l.Contains("Inbound__Validacion", StringComparison.Ordinal),
             "la ranura verde hereda de la azul");
+    }
+
+    [Theory]
+    [InlineData("docker-compose.staging.yml", "true")]
+    [InlineData("docker-compose.produccion.yml", null)]
+    public void Solo_staging_activa_la_aplicacion_de_decisiones_en_servidor(string fichero, string? esperado)
+    {
+        var clave = AplicacionDecisionesEnServidor.Clave.Replace(":", "__");
+        clave.Should().Be("Inbound__Validacion__AplicarEnServidor");
+        Valor(Servicio(fichero, "app-azul"), clave).Should().Be(esperado);
+        Lineas(fichero).Count(l => l.Contains(clave, StringComparison.OrdinalIgnoreCase)).Should().Be(esperado is null ? 0 : 1);
+        Servicio(fichero, "app-verde").Should().Contain(l => l.Contains("service: app-azul", StringComparison.Ordinal));
     }
 
     [Theory]

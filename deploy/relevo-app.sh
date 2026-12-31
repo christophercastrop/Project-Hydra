@@ -46,7 +46,9 @@
 #            perfil (db, migrador, seq y, en producción, caddy) y de la ranura
 #            libre, con IMAGEN_TAG=<sha>. El migrador corre aquí, con la
 #            ranura activa sirviendo: expand/contract (runbook de despliegue).
-#         3. Sana la nueva, reescribe el fichero de ranuras con la nueva
+#         3. Sana la nueva, la posterior exige que la base, la imagen y la
+#            ranura tengan el mismo inventario de migraciones. Solo entonces
+#            reescribe el fichero de ranuras con la nueva
 #            primero y la activa detrás, y recarga Caddy. Si la recarga falla,
 #            restaura el fichero, para la nueva y sale con 1: sigue sirviendo
 #            la de antes.
@@ -193,13 +195,15 @@ activa() {
 escribir_ranuras() {
     local entorno="$1" activa_="$2" saliente="${3:-}" f tmp linea
     f="$(fichero_ranuras "$entorno")"
-    mkdir -p "$DIR_RANURAS"
+    mkdir -p "$DIR_RANURAS" || return 1
     linea="to ${activa_}:8080"
     [ -n "$saliente" ] && linea="$linea ${saliente}:8080"
-    tmp="$(mktemp "$DIR_RANURAS/.$entorno.XXXXXX")"
-    printf '# Generado por deploy/relevo-app.sh (P1-F2): la primera dirección es la ranura activa.\n%s\n' "$linea" > "$tmp"
-    chmod 644 "$tmp"
-    mv -f "$tmp" "$f"
+    tmp="$(mktemp "$DIR_RANURAS/.$entorno.XXXXXX")" || return 1
+    if ! printf '# Generado por deploy/relevo-app.sh (P1-F2): la primera dirección es la ranura activa.\n%s\n' "$linea" > "$tmp" ||
+       ! chmod 644 "$tmp" || ! mv -fT "$tmp" "$f"; then
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 # El Caddyfile importa los ficheros de los DOS entornos: si falta uno, Caddy no
@@ -597,7 +601,8 @@ retirar_sin_guarda() {
         return 1
     fi
     if [ -n "$entorno_en_caddy" ]; then
-        { escribir_ranuras "$entorno_en_caddy" "$nueva" && recargar_caddy; } \
+        local pendiente="$DIR_RANURAS/.$entorno_en_caddy-retirada-pendiente"
+        { : > "$pendiente" && escribir_ranuras "$entorno_en_caddy" "$nueva" && recargar_caddy && rm -f "$pendiente"; } \
             || echo "::warning::no se pudo sacar $contenedor de Caddy; la cookie vieja reintentará en la activa." >&2
     fi
     if ! parar_con_tope "$contenedor"; then
@@ -659,10 +664,12 @@ retirar_sin_guarda_pendientes() {
         echo "::error::$activa_ no está sana: no se para nada, y sigue en marcha $candidatas, que ignora la guarda de correo." >&2
         return 1
     fi
-    if ! escribir_ranuras "$entorno" "$activa_" $(ranuras_en_fichero "$entorno" | grep -vx -- "$activa_" | grep -Fxv -- "$candidatas" | awk 'NR == 1' || true) || ! recargar_caddy; then
+    local pendiente="$DIR_RANURAS/.$entorno-retirada-pendiente"
+    if ! : > "$pendiente" || ! escribir_ranuras "$entorno" "$activa_" $(ranuras_en_fichero "$entorno" | grep -vx -- "$activa_" | grep -Fxv -- "$candidatas" | awk 'NR == 1' || true) || ! recargar_caddy; then
         echo "::error::no se pudo confirmar que Caddy sirve $activa_: no se para nada, y sigue en marcha $candidatas, que ignora la guarda de correo." >&2
         return 1
     fi
+    rm -f "$pendiente" || fallo=1
     for c in $candidatas; do
         retirar_sin_guarda "$c" "$activa_" || fallo=1
     done
@@ -1002,20 +1009,33 @@ contratos_con_duda() {
         1) ;;
         *) return 1 ;;
     esac
-    dato_de_la_base "$1" "SELECT count(*) FROM public.\"ContratosAcceso\" c WHERE $CON_DUDA$filtro;"
+    # El total y el subconjunto eliminado se miden en la misma sentencia. Cero sigue
+    # siendo la señal de que no hace falta resolver la siembra.
+    dato_de_la_base "$1" "SELECT CASE WHEN count(*) = 0 THEN '0'
+        ELSE count(*)::text || ':' || count(*) FILTER (WHERE c.\"EstaEliminado\") END
+        FROM public.\"ContratosAcceso\" c WHERE $CON_DUDA$filtro;"
 }
-# Devuelve 1, y dice cuántos, si el <sha> lleva esa migración y hay alguno. No corrige
-# nada: qué valor les toca es una decisión de quien conoce el contrato.
+# Los recuentos del salto también son datos de la base. Nunca se envían a CI.
+guardar_recuento() {
+    local fichero
+    fichero="$(registro_del_salto "contratos-$1")" || return 1
+    printf '%s\n' "$2" >> "$fichero"
+}
+
+# Devuelve 1 si el <sha> lleva esa migración y queda algún contrato por resolver.
 exigir_sin_contratos_con_duda() {
     local entorno="$1" destino cuantos
     destino="$(inventario_inbound "caemanager:$2")" || return 1
     [[ "$destino" == *",$MIGRACION_SIN_DUDA,"* ]] || return 0
-    if ! cuantos="$(contratos_con_duda "$entorno" "${3:-}")" || ! [[ "$cuantos" =~ ^[0-9]+$ ]]; then
-        echo "::error::no se pudo contar en $entorno los contratos de acceso con la propia actividad sin resolver: no se migra." >&2
+    if ! cuantos="$(contratos_con_duda "$entorno" "${3:-}")" || ! [[ "$cuantos" =~ ^(0|[1-9][0-9]*:[0-9]+)$ ]]; then
+        echo 'NO APTO CONTRATOS' >&2
         return 1
     fi
     [ "$cuantos" = 0 ] && return 0
-    echo "::error::$entorno tiene $cuantos contratos de acceso activos o suspendidos con la propia actividad en «No lo sé»: no se migra. Hay que resolverlos en la aplicación y repetir el despliegue." >&2
+    guardar_recuento "$entorno" "Contratos de acceso con la propia actividad sin resolver: ${cuantos%:*}
+Eliminados: ${cuantos#*:}
+Si la aplicación está operativa, resuelve los visibles en ella. Para los eliminados o si la migración quedó a medias, solicita revisión antes de repetir el despliegue." 2>/dev/null || true
+    echo 'NO APTO CONTRATOS' >&2
     return 1
 }
 # Solo en staging, con la aplicación parada y la copia hecha: responde «No» en el contrato
@@ -1025,9 +1045,12 @@ exigir_sin_contratos_con_duda() {
 resolver_contrato_de_siembra() {
     local entorno="$1" resueltos
     [ "$entorno" = staging ] && [[ "$INVENTARIO_INBOUND" == *",$MIGRACION_SIN_DUDA,"* ]] || return 0
-    [ "$(contratos_con_duda "$entorno")" != 0 ] || return 0
-    resueltos="$(dato_de_la_base "$entorno" "WITH r AS (UPDATE public.\"ContratosAcceso\" c SET \"PropiaActividad\" = 'No', \"Version\" = gen_random_uuid() WHERE $CON_DUDA AND ($CONTRATO_DE_SIEMBRA) RETURNING 1) SELECT count(*) FROM r;")" || return 0
-    echo "Contratos de demostración de $entorno con la propia actividad resuelta como «No»: $resueltos."
+    local pendientes
+    pendientes="$(contratos_con_duda "$entorno")" && [[ "$pendientes" =~ ^(0|[1-9][0-9]*:[0-9]+)$ ]] || return 1
+    [ "$pendientes" != 0 ] || return 0
+    resueltos="$(dato_de_la_base "$entorno" "WITH r AS (UPDATE public.\"ContratosAcceso\" c SET \"PropiaActividad\" = 'No', \"Version\" = gen_random_uuid() WHERE $CON_DUDA AND ($CONTRATO_DE_SIEMBRA) RETURNING 1) SELECT count(*) FROM r;")" || return 1
+    [[ "$resueltos" =~ ^[0-9]+$ ]] || return 1
+    guardar_recuento "$entorno" "Contratos de demostración con la propia actividad resuelta como «No»: $resueltos" 2>/dev/null
 }
 
 # Antes de parar nada: la base responde y queda sitio para una copia tan grande como
@@ -1109,7 +1132,7 @@ parar_y_copiar() {
         return 1
     fi
     echo "Copia de la base de $entorno hecha y leída entera."
-    resolver_contrato_de_siembra "$entorno"
+    resolver_contrato_de_siembra "$entorno" || { echo 'NO APTO CONTRATOS' >&2; return 1; }
     exigir_sin_contratos_con_duda "$entorno" "$sha"
 }
 
@@ -1140,10 +1163,10 @@ recuperar_parada() {
             [ "$sesiones" = 0 ] && break
             sleep "$RELEVO_ESPERA_PARADA"
         done
-        [ "$sesiones" = 0 ] && { empezado="$(historia_distinta "$entorno" "$servia")" || empezado=""; }
+        [ -n "$servia" ] && [ "$sesiones" = 0 ] && { empezado="$(historia_distinta "$entorno" "$servia")" || empezado=""; }
     fi
     if [ -z "$servia" ]; then
-        echo "::error::$entorno queda PARADO: no servía ninguna versión antes del relevo. Repite hacia delante." >&2
+        echo "::error::$entorno queda PARADO: no hay una ranura anterior que pueda recuperarse con seguridad. Repite hacia delante." >&2
         return 1
     fi
     if [ "$(id_de "$servia")" != "$PARADA_ID" ]; then
@@ -1181,23 +1204,60 @@ registro_del_salto() (
     registro_privado "salto-$1"
 )
 
+confirmar_imagen() {
+    local imagen
+    imagen="$(timeout -k 5 15 docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null)" || return 1
+    [ "$imagen" = "caemanager:$2" ]
+}
+
+# Compose puede reutilizar la candidata parada por un rechazo del mismo SHA.
+# En ese caso conserva el restart=no que dejó parar_con_tope.
+asegurar_reinicio_candidata() {
+    local politica
+    politica="$(timeout -k 5 15 docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$1")" || return 1
+    [ "$politica" = unless-stopped ] && return 0
+    [ "$politica" = no ] || return 1
+    timeout -k 5 15 docker update --restart=unless-stopped "$1" >/dev/null || return 1
+    politica="$(timeout -k 5 15 docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$1")" || return 1
+    [ "$politica" = unless-stopped ]
+}
+
 # Si ya no hay una ranura anterior, un fallo transitorio de Caddy no debe
 # obligar a repetir todo el despliegue. Solo se reintenta esta misma recarga.
 conmutar_ranura() {
     recargar_caddy "$1" && return 0
     [ "$SALTO_SIN_ACREDITAR" = si ] && sana "$2" &&
-        [ "$(docker inspect -f '{{.Config.Image}}' "$2" 2>/dev/null)" = "caemanager:$3" ] &&
+        confirmar_imagen "$2" "$3" &&
         recargar_caddy "$1"
 }
 
-comprobar_previa() {
+comprobar_base() {
     local guion
     guion="$(dirname "$GUION_RELEVO")/comprobacion-previa.sh"
-    if [ -f "$guion" ] && [ ! -L "$guion" ] &&
-        bash "$guion" "$1" "$2" 2>/dev/null | cmp -s - <(printf 'APTO\n'); then
+    [ -f "$guion" ] && [ ! -L "$guion" ] &&
+        bash "$guion" "$@" 2>/dev/null | cmp -s - <(printf 'APTO\n')
+}
+
+comprobar_previa() {
+    if comprobar_base "$1" "$2"; then
         echo APTO
     else
         echo 'NO APTO PREVIA' >&2
+        return 1
+    fi
+}
+
+# Incluso sin tráfico de Caddy la candidata puede ejecutar tareas de fondo.
+rechazar_candidata() {
+    # Aunque falle update, intentar parar la candidata que no debe servir.
+    # La política se verifica aparte antes de permitir cualquier recuperación.
+    local politica PARADA_ENTORNO=""
+    if parar_con_tope "$1" 2>/dev/null &&
+       politica="$(timeout -k 5 15 docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$1" 2>/dev/null)" &&
+       [ "$politica" = no ]; then
+        echo "NO APTO $2" >&2
+    else
+        echo 'NO APTO PARADA' >&2
         return 1
     fi
 }
@@ -1260,21 +1320,43 @@ desplegar() {
     # Salientes de un relevo anterior que siguen en el fichero (la ranura libre
     # si aún drenaba, o una cuyo drenaje murió, p. ej. tras reiniciar el VPS).
     # ANTES del up solo se saca de Caddy la ranura libre, porque el up la
-    # recrea, y solo con una activa sana. Las demás se paran DESPUÉS de
+    # recrea. Las demás se paran DESPUÉS de
     # conmutar: si la nueva no llega a sana, siguen ahí (pueden ser lo único
     # que sirve). El drenaje anterior no se para aquí: solo actúa bajo el
     # cerrojo, que tiene este despliegue, y si su contenedor se recrea, lo
     # detecta por el Id y termina.
-    previas="$(ranuras_en_fichero "$entorno" | grep -vx -- "${activa_:-<ninguna>}" || true)"
-    if [ -n "$activa_" ] && sana "$activa_" && [[ $'\n'"$previas"$'\n' == *$'\n'"$cont_nueva"$'\n'* ]]; then
-        escribir_ranuras "$entorno" "$activa_" \
-            $(printf '%s\n' "$previas" | grep -vx -- "$cont_nueva" | awk 'NR == 1')
+    local anunciadas pendiente="$DIR_RANURAS/.$entorno-retirada-pendiente"
+    if ! anunciadas="$(ranuras_en_fichero "$entorno")" || [ -z "$anunciadas" ]; then
+        echo 'NO APTO RETIRADA' >&2
+        return 1
+    fi
+    previas="$(awk -v activa="$activa_" '$0 != activa && $0 != "sin-ranura.invalid"' <<< "$anunciadas")" || return 1
+    # Una interrupción entre el mv y la recarga deja el fichero adelantado
+    # respecto a Caddy. Exigir su confirmación también en el siguiente relevo.
+    if [ -e "$pendiente" ] || [[ $'\n'"$previas"$'\n' == *$'\n'"$cont_nueva"$'\n'* ]]; then
+        # Tras un salto interrumpido la única dirección puede ser la candidata
+        # parada. No dirigirle tráfico al arrancar, ni siquiera por cookie.
+        [ -z "$activa_" ] || sana "$activa_" || return 1
+        local otra registro_retirada
+        local -a originales
+        mapfile -t originales <<< "$anunciadas"
+        otra="$(awk -v nueva="$cont_nueva" '$0 != nueva {print; exit}' <<< "$previas")" || return 1
+        registro_retirada="$(registro_del_salto "retirada-$entorno" 2>/dev/null)" || return 1
+        : > "$pendiente" || return 1
+        escribir_ranuras "$entorno" "${activa_:-sin-ranura.invalid}" "$otra" || return 1
         # Con el aprobado, no con el del checkout: esta recarga solo cambia
         # las ranuras. Si aplicara aquí el Caddyfile nuevo y luego fallara el
         # up, Caddy quedaría con un Caddyfile que el aprobado no refleja
         # (revisión de Codex, pasada 3). El nuevo entra solo en la
         # conmutación, que sí restaura si algo falla.
-        recargar_caddy || echo "::warning::no se pudo recargar Caddy al sacar $cont_nueva, que se va a recrear; la cookie vieja reintentará en la activa."
+        if ! recargar_caddy >>"$registro_retirada" 2>&1; then
+            # El siguiente intento debe volver a exigir la retirada.
+            escribir_ranuras "$entorno" "${originales[0]}" "${originales[1]:-}" ||
+                echo "::warning::no se pudo restaurar el fichero de ranuras de $entorno." >&2
+            echo 'NO APTO RETIRADA' >&2
+            return 1
+        fi
+        rm -f "$pendiente" || return 1
     fi
 
     cd "$RAIZ_DESPLIEGUE/deploy/local"
@@ -1327,9 +1409,7 @@ desplegar() {
     # plano. Si up ha tenido éxito, salir ahí dejaría Caddy apuntando a una ranura parada.
     # Aplazar la salida, sin cambiar el resultado de Compose ni el de Caddy.
     local interrumpido=0
-    if [ -n "$registro" ]; then
-        trap 'interrumpido=1' HUP INT TERM PIPE
-    fi
+    trap 'interrumpido=1' HUP INT TERM PIPE
     local fallo=0
     if [ "$apertura_prevista" = si ]; then
         TALVEG_INBOUND_04=sin_anteriores_al_corte_3:caemanager
@@ -1339,29 +1419,55 @@ desplegar() {
             "${servicios[@]}" "app-$nueva" >&"$fd" 2>&1 || fallo=1
     fi
     if [ "$fallo" = 1 ]; then
+        # Compose puede fallar en la espera después de arrancar la candidata.
+        # Si sigue viva, no recuperar otra versión en paralelo. Aun así,
+        # recuperar_parada debe detener el migrador del salto.
+        if { puede_estar_en_marcha "$cont_nueva" || [ -n "$(id_de "$cont_nueva")" ]; } &&
+           ! rechazar_candidata "$cont_nueva" ARRANQUE; then
+            PARADA_SERVIA=""
+        fi
         echo "La ranura nueva $cont_nueva no llegó a sana: Caddy sigue en ${activa_:-<ninguna>}." >&2
         volcar_ranura_fallida "$cont_nueva" "${entorno}-${sha:0:7}-ranura"
         recuperar_parada || true
         return 1
     fi
-    PARADA_ENTORNO=""   # sana la nueva: las migraciones están aplicadas
-    if [ "$(docker inspect -f '{{.Config.Image}}' "$cont_nueva" 2>/dev/null || true)" != "caemanager:$sha" ]; then
-        echo "$cont_nueva no corre caemanager:$sha tras el up: no se conmuta." >&2
+    # Tras un up correcto el esquema pudo cambiar. Ni siquiera una posterior
+    # fallida autoriza a arrancar la versión anterior en el trap de salida.
+    PARADA_ENTORNO=""
+    if ! confirmar_imagen "$cont_nueva" "$sha"; then
+        rechazar_candidata "$cont_nueva" IMAGEN
         return 1
     fi
+    if ! asegurar_reinicio_candidata "$cont_nueva" 2>/dev/null; then
+        rechazar_candidata "$cont_nueva" REINICIO
+        return 1
+    fi
+    if ! comprobar_base "$entorno" "$sha" posterior "$nueva" transitoria; then
+        rechazar_candidata "$cont_nueva" POSTERIOR
+        return 1
+    fi
+    echo APTO || interrumpido=1
 
     local -a antes
-    mapfile -t antes < <(ranuras_en_fichero "$entorno")
-    escribir_ranuras "$entorno" "$cont_nueva" "$activa_"
-    if ! conmutar_ranura "$entorno" "$cont_nueva" "$sha" >&"$fd" 2>&1; then
-        echo "Caddy no aceptó la conmutación a $cont_nueva: se restaura el fichero de ranuras anterior." >&2
-        if [ "${#antes[@]}" -gt 0 ]; then
-            escribir_ranuras "$entorno" "${antes[0]}" "${antes[1]:-}"
-            recargar_caddy || echo "::warning::tampoco se pudo recargar Caddy con las ranuras anteriores: revisa 'docker logs $CONTENEDOR_CADDY'." >&2
-        fi
-        docker stop "$cont_nueva" > /dev/null 2>&1 || true
+    if ! anunciadas="$(ranuras_en_fichero "$entorno")" || [ -z "$anunciadas" ] ||
+       ! : > "$pendiente" || ! escribir_ranuras "$entorno" "$cont_nueva" "$activa_"; then
+        rechazar_candidata "$cont_nueva" RANURAS
         return 1
     fi
+    mapfile -t antes <<< "$anunciadas"
+    if ! conmutar_ranura "$entorno" "$cont_nueva" "$sha" >&"$fd" 2>&1; then
+        echo "Caddy no aceptó la conmutación a $cont_nueva: se restaura el fichero de ranuras anterior." >&2
+        # Caddy pudo aceptar el cambio aunque el cliente perdiera la respuesta.
+        # La marca obliga a confirmar la retirada antes del siguiente up.
+        if escribir_ranuras "$entorno" "${antes[0]}" "${antes[1]:-}" && recargar_caddy >&"$fd" 2>&1; then
+            rm -f "$pendiente" || true
+        else
+            echo "::warning::no se pudo confirmar la restauración de las ranuras anteriores en Caddy." >&2
+        fi
+        rechazar_candidata "$cont_nueva" CONMUTACION
+        return 1
+    fi
+    rm -f "$pendiente" || echo "::warning::se repetirá la retirada en el próximo relevo." >&2
     exec {fd}>&-
     trap 'exit 1' HUP INT TERM PIPE
     if [ "$interrumpido" = 1 ]; then
@@ -1458,8 +1564,12 @@ retirar_saliente() {
         exec 9>&-
         return 1
     fi
-    escribir_ranuras "$entorno" "$a"
-    recargar_caddy || echo "::warning::no se pudo recargar Caddy al retirar $contenedor; la cookie vieja reintentará en la activa." >&2
+    local pendiente="$DIR_RANURAS/.$entorno-retirada-pendiente"
+    if ! { : > "$pendiente" && escribir_ranuras "$entorno" "$a" && recargar_caddy && rm -f "$pendiente"; }; then
+        echo "::warning::no se confirmó la retirada de $contenedor de Caddy. Se reintenta el drenaje." >&2
+        exec 9>&-
+        return 1
+    fi
     # `if !` explícito: esta función se llama a la izquierda de `&&`, donde
     # errexit no actúa, y un stop fallido acababa en «retirado».
     if ! docker stop -t 30 "$contenedor" > /dev/null; then

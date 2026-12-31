@@ -49,7 +49,7 @@ assert_eq() {
 assert_fails() {
   local descripcion="$1"; shift
   PRUEBAS=$((PRUEBAS + 1))
-  if "$@" >/tmp/resolve-deploy-sha-test-output 2>&1; then
+  if "$@" >"$TMP_ROOT/salida" 2>&1; then
     echo "FALLO: $descripcion — se esperaba que el comando fallara y tuvo éxito" >&2
     FALLOS=$((FALLOS + 1))
   else
@@ -60,13 +60,31 @@ assert_fails() {
 # Antecesores de main: sin previa y con los ficheros pero sin invocarla.
 git -C "$WORK_DIR" commit --quiet --allow-empty -m "antes de la previa"
 SIN_PREVIA="$(git -C "$WORK_DIR" rev-parse HEAD)"
-mkdir -p "$WORK_DIR/deploy"
-cp -r "$SCRIPT_DIR"/{previa,comprobacion-previa.sh,resolve-deploy-sha.sh} "$WORK_DIR/deploy/"
+mkdir -p "$WORK_DIR/deploy/bootstrap"
+cp -r "$SCRIPT_DIR"/{previa,comprobacion-previa.sh,volcado-logs.sh,resolve-deploy-sha.sh} "$WORK_DIR/deploy/"
+cp "$SCRIPT_DIR/relevo-app.sh" "$WORK_DIR/deploy/"
+git -C "$WORK_DIR" add deploy
+git -C "$WORK_DIR" commit --quiet -m "sin instalador de la previa"
+SIN_INSTALADOR="$(git -C "$WORK_DIR" rev-parse HEAD)"
+cp "$SCRIPT_DIR/bootstrap/comprobacion-previa.sql" "$WORK_DIR/deploy/bootstrap/"
 sed '/^    comprobar_previa /d' "$SCRIPT_DIR/relevo-app.sh" > "$WORK_DIR/deploy/relevo-app.sh"
 git -C "$WORK_DIR" add deploy
 git -C "$WORK_DIR" commit --quiet -m "previa desconectada"
 SIN_LLAMADA="$(git -C "$WORK_DIR" rev-parse HEAD)"
+sed '/^    if ! comprobar_base .* posterior /,/^    fi$/d' "$SCRIPT_DIR/relevo-app.sh" > "$WORK_DIR/deploy/relevo-app.sh"
+git -C "$WORK_DIR" add deploy
+git -C "$WORK_DIR" commit --quiet -m "sin comprobación posterior"
+SIN_POSTERIOR="$(git -C "$WORK_DIR" rev-parse HEAD)"
+sed 's/ posterior "\$nueva" transitoria;/ posterior "$nueva";/' "$SCRIPT_DIR/relevo-app.sh" > "$WORK_DIR/deploy/relevo-app.sh"
+git -C "$WORK_DIR" add deploy
+git -C "$WORK_DIR" commit --quiet -m "posterior sin retirada transitoria"
+SIN_RETIRADA="$(git -C "$WORK_DIR" rev-parse HEAD)"
 cp "$SCRIPT_DIR/relevo-app.sh" "$WORK_DIR/deploy/"
+sed 's/ = transitoria / = anterior /g' "$SCRIPT_DIR/comprobacion-previa.sh" > "$WORK_DIR/deploy/comprobacion-previa.sh"
+git -C "$WORK_DIR" add deploy
+git -C "$WORK_DIR" commit --quiet -m "la comprobación no admite la llamada del relevo"
+SIN_TRANSITORIA="$(git -C "$WORK_DIR" rev-parse HEAD)"
+cp "$SCRIPT_DIR/comprobacion-previa.sh" "$WORK_DIR/deploy/"
 git -C "$WORK_DIR" add deploy
 
 # --- Preparación: commit A en main, luego commit B (main "avanza") ---
@@ -83,8 +101,8 @@ git -C "$WORK_DIR" commit --quiet -m "commit B"
 SHA_B="$(git -C "$WORK_DIR" rev-parse HEAD)"
 git -C "$WORK_DIR" push --quiet origin main
 
-for anterior in "$SIN_PREVIA" "$SIN_LLAMADA"; do
-  assert_fails "un SHA de main sin previa operativa no sustituye los guiones" "${RESOLVER[@]}" "$WORK_DIR" "$anterior"
+for anterior in "$SIN_PREVIA" "$SIN_INSTALADOR" "$SIN_LLAMADA" "$SIN_POSTERIOR" "$SIN_RETIRADA" "$SIN_TRANSITORIA"; do
+  assert_fails "un SHA de main sin las dos comprobaciones no sustituye los guiones" "${RESOLVER[@]}" "$WORK_DIR" "$anterior"
   assert_eq "conserva el checkout tras el rechazo" "$SHA_B" "$(git -C "$WORK_DIR" rev-parse HEAD)"
 done
 
