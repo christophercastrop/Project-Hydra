@@ -246,6 +246,8 @@ Comprobar el orden de las migraciones (temprano)|github.event_name == 'pull_requ
 En borrador no se prueba (rojo a propósito)|github.event.pull_request.draft == true
 ## paquetes-vulnerables
 ## tests-integracion
+Comprobar la previa en un PostgreSQL desechable|matrix.bloque == 1
+Comprobar los lectores de la previa en un PostgreSQL desechable|matrix.bloque == 1
 Descargar compilación compartida (segundo intento)|steps.descargar-compilacion.outcome != 'success'
 Guardar el log de PostgreSQL de este bloque|failure()
 Diagnosticar el log de PostgreSQL si el bloque fallo|failure()
