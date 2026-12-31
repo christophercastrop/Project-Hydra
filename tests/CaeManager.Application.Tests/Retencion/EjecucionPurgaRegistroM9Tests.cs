@@ -84,12 +84,24 @@ public sealed class EjecucionPurgaRegistroM9Tests
         public Task<IReadOnlyList<SolicitudPurga>> ObtenerEjecutablesAsync(DateOnly hoy, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public void Agregar(SolicitudPurga nueva) => throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> ConLoteDeArchivosAsync(IReadOnlyCollection<Guid> solicitudes, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public void AgregarTrabajadoresPropuestos(SolicitudPurga propuesta, IReadOnlyCollection<Guid> ids) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> TrabajadoresPropuestosAsync(Guid tenantId, Guid solicitudId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
         public void AgregarDocumentosPropuestos(IEnumerable<DocumentoPropuestoPurga> nuevos) => throw new NotSupportedException();
     }
 
     private sealed class RegistroArchivosPendientesFalso : IRegistroArchivosPendientes, IBorradoArchivoPurga
     {
-        public async Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, string clave,
+        public Task<Guid> VincularAsync(Guid tenantId, Guid solicitudId, Guid documentoId, string clave,
+            int candidatos, int conArchivo, CancellationToken cancellationToken) => Task.FromResult(Guid.NewGuid());
+
+        public Task<IReadOnlyList<ArchivoPurgaRegistrado>> LeerLoteAsync(
+            Guid tenantId, Guid solicitudId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public async Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, Guid apunteId, string clave,
             Func<CancellationToken, Task> borrar, CancellationToken cancellationToken)
         {
             Claves.Should().Contain((tenantId, clave));

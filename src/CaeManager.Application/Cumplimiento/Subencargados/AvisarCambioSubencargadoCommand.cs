@@ -36,7 +36,7 @@ public record AvisarCambioSubencargadoCommand(Guid SubencargadoId) : ICommand<Re
 /// antes, sin confirmar (ningún envío confirmado) y sin destinatario (ningún Administrador con correo).
 /// </summary>
 public sealed record ResultadoAvisoSubencargado(
-    int TenantsAvisados, int TenantsYaAvisados, int TenantsSinConfirmar, int TenantsSinDestinatario);
+    int TenantsAvisados, int TenantsYaAvisados, int TenantsSinConfirmar, int TenantsSinDestinatario, bool Interrumpido = false);
 
 public class AvisarCambioSubencargadoCommandValidator : AbstractValidator<AvisarCambioSubencargadoCommand>
 {
@@ -50,6 +50,7 @@ public class AvisarCambioSubencargadoCommandHandler(
     ISubencargadoRepository repositorio,
     IEmailService correo,
     IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion,
     TimeProvider reloj)
     : IRequestHandler<AvisarCambioSubencargadoCommand, Result<ResultadoAvisoSubencargado>>
 {
@@ -100,8 +101,21 @@ public class AvisarCambioSubencargadoCommandHandler(
             // menos el plazo, y ese aviso se registra después de este instante, así que no puede activarse antes.
             var cuerpo = Cuerpo(subencargado, FechaMinimaParaEsteTenant(subencargado, Ahora()));
             var algunoEnviado = false;
+            var intentado = false;
             foreach (var administrador in administradores)
-                algunoEnviado |= await EnviarAsync(subencargado.Id, administrador, cuerpo, actor.Valor, cancellationToken);
+            {
+                var intento = await EnviarAsync(subencargado.Id, administrador, cuerpo, actor.Valor, cancellationToken);
+                if (intento is null)
+                {
+                    if (algunoEnviado)
+                        avisados++;
+                    else if (intentado)
+                        sinConfirmar++;
+                    return Result.Exito(new ResultadoAvisoSubencargado(avisados, yaAvisados, sinConfirmar, sinDestinatario, Interrumpido: true));
+                }
+                intentado = true;
+                algunoEnviado |= intento.Value;
+            }
 
             if (algunoEnviado)
                 avisados++;
@@ -112,7 +126,8 @@ public class AvisarCambioSubencargadoCommandHandler(
         return Result.Exito(new ResultadoAvisoSubencargado(avisados, yaAvisados, sinConfirmar, sinDestinatario));
     }
 
-    private async Task<bool> EnviarAsync(
+    // null indica que no llegó a prepararse el intento y se debe detener el lote.
+    private async Task<bool?> EnviarAsync(
         Guid subencargadoId, DestinatarioAvisoSubencargado destinatario, string cuerpo, Guid actorId, CancellationToken cancellationToken)
     {
         var envioId = IdentificadorEntidad.Nuevo();
@@ -121,9 +136,21 @@ public class AvisarCambioSubencargadoCommandHandler(
         //    correo no sale. La política solo_el_actor_de_plataforma_avisa exige que el destinatario siga siendo
         //    Administrador del Tenant: si pierde el rol entre la consulta de destinatarios y este guardado, la base de
         //    datos responde 42501 y el Command falla cerrado, sin enviar; repetirlo recalcula los destinatarios.
-        repositorio.AgregarAviso(new AvisoCambioSubencargado(
-            subencargadoId, envioId, destinatario.UsuarioId, FaseAvisoCambioSubencargado.Preparado, Ahora(), actorId));
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var preparacion = await transaccion.EjecutarConcesionAsync(async ct =>
+        {
+            if (!await repositorio.BloquearAsync(subencargadoId, ct))
+                return Result.Fallo(ConcurrenciaOptimista.Conflicto("este subencargado"));
+            var actual = await repositorio.ObtenerAsync(subencargadoId, ct);
+            if (actual?.Estado != EstadoSubencargado.Avisado)
+                return Result.Fallo(ErroresSubencargado.NoSeAvisa);
+
+            repositorio.AgregarAviso(new AvisoCambioSubencargado(
+                subencargadoId, envioId, destinatario.UsuarioId, FaseAvisoCambioSubencargado.Preparado, Ahora(), actorId));
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result.Exito();
+        }, cancellationToken);
+        if (preparacion.EsFallido)
+            return null;
 
         // 2. El envío, sin cancelación: con la preparación ya confirmada, cortarlo a medias solo dejaría más envíos de
         //    resultado incierto. Pie Transaccional, como el acuse de la aceptación contractual: no hay un
@@ -153,11 +180,10 @@ public class AvisarCambioSubencargadoCommandHandler(
 
     /// <summary>
     /// Texto neutro y factual, sin cláusulas ni plazos nuevos (solo repite el efecto que ya fija D-7): nombre,
-    /// finalidad, ubicación, la fecha mínima de activación para ese Tenant y el derecho a objetar con su efecto. No nombra un canal: hoy no hay pantalla ni endpoint de
-    /// <see cref="ObjetarSubencargadoCommand"/>, y responder al correo no registra ninguna objeción (nadie lee esa
-    /// respuesta y lo convierte en una, y el Command no deja hacerlo a un Actor de Plataforma). Ofrecer un canal que
-    /// no tiene efecto sería una promesa falsa. Qué canal se ofrece es una decisión pendiente; hasta entonces este
-    /// Command tampoco tiene punto de entrada en la aplicación. El efecto de objetar sigue a
+    /// finalidad, ubicación, la fecha mínima de activación para ese Tenant y el derecho a objetar con su efecto.
+    /// El Administrador del Tenant propietario puede objetar desde Configuración → Organización mediante
+    /// <see cref="ObjetarSubencargadoCommand"/>. Responder al correo no registra una objeción.
+    /// El efecto de objetar sigue a
     /// <see cref="Subencargado.EfectoDeUnaObjecion"/> (D-7): si admite exclusión, ese Tenant propietario deja de usarlo;
     /// si no, puede resolver el contrato sin penalización.
     /// </summary>

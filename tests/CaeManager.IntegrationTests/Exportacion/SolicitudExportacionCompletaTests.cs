@@ -61,6 +61,50 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     // ---- RLS ----
 
     [Fact]
+    public async Task La_consulta_conserva_el_zip_anterior_pero_no_el_historial_de_fallos_ni_filas_de_otro_Tenant()
+    {
+        var ahora = InstanteRedondo();
+        var lista = await SembrarAsync(_tenantA, ahora.AddDays(-2), s =>
+        {
+            s.MarcarEnCurso(ahora.AddDays(-2));
+            s.MarcarLista($"{_tenantA:N}/x.zip", 1, ahora.AddDays(-2));
+        });
+        await SembrarAsync(_tenantA, ahora.AddDays(-1),
+            s => s.MarcarFallida(GeneradorExportacionCompletaHostedService.MotivoSinEspacio, ahora.AddDays(-1)));
+        var reciente = await SembrarAsync(_tenantA, ahora, _ => { });
+        await SembrarAsync(_tenantB, ahora.AddSeconds(1), _ => { });
+
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
+        await using var runtime = CrearRuntime();
+        var filas = await new SolicitudExportacionCompletaRepository(runtime).ListarActualesAsync();
+
+        filas.Select(f => f.Id).Should().Equal(reciente, lista);
+    }
+
+    [Fact]
+    public async Task El_resultado_de_transferencia_no_se_guarda_en_una_transaccion_ajena_ni_con_otros_cambios()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
+        await using var runtime = CrearRuntime();
+        var repositorio = new SolicitudExportacionCompletaRepository(runtime);
+        var registro = AuditoriaExportacionCompleta.DelActor(ActorAuditoria.Normal(_administradorId),
+            Guid.NewGuid(), AuditoriaExportacionCompleta.FaseTransferencia);
+
+        await using (var transaccion = await runtime.Database.BeginTransactionAsync())
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repositorio.GuardarResultadoTransferenciaAsync(registro, default));
+            runtime.Entry(registro).State.Should().Be(EntityState.Detached);
+            await transaccion.RollbackAsync();
+        }
+
+        var solicitud = new SolicitudExportacionCompleta(_administradorId, "protegida", DateTime.UtcNow);
+        runtime.SolicitudesExportacionCompleta.Add(solicitud);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repositorio.GuardarResultadoTransferenciaAsync(registro, default));
+        runtime.Entry(registro).State.Should().Be(EntityState.Detached);
+        runtime.Entry(solicitud).State.Should().Be(EntityState.Added);
+    }
+
+    [Fact]
     public async Task Bajo_runtime_un_Tenant_no_ve_las_solicitudes_de_otro_ni_saltando_el_filtro()
     {
         Guid solicitudId;
@@ -126,6 +170,36 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         (await Task.WhenAny(deB, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(deB, "el candado de A no detiene a B");
         (await deB).EsExitoso.Should().BeTrue();
         await transaccionTestigo.RollbackAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_finalizar_tras_25_horas_se_rechaza_antes_del_indice_y_solo_en_su_Tenant(bool enCurso)
+    {
+        var inicio = DateTime.UtcNow.AddHours(-25);
+        var id = await SembrarAsync(_tenantA, inicio, s =>
+        {
+            if (enCurso) s.MarcarEnCurso(inicio);
+        });
+        await using var contexto = CrearPropietario(_tenantA);
+        var otra = await Solicitud(contexto, _tenantA).Handle(new SolicitarExportacionCompletaCommand(), CancellationToken.None);
+        otra.Error.Should().Be(ErroresSolicitudExportacionCompleta.EnPreparacion);
+
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            await using var runtime = CrearRuntime();
+            var repositorio = new SolicitudExportacionCompletaRepository(runtime);
+            (await repositorio.ListarActualesAsync()).Should().ContainSingle().Which.Id.Should().Be(id);
+            (await repositorio.ExisteSinFinalizarAsync()).Should().BeTrue();
+        }
+        using (AmbitoTenantExplicito.Establecer(_tenantB))
+        {
+            await using var runtime = CrearRuntime();
+            var repositorio = new SolicitudExportacionCompletaRepository(runtime);
+            (await repositorio.ListarActualesAsync()).Should().BeEmpty();
+            (await repositorio.ExisteSinFinalizarAsync()).Should().BeFalse();
+        }
     }
 
     [Fact]
@@ -947,6 +1021,77 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     // ---- Descarga contra PostgreSQL ----
 
     [Fact]
+    public async Task La_lectura_ve_el_zip_generado_y_la_descarga_rechaza_el_fichero_truncado_sin_auditar()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var reloj = new RelojAjustable(new DateTimeOffset(InstanteRedondo()));
+        var id = await SembrarAsync(_tenantA, reloj.GetUtcNow().UtcDateTime, _ => { }, protector.Proteger("contrasena-de-prueba-de-longitud"));
+        var (servicio, almacen) = CrearServicio(protector, reloj);
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
+        await using var contexto = CrearRuntime();
+        var pendiente = await contexto.SolicitudesExportacionCompleta.SingleAsync(s => s.Id == id);
+        pendiente.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Pendiente);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+        var repositorio = new SolicitudExportacionCompletaRepository(contexto);
+        (await repositorio.ListarActualesAsync()).Should().ContainSingle().Which.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        await File.WriteAllBytesAsync(FicherosDe(_tenantA).Single(), new byte[1]);
+
+        var resultado = await Descarga(contexto, _tenantA, almacen, reloj)
+            .Handle(new DescargarExportacionCompletaCommand(id), CancellationToken.None);
+        resultado.Error.Should().Be(ErroresDescargaExportacionCompleta.NoDisponible);
+        (await FasesAsync(_tenantA, id)).Should().NotContain(f => f.Contains(AuditoriaExportacionCompleta.FaseDescargada));
+    }
+
+    [Fact]
+    public async Task Si_falla_la_lectura_tras_autorizar_se_conservan_las_dos_evidencias_del_intento()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var reloj = new RelojAjustable(new DateTimeOffset(InstanteRedondo()));
+        var id = await SembrarAsync(_tenantA, reloj.GetUtcNow().UtcDateTime, _ => { }, protector.Proteger("prueba-transferencia"));
+        var (servicio, almacen) = CrearServicio(protector, reloj);
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            await using var runtime = CrearRuntime();
+            var descarga = await Descarga(runtime, _tenantA, new AlmacenConLecturaFallida(almacen), reloj)
+                .Handle(new DescargarExportacionCompletaCommand(id), CancellationToken.None);
+            await using var flujo = descarga.Valor.Contenido;
+            var intento = () => descarga.Valor.TransferirAsync(async () =>
+            {
+                var buffer = new byte[1];
+                await flujo.ReadExactlyAsync(buffer);
+                await flujo.ReadExactlyAsync(buffer);
+                return true;
+            });
+            await intento.Should().ThrowAsync<IOException>();
+        }
+
+        var fases = await FasesAsync(_tenantA, id);
+        var autorizacion = fases.Single(f => f.Contains("FlujoAutorizado"));
+        using var json = System.Text.Json.JsonDocument.Parse(autorizacion);
+        var intentoId = json.RootElement.GetProperty("datos").GetProperty("intentoId").GetGuid();
+        fases.Single(f => f.Contains(AuditoriaExportacionCompleta.FaseTransferencia))
+            .Should().Contain(intentoId.ToString()).And.Contain("Fallida").And.NotContain("EnlaceOfrecido");
+    }
+
+    private sealed class AlmacenConLecturaFallida(IAlmacenExportacionesCompletas almacen) : IAlmacenExportacionesCompletas
+    {
+        public async Task<Stream> AbrirAsync(Guid tenantId, string ubicacion, CancellationToken cancellationToken = default)
+        {
+            await using var original = await almacen.AbrirAsync(tenantId, ubicacion, cancellationToken);
+            return new LecturaFallida(new byte[checked((int)original.Length)]);
+        }
+    }
+
+    private sealed class LecturaFallida(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Position == 0 ? base.ReadAsync(buffer, cancellationToken) : ValueTask.FromException<int>(new IOException());
+    }
+
+    [Fact]
     public async Task La_descarga_entrega_el_zip_del_Tenant_audita_y_deja_de_entregarlo_al_caducar()
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
@@ -998,7 +1143,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         return new DescargarExportacionCompletaCommandHandler(
             new CurrentUserServiceFalso(usuarioId, "Administrador", tenantId), new TenantActualPorAmbito(),
             new ActorFijo(ActorAuditoria.Normal(usuarioId)), new SinSesionPrivilegiada(), new AdministradorEnBase(),
-            contexto, new SolicitudExportacionCompletaRepository(contexto), almacen, contexto, reloj);
+            contexto, new SolicitudExportacionCompletaRepository(contexto), almacen, contexto, reloj, new PuertaAccesoDatos());
     }
 
     /// <summary>Un instante sin fracción de segundo: PostgreSQL guarda microsegundos y los bordes se comparan exactos.</summary>

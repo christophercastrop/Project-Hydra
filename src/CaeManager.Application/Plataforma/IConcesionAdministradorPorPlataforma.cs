@@ -11,7 +11,7 @@ namespace CaeManager.Application.Plataforma;
 /// </summary>
 public interface IConcesionAdministradorPorPlataforma
 {
-    /// <summary>Concede Administrador a la cuenta, amparado por la sesión que se nombra.</summary>
+    /// <summary>Comprueba el rol visto bajo los bloqueos del Tenant objetivo de la sesión y de la cartera de la cuenta.</summary>
     Task<Result> ConcederAsync(
-        Guid sesionPrivilegiadaId, Guid usuarioId, string motivo, Guid version, CancellationToken cancellationToken);
+        Guid sesionPrivilegiadaId, Guid usuarioId, string motivo, Guid tenantObjetivoId, string rolVisto, Guid version, CancellationToken cancellationToken);
 }

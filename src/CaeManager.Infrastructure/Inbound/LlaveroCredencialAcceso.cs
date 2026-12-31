@@ -1,3 +1,4 @@
+using CaeManager.Application.Plataforma;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CaeManager.Application.Common;
@@ -156,6 +157,7 @@ public sealed class LlaveroCredencialAcceso
                     .Where(c => ConservacionClaveFirmaCredencial.SigueVerificando(c.MaxFechaFirmada, hoy))
                     .Select(c => c with { Activa = false, PrivadaProtegida = "" });
                 var nuevas = new List<ClaveLlavero> { NuevaClave(kidNuevo) };
+                _registrador?.LogInformation("Inicio de rotación ordinaria de la firma de carnés. Kid={Kid}", nuevas[0].Kid);
                 nuevas.AddRange(conservadas);
                 claves.Clear();
                 claves.AddRange(nuevas);
@@ -164,55 +166,57 @@ public sealed class LlaveroCredencialAcceso
         }
     }
 
-    /// <summary>
-    /// Sustituye el llavero entero por una sola clave nueva: ninguna anterior vuelve a verificar, tampoco para la salida
-    /// de DI-4 con un token caducado. Con <paramref name="kidNuevo"/> ya como única clave activa no cambia nada
-    /// (reintento); con ese <c>kid</c> todavía en un llavero legible pero ya relevado por otra rotación posterior, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo. Solo si el <c>kid</c> sigue en el
-    /// fichero: una emergencia posterior las borra todas y una ordinaria borra la retirada que nunca firmó, y si el
-    /// <c>kid</c> ya no está el reintento no lo reconoce como relevado y vuelve a vaciar el llavero.
-    /// </summary>
-    // shortcut: la emergencia corta también la salida con token (contradice O0-3 en ese caso), completar cuando se implemente la salida manual auditada en portería (C-1 y C-2)
-    public void RotarDeEmergencia(string? kidNuevo = null)
+    internal (ClaveCarnesObservada Activa, DateTime? CreadaUtc) ConsultarActiva()
     {
+        lock (_cerrojo)
+        {
+            var claves = LeerParaEmergencia(out var actual);
+            return (actual, claves?.SingleOrDefault(c => c.Activa)?.CreadaUtc);
+        }
+    }
+
+    /// <summary>La comprobación y la sustitución se hacen bajo el mismo cerrojo entre procesos.</summary>
+    public void RotarDeEmergencia(string kidNuevo, ClaveCarnesObservada esperada)
+    {
+        ArgumentNullException.ThrowIfNull(kidNuevo);
         ExigirKidValido(kidNuevo);
         lock (_cerrojo)
         {
-            // Aunque el fichero actual sea ilegible: la emergencia lo sustituye entero.
             using var candado = TomarCandado();
-            if (kidNuevo is not null && YaRotadaDeEmergencia(kidNuevo))
+            var claves = LeerParaEmergencia(out var actual);
+            if (claves is [{ Activa: true } unica] && unica.Kid == kidNuevo)
             {
                 AsegurarNombre();
                 return;
             }
+            if (claves is not null && claves.Any(c => c.Kid == kidNuevo))
+                throw new RotacionDeClaveSustituidaException(kidNuevo);
+            if (actual != esperada)
+                throw new ClaveCarnesCambiadaException();
+
+            // Tras comprobar la confirmación y antes de publicar, dejar la intención por si
+            // el proceso termina antes de confirmar la auditoría. El intento no acredita el cambio.
+            _registrador?.LogInformation("Inicio de rotación de emergencia de la firma de carnés. Kid={Kid}", kidNuevo);
             Guardar([NuevaClave(kidNuevo)]);
         }
     }
 
-    /// <summary>
-    /// <c>true</c> si <paramref name="kid"/> ya es la única clave (un reintento); <c>false</c> si no está o si el fichero es
-    /// ilegible (la emergencia lo sustituye). Si está pero ya no es la única activa, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/>. Un <paramref name="kid"/> ausente del fichero se trata como «no
-    /// rotado», aunque lo haya borrado una rotación posterior: no se distingue de uno que nunca existió.
-    /// </summary>
-    // shortcut: un reintento cuyo kid ya se borró del fichero no se reconoce como relevado y vuelve a rotar, hasta que el llavero tenga almacén transaccional
-    private bool YaRotadaDeEmergencia(string kid)
+    private List<ClaveLlavero>? LeerParaEmergencia(out ClaveCarnesObservada actual)
     {
-        List<ClaveLlavero> claves;
+        string? version = null;
         try
         {
-            claves = LeerDeDisco();
+            var claves = LeerDeDisco(out version);
+            actual = new(claves.SingleOrDefault(c => c.Activa)?.Kid);
+            return claves;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException) when (version is not null)
         {
-            return false; // ilegible: la emergencia lo sustituye
+            // Si falla la protección de datos, dos versiones diferentes pueden resultar ilegibles.
+            // Solo se puede sustituir la que se confirmó. Sin poder leer el fichero no hay confirmación posible.
+            actual = new(null, version);
+            return null;
         }
-
-        if (claves.Count == 1 && claves[0].Activa && claves[0].Kid == kid)
-            return true;
-        if (claves.Any(c => c.Kid == kid))
-            throw new RotacionDeClaveSustituidaException(kid);
-        return false;
     }
 
     private static void ExigirKidValido(string? kid)
@@ -276,17 +280,21 @@ public sealed class LlaveroCredencialAcceso
         return LeerDeDisco();
     }
 
-    private List<ClaveLlavero> LeerDeDisco()
+    private List<ClaveLlavero> LeerDeDisco() => LeerDeDisco(out _);
+
+    private List<ClaveLlavero> LeerDeDisco(out string? versionIlegible)
     {
+        versionIlegible = null;
         var info = new FileInfo(_ruta);
         _sello = (info.Exists, info.Exists ? info.LastWriteTimeUtc : default, info.Exists ? info.Length : 0L);
 
-        if (!info.Exists)
-            return _claves = [];
-
+        byte[]? contenido = null;
         try
         {
-            var fichero = JsonSerializer.Deserialize<FicheroLlavero>(File.ReadAllText(_ruta), OpcionesJson);
+            // Conservar los bytes de la misma lectura. El texto decodificado puede perder el BOM o sustituir bytes inválidos.
+            contenido = File.ReadAllBytes(_ruta);
+            using var lector = new StreamReader(new MemoryStream(contenido));
+            var fichero = JsonSerializer.Deserialize<FicheroLlavero>(lector.ReadToEnd(), OpcionesJson);
             if (fichero is null || fichero.Version != 1 || fichero.Claves is null
                 || fichero.Claves.Any(c => c is null || c.Kid is null || c.SpkiBase64 is null || c.PrivadaProtegida is null
                                            || !FormatoTokenCredencial.EsKidValido(c.Kid))
@@ -297,10 +305,17 @@ public sealed class LlaveroCredencialAcceso
 
             return _claves = fichero.Claves;
         }
+        catch (Exception ex) when (contenido is null && !info.Exists && ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Exists también devuelve false ante errores de acceso. Solo la ausencia permite partir de cero.
+            return _claves = [];
+        }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException
                                        or CryptographicException or FormatException)
         {
             _claves = null;
+            if (contenido is not null)
+                versionIlegible = Convert.ToHexStringLower(SHA256.HashData(contenido));
             if (_selloAvisado != _sello) // un aviso por versión ilegible del fichero, no uno por cada lectura de QR
             {
                 _selloAvisado = _sello;

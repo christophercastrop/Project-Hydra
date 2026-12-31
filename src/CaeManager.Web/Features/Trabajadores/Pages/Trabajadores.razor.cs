@@ -688,7 +688,19 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
             _totalElementos = resultado.TotalElementos;
             _recuentosPorEstado = resultado.RecuentosPorEstado;
             if (_totalElementos > 0) _alcanceCero = false;
-            _elementosPagina = resultado.Elementos.ToList();
+            // Las casillas conservan el foco solo si el refresco deja las mismas filas en el mismo orden.
+            // Un cambio de grupo puede cambiar las filas visibles aunque los Id coincidan.
+            if (silenciosa && conservarSeleccion
+                && _elementosPagina.Select(t => t.Id).SequenceEqual(resultado.Elementos.Select(t => t.Id))
+                && (!Agrupado || _elementosPagina.Select(ClaveDeGrupo).SequenceEqual(resultado.Elementos.Select(ClaveDeGrupo))))
+            {
+                _elementosPagina.Clear();
+                _elementosPagina.AddRange(resultado.Elementos);
+            }
+            else
+            {
+                _elementosPagina = resultado.Elementos.ToList();
+            }
             if (conservarSeleccion)
             {
                 var pintadas = FilasPintadas;
@@ -1736,7 +1748,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
     private EventCallback<ChangeEventArgs> CambioSeleccion(Guid? id)
     {
         // El cambio puede llegar después de que termine el filtro, cuando ya se admite
-        // la selección en la página nueva. Cada respuesta sustituye la lista completa.
+        // la selección en la página nueva. Cambiar de consulta sustituye la lista completa.
         var pagina = _elementosPagina;
         return EventCallback.Factory.Create<ChangeEventArgs>(this, (ChangeEventArgs cambio) =>
         {

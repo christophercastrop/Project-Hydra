@@ -1206,13 +1206,24 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
             foreach (var cliente in clientes)
             {
-                var envio = new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds)
+                var idContraparte = cliente.ClienteId;
+                var envio = new EnviarReclamacionCommand(idContraparte, cliente.DocumentoIds)
                 {
                     CorreosConfirmados = cliente.Correos,
                     IdiomaConfirmado = cliente.Idioma,
                     PlazosConfirmados = cliente.Plazos
                 };
-                var (resultado, _) = await ReclamacionAlClienteEmpresarial.EnviarAsync(Mediator, envio);
+                var (resultado, reintento) = await ReclamacionAlClienteEmpresarial.EnviarAsync(Mediator, envio);
+                // Aquí se seleccionan organizaciones completas. Una entrega parcial no se puede repetir
+                // en bloque, ni siquiera si se perdió el detalle de las direcciones que fallaron.
+                if (reintento is not null && desdeElModal && !_desechado && _trabajadorEnPantalla == trabajadorDelEnvio
+                    && _clientesReclamables.Any(c => ReferenceEquals(c, cliente)))
+                {
+                    _clientesSeleccionadosReclamar.Remove(idContraparte);
+                    _clientesReclamables = _clientesReclamables
+                        .Select(c => ReferenceEquals(c, cliente) ? c with { Correos = [] } : c).ToList();
+                    _instantaneaReclamar.Fijar(_clientesSeleccionadosReclamar);
+                }
                 if (resultado.EsFallido)
                     fallidos.Add($"{cliente.ClienteRazonSocial}: {resultado.Error.Mensaje}");
                 else

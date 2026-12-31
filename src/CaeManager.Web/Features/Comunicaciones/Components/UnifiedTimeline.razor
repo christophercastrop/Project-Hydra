@@ -118,9 +118,8 @@
                     @if (mensaje.Adjuntos.Count > 0)
                     {
                         <div class="timeline-adjuntos">
-                            @foreach (var adjunto in mensaje.Adjuntos)
-                            {
-                                <span class="timeline-adjunto-grupo">
+                            <AdjuntosPaginados @key="mensaje.Id" TAdjunto="AdjuntoDetalleDto" Adjuntos="mensaje.Adjuntos" Context="adjunto">
+                                <span @key="adjunto.Id" class="timeline-adjunto-grupo">
                                     @if (adjunto.RolPuedeDescargar)
                                     {
                                         <a class="timeline-adjunto-chip" href="@($"/comunicaciones/adjuntos/{adjunto.Id}/archivo")" target="_blank">
@@ -143,7 +142,7 @@
                                         </span>
                                     }
                                 </span>
-                            }
+                            </AdjuntosPaginados>
                         </div>
                     }
 

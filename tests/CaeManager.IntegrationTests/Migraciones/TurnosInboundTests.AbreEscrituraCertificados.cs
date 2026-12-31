@@ -16,6 +16,34 @@ public sealed partial class TurnosInboundTests
     private const string DefinicionCierre = "CREATE TRIGGER \"TR_EvidenciasInbound_04\"";
 
     [Fact]
+    public async Task Apertura04_la_preparacion_local_solo_acredita_la_conexion_que_crea_la_base()
+    {
+        var destino = new NpgsqlConnectionStringBuilder(_cadena);
+        destino.Options = "-c statement_timeout=45s";
+        await using var primera = new CaeManagerDbContext(ConexionMigracionesEf.CrearOpciones(destino.ConnectionString),
+            BaseDatosPostgresDePruebas.ProteccionDePruebas, new TenantActualAmbiental());
+        await ConexionMigracionesEf.PrepararBaseNuevaLocalAsync(primera);
+        var preparada = new NpgsqlConnectionStringBuilder(primera.Database.GetDbConnection().ConnectionString);
+        preparada.Database.Should().Be(destino.Database);
+        preparada.Pooling.Should().BeFalse();
+        const string previas = "-c statement_timeout=45s -c lock_timeout=2s";
+        if (destino.Host is "localhost" or "127.0.0.1" or "::1")
+        {
+            preparada.Options.Should().Be($"{previas} -c talveg.inbound_04=sin_anteriores_al_corte_3:{destino.Database}");
+            (await primera.Database.GetAppliedMigrationsAsync()).Should().BeEmpty();
+        }
+        else
+        {
+            preparada.Options.Should().Be(previas);
+        }
+
+        await MigrarAsync(primera, AntesDeAbrir);
+        await using var segunda = ConDeclaracion(null);
+        await ConexionMigracionesEf.PrepararBaseNuevaLocalAsync(segunda);
+        await RechazaAperturaAsync(segunda, "P0402");
+    }
+
+    [Fact]
     public async Task Apertura04_exige_constancia_para_esta_base_y_el_Down_no_la_necesita()
     {
         await using var db = Contexto();

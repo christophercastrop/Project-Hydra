@@ -41,6 +41,14 @@ public class ContadorAsignacionesPendientesTceEnBaseTests
         sql.Should().MatchRegex(@"""CentroId"" (?:= ANY|IN)\s*\(");
         sql.Should().Contain("GROUP BY", "sin contratos visibles no debe formarse ningún grupo");
         sql.Trim().TrimEnd(';').Should().NotContain(";");
+
+        var porContrato = ContadorAsignacionesPendientesTceEnBase.ConsultaPorContrato(contador.Visibles).ToQueryString();
+
+        porContrato.Should().MatchRegex(@"app_inbound_tce_asignaciones_pendientes""?\(array_agg\(");
+        porContrato.Should().MatchRegex(@"GROUP BY \w+\.""Id""", "el reparto agrupa por contrato, en la misma sentencia");
+        porContrato.Should().Contain("\"Estado\" = 'Activo'").And.Contain("\"FechaCierreReal\" IS NULL")
+            .And.Contain("\"TenantContratistaId\" IS NOT NULL");
+        porContrato.Trim().TrimEnd(';').Should().NotContain(";");
     }
 
     private sealed class ContadorQueCaptura : IContadorAsignacionesPendientesTce
@@ -52,6 +60,10 @@ public class ContadorAsignacionesPendientesTceEnBaseTests
             Visibles = contratosVisibles;
             return Task.FromResult(0);
         }
+
+        public Task<IReadOnlyDictionary<Guid, int>> ContarPorContratoAsync(
+            IQueryable<Guid> contratosVisibles, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Este doble solo captura los contratos visibles del total.");
     }
 
     private sealed class GestionInboundPermitida : IAutorizacionInbound

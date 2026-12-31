@@ -351,7 +351,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     /// pantalla». <c>null</c> es la primera pasada, que no cierra nada: no hay
     /// nada anterior a lo que pudiera pertenecer lo abierto.
     /// </summary>
-    private string? _contextoEnPantalla;
+    private (string Filtros, string Busqueda)? _contextoEnPantalla;
 
     // ── La fila se refresca tras guardar en la vista rápida ─────────────────────────────────────
     // El panel vive en MainLayout y guarda sin pasar por esta página: avisa por
@@ -449,7 +449,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     private bool ContextoSigueSiendo(int contexto) => !_desechado && contexto == _contextoVigente;
 
     /// <summary>
-    /// Cambió lo que hay en pantalla: se cierra todo lo que quedara abierto y
+    /// Cambió lo que hay en pantalla: se cierran los formularios y
     /// se tira lo que tuviera preparado. No basta con cerrar la modal — hay que
     /// soltar además el objetivo que guardaba, o volver a abrirla mostraría el
     /// documento de antes.
@@ -466,7 +466,6 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         _seleccionados.Clear();
         _documentosAbiertos.Clear();
         _destinosCompletos.Clear();
-        _opcionesOrdenVisible = null;
 
         _mostrarGuardarFiltro = false;
         _nombreFiltroNuevo = string.Empty;
@@ -786,13 +785,15 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         // de un filtro al siguiente daría la misma firma y el cambio pasaría
         // por no-cambio.
         DescartarRevisionIaSinAcceso();
-        var contexto = string.Join('\n', _pestanaActiva, _busqueda, _ambitoFiltro, _estadoFiltro, _tipoFiltro, _plataformaFiltro,
+        var filtros = string.Join('\n', _pestanaActiva, _ambitoFiltro, _estadoFiltro, _tipoFiltro, _plataformaFiltro,
             _propietarioFiltro, _estadoPlataformaFiltro, _venceEnFiltro, RevisionIaActiva, ClaveDeAgrupacion);
-        if (_contextoEnPantalla is null)
-            _contextoEnPantalla = contexto;
-        else if (_contextoEnPantalla != contexto)
+        var anterior = _contextoEnPantalla;
+        _contextoEnPantalla = (filtros, _busqueda);
+        if (anterior is { } previo && previo != (filtros, _busqueda))
         {
-            _contextoEnPantalla = contexto;
+            // La búsqueda puede llegar con retraso, después de abrir el menú de orden.
+            // Las opciones de la columna no dependen de los documentos encontrados.
+            if (previo.Filtros != filtros) _opcionesOrdenVisible = null;
             CambiarContextoDocumental();
         }
 

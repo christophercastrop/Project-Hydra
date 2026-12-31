@@ -47,8 +47,10 @@ namespace CaeManager.Application.Plataforma.Commands.RevocarOperadorCaeExternoPo
 /// <param name="DelegacionTenantId">La Delegación (Asignación de Operación delegada) que se revoca.</param>
 /// <param name="Motivo">La referencia de la petición del Tenant propietario (ticket o
 /// descripción), obligatoria. Se guarda en la auditoría.</param>
+/// <param name="RevocacionesVistas">Contador del vínculo de operación al revisarlo. Una reactivación exige otra revisión.</param>
+/// <param name="SesionRevisadaId">Sesión Privilegiada en la que el Actor real revisó el destino.</param>
 [AreaDelEncargo("Plataforma")]
-public record RevocarOperadorCaeExternoPorSoporteCommand(Guid DelegacionTenantId, string Motivo)
+public record RevocarOperadorCaeExternoPorSoporteCommand(Guid DelegacionTenantId, string Motivo, int RevocacionesVistas, Guid SesionRevisadaId)
     : ICommand, IComandoDeRevocacionOperadorCaeExterno, IComandoQueReduceExposicion;
 
 public class RevocarOperadorCaeExternoPorSoporteCommandValidator
@@ -60,6 +62,8 @@ public class RevocarOperadorCaeExternoPorSoporteCommandValidator
     public RevocarOperadorCaeExternoPorSoporteCommandValidator()
     {
         RuleFor(c => c.DelegacionTenantId).NotEmpty().WithMessage("Indica la delegación que quieres revocar.");
+        RuleFor(c => c.RevocacionesVistas).GreaterThanOrEqualTo(0);
+        RuleFor(c => c.SesionRevisadaId).NotEmpty();
         RuleFor(c => c.Motivo)
             .Must(m => !string.IsNullOrWhiteSpace(m))
             .WithMessage("Indica el motivo y la referencia de la petición del Tenant propietario.")
@@ -83,7 +87,8 @@ public class RevocarOperadorCaeExternoPorSoporteCommandHandler(
     {
         // Sin sesión no hay camino: ni un usuario de negocio ni el Administrador del Tenant
         // propietario usan esta vía, aunque su rol escriba.
-        if (await sesionPrivilegiadaActual.RevalidarAsync(cancellationToken) is not { } sesion)
+        if (await sesionPrivilegiadaActual.RevalidarAsync(cancellationToken) is not { } sesion
+            || sesion.SesionId != request.SesionRevisadaId)
             return Result.Fallo(SoloSoporteConSesion);
 
         if (sesion.Capacidad != CapacidadPrivilegio.RevocacionOperadorCaeExterno)
@@ -102,6 +107,6 @@ public class RevocarOperadorCaeExternoPorSoporteCommandHandler(
                 "Esta sesión solo puede actuar en la organización sobre la que se abrió."));
 
         return await revocacion.RevocarAsync(
-            sesion.SesionId, request.DelegacionTenantId, request.Motivo.Trim(), cancellationToken);
+            sesion.SesionId, request.DelegacionTenantId, request.Motivo.Trim(), request.RevocacionesVistas, cancellationToken);
     }
 }

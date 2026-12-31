@@ -1485,6 +1485,20 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public void Si_se_apaga_mientras_se_guarda_se_confirma_una_vez_y_se_indica_que_hay_que_volver_a_la_cola()
+    {
+        _opciones.AplicarEnServidor = true;
+        _mediador.AlRegistrar = () => _opciones.AplicarEnServidor = false;
+        var cut = Detalle(DocA);
+        cut.Find(".vd-botones .boton-primario").Click();
+        cut.Find("[role=dialog] .boton-primario").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("al volver a abrir Documentos por validar"));
+        cut.Markup.Should().NotContain("Se aplica sola");
+        _mediador.Registrados.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Si_no_se_sabe_quien_la_aplica_no_se_guarda_la_decision()
     {
         _opciones.AplicarEnServidor = true;

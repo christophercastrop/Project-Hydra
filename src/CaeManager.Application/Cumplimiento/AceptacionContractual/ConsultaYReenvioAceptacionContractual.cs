@@ -11,7 +11,8 @@ namespace CaeManager.Application.Cumplimiento.AceptacionContractual;
 /// Quién puede consultar el registro de aceptaciones del Tenant propietario y pedir el reenvío del acuse:
 /// su Administrador, con el Tenant propietario como Tenant de origen. El rol efectivo no basta: un
 /// Administrador del Operador CAE externo que opera el Tenant por Asignación de Operación no es quien
-/// aceptó ni puede pedir que el texto se le envíe (regla 3 de la #2009).
+/// aceptó ni puede pedir que el texto se le envíe (regla 3 de la #2009). La consulta y el reenvío
+/// comprueban también que la cuenta conserva el rol en la base, como al aceptar.
 /// </summary>
 internal static class AutoridadSobreAceptacionContractual
 {
@@ -25,6 +26,19 @@ internal static class AutoridadSobreAceptacionContractual
         tenantActual.TenantId is not null
         && await usuarioActual.ObtenerRolEfectivoAsync() == RolAdministrador
         && !RolesReservadosAlTenantDeOrigen.EsContextoCruzado(await usuarioActual.ObtenerTenantOrigenIdAsync(), tenantActual.TenantId);
+
+    public static async Task<Guid?> ResolverAdministradorParaConsultaYReenvioAsync(
+        ICurrentUserService usuarioActual, ITenantActual tenantActual, IDirectorioUsuariosService directorio,
+        CancellationToken cancellationToken)
+    {
+        if (tenantActual.TenantId is not { } tenantId
+            || !await EsAdministradorDelTenantPropietarioAsync(usuarioActual, tenantActual)
+            || await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+            || !await EsCuentaPropiaActivaDeAdministradorAsync(directorio, usuarioId, tenantId, cancellationToken))
+            return null;
+
+        return usuarioId;
+    }
 
     /// <summary>
     /// Reglas 2 y 3 de la #2009, leídas en la base: una cuenta propia del Tenant propietario, activa y con rol de
@@ -60,13 +74,15 @@ public record ObtenerAceptacionesContractualesTenantQuery : IRequest<Result<IRea
 public class ObtenerAceptacionesContractualesTenantQueryHandler(
     ICurrentUserService usuarioActual,
     ITenantActual tenantActual,
+    IDirectorioUsuariosService directorio,
     IAceptacionContractualTenantRepository repositorio)
     : IRequestHandler<ObtenerAceptacionesContractualesTenantQuery, Result<IReadOnlyList<AceptacionContractualTenantDto>>>
 {
     public async Task<Result<IReadOnlyList<AceptacionContractualTenantDto>>> Handle(
         ObtenerAceptacionesContractualesTenantQuery request, CancellationToken cancellationToken)
     {
-        if (!await AutoridadSobreAceptacionContractual.EsAdministradorDelTenantPropietarioAsync(usuarioActual, tenantActual))
+        if (await AutoridadSobreAceptacionContractual.ResolverAdministradorParaConsultaYReenvioAsync(
+                usuarioActual, tenantActual, directorio, cancellationToken) is null)
             return Result.Fallo<IReadOnlyList<AceptacionContractualTenantDto>>(AutoridadSobreAceptacionContractual.SoloAdministradorDelTenantPropietario);
 
         var aceptaciones = await repositorio.ListarAsync(cancellationToken);
@@ -91,15 +107,14 @@ public record ReenviarAcuseAceptacionContractualCommand : ICommand;
 public class ReenviarAcuseAceptacionContractualCommandHandler(
     ICurrentUserService usuarioActual,
     ITenantActual tenantActual,
+    IDirectorioUsuariosService directorio,
     IEnvioAcuseAceptacionContractual envio)
     : IRequestHandler<ReenviarAcuseAceptacionContractualCommand, Result>
 {
     public async Task<Result> Handle(ReenviarAcuseAceptacionContractualCommand request, CancellationToken cancellationToken)
     {
-        if (!await AutoridadSobreAceptacionContractual.EsAdministradorDelTenantPropietarioAsync(usuarioActual, tenantActual))
-            return Result.Fallo(AutoridadSobreAceptacionContractual.SoloAdministradorDelTenantPropietario);
-
-        var usuarioId = await usuarioActual.ObtenerUsuarioActualIdAsync();
+        var usuarioId = await AutoridadSobreAceptacionContractual.ResolverAdministradorParaConsultaYReenvioAsync(
+            usuarioActual, tenantActual, directorio, cancellationToken);
         if (usuarioId is null)
             return Result.Fallo(AutoridadSobreAceptacionContractual.SoloAdministradorDelTenantPropietario);
 

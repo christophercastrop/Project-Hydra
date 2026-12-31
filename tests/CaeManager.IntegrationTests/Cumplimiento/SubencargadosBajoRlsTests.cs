@@ -131,6 +131,11 @@ public class SubencargadosBajoRlsTests : IAsyncLifetime
 
         await using (var runtime = CrearRuntime(_usuarioDelTenant, Roles.Administrador))
         {
+            var catalogo = new SubencargadoRepository(runtime);
+            (await catalogo.ListarAsync(false, CancellationToken.None)).Should().Contain(s =>
+                s.Id == _subencargadoId && s.Estado == EstadoSubencargado.Activo);
+            (await catalogo.ObjetadosAsync(_tenantSesion, CancellationToken.None)).Should().BeEmpty();
+            (await catalogo.ObjetadosAsync(_tenantAjeno, CancellationToken.None)).Should().BeEmpty();
             (await new SubencargadoRepository(runtime).ExcluyeConmutadorAsync(_tenantSesion, ConmutadorExclusionSubencargado.Ia)).Should().BeFalse(
                 "la objeción del Tenant ajeno no excluye al de la sesión");
             (await new SubencargadoRepository(runtime).ExcluyeConmutadorAsync(_tenantAjeno, ConmutadorExclusionSubencargado.Ia)).Should().BeFalse(
@@ -140,6 +145,20 @@ public class SubencargadosBajoRlsTests : IAsyncLifetime
 
         await CambiarEstadoComoPropietarioAsync(s => s.Retirar("Se sustituye", DateTime.UtcNow));
         (await ExcluyeAlAjenoAsync()).Should().BeFalse("retirado, ya no lo usa nadie");
+    }
+
+    [Fact]
+    public async Task El_catalogo_y_la_relectura_no_reutilizan_el_estado_anterior_a_una_retirada()
+    {
+        await using var runtime = CrearRuntime(_usuarioDelTenant, Roles.Administrador);
+        var repositorio = new SubencargadoRepository(runtime);
+        var original = await repositorio.ObtenerAsync(_subencargadoId);
+        original!.Estado.Should().Be(EstadoSubencargado.Avisado);
+        await CambiarEstadoComoPropietarioAsync(s => s.Retirar("Fin", DateTime.UtcNow));
+
+        (await repositorio.ListarAsync(false, CancellationToken.None)).Should().NotContain(s => s.Id == _subencargadoId);
+        var actual = await repositorio.ObtenerAsync(_subencargadoId);
+        actual!.Estado.Should().Be(EstadoSubencargado.Retirado);
     }
 
     [Fact]
@@ -209,7 +228,7 @@ public class SubencargadosBajoRlsTests : IAsyncLifetime
         {
             var avisar = new AvisarCambioSubencargadoCommandHandler(
                 ActorGlobal(), new SinSesionPrivilegiada(), new ConcesionGlobalDeclarada(),
-                new SubencargadoRepository(runtime), correo, runtime, new RelojFijo(hace31Dias));
+                new SubencargadoRepository(runtime), correo, runtime, new TransaccionDeComando(runtime), new RelojFijo(hace31Dias));
 
             var resultado = await avisar.Handle(new AvisarCambioSubencargadoCommand(propuesto.Id), CancellationToken.None);
 
@@ -263,6 +282,55 @@ public class SubencargadosBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_objecion_espera_a_la_retirada_y_relee_antes_de_guardar()
+    {
+        await using var plataforma = CrearRuntime(_actorGlobal, Roles.Administrador);
+        await using var organizacion = CrearRuntime(_administradorSesion, Roles.Administrador);
+        var catalogo = new SubencargadoRepository(organizacion);
+        var visto = await catalogo.ObtenerAsync(_subencargadoId) ?? throw new InvalidOperationException();
+        visto.Estado.Should().Be(EstadoSubencargado.Avisado);
+        var guardados = 0;
+        organizacion.SavingChanges += (_, _) => guardados++;
+
+        await using var transaccion = await plataforma.Database.BeginTransactionAsync();
+        var retirada = new RetirarSubencargadoCommandHandler(
+            ActorGlobal(), new SinSesionPrivilegiada(), new ConcesionGlobalDeclarada(),
+            new SubencargadoRepository(plataforma), plataforma, new TransaccionDeComando(plataforma), TimeProvider.System);
+        (await retirada.Handle(new RetirarSubencargadoCommand(_subencargadoId, "Fin", visto.Version), default))
+            .EsExitoso.Should().BeTrue();
+
+        var objetor = new ObjetarSubencargadoCommandHandler(
+            new CurrentUserServiceFalso(_administradorSesion, Roles.Administrador, tenantOrigenId: _tenantSesion),
+            new TenantActualDeLaPeticion(_tenantSesion), new SinSesionPrivilegiada(),
+            new CaeManager.Infrastructure.Plataforma.AutorizacionAdminPlataformaPorConcesion(organizacion), organizacion,
+            new CaeManager.Infrastructure.Inbound.Autorizacion.LectorInformacionCentroTecEnBase(organizacion),
+            catalogo, new TransaccionDeComando(organizacion), TimeProvider.System);
+        var pendiente = objetor.Handle(new ObjetarSubencargadoCommand(_subencargadoId, "Objeción", _tenantSesion), default);
+
+        // Barrera observable: solo confirmar cuando el segundo contexto espere el candado del primero.
+        await using var observador = new NpgsqlConnection(_cadenaConexion);
+        await observador.OpenAsync();
+        await using var espera = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND @pid = ANY(pg_blocking_pids(pid)))",
+            observador);
+        espera.Parameters.AddWithValue("pid", ((NpgsqlConnection)plataforma.Database.GetDbConnection()).ProcessID);
+        var limite = System.Diagnostics.Stopwatch.StartNew();
+        var esperando = false;
+        while (!pendiente.IsCompleted && limite.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            esperando = (bool)(await espera.ExecuteScalarAsync())!;
+            if (esperando) break;
+            await Task.Delay(20);
+        }
+        await transaccion.CommitAsync();
+        var resultado = await pendiente;
+        esperando.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Subencargado.NoAdmiteObjecion");
+        guardados.Should().Be(0, "no debe intentarse guardar ni la objeción ni su auditoría");
+        (await catalogo.ExisteObjecionAsync(_subencargadoId)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task El_Administrador_real_del_Tenant_propietario_registra_su_objecion()
     {
         var administrador = await AdministradorAsync(_tenantSesion);
@@ -302,6 +370,7 @@ public class SubencargadosBajoRlsTests : IAsyncLifetime
         (await repositorioSegunda.GuardarObjecionAsync()).Should().BeFalse("el índice único deja una sola objeción por Tenant y subencargado");
 
         repositorioSegunda.HayCambiosPendientes.Should().BeFalse("el lote perdedor se descarta");
+        (await repositorioSegunda.ObjetadosAsync(_tenantSesion, CancellationToken.None)).Should().Contain(_subencargadoId);
         (await repositorioSegunda.ExisteObjecionAsync(_subencargadoId)).Should().BeTrue("la unidad de trabajo sigue utilizable");
         await using var limpio = CrearPropietarioLimpio();
         (await limpio.ObjecionesSubencargado.IgnoreQueryFilters().Where(o => o.TenantId == _tenantSesion).Select(o => o.Motivo).ToListAsync())
@@ -538,6 +607,14 @@ public class SubencargadosBajoRlsTests : IAsyncLifetime
         }
 
         (await Record.ExceptionAsync(IntentarAltaAsync)).Should().BeNull("control del instrumento: sin el cerrojo, el alta no espera");
+    }
+
+    [Fact]
+    public async Task No_se_bloquea_un_subencargado_fuera_de_una_transaccion()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new SubencargadoRepository(_propietario).BloquearAsync(Guid.NewGuid(), default));
+        Assert.Contains("transacción", error.Message);
     }
 
     [Fact]

@@ -84,11 +84,11 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         var sinCapacidad = new SolicitudesDerechoInteresadoQueryHandler(
             mundo.Autoridad(Coordinadora, "DireccionCae", TenantPropietario), mundo.Solicitudes);
 
-        (await conCapacidad.Handle(new ListarSolicitudesDerechoInteresadoQuery(), default))
+        (await conCapacidad.Handle(new ListarSolicitudesDerechoInteresadoQuery(), default)).Filas
             .Should().ContainSingle(s => s.Id == mundo.Solicitud.Id);
         (await conCapacidad.Handle(new ObtenerSolicitudDerechoInteresadoQuery(mundo.Solicitud.Id), default))
             .Should().NotBeNull();
-        (await sinCapacidad.Handle(new ListarSolicitudesDerechoInteresadoQuery(), default)).Should().BeEmpty();
+        (await sinCapacidad.Handle(new ListarSolicitudesDerechoInteresadoQuery(), default)).Filas.Should().BeEmpty();
         (await sinCapacidad.Handle(new ObtenerSolicitudDerechoInteresadoQuery(mundo.Solicitud.Id), default))
             .Should().BeNull("sin la capacidad la ficha no existe para quien la pide");
     }
@@ -106,7 +106,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         var revocar = await new RevocarCapacidadTenantCommandHandler(
                 mundo.Autoridad(Administrador, "Administrador", TenantPropietario, administradorEnBase: true),
                 new ActorFijo(Normal(Administrador)), mundo.Concesiones, mundo.UnitOfWork, mundo.Reloj)
-            .Handle(new RevocarCapacidadTenantCommand(Coordinadora, CapacidadTenant.DerechosDelInteresado), default);
+            .Handle(new RevocarCapacidadTenantCommand(Coordinadora, CapacidadTenant.DerechosDelInteresado, concesion.Id), default);
         revocar.EsExitoso.Should().BeTrue();
         concesion.RevocadaPorUsuarioId.Should().Be(Administrador);
 
@@ -128,9 +128,9 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         var lista = new ListarSolicitudesDerechoInteresadoQuery();
         var ficha = new ObtenerSolicitudDerechoInteresadoQuery(mundo.Solicitud.Id);
 
-        (await propias.Handle(lista, default)).Should().ContainSingle().Which.Id.Should().Be(mundo.Solicitud.Id);
+        (await propias.Handle(lista, default)).Filas.Should().ContainSingle().Which.Id.Should().Be(mundo.Solicitud.Id);
         (await propias.Handle(ficha, default)).Should().NotBeNull();
-        (await ajenas.Handle(lista, default)).Should().BeEmpty();
+        (await ajenas.Handle(lista, default)).Filas.Should().BeEmpty();
         (await ajenas.Handle(ficha, default)).Should().BeNull();
     }
 
@@ -160,14 +160,14 @@ public class SolicitudDerechoInteresadoAutorizacionTests
             mundo.UnitOfWork.VecesGuardado.Should().Be(guardados + 1);
         }
 
-        await ComprobarPaso(h => h.Handle(new VerificarIdentidadSolicitudDerechoCommand(id), default));
+        await ComprobarPaso(h => h.Handle(new VerificarIdentidadSolicitudDerechoCommand(id, mundo.Solicitud.Version), default));
         mundo.Solicitud.Estado.Should().Be(EstadoSolicitudDerecho.IdentidadVerificada);
         var nuevoPlazo = mundo.Solicitud.PlazoOrdinario.AddDays(10);
-        await ComprobarPaso(h => h.Handle(new ProrrogarSolicitudDerechoCommand(id, nuevoPlazo, "Complejidad."), default));
+        await ComprobarPaso(h => h.Handle(new ProrrogarSolicitudDerechoCommand(id, nuevoPlazo, "Complejidad.", mundo.Solicitud.Version), default));
         mundo.Solicitud.PlazoVencimiento.Should().Be(nuevoPlazo);
-        await ComprobarPaso(h => h.Handle(new IniciarTramitacionSolicitudDerechoCommand(id), default));
+        await ComprobarPaso(h => h.Handle(new IniciarTramitacionSolicitudDerechoCommand(id, mundo.Solicitud.Version), default));
         mundo.Solicitud.Estado.Should().Be(EstadoSolicitudDerecho.EnCurso);
-        await ComprobarPaso(h => h.Handle(new ResolverSolicitudDerechoCommand(id, "Hecho."), default));
+        await ComprobarPaso(h => h.Handle(new ResolverSolicitudDerechoCommand(id, "Hecho.", mundo.Solicitud.Version), default));
         mundo.Solicitud.Estado.Should().Be(EstadoSolicitudDerecho.Resuelta);
     }
 
@@ -200,7 +200,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
 
         (await mundo.Verificar(autoridad, GestoraExterna)).Error.Should().Be(ErroresDerechosInteresado.SinCapacidad);
         (await new SolicitudesDerechoInteresadoQueryHandler(autoridad, mundo.Solicitudes)
-            .Handle(new ListarSolicitudesDerechoInteresadoQuery(), default)).Should().BeEmpty("quien solo registra no lee el registro");
+            .Handle(new ListarSolicitudesDerechoInteresadoQuery(), default)).Filas.Should().BeEmpty("quien solo registra no lee el registro");
     }
 
     [Fact]
@@ -300,6 +300,47 @@ public class SolicitudDerechoInteresadoAutorizacionTests
     // ── Conceder y revocar ───────────────────────────────────────────────────
 
     [Fact]
+    public async Task El_estado_del_permiso_exige_Administrador_propio_y_cuenta_del_mismo_Tenant()
+    {
+        var mundo = new Mundo();
+        Task<PermisoDerechosDto?> Leer(bool admin, Guid origen, bool activa = true) =>
+            mundo.Autoridad(Administrador, "Administrador", TenantPropietario,
+                administradorEnBase: admin, cuentaActiva: activa, tenantDeCuenta: origen)
+                .ConsultarPermisoDerechosAsync(Coordinadora, default);
+
+        var propia = mundo.Autoridad(Administrador, "Administrador", TenantPropietario,
+            administradorEnBase: true, tenantDeCuenta: TenantPropietario);
+        (await propia.ConsultarPermisoDerechosAsync(Guid.Empty, default)).Should().BeNull();
+        (await Leer(false, TenantPropietario)).Should().BeNull();
+        (await Leer(true, TenantOperadorExterno)).Should().BeNull();
+        (await Leer(true, TenantPropietario)).Should().Be(new PermisoDerechosDto(null, true));
+        (await Leer(true, TenantPropietario, false)).Should().Be(new PermisoDerechosDto(null, false));
+
+        mundo.Concesiones.Agregar(ConcesionCapacidadTenant.Conceder(
+            Coordinadora, CapacidadTenant.DerechosDelInteresado, Administrador, mundo.Reloj.GetUtcNow().UtcDateTime));
+        (await Leer(true, TenantPropietario)).Should().Be(new PermisoDerechosDto(mundo.Concesiones.Filas.Single().Id, false));
+        (await Leer(true, TenantPropietario, false)).Should().Be(new PermisoDerechosDto(mundo.Concesiones.Filas.Single().Id, false));
+    }
+
+    [Fact]
+    public async Task Confirmar_una_concesion_anterior_no_revoca_la_que_la_sustituyo()
+    {
+        var mundo = new Mundo();
+        var admin = mundo.Autoridad(Administrador, "Administrador", TenantPropietario, administradorEnBase: true);
+        var anterior = ConcesionCapacidadTenant.Conceder(
+            Coordinadora, CapacidadTenant.DerechosDelInteresado, Administrador, mundo.Reloj.GetUtcNow().UtcDateTime.AddDays(-1));
+        anterior.Revocar(Administrador, mundo.Reloj.GetUtcNow().UtcDateTime);
+        mundo.Concesiones.Agregar(anterior);
+        (await mundo.Conceder(admin, Coordinadora, TenantPropietario)).EsExitoso.Should().BeTrue();
+        var resultado = await new RevocarCapacidadTenantCommandHandler(
+            admin, new ActorFijo(Normal(Administrador)), mundo.Concesiones, mundo.UnitOfWork, mundo.Reloj)
+            .Handle(new RevocarCapacidadTenantCommand(Coordinadora, CapacidadTenant.DerechosDelInteresado, anterior.Id), default);
+        resultado.Error.Should().Be(ErroresCapacidadesTenant.NoVigente);
+        mundo.Concesiones.Filas.Last().EstaVigente.Should().BeTrue();
+        mundo.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task El_Administrador_concede_la_capacidad_a_una_cuenta_de_su_Tenant_con_el_actor_real()
     {
         var mundo = new Mundo();
@@ -330,7 +371,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         (await mundo.Conceder(cruzado, Guid.NewGuid(), TenantPropietario)).Error
             .Should().Be(ErroresCapacidadesTenant.SoloAdministradorDelTenant);
         (await new RevocarCapacidadTenantCommandHandler(direccion, new ActorFijo(Normal(Coordinadora)), mundo.Concesiones, mundo.UnitOfWork, mundo.Reloj)
-            .Handle(new RevocarCapacidadTenantCommand(Coordinadora, CapacidadTenant.DerechosDelInteresado), default))
+            .Handle(new RevocarCapacidadTenantCommand(Coordinadora, CapacidadTenant.DerechosDelInteresado, mundo.Concesiones.Filas.Single().Id), default))
             .Error.Should().Be(ErroresCapacidadesTenant.SoloAdministradorDelTenant);
         mundo.Concesiones.Filas.Should().ContainSingle().Which.EstaVigente.Should().BeTrue();
     }
@@ -346,7 +387,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         (await mundo.Conceder(admin, Guid.NewGuid(), TenantPropietario, cuentaConEscritura: false)).Error
             .Should().Be(ErroresCapacidadesTenant.BeneficiarioNoValido);
         (await new RevocarCapacidadTenantCommandHandler(admin, new ActorFijo(Normal(Administrador)), mundo.Concesiones, mundo.UnitOfWork, mundo.Reloj)
-            .Handle(new RevocarCapacidadTenantCommand(Guid.NewGuid(), CapacidadTenant.DerechosDelInteresado), default))
+            .Handle(new RevocarCapacidadTenantCommand(Guid.NewGuid(), CapacidadTenant.DerechosDelInteresado, Guid.NewGuid()), default))
             .Error.Should().Be(ErroresCapacidadesTenant.NoVigente);
     }
 
@@ -397,14 +438,46 @@ public class SolicitudDerechoInteresadoAutorizacionTests
 
         var resolverSinVerificar = await new TramitarSolicitudDerechoInteresadoCommandHandler(
                 autoridad, new ActorFijo(Normal(Administrador)), mundo.Solicitudes, mundo.UnitOfWork, mundo.Reloj)
-            .Handle(new ResolverSolicitudDerechoCommand(mundo.Solicitud.Id, null), default);
+            .Handle(new ResolverSolicitudDerechoCommand(mundo.Solicitud.Id, null, mundo.Solicitud.Version), default);
         var otraSolicitud = await new TramitarSolicitudDerechoInteresadoCommandHandler(
                 autoridad, new ActorFijo(Normal(Administrador)), mundo.Solicitudes, mundo.UnitOfWork, mundo.Reloj)
-            .Handle(new VerificarIdentidadSolicitudDerechoCommand(Guid.NewGuid()), default);
+            .Handle(new VerificarIdentidadSolicitudDerechoCommand(Guid.NewGuid(), Guid.NewGuid()), default);
 
         resolverSinVerificar.Error!.Codigo.Should().Be("SolicitudDerecho.PasoNoPermitido");
         otraSolicitud.Error.Should().Be(ErroresDerechosInteresado.NoEncontrada);
         mundo.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ningun_paso_modifica_ni_guarda_una_ficha_con_version_distinta_o_vacia(bool vacia)
+    {
+        var mundo = new Mundo();
+        var autoridad = mundo.Autoridad(Administrador, "Administrador", TenantPropietario, administradorEnBase: true);
+        var handler = new TramitarSolicitudDerechoInteresadoCommandHandler(
+            autoridad, new ActorFijo(Normal(Administrador)), mundo.Solicitudes, mundo.UnitOfWork, mundo.Reloj);
+        var s = mundo.Solicitud;
+        var version = vacia ? Guid.Empty : Guid.NewGuid();
+        var ahora = mundo.Reloj.GetUtcNow().UtcDateTime;
+
+        async Task Comprobar(Func<Task<Result>> ejecutar)
+        {
+            var antes = SolicitudDerechoInteresadoDto.Desde(s);
+            (await ejecutar()).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+            SolicitudDerechoInteresadoDto.Desde(s).Should().Be(antes);
+            mundo.UnitOfWork.VecesGuardado.Should().Be(0);
+        }
+
+        // Cada paso sería válido sobre la versión actual.
+        await Comprobar(() => handler.Handle(new VerificarIdentidadSolicitudDerechoCommand(s.Id, version), default));
+        await Comprobar(() => handler.Handle(new DenegarSolicitudDerechoCommand(s.Id, "Motivo.", version), default));
+        await Comprobar(() => handler.Handle(new ProrrogarSolicitudDerechoCommand(
+            s.Id, s.PlazoOrdinario.AddDays(1), "Complejidad.", version), default));
+        s.VerificarIdentidad(Administrador, ahora);
+        await Comprobar(() => handler.Handle(new IniciarTramitacionSolicitudDerechoCommand(s.Id, version), default));
+        s.IniciarTramitacion(Administrador, ahora);
+        await Comprobar(() => handler.Handle(new ResolverSolicitudDerechoCommand(s.Id, null, version), default));
     }
 
     // ── Plazo con el reloj inyectado ─────────────────────────────────────────
@@ -424,7 +497,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         var resultado = await new TramitarSolicitudDerechoInteresadoCommandHandler(
                 autoridad, new ActorFijo(Normal(Administrador)), mundo.Solicitudes, mundo.UnitOfWork, mundo.Reloj)
             .Handle(new ProrrogarSolicitudDerechoCommand(
-                mundo.Solicitud.Id, new DateOnly(2027, 1, 31), "Complejidad."), default);
+                mundo.Solicitud.Id, new DateOnly(2027, 1, 31), "Complejidad.", mundo.Solicitud.Version), default);
 
         if (admitida)
         {
@@ -479,6 +552,69 @@ public class SolicitudDerechoInteresadoAutorizacionTests
 
     // ── Arnés ────────────────────────────────────────────────────────────────
 
+    [Fact]
+    public async Task El_aviso_sigue_el_plazo_efectivo_en_el_dia_de_negocio_y_desaparece_al_cerrar()
+    {
+        var mundo = new Mundo();
+        var admin = mundo.Autoridad(Administrador, "Administrador", TenantPropietario, administradorEnBase: true);
+        var alertas = new AlertasPlazoDerechos(admin, new CurrentUserServiceFalso(Administrador, "Administrador", TenantPropietario),
+            mundo.Solicitudes, mundo.Reloj);
+        var plazo = mundo.Solicitud.PlazoOrdinario;
+        async Task<AvisosPlazoDerechos> En(DateOnly fecha)
+        {
+            mundo.Reloj.Ahora = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(fecha));
+            return await alertas.LeerAsync(default);
+        }
+
+        (await En(plazo.AddDays(-8))).HayAvisos.Should().BeFalse();
+        (await En(plazo.AddDays(-7))).Should().Be(new AvisosPlazoDerechos(0, 0, 1));
+        (await En(plazo)).Should().Be(new AvisosPlazoDerechos(0, 1, 0));
+        var nuevo = mundo.Solicitud.PlazoMaximoProrrogable;
+        mundo.Solicitud.Prorrogar(nuevo, "Complejidad", Administrador, mundo.Reloj.Ahora.UtcDateTime);
+        (await En(plazo)).HayAvisos.Should().BeFalse();
+        (await En(nuevo.AddDays(-7))).Should().Be(new AvisosPlazoDerechos(0, 0, 1));
+        (await En(nuevo)).Should().Be(new AvisosPlazoDerechos(0, 1, 0));
+        (await En(nuevo.AddDays(1))).Should().Be(new AvisosPlazoDerechos(1, 0, 0));
+        mundo.Solicitud.Denegar("Motivo", Administrador, mundo.Reloj.Ahora.UtcDateTime);
+        (await alertas.LeerAsync(default)).HayAvisos.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.Inbound)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza)]
+    public async Task Un_papel_no_admitido_oculta_los_plazos_incluso_al_Administrador_del_Tenant_propietario(PapelActivo papel)
+    {
+        var mundo = new Mundo();
+        mundo.Reloj.Ahora = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(mundo.Solicitud.PlazoOrdinario));
+        var admin = mundo.Autoridad(Administrador, "Administrador", TenantPropietario, administradorEnBase: true);
+        var cuenta = new Inbound.UsuarioLecturaInboundFalso(papel, "Administrador", Administrador);
+        var alertas = new AlertasPlazoDerechos(admin, cuenta, mundo.Solicitudes, mundo.Reloj);
+
+        (await alertas.LeerAsync(default)).HayAvisos.Should().BeFalse();
+        mundo.Solicitudes.LecturasPlazos.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_campana_revalida_la_capacidad_antes_de_leer_incluso_el_recuento()
+    {
+        var mundo = new Mundo();
+        mundo.Reloj.Ahora = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(mundo.Solicitud.PlazoOrdinario));
+        var admin = mundo.Autoridad(Administrador, "Administrador", TenantPropietario, administradorEnBase: true);
+        var cuenta = new CurrentUserServiceFalso(Coordinadora, "CoordinadorCae", TenantPropietario);
+        var alertas = new AlertasPlazoDerechos(mundo.Autoridad(Coordinadora, "CoordinadorCae", TenantPropietario),
+            cuenta, mundo.Solicitudes, mundo.Reloj);
+        (await alertas.LeerAsync(default)).HayAvisos.Should().BeFalse();
+        (await mundo.Conceder(admin, Coordinadora, TenantPropietario)).EsExitoso.Should().BeTrue();
+        var cruzada = new AlertasPlazoDerechos(mundo.Autoridad(Coordinadora, "CoordinadorCae", TenantOperadorExterno),
+            cuenta, mundo.Solicitudes, mundo.Reloj);
+        (await cruzada.LeerAsync(default)).HayAvisos.Should().BeFalse();
+        mundo.Solicitudes.LecturasPlazos.Should().Be(0);
+        (await alertas.LeerAsync(default)).VencenHoy.Should().Be(1);
+        mundo.Concesiones.Filas.Single().Revocar(Administrador, mundo.Reloj.Ahora.UtcDateTime);
+        (await alertas.LeerAsync(default)).HayAvisos.Should().BeFalse();
+        mundo.Solicitudes.LecturasPlazos.Should().Be(1);
+    }
+
     private static ActorAuditoria Normal(Guid usuario) => new(usuario, null, TipoViaAcceso.Normal, null);
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
@@ -510,7 +646,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         public AutoridadCapacidadesTenant Autoridad(
             Guid usuario, string? rolEfectivo, Guid? tenantOrigen, bool administradorEnBase = false,
             SesionPrivilegiadaActiva? sesion = null, ActorAuditoria? actor = null, bool cuentaActiva = true,
-            bool conTenantActual = true)
+            bool conTenantActual = true, Guid? tenantDeCuenta = null)
         {
             var tenant = TenantPropietario;
             return new AutoridadCapacidadesTenant(
@@ -519,7 +655,7 @@ public class SolicitudDerechoInteresadoAutorizacionTests
                 new SesionPrivilegiadaFalsa(sesion),
                 new ActorFijo(actor ?? Normal(usuario)),
                 new AdministradorFalso(administradorEnBase ? tenant : null),
-                new DirectorioUsuariosServiceFalso(cuentaActivaConRol: cuentaActiva),
+                new DirectorioUsuariosServiceFalso(tenantDelUsuario: tenantDeCuenta, cuentaActivaConRol: cuentaActiva),
                 Concesiones);
         }
 
@@ -546,24 +682,24 @@ public class SolicitudDerechoInteresadoAutorizacionTests
             new(autoridad, new ActorFijo(Normal(actor)), Solicitudes, UnitOfWork, Reloj);
 
         public Task<Result> Verificar(IAutoridadCapacidadesTenant autoridad, Guid actor) =>
-            Tramitar(autoridad, actor).Handle(new VerificarIdentidadSolicitudDerechoCommand(Solicitud.Id), default);
+            Tramitar(autoridad, actor).Handle(new VerificarIdentidadSolicitudDerechoCommand(Solicitud.Id, Solicitud.Version), default);
 
         public Task<Result> Iniciar(IAutoridadCapacidadesTenant autoridad, Guid actor) =>
-            Tramitar(autoridad, actor).Handle(new IniciarTramitacionSolicitudDerechoCommand(Solicitud.Id), default);
+            Tramitar(autoridad, actor).Handle(new IniciarTramitacionSolicitudDerechoCommand(Solicitud.Id, Solicitud.Version), default);
 
         public Task<Result> Denegar(IAutoridadCapacidadesTenant autoridad, Guid actor) =>
-            Tramitar(autoridad, actor).Handle(new DenegarSolicitudDerechoCommand(Solicitud.Id, "Motivo."), default);
+            Tramitar(autoridad, actor).Handle(new DenegarSolicitudDerechoCommand(Solicitud.Id, "Motivo.", Solicitud.Version), default);
 
         public async Task<IReadOnlyList<Result>> RecorrerHastaResolver(IAutoridadCapacidadesTenant autoridad, Guid actor)
         {
             var t = Tramitar(autoridad, actor);
             return
             [
-                await t.Handle(new VerificarIdentidadSolicitudDerechoCommand(Solicitud.Id), default),
+                await t.Handle(new VerificarIdentidadSolicitudDerechoCommand(Solicitud.Id, Solicitud.Version), default),
                 await t.Handle(new ProrrogarSolicitudDerechoCommand(
-                    Solicitud.Id, Solicitud.PlazoOrdinario.AddDays(10), "Complejidad."), default),
-                await t.Handle(new IniciarTramitacionSolicitudDerechoCommand(Solicitud.Id), default),
-                await t.Handle(new ResolverSolicitudDerechoCommand(Solicitud.Id, "Hecho."), default),
+                    Solicitud.Id, Solicitud.PlazoOrdinario.AddDays(10), "Complejidad.", Solicitud.Version), default),
+                await t.Handle(new IniciarTramitacionSolicitudDerechoCommand(Solicitud.Id, Solicitud.Version), default),
+                await t.Handle(new ResolverSolicitudDerechoCommand(Solicitud.Id, "Hecho.", Solicitud.Version), default),
             ];
         }
     }
@@ -592,8 +728,19 @@ public class SolicitudDerechoInteresadoAutorizacionTests
         public Task<SolicitudDerechoInteresado?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Existentes.FirstOrDefault(s => s.Id == id));
 
-        public Task<IReadOnlyList<SolicitudDerechoInteresado>> ListarAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SolicitudDerechoInteresado>>(Existentes);
+        public Task<PaginaSolicitudesDerecho> ListarAsync(int pagina, CancellationToken cancellationToken) =>
+            Task.FromResult(new PaginaSolicitudesDerecho(Existentes
+                .Select(s => new FilaSolicitudDerecho(s.Id, s.Tipo, s.NombreInteresado, s.Estado, s.PlazoVencimiento))
+                .ToList(), pagina, Existentes.Count));
+
+        public int LecturasPlazos { get; private set; }
+
+        public Task<IReadOnlyList<DateOnly>> PlazosAbiertosHastaAsync(DateOnly hasta, CancellationToken cancellationToken)
+        {
+            LecturasPlazos++;
+            return Task.FromResult<IReadOnlyList<DateOnly>>(Existentes
+                .Where(s => !s.EstaCerrada && s.PlazoVencimiento <= hasta).Select(s => s.PlazoVencimiento).ToList());
+        }
 
         public void Agregar(SolicitudDerechoInteresado solicitud) => Agregadas.Add(solicitud);
     }

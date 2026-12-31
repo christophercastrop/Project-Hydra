@@ -1109,4 +1109,7 @@
   <data name="AltaMotivoIncidencia" xml:space="preserve"><value>Cada incidencia es de un Centro.</value></data>
   <data name="AltaMotivoProyecto" xml:space="preserve"><value>Cada proyecto es de un Cliente y un Centro.</value></data>
   <data name="AltaErrorOpciones" xml:space="preserve"><value>No se han podido cargar las opciones del formulario. Vuelve a intentarlo.</value></data>
+  <data name="CabeceraDerechosInteresado" xml:space="preserve">
+    <value>Derechos del interesado</value>
+  </data>
 </root>

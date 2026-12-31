@@ -104,6 +104,9 @@ public class IngestaWebhookService(
     public const string MotivoEsperaBuzonNoEncontrado =
         "En espera: Microsoft 365 no encuentra el buzón de esta conexión; se ingerirá cuando se compruebe de nuevo.";
 
+    public const string MotivoEsperaLecturaPendiente =
+        "En espera: no se pudo leer el correo completo de Microsoft 365. Se volverá a intentar.";
+
     public async Task ProcesarAsync(EventoWebhook evento, CancellationToken cancellationToken)
     {
         try
@@ -285,7 +288,7 @@ public class IngestaWebhookService(
         }
 
         if (lecturaPendiente)
-            return "En espera: no se pudo leer el correo completo de Microsoft 365. Se volverá a intentar.";
+            return MotivoEsperaLecturaPendiente;
 
         if (hayFallosDeLectura)
             throw new InvalidOperationException("No se pudieron ingerir todos los mensajes del evento de webhook.");
@@ -647,13 +650,14 @@ public class IngestaWebhookService(
         (Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos) porCompletar,
         MensajeGraphDto correo, string accessToken, BuzonGraph buzon, bool esUltimoIntento, CancellationToken cancellationToken)
     {
-        var (candidatos, copias, sinLeer) = await PorComprobarAsync(porCompletar.Mensaje, correo, cancellationToken);
+        var imagenesAntiguas = new Dictionary<GrupoAdjunto, int>();
+        var (candidatos, copias, sinLeer) = await PorComprobarAsync(porCompletar.Mensaje, correo, imagenesAntiguas, cancellationToken);
         var (archivos, guardados) = await GuardarArchivosAsync(
-            porCompletar.Mensaje, candidatos, correo, accessToken, buzon, esUltimoIntento, cancellationToken, copias);
+            porCompletar.Mensaje, candidatos, correo, accessToken, buzon, esUltimoIntento, cancellationToken, copias, imagenesAntiguas);
         if (guardados > 0)
         {
             // No todo lo guardado faltaba al entrar: si alguien añadió un archivo al correo, el que sigue sin guardarse conserva su aviso.
-            var pendientes = SinConstar(porCompletar.Mensaje, correo);
+            var pendientes = SinConstar(porCompletar.Mensaje, correo, imagenesAntiguas);
             conversacionRepositorio.RetirarAvisos(porCompletar.Avisos.Take(Math.Min(guardados, porCompletar.Avisos.Count - pendientes)));
             porCompletar.Conversacion.RegistrarArchivosCompletados();
         }
@@ -701,16 +705,27 @@ public class IngestaWebhookService(
     /// de Graph. Se lee un flujo cada vez y solo se conservan las huellas durante este intento.
     /// </summary>
     private async Task<(List<AdjuntoGraphDto> Candidatos, Dictionary<(GrupoAdjunto Grupo, string Huella), int> Copias, bool SinLeer)>
-        PorComprobarAsync(Mensaje guardado, MensajeGraphDto correo, CancellationToken ct)
+        PorComprobarAsync(Mensaje guardado, MensajeGraphDto correo, Dictionary<GrupoAdjunto, int> imagenesAntiguas, CancellationToken ct)
     {
         var candidatos = new List<AdjuntoGraphDto>();
         var copias = new Dictionary<(GrupoAdjunto Grupo, string Huella), int>();
         var sinLeer = false;
         var guardados = guardado.Adjuntos.ToLookup(GrupoGuardado);
-        foreach (var grupo in correo.Adjuntos.GroupBy(a => GrupoDe(a, correo.CuerpoHtml)))
+        var recibidos = correo.Adjuntos.ToLookup(a => GrupoDe(a, correo.CuerpoHtml));
+        foreach (var grupo in recibidos)
         {
             var constan = guardados[grupo.Key];
             if (constan.Count() >= grupo.Count()) continue;
+
+            // Una imagen antigua pudo guardarse sin la marca en línea. Solo comparar si no
+            // hay un adjunto homónimo al que pertenezca la copia. Nunca cambiar su clasificación.
+            var sinMarca = grupo.Key with { EnLinea = false };
+            if (grupo.Key.EnLinea && !recibidos.Contains(sinMarca) && guardados.Contains(sinMarca))
+            {
+                // Un intento intermedio pudo guardar ya otra imagen en línea del mismo nombre.
+                constan = constan.Concat(guardados[sinMarca]);
+                imagenesAntiguas[grupo.Key] = 0;
+            }
 
             try
             {
@@ -718,7 +733,7 @@ public class IngestaWebhookService(
                 {
                     var huella = await LecturaAlmacenadaParaAnalisis.HuellaSha256Async(
                         almacenamiento, adjunto.ArchivoUrl, LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes, ct);
-                    var clave = (grupo.Key, huella);
+                    var clave = (GrupoGuardado(adjunto), huella);
                     copias[clave] = copias.GetValueOrDefault(clave) + 1;
                 }
                 candidatos.AddRange(grupo);
@@ -736,11 +751,11 @@ public class IngestaWebhookService(
     }
 
     /// <summary>Cuántos archivos del correo no constan, también cuando no se sabe cuál de varios con el mismo nombre es.</summary>
-    private static int SinConstar(Mensaje guardado, MensajeGraphDto correo)
+    private static int SinConstar(Mensaje guardado, MensajeGraphDto correo, IReadOnlyDictionary<GrupoAdjunto, int> imagenesAntiguas)
     {
         var guardados = guardado.Adjuntos.ToLookup(GrupoGuardado);
         return correo.Adjuntos.GroupBy(a => GrupoDe(a, correo.CuerpoHtml))
-            .Sum(grupo => Math.Max(0, grupo.Count() - guardados[grupo.Key].Count()));
+            .Sum(grupo => Math.Max(0, grupo.Count() - guardados[grupo.Key].Count() - imagenesAntiguas.GetValueOrDefault(grupo.Key)));
     }
 
     /// <summary>
@@ -750,13 +765,14 @@ public class IngestaWebhookService(
     private async Task<(Archivos Resultado, int Guardados)> GuardarArchivosAsync(
         Mensaje mensaje, IReadOnlyList<AdjuntoGraphDto> archivos, MensajeGraphDto correo, string accessToken, BuzonGraph buzon,
         bool esUltimoIntento, CancellationToken cancellationToken,
-        Dictionary<(GrupoAdjunto Grupo, string Huella), int>? copias = null)
+        Dictionary<(GrupoAdjunto Grupo, string Huella), int>? copias = null, Dictionary<GrupoAdjunto, int>? imagenesAntiguas = null)
     {
         var resultado = Archivos.Todos;
         var guardados = 0;
         foreach (var archivo in archivos)
         {
-            var uno = await DescargarYGuardarAdjuntoAsync(mensaje, accessToken, buzon, correo, archivo, esUltimoIntento, copias, cancellationToken);
+            var uno = await DescargarYGuardarAdjuntoAsync(
+                mensaje, accessToken, buzon, correo, archivo, esUltimoIntento, copias, imagenesAntiguas, cancellationToken);
             if (uno == Archivos.Todos)
                 guardados++;
             else if (uno > resultado)
@@ -768,7 +784,8 @@ public class IngestaWebhookService(
 
     private async Task<Archivos> DescargarYGuardarAdjuntoAsync(
         Mensaje mensaje, string accessToken, BuzonGraph buzon, MensajeGraphDto correo, AdjuntoGraphDto adjunto, bool esUltimoIntento,
-        Dictionary<(GrupoAdjunto Grupo, string Huella), int>? copias, CancellationToken cancellationToken)
+        Dictionary<(GrupoAdjunto Grupo, string Huella), int>? copias, Dictionary<GrupoAdjunto, int>? imagenesAntiguas,
+        CancellationToken cancellationToken)
     {
         if (adjunto.TamanoBytes > LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes)
         {
@@ -805,12 +822,25 @@ public class IngestaWebhookService(
             var grupo = GrupoDe(adjunto, correo.CuerpoHtml);
             if (copias is { Count: > 0 })
             {
-                var clave = (grupo, Convert.ToHexString(SHA256.HashData(contenidoResultado.Valor)));
-                if (copias.TryGetValue(clave, out var restantes))
+                var huella = Convert.ToHexString(SHA256.HashData(contenidoResultado.Valor));
+                if (Descontar(grupo)) return Archivos.YaGuardado;
+
+                // Las copias marcadas ya cuentan en SinConstar. Solo se añade una histórica
+                // si se ha comprobado su contenido y no hay otro destino posible en el correo.
+                if (imagenesAntiguas is not null && imagenesAntiguas.TryGetValue(grupo, out var cantidad)
+                    && Descontar(grupo with { EnLinea = false }))
                 {
+                    imagenesAntiguas[grupo] = cantidad + 1;
+                    return Archivos.YaGuardado;
+                }
+
+                bool Descontar(GrupoAdjunto origen)
+                {
+                    var clave = (origen, huella);
+                    if (!copias.TryGetValue(clave, out var restantes)) return false;
                     if (restantes == 1) copias.Remove(clave);
                     else copias[clave] = restantes - 1;
-                    return Archivos.YaGuardado;
+                    return true;
                 }
             }
 

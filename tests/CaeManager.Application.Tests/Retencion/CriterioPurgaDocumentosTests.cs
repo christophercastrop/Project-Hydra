@@ -261,7 +261,36 @@ public class CriterioPurgaDocumentosTests
         CandidatosCon(cesado, [], tipo, Emitido(hoy.AddYears(-1)), hoy).Should().ContainSingle();
     }
 
-    /// <summary>La papelera y la anonimización también son un cese. La segunda borra la fecha de baja: cuenta la última Asignación.</summary>
+    [Fact]
+    public void La_anonimizacion_al_inicio_del_dia_siguiente_al_corte_aun_no_permite_purgar()
+    {
+        var tipo = Tipo(5);
+        var limite = DiaDeNegocio.InicioEnUtc(Hoy.AddYears(-5).AddDays(1));
+        var anterior = TrabajadorConBaja(Hoy.AddYears(-6));
+        var enLimite = TrabajadorConBaja(Hoy.AddYears(-6));
+        anterior.Anonimizar(limite.AddTicks(-1));
+        enLimite.Anonimizar(limite);
+
+        CandidatosCon(anterior, [], tipo, DocDe(anterior, tipo, Hoy.AddYears(1))).Should().ContainSingle();
+        CandidatosCon(enLimite, [], tipo, DocDe(enLimite, tipo, Hoy.AddYears(1))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_anonimizacion_no_adelanta_la_purga_al_borrar_una_baja_posterior_al_corte()
+    {
+        var tipo = Tipo(5);
+        var trabajador = TrabajadorConBaja(Hoy.AddYears(-2));
+        var vigente = DocDe(trabajador, tipo, Hoy.AddYears(1));
+        var vencido = DocDe(trabajador, tipo, Hoy.AddYears(-6));
+        CandidatosCon(trabajador, [], tipo, vigente).Should().BeEmpty();
+
+        trabajador.Anonimizar(DiaDeNegocio.InicioEnUtc(Hoy.AddYears(-1)));
+
+        CandidatosCon(trabajador, [], tipo, vigente).Should().BeEmpty();
+        CandidatosCon(trabajador, [], tipo, vencido).Should().ContainSingle("el vencimiento es independiente del cese");
+    }
+
+    /// <summary>La papelera y la anonimización acreditan el cese. Una Asignación posterior puede retrasarlo.</summary>
     [Fact]
     public void Un_Trabajador_en_la_papelera_o_anonimizado_consta_como_cesado()
     {

@@ -79,6 +79,7 @@ public static class AdmisionDeDestinos
         ["tipos-documento"] = new(Roles: Roles.Administrador),
         ["importacion"] = new(Roles: Roles.ConCargaMasivaCsv),
         ["integraciones"] = new(Roles: Roles.Administrador),
+        ["derechos-interesado"] = new(Roles: Roles.ConEscrituraCsv),
         ["retencion"] = new(Roles: Roles.Administrador),
         ["auditoria-ia"] = new(Roles: Roles.Administrador),
 

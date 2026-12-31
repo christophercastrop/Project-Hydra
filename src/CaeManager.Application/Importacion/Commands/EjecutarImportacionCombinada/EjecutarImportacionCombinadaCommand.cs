@@ -216,14 +216,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
             .Where(e => e.Cif != null)
             .ToDictionary(e => e.Cif!, StringComparer.OrdinalIgnoreCase);
 
-        // Indexado por razón social para que Empresas/Centros/Trabajadores puedan
-        // referenciar un Cliente por nombre. Incluye tanto el nombre real que
-        // tiene en base de datos como el nombre indicado en el archivo — en modo
-        // fusionar, un Cliente existente no se renombra, así que si el archivo
-        // usa un nombre distinto al que ya tenía, ambos deben resolver al mismo
-        // Cliente (si solo indexáramos el nombre "actual" tras la fusión, una
-        // fila de Empresas/Centros que usa el nombre del archivo dejaría de
-        // encontrarlo).
+        // Empresas y Centros citan al Cliente empresarial por nombre. Reemplazar puede cambiarlo.
+        // Fusionar conserva el que hay en la base y no admite el del archivo como segundo nombre.
         //
         // La semilla sale del discriminador de Cliente empresarial —
         // EsCritico != null, el mismo que usan ObtenerClientesQuery, el handler
@@ -402,31 +396,44 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // y, con Reemplazar, le cerrarían Relaciones Empresariales. Se mira al final, con toda la hoja aplicada, y solo entre
         // Clientes dentro del ámbito: a los de fuera nadie llega por su nombre y el resultado no debe delatarlos. Lo mismo vale,
         // más abajo, para el nombre citado como Empresa.
-        List<(string RazonSocial, string Cif)> declarados =
-            [.. plan.Clientes.Select(c => (c.RazonSocial, c.Cif)), .. (plan.ClientesOmitidos ?? []).Select(c => (c.RazonSocial, c.Cif))];
+        List<(string RazonSocial, string Cif, bool EnPlan)> declarados =
+        [
+            .. plan.Clientes.Select(c => (c.RazonSocial, c.Cif, true)),
+            .. (plan.ClientesOmitidos ?? []).Select(c => (c.RazonSocial, c.Cif, false)),
+        ];
         var nombresDeclarados = declarados.Select(d => d.RazonSocial).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var cifPorId = clientesPorCif.Values.ToDictionary(e => e.Id, e => e.Cif!);
+        var empresasConCifPorId = clientesPorCif.Values.ToDictionary(e => e.Id);
 
-        bool CifEsDeOtra(Guid citadaId, string cif)
+        bool CifIncompatible(Guid citadaId, string cif, bool enPlan)
         {
             var declarado = cif.Trim().ToUpperInvariant();
-            if (cifPorId.TryGetValue(citadaId, out var cifDeLaCitada))
-                return !string.Equals(cifDeLaCitada, declarado, StringComparison.OrdinalIgnoreCase);
-            // Sin CIF en el sistema puede ser la de la fila, salvo que ese CIF sea de otra que quien carga puede ver, de una que
-            // acaba de crear esta carga o de una de baja que se le puede nombrar.
+            if (empresasConCifPorId.TryGetValue(citadaId, out var citada))
+                return !string.Equals(citada.Cif, declarado, StringComparison.OrdinalIgnoreCase);
+            // Una fila del plan identifica por CIF. Con cartera acotada nunca se desvía a una homónima visible
+            // sin CIF, tanto si el CIF está fuera de cartera (activo o de baja) como si está libre.
+            if (enPlan && recortaClientes)
+                return true;
+            // Si el análisis descartó la fila, solo cuenta el CIF de otra Empresa que se pueda nombrar.
             if (clientesPorCif.TryGetValue(declarado, out var titular))
                 return idsDeClientesCreados.Contains(titular.Id) || ambito.Cliente(titular.Id) || ambito.Empresa(titular.Id);
             return identidades!.DuplicadaPorCif(declarado) is { EstaEliminado: true } deBaja && ambito.PuedeNombrarCliente(deBaja.Id);
         }
 
         var nombresConOtroCif = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (razonSocial, cif) in declarados)
+        var nombresSinAplicar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (razonSocial, cif, enPlan) in declarados)
         {
             if (clientesIdPorRazonSocial.Buscar(razonSocial, out var citadoId) != ResultadoBusquedaPorNombre.Unico
-                || !ambito.Cliente(citadoId) || !CifEsDeOtra(citadoId, cif))
+                || !ambito.Cliente(citadoId))
+                continue;
+            if (CifIncompatible(citadoId, cif, enPlan))
+                nombresConOtroCif.Add(razonSocial);
+            else if (empresasConCifPorId.TryGetValue(citadoId, out var citada)
+                && !string.Equals(citada.RazonSocial, razonSocial, StringComparison.OrdinalIgnoreCase))
+                nombresSinAplicar.Add(razonSocial);
+            else
                 continue;
             clientesIdPorRazonSocial.Rechazar(razonSocial);
-            nombresConOtroCif.Add(razonSocial);
         }
 
         // Un nombre que solo se resuelve por el sistema tiene que llevar al mismo Cliente que al analizar. Si ya
@@ -436,9 +443,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 planDesfasado |= reemplazar && idAhora != idAlAnalizar;
 
         // El Cliente que lleva el nombre está en el ámbito: decir que su CIF es otro no revela nada de fuera.
-        string MotivoNombreRechazado(string nombre, string quePide) => nombresConOtroCif.Contains(nombre)
-            ? MotivosDeOmision.ClienteConOtroCif(nombre)
-            : ambito.MotivoSinDistinguirExistencia(quePide, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(nombre));
+        string MotivoNombreRechazado(string nombre, string quePide)
+        {
+            if (nombresSinAplicar.Contains(nombre))
+                return MotivosDeOmision.EmpresaDeFilaClienteSinImportar(nombre);
+            return nombresConOtroCif.Contains(nombre)
+                ? MotivosDeOmision.ClienteConOtroCif(nombre)
+                : ambito.MotivoSinDistinguirExistencia(quePide, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(nombre));
+        }
 
         // C-06: dos Empresas cuyas razones sociales solo difieren en mayúsculas (el índice único las distingue;
         // RestaurarEmpresa puede dejarlas así) son DOS entidades. Con TryAdd la importación elegía una al azar
@@ -455,10 +467,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         // Solo se rechaza el nombre de una Empresa dentro del ámbito, así que decir por qué no revela nada de fuera.
         var empresasConOtroCif = new List<string>();
-        foreach (var (razonSocial, cif) in declarados)
+        foreach (var (razonSocial, cif, enPlan) in declarados)
         {
             if (empresasPorRazonSocial.Buscar(razonSocial, out var citada) != ResultadoBusquedaPorNombre.Unico
-                || !ambito.Empresa(citada!.Id) || !CifEsDeOtra(citada.Id, cif))
+                || !ambito.Empresa(citada!.Id) || !CifIncompatible(citada.Id, cif, enPlan))
                 continue;
             empresasPorRazonSocial.Rechazar(razonSocial);
             empresasConOtroCif.Add(razonSocial);

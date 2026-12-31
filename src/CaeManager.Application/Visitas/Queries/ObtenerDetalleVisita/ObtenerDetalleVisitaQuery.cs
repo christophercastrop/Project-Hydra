@@ -6,6 +6,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
+using CaeManager.Application.Visitas.Commands.ReabrirExpedienteVisita;
 using CaeManager.Application.Visitas.GestionPorCorreo;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -50,7 +51,7 @@ public record DetalleVisitaDto(
     // FS-11: la ficha de una Visita cancelada ofrece reactivarla, no editarla.
     bool EstaCancelada = false,
     string? MotivoCancelacion = null,
-    // Versión de la Visita tal como se abrió la ficha: «Reactivar» la devuelve en el Command.
+    // «Reactivar» y «Reabrir expediente» envían la versión vista en la ficha.
     Guid Version = default,
     // Visita 360: la página no parte de una fila del listado, así que el detalle trae lo que
     // el Drawer tomaba de ella (origen y urgencia) y los Id que enlazan a Centro 360 y a la
@@ -75,7 +76,11 @@ public record DetalleVisitaDto(
     // si quien consulta puede abrirla, con la misma regla que las visitas anteriores de Centro 360
     // (ConversacionAbribleDeVisita); si no, la Visita se creó a mano o no se sabe en qué hilo están, es null y los casos
     // no se distinguen.
-    Guid? ConversacionOrigenId = null);
+    Guid? ConversacionOrigenId = null)
+{
+    // Solo para presentar la acción. El comando revalida la cartera y el sello en su transacción.
+    public bool PuedeReabrirExpediente { get; init; }
+}
 
 public class ObtenerDetalleVisitaQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
@@ -195,6 +200,13 @@ public class ObtenerDetalleVisitaQueryHandler(
             conContacto ? visita.ContactoNombre : null,
             conContacto ? visita.ContactoTelefono : null,
             conContacto ? visita.ContactoCorreo : null,
-            conversacionAbrible);
+            conversacionAbrible)
+        {
+            PuedeReabrirExpediente = visita.FechaHoraExpedienteCompletoUtc is not null
+                && !visita.EstaCancelada && visita.FechaInicio > DiaDeNegocio.Hoy()
+                && visita.Version != Guid.Empty
+                && await AutorizacionReaperturaExpediente.ComprobarCentroAsync(
+                    usuarioActual, alcanceDatos, visita.CentroId, cancellationToken) is null
+        };
     }
 }

@@ -96,6 +96,18 @@
         </Tarjeta>
 
         <SeccionContactoSeguridad />
+        @if (!_organizacion.EnSesionDeSoporte)
+        {
+            var claves = new ClavesDeHermanos();
+            <CaeManager.Web.Features.Cumplimiento.HistorialAceptaciones @key="claves.De(_organizacion.TenantId)" />
+            <CaeManager.Web.Features.Cumplimiento.ExportacionOrganizacion @key="claves.De(_organizacion.TenantId)" />
+            @if (_organizacion.PuedeEditar)
+            {
+                <PlazosConservacion @key="claves.De(_organizacion.TenantId)" TenantId="_organizacion.TenantId" />
+                <CaeManager.Web.Features.Cumplimiento.PanelSubencargados
+                    @key="claves.De(_organizacion.TenantId)" TenantPropietarioVistoId="_organizacion.TenantId" />
+            }
+        }
     }
 </div>
 

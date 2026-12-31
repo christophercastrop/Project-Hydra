@@ -32,13 +32,56 @@ public interface ICandadoExportacionCompleta
 /// </summary>
 public interface IAlmacenExportacionesCompletas
 {
-    /// <summary>Abre el zip para leerlo en flujo. Quien lo abre lo cierra.</summary>
+    /// <summary>Abre el zip como flujo con longitud comprobable y posición inicial cero. Quien lo abre lo cierra.</summary>
     /// <exception cref="FileNotFoundException">No existe, o la ubicación no es del Tenant pedido.</exception>
     Task<Stream> AbrirAsync(Guid tenantId, string ubicacion, CancellationToken cancellationToken = default);
 }
 
 /// <summary>El zip que se entrega al descargar. Quien lo recibe cierra <see cref="Contenido"/>.</summary>
-public sealed record ExportacionCompletaDescargable(Stream Contenido, string NombreFichero, long TamanoBytes);
+public sealed class ExportacionCompletaDescargable(
+    Stream contenido, string nombreFichero, long tamanoBytes, Func<ResultadoTransferenciaZip, Task> registrar)
+{
+    public Stream Contenido { get; } = contenido;
+    public string NombreFichero { get; } = nombreFichero;
+    public long TamanoBytes { get; } = tamanoBytes;
+    private int _iniciada;
+
+    /// <summary>
+    /// Un único intento por autorización. El navegador devuelve si ofreció el enlace. Una cancelación
+    /// o la pérdida de respuesta (null) deja solo la autorización, sin atribuir éxito ni fallo.
+    /// </summary>
+    public async Task<bool> TransferirAsync(Func<Task<bool?>> ofrecerEnlace)
+    {
+        if (Interlocked.Exchange(ref _iniciada, 1) != 0)
+            throw new InvalidOperationException("Este intento de transferencia ya se inició.");
+
+        bool? ofrecido;
+        try
+        {
+            ofrecido = await ofrecerEnlace();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            await registrar(ResultadoTransferenciaZip.Fallida);
+            throw;
+        }
+
+        if (ofrecido.HasValue)
+            await registrar(ofrecido.Value ? ResultadoTransferenciaZip.EnlaceOfrecido : ResultadoTransferenciaZip.VistaRetirada);
+        return ofrecido == true;
+    }
+}
+
+public enum ResultadoTransferenciaZip
+{
+    EnlaceOfrecido,
+    VistaRetirada,
+    Fallida
+}
 
 /// <summary>
 /// Lo que devuelve la solicitud: la única vez que sale la contraseña del zip. <see cref="ToString"/> no la

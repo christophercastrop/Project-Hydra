@@ -402,6 +402,33 @@
   <data name="ErrorSolicitudAccesoCorreo" xml:space="preserve">
     <value>No hem pogut preparar la sol·licitud d'accés.</value>
   </data>
+  <data name="AccionReabrirExpediente" xml:space="preserve">
+    <value>Reobrir l'expedient</value>
+  </data>
+  <data name="ConfirmarReaperturaTitulo" xml:space="preserve">
+    <value>Vols reobrir l'expedient de la visita a {0}?</value>
+  </data>
+  <data name="ConfirmarReaperturaMensaje" xml:space="preserve">
+    <value>Es retirarà el segell i es tornarà a avaluar l'expedient ara. Si continua complet, es tornarà a segellar amb una nova atribució. L'auditoria conservarà el segell anterior i registrarà qui l'ha reobert, quan i per què.</value>
+  </data>
+  <data name="MotivoReaperturaLargo" xml:space="preserve">
+    <value>El motiu no pot superar els {0} caràcters.</value>
+  </data>
+  <data name="DeshacerDuranteReapertura" xml:space="preserve">
+    <value>La marca continua posada. Quan tanquis el diàleg de reobertura, podràs treure-la des del menú de la visita.</value>
+  </data>
+  <data name="ConflictoReapertura" xml:space="preserve">
+    <value>La visita ha canviat. Revisa els canvis abans de tornar a obrir l'expedient si continua segellat.</value>
+  </data>
+  <data name="ReaperturaNoEvaluada" xml:space="preserve">
+    <value>No s'ha pogut tornar a avaluar l'expedient i continua segellat. Pots tornar-ho a provar amb el mateix motiu.</value>
+  </data>
+  <data name="ToastExpedienteReevaluado" xml:space="preserve">
+    <value>Expedient reobert i avaluat de nou.</value>
+  </data>
+  <data name="ToastErrorReapertura" xml:space="preserve">
+    <value>No s'ha pogut confirmar la reobertura. Actualitza la visita abans de tornar-ho a provar.</value>
+  </data>
   <data name="AccionReactivar" xml:space="preserve">
     <value>Reactivar</value>
   </data>
@@ -1076,5 +1103,14 @@
   </data>
   <data name="EnvioPaqueteCancelado" xml:space="preserve">
     <value>No s’ha enviat el paquet.</value>
+  </data>
+  <data name="ErrorCentroOtroCliente" xml:space="preserve">
+    <value>Aquest centre no és del client de la conversa. Si tornes a desar, es crearà la visita sense enviar el paquet documental a aquesta conversa ni enllaçar-hi la visita.</value>
+  </data>
+  <data name="ErrorVisitaYaCreada" xml:space="preserve">
+    <value>Ja s’ha creat una visita a partir d’aquesta sol·licitud. No se n’ha creat cap altra.</value>
+  </data>
+  <data name="ErrorConversacionCambiada" xml:space="preserve">
+    <value>No s’ha creat la visita perquè no hem pogut confirmar la conversa. Revisa les dades i torna a desar. Si tornes a veure aquest avís, torna a carregar la pàgina.</value>
   </data>
 </root>

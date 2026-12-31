@@ -8,19 +8,23 @@
 @inject IStringLocalizer<TextosPlataforma> Textos
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>@Textos["GestionTitulo"] — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"{Textos["GestionTitulo"]} — {Marca.Nombre}")" />
+<PageTitle>@Titulo — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Titulo} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina gestion">
-    <CabeceraPagina Titulo="@Textos["GestionTitulo"]">
-        <Descripcion>@Textos["GestionDescripcion"]</Descripcion>
+    <CabeceraPagina Titulo="@Titulo">
+        <Descripcion>@Textos[_acto?.EsSoporte == true ? "SoporteGestion" : "GestionDescripcion"]</Descripcion>
     </CabeceraPagina>
     <AvisoFormulario Mensaje="@_error" />
     @if (_aviso is not null)
     {
         <p role="status">@_aviso</p>
     }
-    @if (_datos is null)
+    @if (_acto is null || _acto != ActoDeConcesion.Para(Acto))
+    {
+        <p role="alert">@Textos["GestionErrorCarga"]</p>
+    }
+    else if (_datos is null)
     {
         @if (_ocupado)
         {
@@ -43,8 +47,8 @@
                 var (cuenta, organizacion) = NombresDeLaConcesion(seleccion, alta);
                 <h2>@Textos["GestionConfirmarAlta"]</h2>
                 <dl>
-                    <dt>@Textos["GestionCuenta"]</dt><dd>@cuenta</dd>
-                    <dt>@Textos["AperturaOrganizacion"]</dt><dd>@organizacion</dd>
+                    <dt>@Textos["GestionCuenta"]</dt><dd>@(_acto.EsSoporte ? $"{cuenta} · {alta.UsuarioPlataformaBeneficiarioId}" : cuenta)</dd>
+                    <dt>@Textos["AperturaOrganizacion"]</dt><dd>@(_acto.EsSoporte ? $"{organizacion} · {alta.TenantObjetivoId}" : organizacion)</dd>
                     <dt>@Textos["GestionResumen"]</dt><dd>@alta.DiasDeVigencia</dd>
                     <dt>@Textos["GestionMotivo"]</dt><dd>@alta.Motivo</dd>
                 </dl>
@@ -71,14 +75,14 @@
                         <option value="">@Textos["GestionElegirCuenta"]</option>
                         @foreach (var cuenta in opciones.Cuentas)
                         {
-                            <option value="@cuenta.Id">@cuenta.Nombre</option>
+                            <option value="@cuenta.Id">@(_acto.EsSoporte ? $"{cuenta.Nombre} · {cuenta.Id}" : cuenta.Nombre)</option>
                         }
                     </CampoSelect>
                     <CampoSelect Etiqueta="@Textos["AperturaOrganizacion"]" @bind-Valor="_organizacion">
                         <option value="">@Textos["AperturaElegir"]</option>
                         @foreach (var organizacion in opciones.Organizaciones)
                         {
-                            <option value="@organizacion.Id">@organizacion.Nombre</option>
+                            <option value="@organizacion.Id">@(_acto.EsSoporte ? $"{organizacion.Nombre} · {organizacion.Id}" : organizacion.Nombre)</option>
                         }
                     </CampoSelect>
                     <CampoTexto Etiqueta="@Textos["GestionDias", ConcesionPrivilegio.MaximoDiasDeVigencia]" name="dias"
@@ -98,7 +102,7 @@
             <h2>@Textos["GestionVigentes"]</h2>
             @if (_datos.Revocables.Any(c => c.EsPropia && (c.HastaUtc is null || c.HastaUtc > DateTime.UtcNow)))
             {
-                <a href="/plataforma/abrir-aprovisionamiento">@Textos["AperturaTitulo"]</a>
+                <a href="@_acto.RutaApertura">@Textos[_acto.Apertura]</a>
             }
             else
             {

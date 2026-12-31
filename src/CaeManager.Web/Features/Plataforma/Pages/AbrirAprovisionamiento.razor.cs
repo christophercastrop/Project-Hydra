@@ -10,6 +10,9 @@ namespace CaeManager.Web.Features.Plataforma.Pages;
 
 public partial class AbrirAprovisionamiento
 {
+    [SupplyParameterFromQuery(Name = "acto")] private string? Acto { get; set; }
+    private ActoDeConcesion? _acto;
+    private string Titulo => Textos[_acto?.Apertura ?? "AperturaErrorCarga"];
     [SupplyParameterFromQuery(Name = "errorSoporte")] private string? ErrorSoporte { get; set; }
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private AntiforgeryStateProvider Antifalsificacion { get; set; } = default!;
@@ -31,9 +34,13 @@ public partial class AbrirAprovisionamiento
     private static string Clave(ConcesionAprovisionamientoDto opcion) =>
         $"{opcion.ConcesionId:N}/{opcion.TenantObjetivoId:N}";
 
-    private string Descripcion(ConcesionAprovisionamientoDto opcion) => opcion.HastaUtc is { } fin
-        ? Textos["AperturaOpcion", opcion.Organizacion, fin.EnHoraPeninsular()]
-        : opcion.Organizacion;
+    private string Descripcion(ConcesionAprovisionamientoDto opcion)
+    {
+        var nombre = _acto?.EsSoporte == true
+            ? $"{opcion.Organizacion} · {opcion.TenantObjetivoId} · {opcion.ConcesionId}"
+            : opcion.Organizacion;
+        return opcion.HastaUtc is { } fin ? Textos["AperturaOpcion", nombre, fin.EnHoraPeninsular()] : nombre;
+    }
 
     private ConcesionAprovisionamientoDto[]? Vigentes =>
         _concesiones?.Where(c => c.HastaUtc is null || c.HastaUtc > DateTime.UtcNow).ToArray();
@@ -44,21 +51,26 @@ public partial class AbrirAprovisionamiento
     private string? MensajeApertura => ErrorSoporte switch
     {
         null or "" => null,
-        "Autorizacion.SoloLectura" => Textos["AperturaRol"].Value,
+        "Autorizacion.SoloLectura" => Textos[_acto?.EsSoporte == true ? "AperturaError" : "AperturaRol"].Value,
         "SesionPrivilegiada.SinDobleFactor" => Textos["AperturaDobleFactor"].Value,
         "SesionPrivilegiada.TotpNoVerificado" => Textos["AperturaTotp"].Value,
         _ => Textos["AperturaError"].Value
     };
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    protected override Task OnInitializedAsync()
+    {
+        _acto = ActoDeConcesion.Para(Acto);
+        return CargarAsync();
+    }
 
     private async Task CargarAsync()
     {
+        if (_acto is null) return;
         _cargando = true;
         _errorCarga = false;
         try
         {
-            _concesiones = await Mediator.Send(new ObtenerConcesionesAprovisionamientoQuery());
+            _concesiones = await Mediator.Send(new ObtenerConcesionesAprovisionamientoQuery { Capacidad = _acto.Capacidad });
             if (_concesiones is { Count: > 0 })
                 ActualizarToken();
         }

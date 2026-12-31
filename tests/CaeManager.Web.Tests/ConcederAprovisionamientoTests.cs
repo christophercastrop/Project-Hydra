@@ -22,6 +22,7 @@ public class ConcederAprovisionamientoTests : BunitContext
     private readonly OrganizacionObjetivo _objetivo = new() { Id = Guid.NewGuid(), Nombre = "Delta" };
     private readonly MediadorPorFuncion _mediador;
     private GestionAprovisionamientoDto? _datos;
+    private Task<GestionAprovisionamientoDto?>? _revalidacion;
     private readonly TaskCompletionSource<Result<Guid>> _alta = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<Result> _baja = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -33,6 +34,7 @@ public class ConcederAprovisionamientoTests : BunitContext
         _datos = new(new([_cuenta], [_objetivo]), []);
         _mediador = new MediadorPorFuncion(p => p switch
         {
+            ObtenerGestionAprovisionamientoQuery when _revalidacion is not null => _revalidacion,
             ObtenerGestionAprovisionamientoQuery => _datos,
             ConcederPrivilegioCommand => _alta.Task,
             RevocarConcesionPrivilegioCommand => _baja.Task,
@@ -42,6 +44,61 @@ public class ConcederAprovisionamientoTests : BunitContext
     }
 
     private const string EnlaceApertura = "a[href='/plataforma/abrir-aprovisionamiento']";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_se_cierra_la_pagina_o_cambia_el_acto_durante_la_revalidacion_no_revoca(bool cerrar)
+    {
+        const string ruta = "/plataforma/conceder-aprovisionamiento?acto=";
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo(ruta + "administrador");
+        var fila = new AprovisionamientoRevocableDto(Guid.NewGuid(), _cuenta.Id, true, "Delta",
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        _datos = new(null, [fila]);
+        var pagina = Render<ConcederAprovisionamiento>();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        var espera = new TaskCompletionSource<GestionAprovisionamientoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _revalidacion = espera.Task;
+        _baja.SetResult(Result.Exito());
+        var envio = pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerGestionAprovisionamientoQuery>().Should().HaveCount(2));
+
+        if (cerrar)
+            await DisposeComponentsAsync();
+        else
+        {
+            await pagina.InvokeAsync(() => navegacion.NavigateTo(ruta + "revocacion"));
+            pagina.WaitForAssertion(() => pagina.FindAll("button").Should().BeEmpty());
+            await pagina.InvokeAsync(() => navegacion.NavigateTo(ruta + "administrador"));
+        }
+
+        espera.SetResult(_datos);
+        await envio.WaitAsync(TimeSpan.FromSeconds(10));
+        _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("administrador", CapacidadPrivilegio.ConcesionAdministrador)]
+    [InlineData("revocacion", CapacidadPrivilegio.RevocacionOperadorCaeExterno)]
+    public async Task La_concesion_para_Soporte_TALVEG_identifica_cuenta_y_organizacion_y_solo_concede_el_acto_revisado(
+        string acto, CapacidadPrivilegio capacidad)
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/plataforma/conceder-aprovisionamiento?acto={acto}");
+        var pagina = Render<ConcederAprovisionamiento>();
+        await pagina.FindAll("select")[0].ChangeAsync(new ChangeEventArgs { Value = _cuenta.Id.ToString() });
+        await pagina.FindAll("select")[1].ChangeAsync(new ChangeEventArgs { Value = _objetivo.Id.ToString() });
+        await EscribirAsync(pagina, "dias", "1");
+        await EscribirAsync(pagina, "motivo", "SOP-0042");
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.Markup.Should().Contain(_cuenta.Id.ToString()).And.Contain(_objetivo.Id.ToString());
+        _mediador.Enviadas.OfType<ConcederPrivilegioCommand>().Should().BeEmpty();
+        _alta.SetResult(Result.Exito(Guid.NewGuid()));
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        _mediador.Enviadas.OfType<ConcederPrivilegioCommand>().Should().Equal(
+            new ConcederPrivilegioCommand(_cuenta.Id, _objetivo.Id, 1, "SOP-0042", capacidad));
+        _mediador.Enviadas.OfType<ObtenerGestionAprovisionamientoQuery>().Should().OnlyContain(q => q.Capacidad == capacidad);
+    }
 
     [Theory]
     [InlineData("es-ES", "Abrir una Sesión Privilegiada de Aprovisionamiento", "con la cuenta beneficiaria")]
@@ -271,6 +328,40 @@ public class ConcederAprovisionamientoTests : BunitContext
             .And.NotContain("Detalle interno");
         pagina.FindAll("select")[0].TextContent.Should().NotContain(_cuenta.Nombre);
         pagina.FindAll("select")[1].TextContent.Should().Contain(_objetivo.Nombre);
+    }
+
+    [Fact]
+    public void Un_acto_desconocido_no_consulta_cuentas_ni_organizaciones()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/plataforma/conceder-aprovisionamiento?acto=desconocido");
+        var pagina = Render<ConcederAprovisionamiento>();
+
+        _mediador.Enviadas.Should().BeEmpty();
+        pagina.FindAll("select").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_cambio_de_nombre_con_los_mismos_identificadores_invalida_la_confirmacion(bool cambiaCuenta)
+    {
+        var pagina = Render<ConcederAprovisionamiento>();
+        await pagina.FindAll("select")[0].ChangeAsync(new ChangeEventArgs { Value = _cuenta.Id.ToString() });
+        await pagina.FindAll("select")[1].ChangeAsync(new ChangeEventArgs { Value = _objetivo.Id.ToString() });
+        await EscribirAsync(pagina, "dias", "1");
+        await EscribirAsync(pagina, "motivo", "Alta");
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+
+        var cuenta = cambiaCuenta ? new CuentaBeneficiariaDto(_cuenta.Id, "Otra cuenta") : _cuenta;
+        var objetivo = cambiaCuenta ? _objetivo : new OrganizacionObjetivo { Id = _objetivo.Id, Nombre = "Otra organización" };
+        _datos = new(new([cuenta], [objetivo]), []);
+        _alta.SetResult(Result.Exito(Guid.NewGuid()));
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+
+        pagina.Find("[role=alert]").TextContent.Should().Contain("permisos");
+        pagina.FindAll("select")[0].TextContent.Should().Contain(cuenta.Nombre);
+        pagina.FindAll("select")[1].TextContent.Should().Contain(objetivo.Nombre);
+        _mediador.Enviadas.OfType<ConcederPrivilegioCommand>().Should().BeEmpty();
     }
 
     [Fact]

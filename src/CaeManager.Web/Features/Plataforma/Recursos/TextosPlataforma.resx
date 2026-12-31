@@ -247,11 +247,35 @@
   <data name="GestionComprobar" xml:space="preserve">
     <value>Actualiza la lista y comprueba el resultado antes de repetir la operación.</value>
   </data>
+  <data name="RenovacionTitulo" xml:space="preserve">
+    <value>Renovar la activación del primer Administrador</value>
+  </data>
+  <data name="RenovacionCondiciones" xml:space="preserve">
+    <value>Indica el nombre de la organización y el correo que se usaron en el alta. Solo puedes generar un enlace si la cuenta sigue pendiente y aún no hay ningún Administrador activo en la organización. El enlace anterior dejará de funcionar.</value>
+  </data>
+  <data name="RenovacionGenerar" xml:space="preserve">
+    <value>Generar enlace nuevo</value>
+  </data>
+  <data name="RenovacionLista" xml:space="preserve">
+    <value>Nuevo enlace de activación para «{0}»</value>
+  </data>
+  <data name="RenovacionEntrega" xml:space="preserve">
+    <value>Entrega el enlace a la persona de la cuenta {0} por un canal seguro. Solo se muestra esta vez. Es de un solo uso y caduca en {1} minutos.</value>
+  </data>
+  <data name="RenovacionAnterior" xml:space="preserve">
+    <value>El enlace anterior ya no funciona. No se ha enviado ningún correo.</value>
+  </data>
+  <data name="RenovacionRechazada" xml:space="preserve">
+    <value>No se pudo generar el enlace. Comprueba los datos del alta, el estado de la cuenta y tus permisos.</value>
+  </data>
+  <data name="RenovacionIncierta" xml:space="preserve">
+    <value>No pudimos confirmar la emisión. El enlace anterior podría haber dejado de funcionar.</value>
+  </data>
   <data name="AltaTitulo" xml:space="preserve">
     <value>Alta de organización</value>
   </data>
   <data name="AltaDescripcion" xml:space="preserve">
-    <value>Crea una organización con su empresa y su primer Administrador.</value>
+    <value>Crea una organización con su empresa y su primer Administrador o renueva el enlace de activación inicial.</value>
   </data>
   <data name="AltaVolver" xml:space="preserve">
     <value>Volver a la administración global</value>
@@ -296,7 +320,7 @@
     <value>Se ha creado «{0}»</value>
   </data>
   <data name="AltaEntrega" xml:space="preserve">
-    <value>Copia el enlace de activación y entrégaselo a {0} ({1}) por un canal seguro. Solo se muestra esta vez y caduca en {2} minutos. Si caduca, {0} puede pedir otro desde «¿Olvidaste tu contraseña?» en la pantalla de inicio de sesión.</value>
+    <value>Copia el enlace de activación y entrégaselo a {0} ({1}) por un canal seguro. Solo se muestra esta vez. Es de un solo uso y caduca en {2} minutos. Si caduca, vuelve a «Alta de organización» y elige «Renovar la activación del primer Administrador».</value>
   </data>
   <data name="AltaCopiar" xml:space="preserve">
     <value>Copiar</value>
@@ -379,7 +403,124 @@
   <data name="RotarHecho" xml:space="preserve">
     <value>Clave rotada. Se conservan los carnés anteriores.</value>
   </data>
+  <data name="RotarOrdinariaSinConfirmar" xml:space="preserve">
+    <value>Se realizó la rotación ordinaria, pero no se ha podido confirmar que los carnés anteriores sigan funcionando. No repitas la operación. Consulta con operaciones.</value>
+  </data>
   <data name="RotarIncierta" xml:space="preserve">
     <value>No se pudo confirmar la rotación. Comprueba el llavero y la auditoría antes de repetirla.</value>
+  </data>
+  <data name="RotarAuditoria" xml:space="preserve">
+    <value>Auditoría de la firma de los carnés</value>
+  </data>
+  <data name="RotarActiva" xml:space="preserve">
+    <value>Clave activa</value>
+  </data>
+  <data name="RotarCreada" xml:space="preserve">
+    <value>creada el {0:dd/MM/yyyy HH:mm:ss} UTC</value>
+  </data>
+  <data name="RotarIlegible" xml:space="preserve">
+    <value>No se puede leer el llavero.</value>
+  </data>
+  <data name="RotarSinFicheroLegible" xml:space="preserve">
+    <value>No se ha podido abrir el llavero para comprobar su versión. La rotación está bloqueada. Consulta con operaciones.</value>
+  </data>
+  <data name="RotarSinActiva" xml:space="preserve">
+    <value>No hay ninguna clave activa.</value>
+  </data>
+  <data name="RotarUltima" xml:space="preserve">
+    <value>Última rotación registrada</value>
+  </data>
+  <data name="RotarRegistro" xml:space="preserve">
+    <value>del {0:dd/MM/yyyy HH:mm:ss} UTC. Actor real {1}. Clave nueva</value>
+  </data>
+  <data name="RotarSinIdentificador" xml:space="preserve">
+    <value>Identificador no disponible</value>
+  </data>
+  <data name="RotarSinRegistro" xml:space="preserve">
+    <value>No consta ninguna rotación en la auditoría.</value>
+  </data>
+  <data name="RotarDiscrepancia" xml:space="preserve">
+    <value>No se ha podido confirmar que la clave activa coincida con la última rotación. Consulta con operaciones antes de continuar.</value>
+  </data>
+  <data name="RotarAnteriorEmergencia" xml:space="preserve">
+    <value>La última rotación fue de emergencia. Repetirla invalidaría también los carnés renovados. Inicia otra solo si hay una nueva emergencia.</value>
+  </data>
+  <data name="RotarSinLectura" xml:space="preserve">
+    <value>No se ha podido consultar la clave y su auditoría. Comprueba el segundo factor y vuelve a cargar la página.</value>
+  </data>
+  <data name="RotarCambio" xml:space="preserve">
+    <value>El llavero ha cambiado. No se repite la rotación. Comprueba la clave activa y la auditoría.</value>
+  </data>
+  <data name="RotarNuevaEmergencia" xml:space="preserve">
+    <value>Confirmo que es una nueva emergencia y que se invalidarán también los carnés renovados.</value>
+  </data>
+  <data name="GestionAdministrador" xml:space="preserve">
+    <value>Gestionar permisos para conceder el rol de Administrador de la organización</value>
+  </data>
+  <data name="GestionRevocacion" xml:space="preserve">
+    <value>Gestionar permisos para revocar el acceso de un Operador CAE externo</value>
+  </data>
+  <data name="AbrirAdministrador" xml:space="preserve">
+    <value>Abrir una Sesión Privilegiada para conceder el rol de Administrador de la organización</value>
+  </data>
+  <data name="AbrirRevocacion" xml:space="preserve">
+    <value>Abrir una Sesión Privilegiada para revocar el acceso de un Operador CAE externo</value>
+  </data>
+  <data name="SoporteGestion" xml:space="preserve">
+    <value>Elige otra cuenta de Soporte TALVEG y la organización que solicita la intervención. La persona que reciba el permiso deberá abrir una Sesión Privilegiada para actuar.</value>
+  </data>
+  <data name="SoporteConcesion" xml:space="preserve">
+    <value>Permiso de Soporte TALVEG concedido · {0}</value>
+  </data>
+  <data name="SoporteSinConcesiones" xml:space="preserve">
+    <value>No tienes concesiones vigentes para esta intervención.</value>
+  </data>
+  <data name="SoporteAdministrador" xml:space="preserve">
+    <value>Conceder el rol de Administrador de la organización</value>
+  </data>
+  <data name="SoporteRevocacion" xml:space="preserve">
+    <value>Revocar el acceso del Operador CAE externo</value>
+  </data>
+  <data name="SoporteTenant" xml:space="preserve">
+    <value>Organización solicitante</value>
+  </data>
+  <data name="SoporteCuenta" xml:space="preserve">
+    <value>Cuenta de la organización</value>
+  </data>
+  <data name="SoporteOperador" xml:space="preserve">
+    <value>Operador CAE externo y acceso que se revocará</value>
+  </data>
+  <data name="SoporteElegir" xml:space="preserve">
+    <value>Elige una opción</value>
+  </data>
+  <data name="SoporteVinculo" xml:space="preserve">
+    <value>{0} · {1} · Acceso {2}</value>
+  </data>
+  <data name="SoporteMotivo" xml:space="preserve">
+    <value>Motivo y referencia de la petición de la organización</value>
+  </data>
+  <data name="SoporteConsecuenciaAlta" xml:space="preserve">
+    <value>La cuenta perderá su rol anterior y sus vínculos de perfil. Tendrá permisos de administración sobre toda la organización.</value>
+  </data>
+  <data name="SoporteConsecuenciaBaja" xml:space="preserve">
+    <value>El Operador CAE externo y las personas de su equipo perderán todos los permisos de gestión que dependan de este acceso.</value>
+  </data>
+  <data name="SoporteConcedido" xml:space="preserve">
+    <value>La cuenta ya tiene el rol de Administrador de la organización.</value>
+  </data>
+  <data name="SoporteRevocado" xml:space="preserve">
+    <value>Se ha revocado el acceso del Operador CAE externo.</value>
+  </data>
+  <data name="SoporteVacio" xml:space="preserve">
+    <value>No hay opciones disponibles para esta intervención.</value>
+  </data>
+  <data name="SoporteRevisar" xml:space="preserve">
+    <value>Revisar intervención</value>
+  </data>
+  <data name="SoporteCambio" xml:space="preserve">
+    <value>No se pudo verificar la sesión o el destino. Actualiza la página y comprueba la petición.</value>
+  </data>
+  <data name="SoporteIncierto" xml:space="preserve">
+    <value>No se pudo confirmar el resultado. Comprueba la auditoría antes de repetir la intervención.</value>
   </data>
 </root>

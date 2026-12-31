@@ -13,10 +13,19 @@ public interface ISolicitudExportacionCompletaRepository
     /// </summary>
     Task<bool> ExisteRegistradaDesdeAsync(DateTime desdeUtc, CancellationToken cancellationToken = default);
 
+    /// <summary>Igual que el índice único parcial. También bloquea una generación anterior a las últimas 24 horas.</summary>
+    Task<bool> ExisteSinFinalizarAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>La última solicitud y la exportación lista, si aún se conserva una anterior.</summary>
+    Task<IReadOnlyList<SolicitudExportacionCompleta>> ListarActualesAsync(CancellationToken cancellationToken = default);
+
     Task<SolicitudExportacionCompleta?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     void Agregar(SolicitudExportacionCompleta solicitud);
 
     /// <summary>Añade la fila de auditoría al mismo guardado que el cambio que audita.</summary>
     void AgregarAuditoria(RegistroAuditoria registro);
+
+    /// <summary>Guarda únicamente el resultado de una transferencia ya autorizada.</summary>
+    Task GuardarResultadoTransferenciaAsync(RegistroAuditoria registro, CancellationToken cancellationToken);
 }

@@ -1,10 +1,13 @@
 using Bunit;
+using CaeManager.Application.Cumplimiento.AceptacionContractual;
+using CaeManager.Application.Exportacion;
 using CaeManager.Application.ContactosSeguridad.Queries.ObtenerContactoSeguridadDeMiOrganizacion;
 using CaeManager.Application.Tenants.Commands.GuardarLogoTenant;
 using CaeManager.Application.Tenants.Commands.RetirarLogoTenant;
 using CaeManager.Application.Tenants.Queries.ObtenerLogoOrganizacion;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Cumplimiento;
 using CaeManager.Web.Features.Configuracion.Pages;
 using FluentAssertions;
 using MediatR;
@@ -32,7 +35,9 @@ public class OrganizacionLogoTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddScoped<CaeManager.Application.Cumplimiento.Subencargados.ICatalogoSubencargados>(_ => new PanelSubencargadosTests.Registro());
         Services.AddScoped<IMediator>(_ => _mediador);
+        Services.AddSingleton<IConsultaExportacionesCompletas>(new ConsultaExportacionesDePrueba());
         Services.AddScoped<ToastService>();
     }
 
@@ -46,6 +51,22 @@ public class OrganizacionLogoTests : BunitContext
 
     private static LogoOrganizacionDto Dto(string? version = null, bool puedeEditar = true, bool soporte = false) =>
         new(TenantId, "Norte Servicios", version, puedeEditar, soporte);
+
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    public void El_catalogo_se_vincula_a_la_organizacion_editable_fuera_de_soporte(bool editar, bool soporte, int cantidad)
+    {
+        var cut = Renderizar(Dto(puedeEditar: editar, soporte: soporte));
+        var paneles = cut.FindComponents<CaeManager.Web.Features.Cumplimiento.PanelSubencargados>();
+        paneles.Should().HaveCount(cantidad);
+        if (cantidad == 1)
+        {
+            paneles.Single().Instance.Plataforma.Should().BeFalse();
+            paneles.Single().Instance.TenantPropietarioVistoId.Should().Be(TenantId);
+        }
+    }
 
     // ── Variantes de la pantalla ────────────────────────────────────────────
 
@@ -210,8 +231,76 @@ public class OrganizacionLogoTests : BunitContext
 
     // ── Doble ───────────────────────────────────────────────────────────────
 
+    [Fact]
+    public async Task Al_cambiar_de_organizacion_se_reemplazan_los_tres_componentes_y_se_descarta_la_contrasena()
+    {
+        var cut = Renderizar(Dto());
+        var historial = cut.FindComponent<HistorialAceptaciones>().Instance;
+        var exportacion = cut.FindComponent<ExportacionOrganizacion>();
+        var anterior = exportacion.Instance;
+        var catalogo = cut.FindComponent<PanelSubencargados>().Instance;
+        foreach (var accion in new[] { "Consultar", "Solicitar", "Confirmar" })
+            await exportacion.FindAll("button").Single(b => b.TextContent.Contains(accion)).ClickAsync(new MouseEventArgs());
+        cut.Find("code").TextContent.Should().Be("clave-de-prueba");
+
+        var otro = Guid.NewGuid();
+        _mediador.OrganizacionTrasGuardar = new LogoOrganizacionDto(otro, "Otra empresa", Version, true, false);
+        await Subir(cut, InputFileContent.CreateFromBinary(new byte[] { 1, 2, 3 }, "logo.png", contentType: "image/png"));
+
+        cut.WaitForAssertion(() => cut.FindComponent<PanelSubencargados>().Instance.TenantPropietarioVistoId.Should().Be(otro));
+        cut.FindComponent<PanelSubencargados>().Instance.Should().NotBeSameAs(catalogo);
+        cut.FindComponent<ExportacionOrganizacion>().Instance.Should().NotBeSameAs(anterior);
+        cut.FindComponent<HistorialAceptaciones>().Instance.Should().NotBeSameAs(historial);
+        cut.Markup.Should().NotContain("clave-de-prueba");
+    }
+
+    [Fact]
+    public async Task El_historial_enlaza_la_version_aceptada_y_actualiza_el_acuse_solo_al_pedirlo()
+    {
+        var fecha = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+        var fila = new AceptacionContractualTenantDto(Guid.NewGuid(), "Condiciones", "v2", "abc",
+            Guid.NewGuid(), true, fecha, null, null);
+        _mediador.Historial = Result.Exito<IReadOnlyList<AceptacionContractualTenantDto>>([fila]);
+        var cut = Renderizar(Dto());
+        cut.Find(".historial-aceptaciones a").GetAttribute("href").Should().Be("/legal/contrato/Condiciones/v2");
+        _mediador.Reenvios.Should().Be(0);
+        _mediador.Historial = Result.Exito<IReadOnlyList<AceptacionContractualTenantDto>>(
+            [fila with { UltimoAcuseEnUtc = fecha.AddDays(1) }]);
+        await cut.FindAll("button").Single(b => b.TextContent.Contains("Reenviar el acuse")).ClickAsync(new MouseEventArgs());
+        _mediador.Reenvios.Should().Be(1);
+        cut.Find(".historial-aceptaciones").TextContent.Should().Contain("Último acuse");
+    }
+
+    [Fact]
+    public void Sin_autoridad_sobre_las_aceptaciones_no_se_ofrece_reenviar()
+    {
+        var cut = Renderizar(Dto());
+        _mediador.ConsultasHistorial.Should().Be(1);
+        cut.FindAll(".historial-aceptaciones").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Reenviar el acuse");
+    }
+
+    [Fact]
+    public void Soporte_no_consulta_el_historial_ni_con_aprovisionamiento()
+    {
+        var cut = Renderizar(Dto(soporte: true));
+        _mediador.ConsultasHistorial.Should().Be(0);
+        cut.Markup.Should().NotContain("Reenviar el acuse");
+        cut.Markup.Should().NotContain("Consultar exportaciones");
+    }
+
+    [Fact]
+    public void La_organizacion_ofrece_consultar_exportaciones()
+    {
+        Renderizar(Dto()).Markup.Should().Contain("Consultar exportaciones");
+    }
+
     private sealed class MediadorDeLaPantalla : IMediator
     {
+        public Result<IReadOnlyList<AceptacionContractualTenantDto>> Historial { get; set; } =
+            Result.Fallo<IReadOnlyList<AceptacionContractualTenantDto>>(Error.Crear("Prueba", "Acceso denegado"));
+        public int ConsultasHistorial { get; private set; }
+        public int Reenvios { get; private set; }
         public LogoOrganizacionDto? Organizacion { get; set; }
         public LogoOrganizacionDto? OrganizacionTrasGuardar { get; set; }
         public Result ResultadoGuardar { get; set; } = Result.Exito();
@@ -231,6 +320,15 @@ public class OrganizacionLogoTests : BunitContext
                 case RetirarLogoTenantCommand:
                     Retirados++;
                     Organizacion = OrganizacionTrasGuardar;
+                    return Task.FromResult((TResponse)(object)Result.Exito());
+                case SolicitarExportacionCompletaCommand:
+                    return Task.FromResult((TResponse)(object)Result.Exito(
+                        new SolicitudExportacionCompletaRegistrada(Guid.NewGuid(), "clave-de-prueba", DateTime.UtcNow)));
+                case ObtenerAceptacionesContractualesTenantQuery:
+                    ConsultasHistorial++;
+                    return Task.FromResult((TResponse)(object)Historial);
+                case ReenviarAcuseAceptacionContractualCommand:
+                    Reenvios++;
                     return Task.FromResult((TResponse)(object)Result.Exito());
                 case ObtenerContactoSeguridadDeMiOrganizacionQuery:
                     // La sección «Contacto de seguridad» tiene sus propios tests (SeccionContactoSeguridadTests):

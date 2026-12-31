@@ -296,6 +296,51 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Cada_reapertura_con_el_mismo_motivo_lo_acredita_sin_copiarlo_al_resello()
+    {
+        var (visitaId, centroId, version) = await SembrarVisitaSelladaAsync();
+        var actor = new ActorAuditoria(Guid.NewGuid(), Guid.NewGuid(), TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid());
+        foreach (var motivo in new[] { "Revisión documental", " Revisión documental " })
+        {
+            await using var contexto = CrearContexto(new ActorAuditoriaFalso(actor));
+            var repositorio = new VisitaRepository(contexto);
+            var resultado = await HandlerDeReapertura(contexto, repositorio, centroId, new EvaluadorQueResella(repositorio, contexto))
+                .Handle(new CaeManager.Application.Visitas.Commands.ReabrirExpedienteVisita.ReabrirExpedienteVisitaCommand(
+                    visitaId, version, motivo), CancellationToken.None);
+            resultado.EsExitoso.Should().BeTrue();
+            version = (await contexto.Visitas.SingleAsync(v => v.Id == visitaId)).Version;
+        }
+
+        await using var lectura = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.SinResolver));
+        var registros = await lectura.RegistrosAuditoria
+            .Where(r => r.EntidadTipo == nameof(Visita) && r.EntidadId == visitaId && r.ActorRealUsuarioId == actor.ActorRealUsuarioId)
+            .ToListAsync();
+        registros.Should().HaveCount(4).And.OnlyContain(r => r.UsuarioId == actor.UsuarioSimuladoId);
+        var fechas = new HashSet<DateTime>();
+        foreach (var registro in registros)
+        {
+            using var despues = System.Text.Json.JsonDocument.Parse(registro.DatosDespues!);
+            var datos = despues.RootElement;
+            if (datos.TryGetProperty(nameof(Visita.ExpedienteReabiertoEnUtc), out var fecha))
+            {
+                fechas.Add(fecha.GetDateTime());
+                datos.GetProperty(nameof(Visita.MotivoReaperturaExpediente)).GetString().Should().Be("Revisión documental");
+                using var antes = System.Text.Json.JsonDocument.Parse(registro.DatosAntes!);
+                string[] sello =
+                [
+                    nameof(Visita.FechaHoraExpedienteCompletoUtc), nameof(Visita.AntelacionNominalHoras),
+                    nameof(Visita.AntelacionEfectivaHoras), nameof(Visita.Tramo), nameof(Visita.Atribucion)
+                ];
+                foreach (var campo in sello)
+                    antes.RootElement.TryGetProperty(campo, out _).Should().BeTrue();
+            }
+            else
+                datos.TryGetProperty(nameof(Visita.MotivoReaperturaExpediente), out _).Should().BeFalse();
+        }
+        fechas.Should().HaveCount(2);
+    }
+
     /// <summary>
     /// Codex r2 y r3 (#2266): si la reevaluación falla después de guardar la reapertura, la transacción la deshace. La
     /// Visita sigue sellada como estaba y no queda ningún registro de auditoría de la reapertura.

@@ -708,4 +708,20 @@
   <data name="SeguridadNoCargada" xml:space="preserve">
     <value>No hem pogut carregar l'ajust de seguretat d'accés. Recarrega la pàgina per veure'l.</value>
   </data>
+  <data name="ConservacionTitulo" xml:space="preserve"><value>Conservació de documents</value></data>
+  <data name="ConservacionEfecto" xml:space="preserve"><value>El termini general s’aplica als tipus sense termini propi. Les sol·licituds obertes conserven la llista. En executar-les es torna a comprovar el termini vigent per a cada document.</value></data>
+  <data name="ConservacionConsultar" xml:space="preserve"><value>Consulta els terminis</value></data>
+  <data name="ConservacionDestino" xml:space="preserve"><value>Organització o tipus de document</value></data>
+  <data name="ConservacionGeneral" xml:space="preserve"><value>Termini general de l’organització</value></data>
+  <data name="ConservacionActual" xml:space="preserve"><value>Termini actual · {0}</value></data>
+  <data name="ConservacionNuevo" xml:space="preserve"><value>Termini nou</value></data>
+  <data name="ConservacionHereda" xml:space="preserve"><value>Hereta el termini general ({0})</value></data>
+  <data name="ConservacionUnAnio" xml:space="preserve"><value>1 any</value></data>
+  <data name="ConservacionAnios" xml:space="preserve"><value>{0} anys</value></data>
+  <data name="ConservacionRevisar" xml:space="preserve"><value>Revisa el canvi</value></data>
+  <data name="ConservacionConfirmar" xml:space="preserve"><value>{0}. Vols canviar de «{1}» a «{2}»?</value></data>
+  <data name="ConservacionGuardar" xml:space="preserve"><value>Desa el termini</value></data>
+  <data name="ConservacionCancelar" xml:space="preserve"><value>Cancel·la</value></data>
+  <data name="ConservacionError" xml:space="preserve"><value>No s’ha pogut confirmar el termini. Consulta els valors actuals abans de tornar a desar.</value></data>
+  <data name="ConservacionGuardado" xml:space="preserve"><value>Termini desat.</value></data>
 </root>

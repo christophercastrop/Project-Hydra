@@ -15,6 +15,39 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     private readonly Guid _origen = Guid.NewGuid();
     private readonly Guid _objetivo = Guid.NewGuid();
 
+    [Theory]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador)]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno)]
+    public async Task Las_concesiones_de_soporte_se_consultan_por_acto_y_sin_ampliar_los_permisos(
+        CapacidadPrivilegio capacidad)
+    {
+        var ahora = DateTime.UtcNow;
+        var propia = ConcesionPrivilegio.SobreTenants(_usuario, capacidad, [_objetivo],
+            ahora.AddDays(-1), ahora.AddDays(1), concedidaPorUsuarioId: Guid.NewGuid());
+        var ajena = ConcesionPrivilegio.SobreTenants(Guid.NewGuid(), capacidad, [_objetivo],
+            ahora.AddDays(-1), ahora.AddDays(1), concedidaPorUsuarioId: Guid.NewGuid());
+        var otra = ConcesionPrivilegio.SobreTenants(_usuario, CapacidadPrivilegio.Aprovisionamiento,
+            [_objetivo], ahora.AddDays(-1), ahora.AddDays(1));
+        var contexto = new Contexto([propia, ajena, otra], _objetivo);
+        var actor = new ActorFijo(ActorAuditoria.Normal(_usuario));
+        var usuario = new CurrentUserServiceFalso(_usuario, "Administrador", _origen, true);
+        var tenant = new TenantFijo(_origen);
+        var sesion = new SesionPrivilegiadaAusente();
+        var apertura = new ObtenerConcesionesAprovisionamientoQueryHandler(contexto, actor, usuario, tenant, sesion);
+        var consulta = new ObtenerConcesionesAprovisionamientoQuery { Capacidad = capacidad };
+        var opciones = await apertura.Handle(consulta, CancellationToken.None);
+        opciones.Should().ContainSingle().Which.ConcesionId.Should().Be(propia.Id);
+        (await apertura.Handle(consulta with { Capacidad = CapacidadPrivilegio.SoporteLectura }, CancellationToken.None))
+            .Should().BeNull();
+        var gestion = new ObtenerGestionAprovisionamientoQueryHandler(contexto, actor, usuario, tenant, sesion,
+            AutorizacionAdminPlataformaFalsa.SinNada());
+        var datos = await gestion.Handle(new ObtenerGestionAprovisionamientoQuery { Capacidad = capacidad }, CancellationToken.None);
+        datos!.Opciones.Should().BeNull();
+        datos.Revocables.Should().ContainSingle().Which.ConcesionId.Should().Be(propia.Id);
+        (await gestion.Handle(new ObtenerGestionAprovisionamientoQuery { Capacidad = CapacidadPrivilegio.SoporteLectura },
+            CancellationToken.None)).Should().BeNull();
+    }
+
     [Fact]
     public async Task Solo_devuelve_los_objetivos_ajenos_cubiertos_por_concesiones_propias_vigentes_de_aprovisionamiento()
     {

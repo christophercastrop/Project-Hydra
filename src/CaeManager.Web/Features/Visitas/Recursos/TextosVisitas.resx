@@ -402,6 +402,33 @@
   <data name="ErrorSolicitudAccesoCorreo" xml:space="preserve">
     <value>No pudimos preparar la solicitud de acceso.</value>
   </data>
+  <data name="AccionReabrirExpediente" xml:space="preserve">
+    <value>Reabrir expediente</value>
+  </data>
+  <data name="ConfirmarReaperturaTitulo" xml:space="preserve">
+    <value>¿Reabrir el expediente de la visita a {0}?</value>
+  </data>
+  <data name="ConfirmarReaperturaMensaje" xml:space="preserve">
+    <value>Se retirará el sello y se volverá a evaluar el expediente ahora. Si sigue completo, se volverá a sellar con una nueva atribución. La auditoría conservará el sello anterior y registrará quién lo reabrió, cuándo y por qué.</value>
+  </data>
+  <data name="MotivoReaperturaLargo" xml:space="preserve">
+    <value>El motivo no puede superar los {0} caracteres.</value>
+  </data>
+  <data name="DeshacerDuranteReapertura" xml:space="preserve">
+    <value>La marca sigue puesta. Cuando cierres el diálogo de reapertura, podrás quitarla desde el menú de la visita.</value>
+  </data>
+  <data name="ConflictoReapertura" xml:space="preserve">
+    <value>La visita ha cambiado. Revisa los cambios antes de volver a abrir el expediente si sigue sellado.</value>
+  </data>
+  <data name="ReaperturaNoEvaluada" xml:space="preserve">
+    <value>No se ha podido reevaluar el expediente y sigue sellado. Puedes volver a intentarlo con el mismo motivo.</value>
+  </data>
+  <data name="ToastExpedienteReevaluado" xml:space="preserve">
+    <value>Expediente reabierto y evaluado de nuevo.</value>
+  </data>
+  <data name="ToastErrorReapertura" xml:space="preserve">
+    <value>No se pudo confirmar la reapertura. Actualiza la visita antes de volver a intentarlo.</value>
+  </data>
   <data name="AccionReactivar" xml:space="preserve">
     <value>Reactivar</value>
   </data>
@@ -1076,5 +1103,14 @@
   </data>
   <data name="EnvioPaqueteCancelado" xml:space="preserve">
     <value>No se ha enviado el paquete.</value>
+  </data>
+  <data name="ErrorCentroOtroCliente" xml:space="preserve">
+    <value>Este centro no es del cliente de la conversación. Si guardas otra vez, la visita se crea sin enviar el paquete documental a esa conversación ni enlazarla con ella.</value>
+  </data>
+  <data name="ErrorVisitaYaCreada" xml:space="preserve">
+    <value>Ya se creó una visita desde esta solicitud. No se ha creado otra.</value>
+  </data>
+  <data name="ErrorConversacionCambiada" xml:space="preserve">
+    <value>No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar. Si vuelves a ver este aviso, recarga la página.</value>
   </data>
 </root>

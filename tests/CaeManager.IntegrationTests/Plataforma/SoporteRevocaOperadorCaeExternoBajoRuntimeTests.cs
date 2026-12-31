@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Commands.AbrirSesionPrivilegiada;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
@@ -89,7 +90,97 @@ public class SoporteRevocaOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
+    [Fact]
+    public async Task El_selector_identifica_el_vinculo_y_el_Operador_CAE_externo_del_Tenant_propietario()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        var actual = new CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual(
+            contexto, new ClienteActivoSeleccionadoFalso(_tenantA, sesion), Usuario());
+        var tenant = new TenantActualAmbiental { TenantId = _tenantA };
+        var lector = new ConsultaDestinosDeSoporte(actual, tenant, contexto, contexto, new PuertaAccesoDatos());
+        const CapacidadPrivilegio capacidad = CapacidadPrivilegio.RevocacionOperadorCaeExterno;
+        var datos = await lector.ConsultarAsync(sesion, capacidad);
+        datos.Should().NotBeNull();
+        datos!.TenantPropietarioId.Should().Be(_tenantA);
+        datos.Opciones.Should().Equal(new DestinoDeSoporteDto(_delegacion, "Operador CAE externo S.L.", _tenantOperador)
+        {
+            Revocaciones = 0
+        });
+        (await lector.ConsultarAsync(Guid.NewGuid(), capacidad)).Should().BeNull();
+        (await lector.ConsultarAsync(sesion, CapacidadPrivilegio.ConcesionAdministrador)).Should().BeNull();
+        tenant.TenantId = _tenantB;
+        (await lector.ConsultarAsync(sesion, capacidad)).Should().BeNull();
+    }
+
     // ── Camino positivo ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Una_version_distinta_revierte_el_cierre_del_vinculo_la_operacion_la_cartera_y_la_auditoria()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        var resultado = await new RevocacionOperadorCaeExternoPorSoporte(contexto, new PuertaAccesoDatos())
+            .RevocarAsync(sesion, _delegacion, Motivo, 1, CancellationToken.None);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Soporte.AccesoModificado");
+        (await EscalarAsync<int>(@"SELECT ""Revocaciones"" FROM ""DelegacionesTenant"" WHERE ""Id"" = @u;", _delegacion))
+            .Should().Be(0);
+        (await EscalarAsync<bool>(@"SELECT ""Activa"" FROM ""DelegacionesTenant"" WHERE ""Id"" = @u;", _delegacion))
+            .Should().BeTrue();
+        (await EscalarAsync<bool>(@"SELECT ""VigenciaHasta"" IS NULL FROM ""AsignacionesOperacion"" WHERE ""Id"" = @u;", _operacion))
+            .Should().BeTrue();
+        (await EscalarAsync<bool>(@"SELECT ""EsPrincipal"" FROM ""AsignacionesCartera"" WHERE ""Id"" = @u;", _cartera))
+            .Should().BeTrue();
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_revision_anterior_a_la_reactivacion_no_cierra_la_nueva_operacion_ni_su_cartera()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        var actual = new CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual(
+            contexto, new ClienteActivoSeleccionadoFalso(_tenantA, sesion), Usuario());
+        var lector = new ConsultaDestinosDeSoporte(actual, new TenantActualAmbiental { TenantId = _tenantA },
+            contexto, contexto, new PuertaAccesoDatos());
+        async Task<DestinoDeSoporteDto> LeerAsync() =>
+            (await lector.ConsultarAsync(sesion, CapacidadPrivilegio.RevocacionOperadorCaeExterno))!.Opciones.Single();
+
+        var visto = await LeerAsync();
+        visto.Revocaciones.Should().Be(0);
+        // Otra intervención cambia la vigencia después de la última lectura de la pantalla.
+        (await RevocarComoSoporteAsync(_tenantA, sesion)).Should().Be("revocada");
+        await using (var siembra = CrearContexto(_tenantA, cadena: _cadenaConexion))
+        {
+            var vinculo = await siembra.DelegacionesTenant.SingleAsync(d => d.Id == _delegacion);
+            vinculo.Reactivar();
+            await siembra.SaveChangesAsync();
+
+            var ahora = DateTime.UtcNow;
+            var operacion = AsignacionOperacion.Externa(
+                _tenantA, _tenantOperador, ServicioCae.Outbound, AmbitoAsignacion.Universal, ahora, null, ahora, _gestora);
+            OperacionExternaAmparada.Agregar(siembra, operacion, vinculo);
+            var cartera = AsignacionCartera.Externa(
+                operacion, _gestora, "GestorCae", AmbitoAsignacion.Universal, ahora, null, ahora, _gestora);
+            cartera.DesignarPrincipal();
+            siembra.AsignacionesCartera.Add(cartera);
+            await siembra.SaveChangesAsync();
+        }
+
+        var antes = await InstantaneaAsync();
+        var servicio = new RevocacionOperadorCaeExternoPorSoporte(contexto, new PuertaAccesoDatos());
+        var resultado = await servicio.RevocarAsync(sesion, visto.Id, Motivo, visto.Revocaciones!.Value, CancellationToken.None);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Soporte.AccesoModificado");
+        (await InstantaneaAsync()).Should().Be(antes, "se conservan el vínculo, la operación, la cartera y la auditoría");
+
+        var nuevo = await LeerAsync();
+        nuevo.Should().Be(visto with { Revocaciones = 1 });
+        var confirmado = await servicio.RevocarAsync(sesion, nuevo.Id, Motivo, nuevo.Revocaciones!.Value, CancellationToken.None);
+        confirmado.EsExitoso.Should().BeTrue();
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().HaveCount(6);
+    }
 
     [Fact]
     public async Task Con_la_capacidad_revoca_cierra_operacion_y_carteras_y_deja_la_auditoria_de_la_sesion()
@@ -99,7 +190,7 @@ public class SoporteRevocaOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion))
         {
             var resultado = await new RevocacionOperadorCaeExternoPorSoporte(contexto, new PuertaAccesoDatos())
-                .RevocarAsync(sesion, _delegacion, Motivo, CancellationToken.None);
+                .RevocarAsync(sesion, _delegacion, Motivo, 0, CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
         }
 

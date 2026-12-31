@@ -19,6 +19,9 @@ public interface IAutoridadCapacidadesTenant
     /// </summary>
     Task<bool> EsAdministradorDelTenantPropietarioAsync(CancellationToken cancellationToken);
 
+    /// <summary>Concesión explícita en la cuenta propia consultada. Nulo si no se puede consultar.</summary>
+    Task<PermisoDerechosDto?> ConsultarPermisoDerechosAsync(Guid usuarioId, CancellationToken cancellationToken);
+
     /// <summary>
     /// Si quien ejecuta puede ejercer <paramref name="capacidad"/> en el Tenant actual: el Administrador del
     /// Tenant propietario siempre; cualquier otra cuenta, solo si es del propio Tenant (sin contexto cruzado), está
@@ -60,6 +63,28 @@ public sealed class AutoridadCapacidadesTenant(
         return propio is { } p
             && string.Equals(p.RolEfectivo, RolAdministrador, StringComparison.Ordinal)
             && await administradorDelTenant.EsAdministradorEnBaseAsync(p.UsuarioId, p.TenantId, cancellationToken);
+    }
+
+    public async Task<PermisoDerechosDto?> ConsultarPermisoDerechosAsync(Guid usuarioId, CancellationToken cancellationToken)
+    {
+        if (usuarioId == Guid.Empty || !await EsAdministradorDelTenantPropietarioAsync(cancellationToken)
+            || tenantActual.TenantId is not { } tenantId
+            || await directorioUsuarios.ObtenerTenantDeUsuarioAsync(usuarioId, cancellationToken) != tenantId)
+            return null;
+
+        // Una cuenta desactivada o que perdió su rol de escritura puede conservar una concesión revocable.
+        var vigente = await concesiones.ObtenerVigenteAsync(usuarioId, CapacidadTenant.DerechosDelInteresado, cancellationToken);
+        var puedeRecibir = vigente is null && await TieneRolDeEscrituraAsync(directorioUsuarios, usuarioId, tenantId, cancellationToken);
+        return new PermisoDerechosDto(vigente?.Id, puedeRecibir);
+    }
+
+    internal static async Task<bool> TieneRolDeEscrituraAsync(
+        IDirectorioUsuariosService directorio, Guid usuarioId, Guid tenantId, CancellationToken cancellationToken)
+    {
+        foreach (var rol in AutorizacionEscrituraBehavior<ICommand, CaeManager.Domain.Common.Result>.RolesConEscritura)
+            if (await directorio.EsCuentaActivaConRolAsync(usuarioId, tenantId, rol, cancellationToken))
+                return true;
+        return false;
     }
 
     public async Task<bool> TieneCapacidadAsync(CapacidadTenant capacidad, CancellationToken cancellationToken)

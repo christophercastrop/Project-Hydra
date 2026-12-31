@@ -247,11 +247,35 @@
   <data name="GestionComprobar" xml:space="preserve">
     <value>Actualitza la llista i comprova el resultat abans de repetir l’operació.</value>
   </data>
+  <data name="RenovacionTitulo" xml:space="preserve">
+    <value>Renovar l’activació del primer administrador</value>
+  </data>
+  <data name="RenovacionCondiciones" xml:space="preserve">
+    <value>Indica el nom de l’organització i el correu que es van fer servir a l’alta. Només pots generar un enllaç si el compte continua pendent i encara no hi ha cap administrador actiu a l’organització. L’enllaç anterior deixarà de funcionar.</value>
+  </data>
+  <data name="RenovacionGenerar" xml:space="preserve">
+    <value>Generar un enllaç nou</value>
+  </data>
+  <data name="RenovacionLista" xml:space="preserve">
+    <value>Nou enllaç d’activació per a «{0}»</value>
+  </data>
+  <data name="RenovacionEntrega" xml:space="preserve">
+    <value>Lliura l’enllaç a la persona del compte {0} per un canal segur. Només es mostra aquesta vegada. És d’un sol ús i caduca en {1} minuts.</value>
+  </data>
+  <data name="RenovacionAnterior" xml:space="preserve">
+    <value>L’enllaç anterior ja no funciona. No s’ha enviat cap correu.</value>
+  </data>
+  <data name="RenovacionRechazada" xml:space="preserve">
+    <value>No s’ha pogut generar l’enllaç. Comprova les dades de l’alta, l’estat del compte i els teus permisos.</value>
+  </data>
+  <data name="RenovacionIncierta" xml:space="preserve">
+    <value>No hem pogut confirmar l’emissió. L’enllaç anterior podria haver deixat de funcionar.</value>
+  </data>
   <data name="AltaTitulo" xml:space="preserve">
     <value>Alta d’organització</value>
   </data>
   <data name="AltaDescripcion" xml:space="preserve">
-    <value>Crea una organització amb la seva empresa i el seu primer Administrador.</value>
+    <value>Crea una organització amb la seva empresa i el seu primer Administrador o renova l’enllaç d’activació inicial.</value>
   </data>
   <data name="AltaVolver" xml:space="preserve">
     <value>Torna a l’administració global</value>
@@ -296,7 +320,7 @@
     <value>S’ha creat «{0}»</value>
   </data>
   <data name="AltaEntrega" xml:space="preserve">
-    <value>Copia l’enllaç d’activació i lliura’l a {0} ({1}) per un canal segur. Només es mostra aquesta vegada i caduca en {2} minuts. Si caduca, {0} pot demanar-ne un altre des de «¿Olvidaste tu contraseña?» a la pantalla d’inici de sessió.</value>
+    <value>Copia l’enllaç d’activació i lliura’l a {0} ({1}) per un canal segur. Només es mostra aquesta vegada. És d’un sol ús i caduca en {2} minuts. Si caduca, torna a «Alta d’organització» i tria «Renovar l’activació del primer administrador».</value>
   </data>
   <data name="AltaCopiar" xml:space="preserve">
     <value>Copia</value>
@@ -379,7 +403,124 @@
   <data name="RotarHecho" xml:space="preserve">
     <value>Clau rotada. Es conserven els carnets anteriors.</value>
   </data>
+  <data name="RotarOrdinariaSinConfirmar" xml:space="preserve">
+    <value>S’ha fet la rotació ordinària, però no s’ha pogut confirmar que els carnets anteriors continuïn funcionant. No repeteixis l’operació. Consulta amb operacions.</value>
+  </data>
   <data name="RotarIncierta" xml:space="preserve">
     <value>No s’ha pogut confirmar la rotació. Comprova el clauer i l’auditoria abans de repetir-la.</value>
+  </data>
+  <data name="RotarAuditoria" xml:space="preserve">
+    <value>Auditoria de la signatura dels carnets</value>
+  </data>
+  <data name="RotarActiva" xml:space="preserve">
+    <value>Clau activa</value>
+  </data>
+  <data name="RotarCreada" xml:space="preserve">
+    <value>data de creació: {0:dd/MM/yyyy HH:mm:ss} UTC</value>
+  </data>
+  <data name="RotarIlegible" xml:space="preserve">
+    <value>No es pot llegir el clauer.</value>
+  </data>
+  <data name="RotarSinFicheroLegible" xml:space="preserve">
+    <value>No s’ha pogut obrir el clauer per comprovar-ne la versió. La rotació està bloquejada. Consulta amb operacions.</value>
+  </data>
+  <data name="RotarSinActiva" xml:space="preserve">
+    <value>No hi ha cap clau activa.</value>
+  </data>
+  <data name="RotarUltima" xml:space="preserve">
+    <value>Darrera rotació registrada</value>
+  </data>
+  <data name="RotarRegistro" xml:space="preserve">
+    <value>del {0:dd/MM/yyyy HH:mm:ss} UTC. Actor real {1}. Clau nova</value>
+  </data>
+  <data name="RotarSinIdentificador" xml:space="preserve">
+    <value>No es disposa de l’identificador</value>
+  </data>
+  <data name="RotarSinRegistro" xml:space="preserve">
+    <value>No consta cap rotació a l’auditoria.</value>
+  </data>
+  <data name="RotarDiscrepancia" xml:space="preserve">
+    <value>No s’ha pogut confirmar que la clau activa coincideixi amb la darrera rotació. Consulta amb operacions abans de continuar.</value>
+  </data>
+  <data name="RotarAnteriorEmergencia" xml:space="preserve">
+    <value>La darrera rotació va ser d’emergència. Repetir-la invalidaria també els carnets renovats. Inicia’n una altra només si hi ha una nova emergència.</value>
+  </data>
+  <data name="RotarSinLectura" xml:space="preserve">
+    <value>No s’ha pogut consultar la clau i la seva auditoria. Comprova el segon factor i torna a carregar la pàgina.</value>
+  </data>
+  <data name="RotarCambio" xml:space="preserve">
+    <value>El clauer ha canviat. No es repeteix la rotació. Comprova la clau activa i l’auditoria.</value>
+  </data>
+  <data name="RotarNuevaEmergencia" xml:space="preserve">
+    <value>Confirmo que és una nova emergència i que també s’invalidaran els carnets renovats.</value>
+  </data>
+  <data name="GestionAdministrador" xml:space="preserve">
+    <value>Gestionar permisos per concedir el rol d’administrador de l’organització</value>
+  </data>
+  <data name="GestionRevocacion" xml:space="preserve">
+    <value>Gestionar permisos per revocar l’accés d’un Operador CAE extern</value>
+  </data>
+  <data name="AbrirAdministrador" xml:space="preserve">
+    <value>Obrir una Sessió Privilegiada per concedir el rol d’administrador de l’organització</value>
+  </data>
+  <data name="AbrirRevocacion" xml:space="preserve">
+    <value>Obrir una Sessió Privilegiada per revocar l’accés d’un Operador CAE extern</value>
+  </data>
+  <data name="SoporteGestion" xml:space="preserve">
+    <value>Tria un altre compte de Suport TALVEG i l’organització que sol·licita la intervenció. La persona que rebi el permís haurà d’obrir una Sessió Privilegiada per actuar.</value>
+  </data>
+  <data name="SoporteConcesion" xml:space="preserve">
+    <value>Permís de Suport TALVEG concedit · {0}</value>
+  </data>
+  <data name="SoporteSinConcesiones" xml:space="preserve">
+    <value>No tens concessions vigents per a aquesta intervenció.</value>
+  </data>
+  <data name="SoporteAdministrador" xml:space="preserve">
+    <value>Concedir el rol d’administrador de l’organització</value>
+  </data>
+  <data name="SoporteRevocacion" xml:space="preserve">
+    <value>Revocar l’accés de l’Operador CAE extern</value>
+  </data>
+  <data name="SoporteTenant" xml:space="preserve">
+    <value>Organització sol·licitant</value>
+  </data>
+  <data name="SoporteCuenta" xml:space="preserve">
+    <value>Compte de l’organització</value>
+  </data>
+  <data name="SoporteOperador" xml:space="preserve">
+    <value>Operador CAE extern i accés que es revocarà</value>
+  </data>
+  <data name="SoporteElegir" xml:space="preserve">
+    <value>Tria una opció</value>
+  </data>
+  <data name="SoporteVinculo" xml:space="preserve">
+    <value>{0} · {1} · Accés {2}</value>
+  </data>
+  <data name="SoporteMotivo" xml:space="preserve">
+    <value>Motiu i referència de la petició de l’organització</value>
+  </data>
+  <data name="SoporteConsecuenciaAlta" xml:space="preserve">
+    <value>El compte perdrà el rol anterior i els vincles de perfil. Tindrà permisos d’administració sobre tota l’organització.</value>
+  </data>
+  <data name="SoporteConsecuenciaBaja" xml:space="preserve">
+    <value>L’Operador CAE extern i les persones del seu equip perdran tots els permisos de gestió que depenguin d’aquest accés.</value>
+  </data>
+  <data name="SoporteConcedido" xml:space="preserve">
+    <value>El compte ja té el rol d’administrador de l’organització.</value>
+  </data>
+  <data name="SoporteRevocado" xml:space="preserve">
+    <value>S’ha revocat l’accés de l’Operador CAE extern.</value>
+  </data>
+  <data name="SoporteVacio" xml:space="preserve">
+    <value>No hi ha opcions disponibles per a aquesta intervenció.</value>
+  </data>
+  <data name="SoporteRevisar" xml:space="preserve">
+    <value>Revisar la intervenció</value>
+  </data>
+  <data name="SoporteCambio" xml:space="preserve">
+    <value>No s’ha pogut verificar la sessió o la destinació. Actualitza la pàgina i comprova la petició.</value>
+  </data>
+  <data name="SoporteIncierto" xml:space="preserve">
+    <value>No s’ha pogut confirmar el resultat. Comprova l’auditoria abans de repetir la intervenció.</value>
   </data>
 </root>

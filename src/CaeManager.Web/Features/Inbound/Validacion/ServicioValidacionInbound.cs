@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using Microsoft.AspNetCore.Components;
@@ -134,8 +135,10 @@ public sealed class OpcionesValidacionInbound
 
     public bool Habilitado { get; set; }
 
-    /// <summary>Solo cambia lo que se le dice a quien valida: el servicio de fondo lee la clave en cada ciclo; esta se lee al arrancar, así que apagarla pide reiniciar.</summary>
-    public bool AplicarEnServidor { get; set; }
+    internal AplicacionDecisionesEnServidor? Servidor { get; set; }
+
+    /// <summary>La pantalla consulta el mismo interruptor que el servicio incluso en un circuito ya abierto.</summary>
+    public bool AplicarEnServidor { get => Servidor?.Encendida ?? field; set; }
 }
 
 public static class ValidacionInboundServiceCollectionExtensions
@@ -149,11 +152,13 @@ public static class ValidacionInboundServiceCollectionExtensions
         // Solo la clave, sin mirar el entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e). Sin clave, false.
         var habilitado = configuration.GetValue<bool>(
             $"{OpcionesValidacionInbound.Seccion}:{nameof(OpcionesValidacionInbound.Habilitado)}");
+        var servidor = new AplicacionDecisionesEnServidor(
+            () => IdentificadorDeDespliegue.Leer(configuration, Environment.GetEnvironmentVariables()), clave => configuration[clave]);
+        services.AddSingleton(servidor);
         services.Configure<OpcionesValidacionInbound>(o =>
         {
             o.Habilitado = habilitado;
-            o.AplicarEnServidor = AplicacionDecisionesEnServidor.Completa
-                && AplicacionDecisionesEnServidor.EstaHabilitada(configuration[AplicacionDecisionesEnServidor.Clave]);
+            o.Servidor = servidor;
         });
         services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();

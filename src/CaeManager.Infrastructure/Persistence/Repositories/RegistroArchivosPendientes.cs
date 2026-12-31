@@ -39,7 +39,38 @@ public sealed class RegistroArchivosPendientes(CaeManagerDbContext dbContext, IS
             .AnyAsync(a => a.TenantId == tenantId && a.Clave == clave, cancellationToken);
     }
 
-    public async Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, string clave,
+    public async Task<Guid> VincularAsync(Guid tenantId, Guid solicitudId, Guid documentoId, string clave,
+        int candidatos, int conArchivo, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El apunte requiere la transacción de anonimización.");
+
+        var id = await dbContext.ArchivosPendientesDeReferencia
+            .Where(a => a.TenantId == tenantId && a.Clave == clave).Select(a => a.Id).SingleAsync(cancellationToken);
+        new ObjetivoPurgaRegistrado(solicitudId, documentoId, conArchivo, id, candidatos).Registrar(dbContext);
+        return id;
+    }
+
+    public async Task<IReadOnlyList<ArchivoPurgaRegistrado>> LeerLoteAsync(
+        Guid tenantId, Guid solicitudId, CancellationToken cancellationToken)
+    {
+        var lote = await ObjetivoPurgaRegistrado.LeerLoteAsync(dbContext, tenantId, solicitudId, cancellationToken);
+        var documentos = lote.Select(f => f.ObjetivoId).ToArray();
+        if (lote.Count == 0 || lote.Any(f => f.ApunteId is null)
+            || await dbContext.DocumentosPropuestosPurga.CountAsync(p => p.TenantId == tenantId
+                && p.SolicitudPurgaId == solicitudId && documentos.Contains(p.DocumentoId), cancellationToken) != lote.Count)
+            throw new InvalidOperationException("No consta el lote completo de archivos de la propuesta.");
+
+        // Si se consumió el apunte, ni siquiera otra subida con la misma clave permite borrar.
+        var ids = lote.Select(f => f.ApunteId!.Value).ToArray();
+        var claves = await dbContext.ArchivosPendientesDeReferencia
+            .Where(a => a.TenantId == tenantId && ids.Contains(a.Id))
+            .ToDictionaryAsync(a => a.Id, a => a.Clave, cancellationToken);
+        return lote.Select(f => new ArchivoPurgaRegistrado(f.ObjetivoId, f.ApunteId!.Value,
+            claves.GetValueOrDefault(f.ApunteId!.Value), f.Candidatos)).ToList();
+    }
+
+    public async Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, Guid apunteId, string clave,
         Func<CancellationToken, Task> borrar, CancellationToken cancellationToken)
     {
         if (servicios is null || tenantId == Guid.Empty || dbContext.Database.CurrentTransaction is not null
@@ -55,7 +86,9 @@ public sealed class RegistroArchivosPendientes(CaeManagerDbContext dbContext, IS
             // Si se pierde la respuesta al cerrar la transacción, no repetir el efecto externo a ciegas.
             if (iniciado) throw new IOException("No se pudo confirmar la eliminación.");
             // El apunte queda incluso tras borrar. Así el próximo guardado tiene que acreditar disponibilidad.
-            if (!await ReservarParaPurgaAsync(tenantId, clave, ct))
+            if (!await ReservarParaPurgaAsync(tenantId, clave, ct)
+                || !await dbContext.ArchivosPendientesDeReferencia.AnyAsync(
+                    a => a.TenantId == tenantId && a.Id == apunteId && a.Clave == clave, ct))
                 return false;
 
             if (!await dbContext.SolicitudesPurga.AnyAsync(s => s.TenantId == tenantId && s.Id == solicitudId

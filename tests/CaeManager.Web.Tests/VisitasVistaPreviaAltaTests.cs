@@ -371,6 +371,28 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         mediator.Creaciones.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia, "No se n’ha creat cap altra.")]
+    [InlineData(CrearVisitaCommandHandler.CodigoCentroDeOtroCliente, "Si tornes a desar")]
+    [InlineData(CrearVisitaCommandHandler.CodigoConversacionCambiada, "Revisa les dades")]
+    public async Task El_rechazo_al_crear_desde_la_sugerencia_se_traduce_al_catalan(string codigo, string aviso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            var mediator = DesdeSugerencia(rechazo: Error.Crear(codigo, "Mensaje del servidor"));
+            var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia!.Id}");
+            await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+            await IntentarGuardarSaltandoElBotonAsync(cut);
+            cut.Find(".drawer-panel").TextContent.Should().Contain(aviso).And.NotContain("Mensaje del servidor");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     /// <summary>Si no alcanza esa Visita (o es anterior a que compartieran Id), se queda en el formulario con el motivo.</summary>
     [Fact]
     public async Task Si_no_alcanza_la_visita_ya_creada_se_dice_en_el_formulario_sin_navegar()

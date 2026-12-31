@@ -4,6 +4,7 @@
 @inject IStringLocalizer<TextosComunes> Textos
 @inject ContextoMarcoDelAmbito ContextoMarco
 @inject ILogger<MenuUsuario> Logger
+@inject IServiceProvider Servicios
 
 @*
     Menú de la cuenta (rediseño de la cabecera, propuesta 01): el avatar de la persona (el que
@@ -39,6 +40,10 @@
         </a>
         <div class="menu-cuenta-titulo" role="none">@Textos["CabeceraMiCuenta"]</div>
         <a href="/mi-firma" class="menu-cuenta-elemento" role="menuitem">@Textos["CabeceraMiFirma"]</a>
+        @if (_mostrarDerechos)
+        {
+            <a href="/derechos-interesado" class="menu-cuenta-elemento" role="menuitem">@Textos["CabeceraDerechosInteresado"]</a>
+        }
         <a href="@RutasMiCuenta.VerificacionDosPasos" class="menu-cuenta-elemento" role="menuitem" data-enhance-nav="false">@Textos["CabeceraVerificacionDosPasos"]</a>
         <a href="@RutasMiCuenta.CambiarContrasena" class="menu-cuenta-elemento" role="menuitem" data-enhance-nav="false">@Textos["CabeceraCambiarContrasena"]</a>
         <div class="menu-cuenta-idioma" role="none">
@@ -61,6 +66,8 @@
 
     /// <summary>Clave del avatar de quien mira; <c>null</c> pinta sus iniciales.</summary>
     private string? _avatar;
+    [CascadingParameter] private Task<AuthenticationState>? Autenticacion { get; set; }
+    private bool _mostrarDerechos;
 
     protected override async Task OnInitializedAsync()
     {
@@ -69,6 +76,12 @@
             // Del contexto del marco, compartido con el resto del marco en un despacho por ámbito. Si el avatar no se
             // pudo leer, el contexto ya viene sin él; esto cubre que falle el contexto entero.
             _avatar = (await ContextoMarco.ObtenerAsync()).Avatar;
+            if (await SoloConEscritura.PuedeEscribirAsync(Autenticacion)
+                && Servicios.GetService<ICurrentUserService>() is { } usuario)
+            {
+                var papel = await usuario.ObtenerPapelActivoAsync();
+                _mostrarDerechos = papel is PapelActivo.TenantDeOrigen or PapelActivo.Outbound or PapelActivo.SinPapel;
+            }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {

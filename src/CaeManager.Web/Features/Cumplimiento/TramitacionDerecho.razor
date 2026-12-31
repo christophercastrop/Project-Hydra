@@ -1,0 +1,163 @@
+@using CaeManager.Application.DerechosInteresado.Commands.TramitarSolicitudDerechoInteresado
+@using CaeManager.Application.DerechosInteresado.Queries
+@using CaeManager.Domain.DerechosInteresado
+@using CaeManager.Web.Features.Cumplimiento.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosDerechos> T
+@inject MediatR.IMediator Mediator
+
+<Tarjeta Titulo="@T["Ficha"]">
+    <div class="ficha-derecho">
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupada" OnClick="Volver">@T["Volver"]</Boton>
+        @if (_aviso is not null)
+        {
+            <p role="alert">@_aviso</p>
+        }
+        @if (!_desactualizada)
+        {
+            <h3>@Ficha.NombreInteresado · @T[Ficha.Tipo.ToString()]</h3>
+            <p>@T[Ficha.Estado.ToString()] · @T[Ficha.Canal.ToString()] · @T["RecibidaEl", Ficha.FechaRecepcion]</p>
+            <p>@Ficha.Descripcion</p>
+            <p>@T["Vencimiento", Ficha.PlazoVencimiento]</p>
+            @if (Ficha.EstaProrrogada)
+            {
+                var motivo = Ficha.MotivoProrroga;
+                if (string.IsNullOrWhiteSpace(motivo))
+                {
+                    motivo = T["MotivoNoDisponible"].Value;
+                }
+                <p>@T["Prorrogada", Ficha.PlazoOrdinario, motivo]</p>
+            }
+            @if (Ficha.Estado is EstadoSolicitudDerecho.Resuelta or EstadoSolicitudDerecho.Denegada or EstadoSolicitudDerecho.Reenviada)
+            {
+                <p>@(Ficha.Resultado ?? Ficha.MotivoDenegacion)</p>
+            }
+            else if (_paso is null)
+            {
+                @foreach (var opcion in PasosDisponibles())
+                {
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => Preparar(opcion)">@T[opcion.ToString()]</Boton>
+                }
+            }
+            else
+            {
+                <h3>@T[_paso.Value.ToString()]</h3>
+                @if (_paso == Paso.Prorrogar)
+                {
+                    <CampoFecha Etiqueta="@T["NuevoPlazo"]" @bind-Valor="_plazo" @bind-NoValido="_plazoInvalido"
+                                Minimo="@Ficha.PlazoOrdinario.AddDays(1)" Maximo="@Limite" Deshabilitado="_ocupada" />
+                }
+                @if (_paso is Paso.Prorrogar or Paso.Denegar or Paso.Resolver)
+                {
+                    <CampoTextarea Etiqueta="@(_paso == Paso.Resolver ? T["Resultado"] : T["Motivo"])" @bind-Valor="_texto" Deshabilitado="_ocupada" />
+                }
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupada" OnClick="Cancelar">@T["Cancelar"]</Boton>
+                <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="@(!PuedeConfirmar)" Cargando="_ocupada" OnClick="ConfirmarAsync">
+                    @(T["Confirmar", T[_paso.Value.ToString()].Value])
+                </Boton>
+            }
+        }
+    </div>
+</Tarjeta>
+
+@code {
+    [Parameter, EditorRequired] public SolicitudDerechoInteresadoDto Ficha { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback Volver { get; set; }
+    private enum Paso { Verificar, Iniciar, Resolver, Prorrogar, Denegar }
+    private Paso? _paso;
+    private bool _ocupada, _plazoInvalido, _desactualizada;
+    private string? _aviso;
+    private string _texto = "";
+    private DateOnly? _plazo;
+    private DateOnly Limite => Ficha.PlazoOrdinario.AddMonths(SolicitudDerechoInteresado.MesesMaximosProrroga);
+
+    private IEnumerable<Paso> PasosDisponibles()
+    {
+        switch (Ficha.Estado)
+        {
+            case EstadoSolicitudDerecho.Recibida: yield return Paso.Verificar; break;
+            case EstadoSolicitudDerecho.IdentidadVerificada: yield return Paso.Iniciar; break;
+            case EstadoSolicitudDerecho.EnCurso: yield return Paso.Resolver; break;
+            default: yield break;
+        }
+        if (!Ficha.EstaProrrogada && Hoy() <= Ficha.PlazoOrdinario)
+            yield return Paso.Prorrogar;
+        yield return Paso.Denegar;
+    }
+
+    private bool PuedeConfirmar => !_ocupada && !_desactualizada && _paso is Paso paso && PasosDisponibles().Contains(paso)
+        && (paso is not (Paso.Prorrogar or Paso.Denegar) || !string.IsNullOrWhiteSpace(_texto))
+        && (paso != Paso.Prorrogar || (!_plazoInvalido && _plazo > Ficha.PlazoOrdinario && _plazo <= Limite));
+
+    private void Preparar(Paso paso)
+    {
+        if (!_ocupada && _paso is null) _paso = paso;
+    }
+
+    private void Cancelar()
+    {
+        if (_ocupada) return;
+        _paso = null;
+        _aviso = null;
+        _plazo = null;
+        _plazoInvalido = false;
+        _texto = "";
+    }
+
+    private async Task ConfirmarAsync()
+    {
+        if (!PuedeConfirmar || _paso is not Paso paso) return;
+        var texto = _texto.Trim();
+        if (texto.Length > SolicitudDerechoInteresado.LongitudMaximaMotivo)
+        {
+            _aviso = T["Longitud", SolicitudDerechoInteresado.LongitudMaximaMotivo];
+            return;
+        }
+
+        _ocupada = true;
+        var id = Ficha.Id;
+        var version = Ficha.Version;
+        try
+        {
+            // La relectura anticipa el aviso. El comando comprueba también la versión vista al confirmar.
+            var actual = await Mediator.Send(new ObtenerSolicitudDerechoInteresadoQuery(id));
+            if (actual is null || actual.Version != version)
+            {
+                _desactualizada = true;
+                _aviso = T["Cambio"];
+                return;
+            }
+
+            ICommand comando = paso switch
+            {
+                Paso.Verificar => new VerificarIdentidadSolicitudDerechoCommand(id, version),
+                Paso.Iniciar => new IniciarTramitacionSolicitudDerechoCommand(id, version),
+                Paso.Prorrogar => new ProrrogarSolicitudDerechoCommand(id, _plazo!.Value, texto, version),
+                Paso.Denegar => new DenegarSolicitudDerechoCommand(id, texto, version),
+                Paso.Resolver => new ResolverSolicitudDerechoCommand(id, texto.Length == 0 ? null : texto, version),
+                _ => throw new InvalidOperationException()
+            };
+            var resultado = await Mediator.Send(comando);
+            if (resultado.EsFallido)
+            {
+                _desactualizada = true;
+                _aviso = resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
+                    ? T["Cambio"].Value
+                    : T["ErrorPaso"].Value;
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            _desactualizada = true;
+            _aviso = T["Incierta"];
+            return;
+        }
+        finally
+        {
+            _ocupada = false;
+        }
+
+        await Volver.InvokeAsync();
+    }
+}

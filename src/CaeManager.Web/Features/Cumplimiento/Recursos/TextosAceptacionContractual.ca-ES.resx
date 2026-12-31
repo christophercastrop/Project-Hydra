@@ -57,4 +57,34 @@
   <data name="NoPublicado" xml:space="preserve">
     <value>Aquesta versió del document no està publicada.</value>
   </data>
+  <data name="HistorialTitulo" xml:space="preserve">
+    <value>Acceptacions contractuals</value>
+  </data>
+  <data name="HistorialVacio" xml:space="preserve">
+    <value>Encara no hi ha documents acceptats.</value>
+  </data>
+  <data name="HistorialVersion" xml:space="preserve">
+    <value>{0} · versió {1}</value>
+  </data>
+  <data name="HistorialFecha" xml:space="preserve">
+    <value>Acceptat el {0:g} (hora peninsular)</value>
+  </data>
+  <data name="HistorialAcuse" xml:space="preserve">
+    <value>Últim justificant el {0:g} (hora peninsular)</value>
+  </data>
+  <data name="HistorialDestino" xml:space="preserve">
+    <value>Rebràs al correu del teu compte l’última versió acceptada de cada document.</value>
+  </data>
+  <data name="HistorialReenviar" xml:space="preserve">
+    <value>Torna a enviar el justificant</value>
+  </data>
+  <data name="HistorialEnviado" xml:space="preserve">
+    <value>Justificant enviat al correu del teu compte.</value>
+  </data>
+  <data name="HistorialErrorCarga" xml:space="preserve">
+    <value>No s’ha pogut consultar l’historial d’acceptacions.</value>
+  </data>
+  <data name="HistorialSinConfirmar" xml:space="preserve">
+    <value>No s’ha pogut confirmar l’enviament. Comprova el correu.</value>
+  </data>
 </root>

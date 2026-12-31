@@ -12,7 +12,10 @@ public record ConcesionAprovisionamientoDto(
 /// <summary>Null fuera del contexto de origen. Una lista vacía indica que no hay concesiones vigentes.</summary>
 [AreaDelEncargo("Plataforma")]
 public record ObtenerConcesionesAprovisionamientoQuery
-    : IRequest<IReadOnlyList<ConcesionAprovisionamientoDto>?>;
+    : IRequest<IReadOnlyList<ConcesionAprovisionamientoDto>?>
+{
+    public CapacidadPrivilegio Capacidad { get; init; } = CapacidadPrivilegio.Aprovisionamiento;
+}
 
 public class ObtenerConcesionesAprovisionamientoQueryHandler(
     IConcesionesAprovisionamientoQueryContext contexto,
@@ -25,6 +28,7 @@ public class ObtenerConcesionesAprovisionamientoQueryHandler(
     public async Task<IReadOnlyList<ConcesionAprovisionamientoDto>?> Handle(
         ObtenerConcesionesAprovisionamientoQuery request, CancellationToken cancellationToken)
     {
+        if (!ConcesionesEnPantalla.Admiten(request.Capacidad)) return null;
         var actor = await actorAuditoria.ObtenerAsync();
         if (actor.ActorRealUsuarioId is not { } actorId || actorId == Guid.Empty
             || actor.UsuarioSimuladoId is not null || actor.Via != TipoViaAcceso.Normal
@@ -34,13 +38,13 @@ public class ObtenerConcesionesAprovisionamientoQueryHandler(
             || tenantActual.TenantId != origenId)
             return null;
 
-        // CubreEn en SQL. Aprovisionamiento solo admite objetivos explícitos.
+        // CubreEn en SQL. Las tres capacidades solo admiten objetivos explícitos.
         // La apertura vuelve a comprobar la concesión y el contexto de la petición.
         var ahora = DateTime.UtcNow;
         return await (from c in contexto.ConcesionesPrivilegio
                       join objetivo in contexto.ObjetivosDeConcesion on c.Id equals objetivo.ConcesionId
                       where c.UsuarioPlataformaId == actorId
-                          && c.Capacidad == CapacidadPrivilegio.Aprovisionamiento
+                          && c.Capacidad == request.Capacidad
                           && c.Estado == EstadoConcesionPrivilegio.Vigente
                           && c.VigenciaDesde <= ahora
                           && (c.VigenciaHasta == null || ahora < c.VigenciaHasta)

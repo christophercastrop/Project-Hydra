@@ -19,6 +19,12 @@ public interface ISolicitudPurgaRepository
     void Agregar(SolicitudPurga solicitud);
 
     /// <summary>Guarda la lista de Documentos de una propuesta (<see cref="SolicitudPurga.DeDocumentos"/>).</summary>
+    Task<IReadOnlySet<Guid>> ConLoteDeArchivosAsync(IReadOnlyCollection<Guid> solicitudes, CancellationToken cancellationToken);
+
+    void AgregarTrabajadoresPropuestos(SolicitudPurga solicitud, IReadOnlyCollection<Guid> ids);
+
+    Task<IReadOnlySet<Guid>> TrabajadoresPropuestosAsync(Guid tenantId, Guid solicitudId, CancellationToken cancellationToken);
+
     void AgregarDocumentosPropuestos(IEnumerable<DocumentoPropuestoPurga> propuestos);
 
     /// <summary>Registra un candidato que la ejecución no pudo suprimir — ver <see cref="IncidenciaPurga"/>.</summary>

@@ -7,6 +7,30 @@ namespace CaeManager.Web.Tests;
 
 public partial class TrabajadoresListaGen2Tests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task El_clic_en_vuelo_solo_sobrevive_al_refresco_silencioso_de_las_mismas_filas(bool cabecera, bool cambiaPagina)
+    {
+        var ana = Trabajador("Ana", "Moreno");
+        var mediador = new MediatorFalso { Almacen = { ana } };
+        var cut = Renderizar(mediador);
+        await AlternarSeleccionMultiple(cut);
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var fabrica = cut.Instance.GetType().GetMethod("CambioSeleccion", flags)!;
+        var clic = (EventCallback<ChangeEventArgs>)fabrica.Invoke(cut.Instance, [cabecera ? null : ana.Dto.Id])!;
+        if (cambiaPagina) mediador.Almacen.Add(Trabajador("Bea", "Alonso"));
+
+        var refrescar = cut.Instance.GetType().GetMethod("RepintarPorCambioDeEstadoAsync", flags)!;
+        await cut.InvokeAsync(() => (Task)refrescar.Invoke(cut.Instance, null)!);
+        FilasDeDatos(cut).Should().HaveCount(cambiaPagina ? 2 : 1);
+        await cut.InvokeAsync(() => clic.InvokeAsync(new ChangeEventArgs { Value = true }));
+
+        cut.Find("input[aria-label='Seleccionar a Ana Moreno']").HasAttribute("checked").Should().Be(!cambiaPagina);
+    }
+
     [Fact]
     public async Task Los_cambios_de_la_pagina_anterior_no_marcan_filas_despues_de_terminar_el_filtro()
     {

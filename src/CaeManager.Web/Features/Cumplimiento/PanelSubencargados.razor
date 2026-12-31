@@ -1,0 +1,99 @@
+@using CaeManager.Application.Cumplimiento.Subencargados
+@using CaeManager.Domain.Cumplimiento.Subencargados
+@using CaeManager.Web.Features.Cumplimiento.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosSubencargados> T
+@inject MediatR.IMediator Mediator
+@inject ICatalogoSubencargados Catalogo
+
+<Tarjeta Titulo="@T["Titulo"]">
+    @if (_error is not null)
+    {
+        <p role="alert">@_error</p>
+    }
+    @if (_resultado is not null)
+    {
+        <p role="status">@_resultado</p>
+    }
+    @if (_pendiente is { } paso)
+    {
+        <h3>@T[paso.Accion.ToString()]</h3>
+        @if (paso.Fila is { } elegida)
+        {
+            @Detalle(elegida)
+            <p>@T[$"Al{paso.Accion}", Subencargado.PlazoMinimoAviso.Days]</p>
+        }
+        else
+        {
+            <CampoTexto Etiqueta="@T["Nombre"]" @bind-Valor="_nombre" maxlength="@Subencargado.LongitudMaximaNombre" Deshabilitado="_ocupado" />
+            <CampoTextarea Etiqueta="@T["Finalidad", Subencargado.LongitudMaximaFinalidad]" @bind-Valor="_finalidad" Deshabilitado="_ocupado" />
+            <CampoTextarea Etiqueta="@T["Ubicacion", Subencargado.LongitudMaximaUbicacion]" @bind-Valor="_ubicacion" Deshabilitado="_ocupado" />
+            <CampoSelect Etiqueta="@T["Efecto"]" @bind-Valor="_exclusion" Deshabilitado="_ocupado">
+                <option value="">@T["Elegir"]</option>
+                <option value="Ia">@T["Ia"]</option>
+                <option value="Resolucion">@T["Resolucion"]</option>
+            </CampoSelect>
+            <p>@T["AlProponer"]</p>
+        }
+        @if (paso.Accion is Accion.Objetar or Accion.Retirar)
+        {
+            <CampoTextarea Etiqueta="@T["Motivo", LimiteMotivo]" @bind-Valor="_motivo" Deshabilitado="_ocupado" />
+        }
+        <div class="subencargado-acciones">
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="Cancelar">@T["Cancelar"]</Boton>
+            <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="@(!PuedeConfirmar)" Cargando="_ocupado"
+                   FijarAlPintar="true" OnClick="() => ConfirmarAsync(paso)">@(T["Confirmar", T[paso.Accion.ToString()].Value])</Boton>
+        </div>
+    }
+    else
+    {
+        <Boton Variante="VarianteBoton.Secundario" Cargando="_ocupado" OnClick="CargarAsync">@(_filas is null ? T["Consultar"] : T["Actualizar"])</Boton>
+        @if (_filas is { } filas)
+        {
+            var clavesFilas = new ClavesDeHermanos();
+            @if (Plataforma)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="() => Preparar(Accion.Proponer)">@T["Proponer"]</Boton>
+            }
+            @if (filas.Count == 0)
+            {
+                <p>@T["Vacio"]</p>
+            }
+            @foreach (var fila in filas)
+            {
+                var clavesAcciones = new ClavesDeHermanos();
+                <div class="subencargado" @key="clavesFilas.De(fila.Id)">
+                    @Detalle(fila)
+                    @if (fila.Objetado)
+                    {
+                        <p>@T["Objetado"]</p>
+                    }
+                    <div class="subencargado-acciones">
+                        @foreach (var accion in Disponibles(fila))
+                        {
+                            <Boton @key="clavesAcciones.De(accion)" Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado"
+                                   FijarAlPintar="true" OnClick="() => Preparar(accion, fila)">@T[accion.ToString()]</Boton>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    }
+</Tarjeta>
+
+@code {
+    private RenderFragment Detalle(SubencargadoDto fila) => @<div class="subencargado-detalle">
+        <h4>@fila.Nombre · @T[fila.Estado.ToString()]</h4>
+        <p><strong>@T["Servicio"]</strong> · @fila.Finalidad</p>
+        <p><strong>@T["Lugar"]</strong> · @fila.UbicacionYTransferencia</p>
+        <p><strong>@T["Efecto"]</strong> · @(fila.AdmiteExclusionPorTenant ? T["Ia"] : T["Resolucion"])</p>
+        @if (Plataforma)
+        {
+            <p>@T["Referencia", fila.Id]</p>
+            @if (fila.Estado == EstadoSubencargado.Avisado && fila.FechaMinimaActivacionUtc is { } fecha)
+            {
+                <p>@T["Fecha", fecha]</p>
+            }
+        }
+    </div>;
+}

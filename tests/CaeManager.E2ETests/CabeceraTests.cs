@@ -35,6 +35,24 @@ public class CabeceraTests(WebAppFixture fixture)
     }
 
     [Fact]
+    public async Task El_Gestor_CAE_abre_el_registro_de_derechos_desde_su_cuenta()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var page = await contexto.NewPageAsync();
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailGestorRefrielectric, Ayudas.ContrasenaUsuariosPrueba);
+        await Ayudas.AbrirMenuDeUsuarioAsync(page);
+
+        var enlace = page.Locator("#menu-cuenta-panel").GetByRole(AriaRole.Menuitem,
+            new() { Name = "Derechos del interesado", Exact = true });
+        await Assertions.Expect(enlace).ToHaveAttributeAsync("href", "/derechos-interesado");
+        await enlace.ClickAsync();
+        var alta = page.Locator(".registro-derecho").GetByRole(AriaRole.Button,
+            new() { Name = "Registrar solicitud", Exact = true });
+        await Assertions.Expect(alta).ToBeVisibleAsync();
+        await Assertions.Expect(alta).ToBeDisabledAsync();
+    }
+
+    [Fact]
     public async Task Un_clic_fuera_cierra_el_menu_de_usuario()
     {
         await using var contexto = await fixture.Browser.NewContextAsync();

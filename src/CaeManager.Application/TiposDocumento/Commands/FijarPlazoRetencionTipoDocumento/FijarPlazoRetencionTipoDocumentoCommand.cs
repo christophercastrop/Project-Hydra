@@ -13,17 +13,18 @@ namespace CaeManager.Application.TiposDocumento.Commands.FijarPlazoRetencionTipo
 
 /// <summary>
 /// Fija o quita (<paramref name="Anios"/> nulo: hereda el del Tenant propietario) el plazo de conservación propio de
-/// un tipo de documento del Tenant propietario actual (decisión del 2026-11-18). Solo afecta a las propuestas de purga
-/// futuras. Quién puede: <see cref="AutoridadPlazoRetencionDocumentos"/>.
+/// un tipo de documento del Tenant propietario actual (decisión del 2026-11-18). Nunca amplía una lista propuesta.
+/// La ejecución comprueba el plazo vigente. Quién puede: <see cref="AutoridadPlazoRetencionDocumentos"/>.
 /// </summary>
 [AreaDelEncargo("TiposDocumento")]
-public record FijarPlazoRetencionTipoDocumentoCommand(Guid TipoDocumentoId, int? Anios) : ICommand;
+public record FijarPlazoRetencionTipoDocumentoCommand(Guid TipoDocumentoId, int? Anios, int? AniosVistos, int AniosGeneralesVistos, Guid TenantPropietarioVistoId) : ICommand;
 
 public class FijarPlazoRetencionTipoDocumentoCommandValidator : AbstractValidator<FijarPlazoRetencionTipoDocumentoCommand>
 {
     public FijarPlazoRetencionTipoDocumentoCommandValidator()
     {
         RuleFor(c => c.TipoDocumentoId).NotEmpty();
+        RuleFor(c => c.TenantPropietarioVistoId).NotEmpty();
         RuleFor(c => c.Anios)
             .InclusiveBetween(PlazoRetencionDocumentos.Minimo, PlazoRetencionDocumentos.Maximo)
             .When(c => c.Anios is not null)
@@ -38,33 +39,51 @@ public class FijarPlazoRetencionTipoDocumentoCommandHandler(
     IAdministradorDelTenantPropietario administradorDelTenant,
     ITenantsQueryContext tenants,
     ITipoDocumentoRepository repositorio,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IBloqueoPlazosConservacion bloqueo,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<FijarPlazoRetencionTipoDocumentoCommand, Result>
 {
     public static readonly Error NoEncontrado = Error.Crear("TipoDocumento.NoEncontrado", "No encontramos ese tipo de documento.");
 
-    public async Task<Result> Handle(FijarPlazoRetencionTipoDocumentoCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(FijarPlazoRetencionTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
-        if (!await AutoridadPlazoRetencionDocumentos.PuedeFijarAsync(
-                sesionPrivilegiada, tenantActual, currentUserService, administradorDelTenant, tenants, cancellationToken))
-            return Result.Fallo(AutoridadPlazoRetencionDocumentos.SoloAdministradorDelTenant);
-
-        // El filtro de Tenant ya oculta los tipos de otro Tenant propietario; se repite a mano, y con la misma
-        // respuesta que un tipo inexistente, para no confirmar que existe.
-        var tipo = await repositorio.ObtenerPorIdAsync(request.TipoDocumentoId, cancellationToken);
-        if (tipo is null || tipo.TenantId != tenantActual.TenantId)
-            return Result.Fallo(NoEncontrado);
-
-        try
+        return transaccion.EjecutarConcesionAsync(async ct =>
         {
-            tipo.FijarPlazoRetencionDocumentos(request.Anios);
-        }
-        catch (ArgumentException ex)
-        {
-            return Result.Fallo(Error.Crear("PlazoRetencion.Invalido", ex.Message));
-        }
+            if (tenantActual.TenantId is not { } tenantId || tenantId != request.TenantPropietarioVistoId
+                || !await AutoridadPlazoRetencionDocumentos.PuedeFijarAsync(
+                    sesionPrivilegiada, tenantActual, currentUserService, administradorDelTenant, tenants, ct))
+                return Result.Fallo(AutoridadPlazoRetencionDocumentos.SoloAdministradorDelTenant);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Exito();
+            // La autoridad puede cambiar durante la espera. Se comprueba de nuevo antes de escribir.
+            var general = await bloqueo.BloquearYLeerGeneralAsync(tenantId, ct);
+            if (tenantActual.TenantId != tenantId || !await AutoridadPlazoRetencionDocumentos.PuedeFijarAsync(
+                    sesionPrivilegiada, tenantActual, currentUserService, administradorDelTenant, tenants, ct))
+                return Result.Fallo(AutoridadPlazoRetencionDocumentos.SoloAdministradorDelTenant);
+
+            if (general != request.AniosGeneralesVistos)
+                return Result.Fallo(AutoridadPlazoRetencionDocumentos.PlazoModificado);
+
+            // El filtro de Tenant ya oculta los tipos de otro Tenant propietario; se repite a mano, y con la misma
+            // respuesta que un tipo inexistente, para no confirmar que existe.
+            var tipo = await repositorio.ObtenerPorIdActualizadoAsync(request.TipoDocumentoId, ct);
+            if (tipo is null || tipo.TenantId != tenantActual.TenantId)
+                return Result.Fallo(NoEncontrado);
+
+            if (tipo.AniosRetencionDocumentos != request.AniosVistos)
+                return Result.Fallo(AutoridadPlazoRetencionDocumentos.PlazoModificado);
+
+            try
+            {
+                tipo.FijarPlazoRetencionDocumentos(request.Anios);
+            }
+            catch (ArgumentException ex)
+            {
+                return Result.Fallo(Error.Crear("PlazoRetencion.Invalido", ex.Message));
+            }
+
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result.Exito();
+        }, cancellationToken);
     }
 }

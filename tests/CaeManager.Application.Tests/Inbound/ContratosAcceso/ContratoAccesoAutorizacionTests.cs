@@ -1990,7 +1990,8 @@ public class ContratoAccesoAutorizacionTests
         eliminado.MarcarComoEliminado(Guid.NewGuid());
         var contexto = new ContratosAccesoQueryContextFalso();
         contexto.ListaContratos.AddRange([vigente, caducado, deOtraContratista, fueraDeAlcance, eliminado]);
-        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite(),
+            ContarAsignacionesPendientesQueryTests.RecuentoParaPruebas());
 
         (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None))
             .Select(c => c.Id).Should().BeEquivalentTo([vigente.Id, caducado.Id, deOtraContratista.Id]);
@@ -2013,7 +2014,8 @@ public class ContratoAccesoAutorizacionTests
             .Select(dias => ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, hoy.AddDays(dias), null))
             .ToArray();
         contexto.ListaContratos.AddRange(contratos);
-        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite(),
+            ContarAsignacionesPendientesQueryTests.RecuentoParaPruebas());
         var consulta = new ObtenerContratosAccesoQuery(SoloProximosAVencer: true);
 
         (await handler.Handle(consulta, CancellationToken.None)).Select(c => c.FechaFin)
@@ -2053,7 +2055,8 @@ public class ContratoAccesoAutorizacionTests
         var contexto = new ContratosAccesoQueryContextFalso();
         contexto.ListaContratos.AddRange([activo, suspendido, finalizado, suspendidoFinalizado, cancelado, rechazado,
             Crear(null), Crear(fin, pendiente: true), vencido, suspendidoVencido, Crear(hoy.AddDays(31)), fueraDeCartera]);
-        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite(),
+            ContarAsignacionesPendientesQueryTests.RecuentoParaPruebas());
 
         var listado = await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None);
         listado.Take(2).Select(c => c.Id).Should().BeEquivalentTo([vencido.Id, suspendidoVencido.Id]);
@@ -2089,7 +2092,8 @@ public class ContratoAccesoAutorizacionTests
         fueraDeAlcance.AnadirParticipacion(otra, Inicio.AddDays(1));
         var contexto = new ContratosAccesoQueryContextFalso();
         contexto.ListaContratos.AddRange([contrato, fueraDeAlcance]);
-        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite(),
+            ContarAsignacionesPendientesQueryTests.RecuentoParaPruebas());
 
         (await handler.Handle(new ObtenerContratosAccesoQuery(EmpresaContratistaId: otra), CancellationToken.None))
             .Select(c => c.Id).Should().Equal([contrato.Id], "la otra tiene una participación activa en él, y el contrato fuera de alcance no sale");

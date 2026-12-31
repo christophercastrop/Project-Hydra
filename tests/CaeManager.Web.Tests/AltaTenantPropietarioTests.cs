@@ -6,6 +6,8 @@ using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
+using CaeManager.Application.Usuarios;
+using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.Identity;
@@ -169,9 +171,12 @@ public class AltaTenantPropietarioTests : BunitContext
             pagina.Find(".alta-enlace").TextContent.Should().Be(
                 $"https://cuentas.example/cuenta/restablecer-contrasena?userId={_mediador.Usuario}&code=activacion-prueba");
             pagina.Find(".alta-datos").TextContent.Should().Contain(pendiente).And.Contain(comprobacion)
-                .And.Contain(cultura == "ca-ES" ? "caduca en 60 minuts" : "caduca en 60 minutos")
-                .And.Contain("¿Olvidaste tu contraseña?")
-                .And.NotMatchRegex(@"(Tenant|Inbound|Outbound|TCE|TEC)");
+                .And.Contain(cultura == "ca-ES"
+                    ? "Només es mostra aquesta vegada. És d’un sol ús i caduca en 60 minuts."
+                    : "Solo se muestra esta vez. Es de un solo uso y caduca en 60 minutos.")
+                .And.Contain(cultura == "ca-ES" ? "Renovar l’activació del primer administrador" : "Renovar la activación del primer Administrador")
+                .And.NotContain("¿Olvidaste tu contraseña?")
+                .And.NotMatchRegex(@"\b(Tenant|Inbound|Outbound|TCE|TEC)\b");
             pagina.FindAll("a[href*='activacion-prueba']").Should().BeEmpty();
             Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("activacion-prueba");
             await pagina.FindAll("button").Single(b => b.TextContent.Trim() == ocultar).ClickAsync(new MouseEventArgs());
@@ -302,6 +307,46 @@ public class AltaTenantPropietarioTests : BunitContext
         pagina.FindAll("input, button").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("es-ES", "Renovar la activación del primer Administrador", "Generar enlace nuevo", "Ocultar")]
+    [InlineData("ca-ES", "Renovar l’activació del primer administrador", "Generar un enllaç nou", "Amaga")]
+    public async Task Al_volver_puede_renovar_sin_repetir_el_alta_y_ocultar_el_enlace(
+        string cultura, string renovar, string generar, string ocultar)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var pagina = Render<AltaTenantPropietario>();
+            Task Pulsar(string texto) => pagina.FindAll("button").Single(b => b.TextContent.Trim() == texto)
+                .ClickAsync(new MouseEventArgs());
+            await Pulsar(renovar);
+            pagina.Find("button").HasAttribute("disabled").Should().BeTrue();
+            var campos = pagina.FindAll(".campo input");
+            campos.Should().HaveCount(2);
+            await campos[0].InputAsync(new ChangeEventArgs { Value = "Frío Sur" });
+            await campos[0].BlurAsync(new FocusEventArgs());
+            await campos[1].InputAsync(new ChangeEventArgs { Value = "ana@ejemplo.test" });
+            await campos[1].BlurAsync(new FocusEventArgs());
+            await Pulsar(generar);
+            pagina.Find("[role=alert]").TextContent.Should().NotContain("detalle privado");
+            pagina.FindAll(".alta-enlace").Should().BeEmpty();
+            _mediador.AutorizaEmision = true;
+            await Pulsar(generar);
+            _mediador.Altas.Should().BeEmpty();
+            _mediador.Renovacion.Should().Be(GenerarActivacionUsuarioCommand.DesdePlataforma("Frío Sur", "ana@ejemplo.test"));
+            pagina.Find(".alta-enlace").TextContent.Should().Be(
+                $"https://cuentas.example/cuenta/restablecer-contrasena?userId={_mediador.Usuario}&code=nuevo-prueba");
+            pagina.Find(".alta-datos").TextContent.Should().Contain("ana@ejemplo.test")
+                .And.Contain(cultura == "ca-ES"
+                    ? "Només es mostra aquesta vegada. És d’un sol ús i caduca en 60 minuts."
+                    : "Solo se muestra esta vez. Es de un solo uso y caduca en 60 minutos.");
+            await Pulsar(ocultar);
+            pagina.Markup.Should().NotContain("nuevo-prueba");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     private sealed class RegistroDeErrores : ILogger<AltaTenantPropietario>
     {
         public List<string> Errores { get; } = [];
@@ -321,6 +366,8 @@ public class AltaTenantPropietarioTests : BunitContext
         public CapacidadPrivilegio? Capacidad { get; set; }
         public bool Simulado { get; set; }
         public List<CrearTenantPropietarioCommand> Altas { get; } = [];
+        public GenerarActivacionUsuarioCommand? Renovacion { get; private set; }
+        public bool AutorizaEmision { get; set; }
         public Task<Result<TenantPropietarioCreado>>? Respuesta { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -330,6 +377,13 @@ public class AltaTenantPropietarioTests : BunitContext
             if (request is ObtenerIdentidadPlataformaQuery)
                 return (TResponse)(object)new IdentidadPlataformaDto(Guid.NewGuid(), Simulado ? Guid.NewGuid() : null,
                     Capacidad is null ? TipoViaAcceso.Normal : TipoViaAcceso.SesionPrivilegiada, null, Capacidad);
+            if (request is GenerarActivacionUsuarioCommand renovacion)
+            {
+                Renovacion = renovacion;
+                return (TResponse)(object)(AutorizaEmision
+                    ? Result.Exito(new ActivacionEmitida("nuevo-prueba", Guid.NewGuid(), Guid.NewGuid()) { UsuarioInicialId = Usuario })
+                    : Result.Fallo<ActivacionEmitida>(Error.Crear("Prueba.Rechazada", "detalle privado")));
+            }
             if (request is not CrearTenantPropietarioCommand alta)
                 throw new NotSupportedException();
             Altas.Add(alta);

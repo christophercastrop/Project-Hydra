@@ -102,6 +102,7 @@
             else
             {
                 <div class="adjb-l">
+                    @{ var claves = new ClavesDeHermanos(); }
                     @foreach (var grupo in Grupos(resumen, enCurso))
                     {
                         <div class="adjb-h" data-grupo>
@@ -128,10 +129,11 @@
                         </div>
                         @if (!grupo.Plegable || grupo.Abierto)
                         {
-                            @foreach (var fila in grupo.Filas)
-                            {
-                                @FilaUi(fila)
-                            }
+                            var primera = grupo.Filas[0];
+                            var destino = _agruparPorTrabajador && primera.Pendiente ? NombreDestino(primera.Adjunto) : null;
+                            var identidad = (ConversacionId, _agruparPorTrabajador, primera.Pendiente, grupo.Plegable, destino);
+                            <AdjuntosPaginados @key="claves.De(identidad)" TAdjunto="FilaReparto"
+                                               Adjuntos="grupo.Filas" ChildContent="@FilaUi" />
                         }
                     }
                 </div>
@@ -597,7 +599,7 @@ else if (_errorCarga is not null)
 
     // ---------- Fila ----------
 
-    private RenderFragment<FilaReparto> FilaUi => f => @<div class="adjb-w" data-adjunto="@f.Adjunto.Id" data-situacion="@f.Situacion">
+    private RenderFragment<FilaReparto> FilaUi => f => @<div @key="f.Adjunto.Id" class="adjb-w" data-adjunto="@f.Adjunto.Id" data-situacion="@f.Situacion">
         <div class="adjb-f">
             <div class="adjb-x">
                 <div class="adjb-1">

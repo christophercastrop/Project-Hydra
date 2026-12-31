@@ -14,8 +14,9 @@ public interface IRevocacionOperadorCaeExternoPorSoporte
     /// <summary>
     /// Revoca la Delegación <paramref name="delegacionTenantId"/> del Tenant del contexto
     /// amparada por <paramref name="sesionPrivilegiadaId"/>. Una delegación inexistente, de otro
-    /// Tenant o de Soporte da el mismo error.
+    /// Tenant o de Soporte da el mismo error. Solo se confirma la transacción si el contador
+    /// del vínculo corresponde a <paramref name="revocacionesVistas"/> más esta revocación.
     /// </summary>
     Task<Result> RevocarAsync(
-        Guid sesionPrivilegiadaId, Guid delegacionTenantId, string motivo, CancellationToken cancellationToken);
+        Guid sesionPrivilegiadaId, Guid delegacionTenantId, string motivo, int revocacionesVistas, CancellationToken cancellationToken);
 }

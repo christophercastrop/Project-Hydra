@@ -485,7 +485,7 @@ public sealed class ServicioValidacionInboundConBackend(
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["AbrirEnVisor"]);
         }
 
-        // Antes de enviar: solo elige un texto, y con la decisión ya guardada un fallo aquí la daría por perdida.
+        // Consultar el papel y el sello antes de guardar. Si fallan, todavía se puede repetir la decisión.
         var seAplicaSolo = await SeAplicaSoloAsync(fila, rechazo);
         Result<Guid> resultado;
         try
@@ -532,10 +532,25 @@ public sealed class ServicioValidacionInboundConBackend(
             _veredictos[resultado.Valor] = veredicto;
         return RespuestaValidacion<VeredictoRegistrado>.Correcta(
             new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud,
-                SeAplicaSolo: seAplicaSolo)
+                SeAplicaSolo: seAplicaSolo && SigueEncendida())
             {
                 EfectivoDesdeUtc = (resultado as ResultadoVeredictoInbound)?.EfectivoDesdeUtc
             });
+    }
+
+    // La configuración puede cambiar durante el guardado. Un fallo al releerla no invalida una decisión ya registrada.
+    private bool SigueEncendida()
+    {
+        try
+        {
+            return opciones.Value.AplicarEnServidor;
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning("No se pudo confirmar la aplicación de la decisión en el servidor. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(error));
+            return false;
+        }
     }
 
     // Lo mismo que toma AplicacionDecisionesInboundHostedService: solo Validar, solo de quien es del Tenant propietario y solo

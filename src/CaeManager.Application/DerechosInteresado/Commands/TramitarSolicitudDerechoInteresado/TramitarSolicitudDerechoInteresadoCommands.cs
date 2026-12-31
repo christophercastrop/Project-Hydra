@@ -15,23 +15,23 @@ namespace CaeManager.Application.DerechosInteresado.Commands.TramitarSolicitudDe
 
 /// <summary>Recibida → IdentidadVerificada.</summary>
 [AreaDelEncargo("DerechosInteresado")]
-public record VerificarIdentidadSolicitudDerechoCommand(Guid SolicitudId) : ICommand, IComandoDeDerechosDelInteresado;
+public record VerificarIdentidadSolicitudDerechoCommand(Guid SolicitudId, Guid Version) : ICommand, IComandoDeDerechosDelInteresado;
 
 /// <summary>IdentidadVerificada → EnCurso.</summary>
 [AreaDelEncargo("DerechosInteresado")]
-public record IniciarTramitacionSolicitudDerechoCommand(Guid SolicitudId) : ICommand, IComandoDeDerechosDelInteresado;
+public record IniciarTramitacionSolicitudDerechoCommand(Guid SolicitudId, Guid Version) : ICommand, IComandoDeDerechosDelInteresado;
 
 /// <summary>La única prórroga, con motivo escrito; no cambia el estado.</summary>
 [AreaDelEncargo("DerechosInteresado")]
-public record ProrrogarSolicitudDerechoCommand(Guid SolicitudId, DateOnly NuevoPlazo, string Motivo) : ICommand, IComandoDeDerechosDelInteresado;
+public record ProrrogarSolicitudDerechoCommand(Guid SolicitudId, DateOnly NuevoPlazo, string Motivo, Guid Version) : ICommand, IComandoDeDerechosDelInteresado;
 
 /// <summary>EnCurso → Resuelta, con el resultado opcional.</summary>
 [AreaDelEncargo("DerechosInteresado")]
-public record ResolverSolicitudDerechoCommand(Guid SolicitudId, string? Resultado) : ICommand, IComandoDeDerechosDelInteresado;
+public record ResolverSolicitudDerechoCommand(Guid SolicitudId, string? Resultado, Guid Version) : ICommand, IComandoDeDerechosDelInteresado;
 
 /// <summary>Cualquier estado abierto → Denegada, con motivo escrito.</summary>
 [AreaDelEncargo("DerechosInteresado")]
-public record DenegarSolicitudDerechoCommand(Guid SolicitudId, string Motivo) : ICommand, IComandoDeDerechosDelInteresado;
+public record DenegarSolicitudDerechoCommand(Guid SolicitudId, string Motivo, Guid Version) : ICommand, IComandoDeDerechosDelInteresado;
 
 public class ProrrogarSolicitudDerechoCommandValidator : AbstractValidator<ProrrogarSolicitudDerechoCommand>
 {
@@ -81,23 +81,23 @@ public class TramitarSolicitudDerechoInteresadoCommandHandler(
       IRequestHandler<DenegarSolicitudDerechoCommand, Result>
 {
     public Task<Result> Handle(VerificarIdentidadSolicitudDerechoCommand request, CancellationToken cancellationToken) =>
-        Dar(request.SolicitudId, (s, actor, ahora) => s.VerificarIdentidad(actor, ahora), cancellationToken);
+        Dar(request.SolicitudId, request.Version, (s, actor, ahora) => s.VerificarIdentidad(actor, ahora), cancellationToken);
 
     public Task<Result> Handle(IniciarTramitacionSolicitudDerechoCommand request, CancellationToken cancellationToken) =>
-        Dar(request.SolicitudId, (s, actor, ahora) => s.IniciarTramitacion(actor, ahora), cancellationToken);
+        Dar(request.SolicitudId, request.Version, (s, actor, ahora) => s.IniciarTramitacion(actor, ahora), cancellationToken);
 
     public Task<Result> Handle(ProrrogarSolicitudDerechoCommand request, CancellationToken cancellationToken) =>
-        Dar(request.SolicitudId, (s, actor, ahora) => s.Prorrogar(request.NuevoPlazo, request.Motivo, actor, ahora),
+        Dar(request.SolicitudId, request.Version, (s, actor, ahora) => s.Prorrogar(request.NuevoPlazo, request.Motivo, actor, ahora),
             cancellationToken);
 
     public Task<Result> Handle(ResolverSolicitudDerechoCommand request, CancellationToken cancellationToken) =>
-        Dar(request.SolicitudId, (s, actor, ahora) => s.Resolver(request.Resultado, actor, ahora), cancellationToken);
+        Dar(request.SolicitudId, request.Version, (s, actor, ahora) => s.Resolver(request.Resultado, actor, ahora), cancellationToken);
 
     public Task<Result> Handle(DenegarSolicitudDerechoCommand request, CancellationToken cancellationToken) =>
-        Dar(request.SolicitudId, (s, actor, ahora) => s.Denegar(request.Motivo, actor, ahora), cancellationToken);
+        Dar(request.SolicitudId, request.Version, (s, actor, ahora) => s.Denegar(request.Motivo, actor, ahora), cancellationToken);
 
     private Task<Result> Dar(
-        Guid solicitudId, Action<SolicitudDerechoInteresado, Guid, DateTime> paso, CancellationToken cancellationToken) =>
+        Guid solicitudId, Guid version, Action<SolicitudDerechoInteresado, Guid, DateTime> paso, CancellationToken cancellationToken) =>
         PasoSolicitudDerechoInteresado.DarAsync(
-            autoridad, actorAuditoria, solicitudes, unitOfWork, reloj, solicitudId, paso, cancellationToken);
+            autoridad, actorAuditoria, solicitudes, unitOfWork, reloj, solicitudId, version, paso, cancellationToken);
 }

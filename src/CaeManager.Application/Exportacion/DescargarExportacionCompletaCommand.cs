@@ -11,9 +11,8 @@ namespace CaeManager.Application.Exportacion;
 /// <summary>
 /// Descarga del zip de una exportación completa ya generada (#2008, D-8): la misma regla que la solicitud
 /// (<see cref="AutoridadExportacionCompleta"/>, con TOTP reciente) y solo antes de que caduque. Es un Command y no
-/// una Query porque cada descarga queda en la auditoría, en el mismo guardado que la autoriza: si la fila no se
-/// guarda, no se entrega el fichero.
-/// <para>Hueco declarado: el punto de entrada HTTP que sirve el flujo llega con la pantalla, en una PR posterior.</para>
+/// una Query porque debe persistir la autorización antes de entregar el flujo. El intento queda sin confirmar
+/// hasta que se registra un resultado. Ofrecer el enlace no acredita el guardado en el dispositivo.
 /// </summary>
 [AreaDelEncargo("Exportacion")]
 public sealed record DescargarExportacionCompletaCommand(Guid SolicitudId) : ICommand<ExportacionCompletaDescargable>, IComandoDePortabilidadDelTenantPropietario;
@@ -35,7 +34,8 @@ public sealed class DescargarExportacionCompletaCommandHandler(
     ISolicitudExportacionCompletaRepository repositorio,
     IAlmacenExportacionesCompletas almacen,
     IUnitOfWork unitOfWork,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    PuertaAccesoDatos puerta)
     : IRequestHandler<DescargarExportacionCompletaCommand, Result<ExportacionCompletaDescargable>>
 {
     public async Task<Result<ExportacionCompletaDescargable>> Handle(
@@ -52,6 +52,8 @@ public sealed class DescargarExportacionCompletaCommandHandler(
             || !solicitud.EstaDisponibleParaDescarga(reloj.GetUtcNow().UtcDateTime))
             return Result.Fallo<ExportacionCompletaDescargable>(ErroresDescargaExportacionCompleta.NoDisponible);
 
+        var intentoId = IdentificadorEntidad.Nuevo();
+        var actor = await actorAuditoria.ObtenerAsync();
         Stream contenido;
         try
         {
@@ -64,9 +66,20 @@ public sealed class DescargarExportacionCompletaCommandHandler(
 
         try
         {
-            var actor = await actorAuditoria.ObtenerAsync();
+            if (!contenido.CanSeek || contenido.Position != 0 || contenido.Length != solicitud.TamanoBytes)
+            {
+                await contenido.DisposeAsync();
+                return Result.Fallo<ExportacionCompletaDescargable>(ErroresDescargaExportacionCompleta.NoDisponible);
+            }
+
             repositorio.AgregarAuditoria(AuditoriaExportacionCompleta.DelActor(
-                actor, solicitud.Id, AuditoriaExportacionCompleta.FaseDescargada, new { solicitud.TamanoBytes }));
+                actor, solicitud.Id, AuditoriaExportacionCompleta.FaseDescargada, new
+                {
+                    solicitud.TamanoBytes,
+                    intentoId,
+                    acto = "FlujoAutorizado",
+                    transferencia = "SinConfirmar"
+                }));
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch
@@ -76,6 +89,17 @@ public sealed class DescargarExportacionCompletaCommandHandler(
         }
 
         return Result.Exito(new ExportacionCompletaDescargable(
-            contenido, $"exportacion-{solicitud.SolicitadaEnUtc:yyyyMMdd-HHmm}.zip", solicitud.TamanoBytes ?? 0));
+            contenido, $"exportacion-{solicitud.SolicitadaEnUtc:yyyyMMdd-HHmm}.zip", solicitud.TamanoBytes ?? 0, RegistrarAsync));
+
+        // El comando ya ha terminado y ha soltado la puerta. No mantenerla durante la transferencia.
+        Task RegistrarAsync(ResultadoTransferenciaZip resultado) => puerta.EjecutarAsync(async () =>
+        {
+            if (tenantActual.TenantId != tenantId || await actorAuditoria.ObtenerAsync() != actor)
+                throw new InvalidOperationException("Ha cambiado el contexto de la exportación.");
+
+            var registro = AuditoriaExportacionCompleta.DelActor(actor, solicitud.Id,
+                AuditoriaExportacionCompleta.FaseTransferencia, new { intentoId, resultado = resultado.ToString() });
+            await repositorio.GuardarResultadoTransferenciaAsync(registro, puerta.AlCerrarse);
+        }, puerta.AlCerrarse);
     }
 }

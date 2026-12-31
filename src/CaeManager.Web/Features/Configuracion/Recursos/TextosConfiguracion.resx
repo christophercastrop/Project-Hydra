@@ -708,4 +708,20 @@
   <data name="SeguridadNoCargada" xml:space="preserve">
     <value>No pudimos cargar el ajuste de seguridad de acceso. Recarga la página para verlo.</value>
   </data>
+  <data name="ConservacionTitulo" xml:space="preserve"><value>Conservación de documentos</value></data>
+  <data name="ConservacionEfecto" xml:space="preserve"><value>El plazo general se aplica a los tipos sin plazo propio. Las solicitudes abiertas conservan su lista. Al ejecutar se comprueba de nuevo el plazo vigente para cada documento.</value></data>
+  <data name="ConservacionConsultar" xml:space="preserve"><value>Consultar plazos</value></data>
+  <data name="ConservacionDestino" xml:space="preserve"><value>Organización o tipo de documento</value></data>
+  <data name="ConservacionGeneral" xml:space="preserve"><value>Plazo general de la organización</value></data>
+  <data name="ConservacionActual" xml:space="preserve"><value>Plazo actual · {0}</value></data>
+  <data name="ConservacionNuevo" xml:space="preserve"><value>Nuevo plazo</value></data>
+  <data name="ConservacionHereda" xml:space="preserve"><value>Heredar el plazo general ({0})</value></data>
+  <data name="ConservacionUnAnio" xml:space="preserve"><value>1 año</value></data>
+  <data name="ConservacionAnios" xml:space="preserve"><value>{0} años</value></data>
+  <data name="ConservacionRevisar" xml:space="preserve"><value>Revisar cambio</value></data>
+  <data name="ConservacionConfirmar" xml:space="preserve"><value>{0}. ¿Cambiar de «{1}» a «{2}»?</value></data>
+  <data name="ConservacionGuardar" xml:space="preserve"><value>Guardar plazo</value></data>
+  <data name="ConservacionCancelar" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="ConservacionError" xml:space="preserve"><value>No se ha podido confirmar el plazo. Consulta los valores actuales antes de volver a guardar.</value></data>
+  <data name="ConservacionGuardado" xml:space="preserve"><value>Plazo guardado.</value></data>
 </root>

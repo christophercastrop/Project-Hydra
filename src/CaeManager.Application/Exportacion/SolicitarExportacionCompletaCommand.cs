@@ -23,6 +23,10 @@ public sealed record SolicitarExportacionCompletaCommand : ICommand<SolicitudExp
 
 public static class ErroresSolicitudExportacionCompleta
 {
+    public static readonly Error EnPreparacion = Error.Crear(
+        "ExportacionCompleta.EnPreparacion",
+        "Tu organización ya tiene una exportación completa pendiente o en curso. Espera a que termine antes de pedir otra.");
+
     public static readonly Error UnaCadaVeinticuatroHoras = Error.Crear(
         "ExportacionCompleta.UnaCadaVeinticuatroHoras",
         "Tu organización ya pidió una exportación completa en las últimas 24 horas, aunque no llegara a generarse. Podrás pedir otra cuando pase ese plazo.");
@@ -58,6 +62,9 @@ public sealed class SolicitarExportacionCompletaCommandHandler(
             var ahora = reloj.GetUtcNow().UtcDateTime;
             if (await repositorio.ExisteRegistradaDesdeAsync(ahora - SolicitudExportacionCompleta.IntervaloMinimo, ct))
                 return Result.Fallo(ErroresSolicitudExportacionCompleta.UnaCadaVeinticuatroHoras);
+
+            if (await repositorio.ExisteSinFinalizarAsync(ct))
+                return Result.Fallo(ErroresSolicitudExportacionCompleta.EnPreparacion);
 
             var contrasena = ArchivoExportacion.GenerarContrasena();
             var solicitud = new SolicitudExportacionCompleta(usuarioId, protector.Proteger(contrasena), ahora);

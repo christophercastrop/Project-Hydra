@@ -1,7 +1,6 @@
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
-using CaeManager.Application.Common;
-using CaeManager.Application.Retencion;
+using CaeManager.Application.Configuracion;
 using CaeManager.Domain.Retencion;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -9,13 +8,16 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Retencion.Queries;
 
 /// <summary>
-/// Las propuestas de purga del tenant, las abiertas primero. Incluye las ya
+/// En modo SoloPlazos consulta únicamente la configuración del Administrador del Tenant propietario.
+/// Por defecto devuelve las propuestas de purga del Tenant propietario, las abiertas primero. Incluye las ya
 /// resueltas —ejecutadas y canceladas— porque son el registro de qué se
 /// destruyó, cuándo y con qué autorización: es lo que se enseña si alguien
 /// pregunta.
 /// </summary>
 [AreaDelEncargo("Retencion")]
-public record ObtenerSolicitudesPurgaQuery : IRequest<IReadOnlyList<SolicitudPurgaDto>>;
+public record ObtenerSolicitudesPurgaQuery(bool SoloPlazos = false) : IRequest<ResumenRetencionDto>;
+
+public sealed record ResumenRetencionDto(IReadOnlyList<SolicitudPurgaDto> Solicitudes, PlazosConservacionDto? Plazos);
 
 public record SolicitudPurgaDto(
     Guid Id,
@@ -32,6 +34,8 @@ public record SolicitudPurgaDto(
     int? CandidatosEnEjecucion,
     int? SuprimidosEnEjecucion)
 {
+    public bool BorradoPendiente { get; init; }
+
     public bool EstaResuelta => Estado is EstadoSolicitudPurga.Ejecutada or EstadoSolicitudPurga.Cancelada;
 
     public bool PuedeEjecutarseHoy =>
@@ -40,12 +44,19 @@ public record SolicitudPurgaDto(
         DiaDeNegocio.Hoy() >= fecha;
 }
 
-public class ObtenerSolicitudesPurgaQueryHandler(IRetencionQueryContext dbContext)
-    : IRequestHandler<ObtenerSolicitudesPurgaQuery, IReadOnlyList<SolicitudPurgaDto>>
+public class ObtenerSolicitudesPurgaQueryHandler(
+    IRetencionQueryContext dbContext, ISolicitudPurgaRepository repositorio, LecturaPlazosConservacion plazos)
+    : IRequestHandler<ObtenerSolicitudesPurgaQuery, ResumenRetencionDto>
 {
-    public async Task<IReadOnlyList<SolicitudPurgaDto>> Handle(
-        ObtenerSolicitudesPurgaQuery request, CancellationToken cancellationToken) =>
-        await dbContext.SolicitudesPurga
+    public async Task<ResumenRetencionDto> Handle(
+        ObtenerSolicitudesPurgaQuery request, CancellationToken cancellationToken)
+    {
+        // La consulta de retención queda fuera del Encargo de administración. Organización
+        // solo pide plazos y nunca recibe el historial de solicitudes ni los motivos.
+        if (request.SoloPlazos)
+            return new ResumenRetencionDto([], await plazos.LeerAsync(cancellationToken));
+
+        var solicitudes = await dbContext.SolicitudesPurga
             .OrderBy(s => s.Estado == EstadoSolicitudPurga.Ejecutada || s.Estado == EstadoSolicitudPurga.Cancelada)
             .ThenByDescending(s => s.DetectadaEnUtc)
             .Select(s => new SolicitudPurgaDto(
@@ -53,4 +64,15 @@ public class ObtenerSolicitudesPurgaQueryHandler(IRetencionQueryContext dbContex
                 s.AvisadaAlTenantEnUtc, s.FechaEjecucionProgramada, s.EjecutadaEnUtc, s.Motivo,
                 s.ResultadoEjecucion, s.CandidatosEnEjecucion, s.SuprimidosEnEjecucion))
             .ToListAsync(cancellationToken);
+        // Una solicitud antigua sin resultado no basta para ofrecer el reintento.
+        var sinResultado = solicitudes.Where(s => s.TipoDato == TipoDatoPurgable.Documentos
+                && s.Estado == EstadoSolicitudPurga.Ejecutada && s.ResultadoEjecucion is null)
+            .Select(s => s.Id).ToArray();
+        if (sinResultado.Length > 0)
+        {
+            var pendientes = await repositorio.ConLoteDeArchivosAsync(sinResultado, cancellationToken);
+            solicitudes = solicitudes.Select(s => s with { BorradoPendiente = pendientes.Contains(s.Id) }).ToList();
+        }
+        return new ResumenRetencionDto(solicitudes, null);
+    }
 }

@@ -1,3 +1,4 @@
+using CaeManager.Application.CapacidadesTenant;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -18,11 +19,15 @@ namespace CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
-public record ObtenerCuentaUsuarioQuery(Guid UsuarioId) : IRequest<Result<CuentaUsuario>>;
+public record ObtenerCuentaUsuarioQuery(Guid UsuarioId) : IRequest<Result<CuentaUsuario>>
+{
+    public bool IncluirPermisoDerechos { get; init; }
+}
 
 public class ObtenerCuentaUsuarioQueryHandler(
     IGestionCuentasUsuario cuentas,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IAutoridadCapacidadesTenant? autoridad = null)
     : IRequestHandler<ObtenerCuentaUsuarioQuery, Result<CuentaUsuario>>
 {
     public async Task<Result<CuentaUsuario>> Handle(ObtenerCuentaUsuarioQuery request, CancellationToken cancellationToken)
@@ -34,8 +39,13 @@ public class ObtenerCuentaUsuarioQueryHandler(
         if (cuenta is null)
             return Result.Fallo<CuentaUsuario>(AutoridadSobreCuentas.CuentaInexistente);
 
-        return cuenta.EsPropiaDelTenantActual
-            ? Result.Exito(cuenta)
-            : Result.Fallo<CuentaUsuario>(AutoridadSobreCuentas.NoEncontrado);
+        if (!cuenta.EsPropiaDelTenantActual)
+            return Result.Fallo<CuentaUsuario>(AutoridadSobreCuentas.NoEncontrado);
+
+        // Administrar cuentas por encargo no da acceso a las concesiones del Tenant propietario.
+        var permiso = request.IncluirPermisoDerechos && autoridad is not null
+            ? await autoridad.ConsultarPermisoDerechosAsync(cuenta.Id, cancellationToken)
+            : null;
+        return Result.Exito(cuenta with { PermisoDerechos = permiso });
     }
 }

@@ -73,7 +73,7 @@
 
                 @if (_resumen.Incluye == 0)
                 {
-                    <p class="paquete-vacio">@Textos["NadaVigente"]</p>
+                    <p class="paquete-vacio">@Textos[MensajePaqueteVacio]</p>
                 }
                 else if (!_resumen.PuedeDescargar)
                 {
@@ -126,7 +126,7 @@
         @if (!_error && _resumen is not null)
         {
             <span class="paquete-resumen">@(_resumen.Incluye == 1 ? Textos["ResumenUno"] : Textos["ResumenVarios", _resumen.Incluye])</span>
-            @if (_resumen is { Faltan: > 0, ClienteEmpresarialId: not null } || _resumen.Incluye == 0)
+            @if (_resumen is { Faltan: > 0, ClienteEmpresarialId: not null } || (_resumen.Incluye == 0 && !FaltanPorDestino))
             {
                 <Boton Variante="VarianteBoton.Secundario" OnClick="IrAReclamar">@Textos["Reclamar"]</Boton>
             }

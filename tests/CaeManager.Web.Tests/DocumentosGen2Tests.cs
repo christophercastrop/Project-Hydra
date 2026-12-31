@@ -1394,6 +1394,20 @@ public partial class DocumentosGen2Tests : BunitContext
                     yield return [campo, misma, descendente];
     }
 
+    [Fact]
+    public async Task La_busqueda_que_llega_despues_de_abrir_el_orden_permite_elegir_la_emision()
+    {
+        var (cut, m) = Renderizar(ConDocumentos(Documento("Contrato de prueba")));
+        await CabeceraDocumentoFase1(cut, "Vence").QuerySelector("button.documentos-opciones-boton")!.ClickAsync(new MouseEventArgs());
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        await cut.InvokeAsync(() => navegacion.NavigateTo("documentos?q=Contrato"));
+        cut.WaitForAssertion(() => cut.Instance.TerminoBusquedaInicial.Should().Be("Contrato"));
+
+        await cut.FindAll(".documentos-opciones-orden button").Single(b => b.TextContent.Trim() == "Ordenar por emisión")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => UltimoOrdenDocumentoFase1(m).OrdenarPor.Should().Be("FechaEmision"));
+    }
+
     [Theory]
     [MemberData(nameof(CamposOrdenDocumentoFase1))]
     public async Task Opciones_nativas_envian_el_campo_real_y_el_sentido_documental(

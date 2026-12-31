@@ -113,7 +113,7 @@ public class RetencionTests : BunitContext
     {
         var mediator = new MediatorRegistrador(peticion => peticion switch
         {
-            ObtenerSolicitudesPurgaQuery => (object)(solicitudes ?? Array.Empty<SolicitudPurgaDto>()),
+            ObtenerSolicitudesPurgaQuery => (object)new ResumenRetencionDto(solicitudes ?? [], null),
             BuscarDatosPurgablesCommand => Result.Exito(0),
             DiagnosticarDatosPurgablesCommand => Result.Exito(diagnostico ?? new ResultadoDiagnosticoPurgaDto(128, 14, 142)),
             EjecutarPurgaCommand c => (alEjecutar ?? (_ => Result.Exito(42)))(c),
@@ -214,12 +214,12 @@ public class RetencionTests : BunitContext
             if (request is ObtenerSolicitudesPurgaQuery && !_cargaInicialServida)
             {
                 _cargaInicialServida = true;
-                return (TResponse)(object)await CargaInicial.Task;
+                return (TResponse)(object)new ResumenRetencionDto(await CargaInicial.Task, null);
             }
 
             return (TResponse)(request switch
             {
-                ObtenerSolicitudesPurgaQuery => (object)new[] { PendienteDeRevision() },
+                ObtenerSolicitudesPurgaQuery => (object)new ResumenRetencionDto([PendienteDeRevision()], null),
                 BuscarDatosPurgablesCommand => Result.Exito(1),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
             });
@@ -327,6 +327,28 @@ public class RetencionTests : BunitContext
         mediator.Enviados.OfType<EjecutarPurgaCommand>().Should().BeEmpty(
             "ejecutar anonimiza y borra archivos sin vuelta atrás: no puede salir de un solo clic");
         cut.Find("[role=dialog] h2").TextContent.Should().Contain("Ejecutar la destrucción");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task El_reintento_exige_lote_politica_y_confirmacion(bool politica, bool lote)
+    {
+        var solicitud = Ejecutada() with { BorradoPendiente = lote };
+        var (cut, mediator) = Renderizar(politicaActiva: politica, solicitudes: [solicitud]);
+        if (!politica || !lote)
+        {
+            cut.Markup.Should().NotContain("Reintentar borrado");
+            return;
+        }
+
+        await BotonConTexto(cut, "Reintentar borrado").ClickAsync(new MouseEventArgs());
+        mediator.Enviados.OfType<EjecutarPurgaCommand>().Should().BeEmpty();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("ya se anonimizaron");
+        await BotonDelDialogo(cut, "Destruir definitivamente").ClickAsync(new MouseEventArgs());
+        mediator.Enviados.OfType<EjecutarPurgaCommand>().Should().ContainSingle()
+            .Which.Should().Be(new EjecutarPurgaCommand(solicitud.Id));
     }
 
     [Fact]

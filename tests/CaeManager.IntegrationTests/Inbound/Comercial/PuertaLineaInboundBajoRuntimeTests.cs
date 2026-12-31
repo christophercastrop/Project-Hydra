@@ -644,6 +644,18 @@ public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     /// </summary>
     private ServiceProvider ComponerAplicacion(Guid tenantId, CorteDeRespuestaDelCommit? corte)
     {
+        var builder = PrepararAplicacionInbound(corte);
+        builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();
+        builder.Services.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(
+            _administrador, Roles.Administrador, tenantOrigenId: tenantId, papel: PapelActivo.TenantDeOrigen));
+        builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = tenantId });
+        builder.Services.AddSingleton<IActorAuditoria>(new ActorFijo(ActorAuditoria.Normal(_administrador)));
+        builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
+        return builder.Services.BuildServiceProvider();
+    }
+
+    private WebApplicationBuilder PrepararAplicacionInbound(CorteDeRespuestaDelCommit? corte)
+    {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -659,16 +671,10 @@ public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             builder.Services.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(corte));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();
-        builder.Services.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(
-            _administrador, Roles.Administrador, tenantOrigenId: tenantId, papel: PapelActivo.TenantDeOrigen));
-        builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = tenantId });
-        builder.Services.AddSingleton<IActorAuditoria>(new ActorFijo(ActorAuditoria.Normal(_administrador)));
-        builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
         builder.Services.TryAddSingleton(TimeProvider.System);
         // Nada de este test envía correo; si algo lo intentara, no sale.
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
-        return builder.Services.BuildServiceProvider();
+        return builder;
     }
 
     /// <summary>

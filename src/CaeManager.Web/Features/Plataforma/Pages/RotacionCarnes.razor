@@ -1,4 +1,6 @@
+@using CaeManager.Application.Plataforma
 @using CaeManager.Domain.Plataforma
+@inject IConsultaRotacionCarnes Consulta
 @using CaeManager.Web.Features.Plataforma.Recursos
 @using Microsoft.Extensions.Localization
 @inject CaeManager.Web.Features.Plataforma.IRotacionFirmaCarnes Rotacion
@@ -7,18 +9,75 @@
 <section class="seccion-soporte-plataforma" aria-labelledby="rotacion-carnes">
     <h2 id="rotacion-carnes">@Textos["RotarTitulo"]</h2>
     <p>@Textos["RotarRequisitos"]</p>
+    @if (_estado is { } estado)
+    {
+        <h3>@Textos["RotarAuditoria"]</h3>
+        <dl>
+            <dt>@Textos["RotarActiva"]</dt>
+            <dd>
+                @if (estado.Activa is null)
+                {
+                    <span role="alert">@Textos["RotarSinFicheroLegible"]</span>
+                }
+                else if (estado.Activa.Kid is { } kid && estado.CreadaUtc is DateTime creada)
+                {
+                    <code>@kid</code> @Textos["RotarCreada", creada]
+                }
+                else
+                {
+                    @Textos[estado.Activa.Ilegible ? "RotarIlegible" : "RotarSinActiva"]
+                }
+            </dd>
+            <dt>@Textos["RotarUltima"]</dt>
+            <dd>
+                @if (estado.Ultima is { } ultima)
+                {
+                    @Textos[ultima.Emergencia ? "RotarEmergencia" : "RotarOrdinaria"]
+                    @Textos["RotarRegistro", ultima.FechaUtc, ultima.ActorUsuarioId]
+                    <code>@(ultima.Kid ?? Textos["RotarSinIdentificador"].Value)</code>
+                }
+                else
+                {
+                    @Textos["RotarSinRegistro"]
+                }
+            </dd>
+        </dl>
+        @if (estado.Activa is { } activa && estado.Ultima is { } fila && (fila.Kid is null || fila.Kid != activa.Kid))
+        {
+            <p role="alert">@Textos["RotarDiscrepancia"]</p>
+        }
+        @if (estado.Ultima?.Emergencia == true)
+        {
+            <p>@Textos["RotarAnteriorEmergencia"]</p>
+        }
+    }
+    else if (_lecturaFallida)
+    {
+        <p role="alert">@Textos["RotarSinLectura"]</p>
+    }
     @if (_emergencia is bool emergencia)
     {
         <p><strong>@Textos[emergencia ? "RotarCorte" : "RotarConservar"]</strong></p>
-        <CampoTexto Etiqueta="@Textos["RotarMotivo"]" @bind-Valor="_motivo" required
-                    maxlength="@RegistroAuditoriaPlataforma.LongitudMaximaMotivo" Deshabilitado="_enCurso" />
+        @if (_bloqueada)
+        {
+            <CampoTexto Etiqueta="@Textos["RotarMotivo"]" Valor="@_motivo" readonly />
+        }
+        else
+        {
+            <CampoTexto Etiqueta="@Textos["RotarMotivo"]" @bind-Valor="_motivo" required
+                        maxlength="@RegistroAuditoriaPlataforma.LongitudMaximaMotivo" Deshabilitado="_enCurso" />
+        }
+        @if (emergencia)
+        {
+            <CampoCasilla @bind-Valor="_nuevaEmergencia" Deshabilitado="@(_enCurso || _bloqueada)">@Textos["RotarNuevaEmergencia"]</CampoCasilla>
+        }
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enCurso" OnClick="Cancelar">@Textos["RotarCancelar"]</Boton>
-        <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="@string.IsNullOrWhiteSpace(_motivo)"
+        <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="@(!PuedeConfirmar)"
                Cargando="_enCurso" OnClick="ConfirmarAsync">
             @Textos[emergencia ? "RotarInvalidar" : "RotarConfirmar"]
         </Boton>
     }
-    else if (!_incierta)
+    else if (_estado?.Activa is not null && !_bloqueada)
     {
         <Boton Variante="VarianteBoton.Secundario" OnClick="() => Preparar(false)">@Textos["RotarOrdinaria"]</Boton>
         <Boton Variante="VarianteBoton.Destructivo" OnClick="() => Preparar(true)">@Textos["RotarEmergencia"]</Boton>
@@ -35,13 +94,32 @@
 
 @code {
     private bool? _emergencia;
-    private bool _enCurso, _incierta;
+    private EstadoRotacionCarnes? _estado;
+    private bool _enCurso, _bloqueada, _lecturaFallida;
+    private bool _nuevaEmergencia;
+    private bool PuedeConfirmar => !_bloqueada && !string.IsNullOrWhiteSpace(_motivo) && (_emergencia == false || _nuevaEmergencia);
     private string _motivo = "";
     private string? _error, _exito;
 
+    protected override Task OnInitializedAsync() => LeerAsync();
+
+    private async Task LeerAsync()
+    {
+        _estado = null;
+        try
+        {
+            _estado = await Consulta.ConsultarAsync();
+        }
+        catch (Exception)
+        {
+            // Si la consulta falla, no presentar una lectura anterior como confirmación.
+        }
+        _lecturaFallida = _estado is null;
+    }
+
     private void Preparar(bool emergencia)
     {
-        if (_enCurso || _incierta || _emergencia.HasValue) return;
+        if (_enCurso || _bloqueada || _estado?.Activa is null || _emergencia.HasValue) return;
         _error = _exito = null;
         _emergencia = emergencia;
     }
@@ -49,32 +127,60 @@
     private void Cancelar()
     {
         if (_enCurso) return;
+        _nuevaEmergencia = false;
         _motivo = "";
         _emergencia = null;
     }
 
     private async Task ConfirmarAsync()
     {
-        if (_enCurso || _emergencia is not bool emergencia || string.IsNullOrWhiteSpace(_motivo)) return;
+        if (_enCurso || _bloqueada || _estado?.Activa is not { } vista || _emergencia is not bool emergencia
+            || !PuedeConfirmar) return;
+        var verificarDeNuevo = false;
         _enCurso = true;
         try
         {
-            var resultado = await Rotacion.RotarAsync(emergencia, _motivo.Trim());
+            var resultado = await Rotacion.RotarAsync(emergencia, _motivo.Trim(), vista);
             if (resultado.EsFallido)
-                _error = resultado.Error.Mensaje;
-            else
-                _exito = Textos[emergencia ? "RotarReemitir" : "RotarHecho"];
+            {
+                if (resultado.Error.Codigo == "RotacionClaveFirma.TotpNoVerificado")
+                {
+                    // Conservar el motivo solo en el formulario hasta que se copie o se cierre.
+                    verificarDeNuevo = _bloqueada = true;
+                    _estado = null;
+                    _error = Textos["AperturaTotp"];
+                    return;
+                }
+                _bloqueada = resultado.Error.Codigo is "RotacionClaveFirma.ClaveCambiada" or "RotacionClaveFirma.RotacionYaSustituida";
+                _error = _bloqueada ? Textos["RotarCambio"].Value : resultado.Error.Mensaje;
+            }
         }
         catch (Exception)
         {
             // El llavero y la auditoría no comparten transacción. Nunca repetir a ciegas.
-            _incierta = true;
+            _bloqueada = true;
             _error = Textos["RotarIncierta"];
         }
         finally
         {
+            if (!verificarDeNuevo) await LeerAsync();
             _enCurso = false;
-            Cancelar();
+            if (!verificarDeNuevo) Cancelar();
         }
+
+        if (_error is not null) return;
+
+        // Otra sesión pudo ejecutar una emergencia antes de la relectura. No asegurar que los carnés se conservan.
+        if (!emergencia
+            && (_estado?.Ultima is not { Emergencia: false, Kid: { } nuevo }
+                || nuevo == vista.Kid || nuevo != _estado?.Activa?.Kid))
+        {
+            _bloqueada = true;
+            _error = Textos["RotarOrdinariaSinConfirmar"];
+            return;
+        }
+
+        _bloqueada = emergencia;
+        _exito = Textos[emergencia ? "RotarReemitir" : "RotarHecho"];
     }
 }

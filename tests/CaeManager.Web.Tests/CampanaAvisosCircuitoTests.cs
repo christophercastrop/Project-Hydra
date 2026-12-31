@@ -1,3 +1,4 @@
+using CaeManager.Application.DerechosInteresado;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
@@ -76,8 +77,11 @@ public class CampanaAvisosCircuitoTests : BunitContext
             Entradas.Add((logLevel, formatter(state, exception)));
     }
 
-    private sealed class MediatorQueFalla(Exception? excepcion) : IMediator
+    private sealed class MediatorQueFalla(Exception? excepcion) : IMediator, IAlertasPlazoDerechos
     {
+        public Task<AvisosPlazoDerechos> LeerAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(default(AvisosPlazoDerechos));
+
         public List<Type> Consultas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -87,7 +91,7 @@ public class CampanaAvisosCircuitoTests : BunitContext
             // La Query de la campana se compone con el handler real sobre otro falso, para que aquí solo se
             // cuenten los despachos del componente.
             if (request is ObtenerAvisosCampanaQuery avisos)
-                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(new MediatorQueFalla(null), new CaeManager.Application.Common.PuertaAccesoDatos()).Handle(avisos, cancellationToken);
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(new MediatorQueFalla(null), new CaeManager.Application.Common.PuertaAccesoDatos(), this).Handle(avisos, cancellationToken);
             object respuesta = request switch
             {
                 ObtenerNotificacionesPendientesQuery => (IReadOnlyList<NotificacionDto>)[],

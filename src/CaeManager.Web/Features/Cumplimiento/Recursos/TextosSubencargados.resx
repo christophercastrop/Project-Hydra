@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Titulo" xml:space="preserve"><value>Subencargados del tratamiento</value></data>
+  <data name="Consultar" xml:space="preserve"><value>Consultar subencargados</value></data>
+  <data name="Actualizar" xml:space="preserve"><value>Actualizar catálogo</value></data>
+  <data name="Vacio" xml:space="preserve"><value>No hay subencargados en esta vista.</value></data>
+  <data name="Propuesto" xml:space="preserve"><value>Propuesto</value></data>
+  <data name="Avisado" xml:space="preserve"><value>Avisado</value></data>
+  <data name="Activo" xml:space="preserve"><value>Activo</value></data>
+  <data name="Retirado" xml:space="preserve"><value>Retirado</value></data>
+  <data name="Objetado" xml:space="preserve"><value>Tu organización ya registró su objeción.</value></data>
+  <data name="Referencia" xml:space="preserve"><value>Referencia {0}</value></data>
+  <data name="Fecha" xml:space="preserve"><value>Fecha mínima de activación del catálogo · {0:dd/MM/yyyy HH:mm} UTC</value></data>
+  <data name="Proponer" xml:space="preserve"><value>Proponer subencargado</value></data>
+  <data name="Avisar" xml:space="preserve"><value>Enviar avisos</value></data>
+  <data name="Activar" xml:space="preserve"><value>Activar subencargado</value></data>
+  <data name="Retirar" xml:space="preserve"><value>Retirar subencargado</value></data>
+  <data name="Objetar" xml:space="preserve"><value>Registrar objeción</value></data>
+  <data name="Nombre" xml:space="preserve"><value>Nombre</value></data>
+  <data name="Finalidad" xml:space="preserve"><value>Finalidad del tratamiento (máximo {0} caracteres)</value></data>
+  <data name="Ubicacion" xml:space="preserve"><value>Ubicación, transferencias y garantías (máximo {0} caracteres)</value></data>
+  <data name="Motivo" xml:space="preserve"><value>Motivo (máximo {0} caracteres)</value></data>
+  <data name="Efecto" xml:space="preserve"><value>Efecto de la objeción</value></data>
+  <data name="Elegir" xml:space="preserve"><value>Elige el efecto</value></data>
+  <data name="Ia" xml:space="preserve"><value>Exclusión de IA por organización</value></data>
+  <data name="Resolucion" xml:space="preserve"><value>Sin exclusión técnica por organización</value></data>
+  <data name="AlProponer" xml:space="preserve"><value>Guardar sin enviar avisos.</value></data>
+  <data name="AlAvisar" xml:space="preserve"><value>Enviar los avisos pendientes por correo electrónico a todas las organizaciones afectadas.</value></data>
+  <data name="AlActivar" xml:space="preserve"><value>Comprobar el plazo de {0} días por organización y activar.</value></data>
+  <data name="AlRetirar" xml:space="preserve"><value>Retirar del catálogo de todas las organizaciones.</value></data>
+  <data name="AlObjetar" xml:space="preserve"><value>Registrar el motivo para tu organización.</value></data>
+  <data name="Confirmar" xml:space="preserve"><value>Confirmar «{0}»</value></data>
+  <data name="Cancelar" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="ErrorLectura" xml:space="preserve"><value>No hemos podido consultar el catálogo.</value></data>
+  <data name="Incierto" xml:space="preserve"><value>No hemos podido confirmar el resultado. Comprueba el catálogo y el registro de actividad antes de repetir la operación.</value></data>
+  <data name="Propuesta" xml:space="preserve"><value>Propuesta registrada con referencia {0}.</value></data>
+  <data name="BalanceInterrumpido" xml:space="preserve"><value>Se ha interrumpido el envío. Organizaciones avisadas ahora {0} · Con aviso anterior {1} · Sin confirmar {2} · Sin destinatario {3}</value></data>
+  <data name="Balance" xml:space="preserve"><value>Organizaciones avisadas ahora {0} · Con aviso anterior {1} · Sin confirmar {2} · Sin destinatario {3}</value></data>
+  <data name="Activado" xml:space="preserve"><value>Subencargado activado.</value></data>
+  <data name="Retirada" xml:space="preserve"><value>Subencargado retirado.</value></data>
+  <data name="Registrada" xml:space="preserve"><value>Objeción registrada.</value></data>
+  <data name="Acceso" xml:space="preserve"><value>No tienes acceso a esta operación.</value></data>
+  <data name="Verificacion" xml:space="preserve"><value>Comprueba la verificación en dos pasos de tu sesión.</value></data>
+  <data name="Plazo" xml:space="preserve"><value>No se pudo activar. Revisa el estado y los avisos confirmados con al menos {0} días de antelación para cada organización.</value></data>
+  <data name="Cambio" xml:space="preserve"><value>El catálogo ha cambiado. Vuelve a consultarlo.</value></data>
+  <data name="ErrorOperacion" xml:space="preserve"><value>No se pudo completar la operación. Vuelve a consultar el catálogo.</value></data>
+  <data name="Servicio" xml:space="preserve"><value>Finalidad</value></data>
+  <data name="Lugar" xml:space="preserve"><value>Ubicación, transferencias y garantías</value></data>
+</root>

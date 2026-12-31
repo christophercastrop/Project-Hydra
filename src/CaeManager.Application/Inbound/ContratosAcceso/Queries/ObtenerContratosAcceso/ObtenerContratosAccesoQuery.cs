@@ -43,7 +43,8 @@ public record ObtenerContratosAccesoQuery(
 /// del actor (sin restricción para acceso total). Primero los vencidos sin cierre y después por inicio descendente.
 /// </summary>
 public class ObtenerContratosAccesoQueryHandler(
-    IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna, IAutorizacionInbound autorizacionInbound)
+    IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna,
+    IAutorizacionInbound autorizacionInbound, RecuentoAsignacionesPagina recuento)
     : IRequestHandler<ObtenerContratosAccesoQuery, IReadOnlyList<ContratoAccesoDto>>
 {
     public async Task<IReadOnlyList<ContratoAccesoDto>> Handle(ObtenerContratosAccesoQuery request, CancellationToken cancellationToken)
@@ -96,9 +97,17 @@ public class ObtenerContratosAccesoQueryHandler(
             ? await PlantillasQueAlcanzanContrato.PorContratoAsync(contratosContext, contratos, plantillas, cancellationToken)
             : null;
 
+        // El índice, las descargas y los selectores no muestran el aviso.
+        var porDecidir = !request.SoloIndice && request.IdsPagina is not null && contratos.Count > 0
+            ? await recuento.LeerAsync(contratosContext, alcanceDatos, autorizacionInbound,
+                contratos.Select(c => c.Id).ToArray(), cancellationToken)
+            : null;
+
         return contratos.Select(c =>
         {
             var dto = ContratoAccesoDto.Desde(c, hoy, conNotaInterna, incluirParticipaciones: !request.SoloIndice);
+            if (porDecidir is not null && porDecidir.TryGetValue(c.Id, out var pendientes))
+                dto = dto with { AsignacionesPorDecidir = pendientes };
             return usos is null ? dto : dto with { PlantillaIds = usos[c.Id] };
         }).ToList();
     }

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Plataforma;
 using CaeManager.Infrastructure.Inbound;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -309,7 +310,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         UnToken(b); // b firma con la clave de a, no crea otra
         b.ClavesPublicasVigentes().Should().ContainSingle();
 
-        a.RotarDeEmergencia();
+        a.RotarDeEmergencia(a.NuevoKid(), new(a.ClavesPublicasVigentes().Single(c => c.Activa).Kid));
         b.Verificar(tokenA).Should().BeNull("la emergencia de a vale para b");
         b.Rotar();
         b.Verificar(tokenA).Should().BeNull("la clave comprometida no vuelve por una caché vieja");
@@ -431,9 +432,114 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Invoking(x => x.Rotar(kidAnterior)).Should().Throw<RotacionDeClaveSustituidaException>()
             .Which.Kid.Should().Be(kidAnterior);
         f.Invoking(x => x.Rotar("NO-HEX")).Should().Throw<ArgumentException>();
-        f.Invoking(x => x.RotarDeEmergencia("NO-HEX")).Should().Throw<ArgumentException>();
+        f.Invoking(x => x.RotarDeEmergencia("NO-HEX", new(kidAnterior))).Should().Throw<ArgumentException>();
 
         File.ReadAllText(Fichero).Should().Be(antes);
+    }
+
+    [Fact]
+    public async Task Dos_instancias_que_confirman_la_misma_emergencia_solo_publican_una_clave()
+    {
+        if (Environment.GetEnvironmentVariable("TALVEG_ENSAYO_DOS_PROCESOS") is { Length: > 0 } ensayo)
+        {
+            await ConfirmarDesdeOtroProcesoAsync(Guid.ParseExact(ensayo, "N"));
+            return;
+        }
+
+        var primera = Crear();
+        var anterior = UnToken(primera);
+        var segunda = Crear();
+        var observada = new ClaveCarnesObservada(primera.ClavesPublicasVigentes().Single().Kid);
+        segunda.ClavesPublicasVigentes().Single().Kid.Should().Be(observada.Kid);
+        var inicio = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<string?> ConfirmarAsync(FirmanteCredencialAcceso instancia)
+        {
+            var kid = instancia.NuevoKid();
+            await inicio.Task;
+            try
+            {
+                instancia.RotarDeEmergencia(kid, observada);
+                return kid;
+            }
+            catch (ClaveCarnesCambiadaException)
+            {
+                return null;
+            }
+        }
+
+        var una = ConfirmarAsync(primera);
+        var otra = ConfirmarAsync(segunda);
+        inicio.SetResult();
+        var resultados = await Task.WhenAll(una, otra);
+        var publicada = resultados.OfType<string>().Should().ContainSingle().Which;
+        var lector = Crear();
+        lector.ClavesPublicasVigentes().Single().Kid.Should().Be(publicada);
+        lector.Verificar(anterior).Should().BeNull();
+    }
+
+    // El ensayo opcional usa dos procesos de prueba y un directorio temporal exclusivo.
+    // Cada uno comprueba el resultado del otro antes de terminar. Solo comparten datos ficticios.
+    private async Task ConfirmarDesdeOtroProcesoAsync(Guid ensayo)
+    {
+        var carpeta = Path.Combine(Path.GetTempPath(), $"talveg-ensayo-{ensayo:N}");
+        var puesto = Environment.GetEnvironmentVariable("TALVEG_PUESTO_ENSAYO");
+        if (puesto is not ("a" or "b") || !Directory.Exists(carpeta))
+            throw new InvalidOperationException("Falta el puesto o la carpeta del ensayo.");
+
+        var otro = puesto == "a" ? "b" : "a";
+        var fichero = Path.Combine(carpeta, "carnes.json");
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        async Task EsperarAsync(string marca)
+        {
+            while (!File.Exists(Path.Combine(carpeta, marca)))
+                await Task.Delay(25, plazo.Token);
+        }
+
+        // El segundo proveedor se abre cuando el primero ya ha escrito el llavero inicial.
+        if (puesto == "b")
+            await EsperarAsync("a-listo");
+        var proteccion = DataProtectionProvider.Create(Directory.CreateDirectory(Path.Combine(carpeta, "proteccion")));
+        var espera = new RelojDelEnsayo(Path.Combine(carpeta, $"{puesto}-esperando"));
+        var instancia = new FirmanteCredencialAcceso(new LlaveroCredencialAcceso(fichero, proteccion, reloj: espera),
+            Options.Create(new OpcionesFirmaCredencialAcceso()), _reloj);
+        if (puesto == "a")
+            instancia.Rotar();
+        var observada = new ClaveCarnesObservada(instancia.ClavesPublicasVigentes().Single().Kid);
+        var kid = instancia.NuevoKid();
+        File.WriteAllText(Path.Combine(carpeta, $"{puesto}-observada"), observada.Kid);
+        File.WriteAllText(Path.Combine(carpeta, $"{puesto}-listo"), "");
+        await EsperarAsync($"{otro}-listo");
+        File.ReadAllText(Path.Combine(carpeta, $"{otro}-observada")).Should().Be(observada.Kid);
+        espera.Observar = true;
+        try
+        {
+            instancia.RotarDeEmergencia(kid, observada);
+            File.WriteAllText(Path.Combine(carpeta, $"{puesto}-publicada"), kid);
+        }
+        catch (ClaveCarnesCambiadaException)
+        {
+            File.WriteAllText(Path.Combine(carpeta, $"{puesto}-rechazada"), "");
+        }
+        File.WriteAllText(Path.Combine(carpeta, $"{puesto}-fin"), "");
+        await EsperarAsync($"{otro}-fin");
+        var publicada = Directory.GetFiles(carpeta, "*-publicada").Single();
+        Directory.GetFiles(carpeta, "*-rechazada").Should().ContainSingle();
+        Crear(fichero, proteccion).ClavesPublicasVigentes().Single().Kid.Should().Be(File.ReadAllText(publicada));
+    }
+
+    private sealed class RelojDelEnsayo(string marca) : TimeProvider
+    {
+        private int _lecturas;
+        public bool Observar { get; set; }
+
+        public override long GetTimestamp()
+        {
+            // TomarCandado lee el inicio y vuelve a medir al encontrar el fichero ocupado.
+            if (Observar && ++_lecturas == 2)
+                File.WriteAllText(marca, "");
+            return base.GetTimestamp();
+        }
     }
 
     [Fact]
@@ -443,9 +549,10 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         var t0 = UnToken(f);
         var kid = f.NuevoKid();
 
-        f.RotarDeEmergencia(kid);
+        var observada = new ClaveCarnesObservada(f.ClavesPublicasVigentes().Single().Kid);
+        f.RotarDeEmergencia(kid, observada);
         var spki = f.ClavesPublicasVigentes().Single().SpkiBase64;
-        f.RotarDeEmergencia(kid);
+        f.RotarDeEmergencia(kid, observada);
 
         f.ClavesPublicasVigentes().Should().ContainSingle().Which.Should().Be(new ClavePublicaCredencial(kid, spki, true));
         f.Verificar(t0).Should().BeNull("la emergencia retira la clave de t0 al momento, sin los 30 días");
@@ -456,15 +563,83 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     {
         var f = Crear();
         var kid = f.NuevoKid();
-        f.RotarDeEmergencia(kid);
+        f.RotarDeEmergencia(kid, new(Kid: null));
         UnToken(f); // la clave de la emergencia firma, así sigue verificando tras retirarse
         f.Rotar(); // otra rotación posterior la releva
         var antes = File.ReadAllText(Fichero);
 
-        f.Invoking(x => x.RotarDeEmergencia(kid)).Should().Throw<RotacionDeClaveSustituidaException>()
+        f.Invoking(x => x.RotarDeEmergencia(kid, new(Kid: null))).Should().Throw<RotacionDeClaveSustituidaException>()
             .Which.Kid.Should().Be(kid);
 
         File.ReadAllText(Fichero).Should().Be(antes, "el reintento no deshace la rotación posterior");
+    }
+
+    [Fact]
+    public void Una_emergencia_relevada_por_otra_no_borra_la_nueva_aunque_ya_no_quede_su_kid()
+    {
+        var primero = Crear();
+        var segundo = Crear();
+        var inicial = new ClaveCarnesObservada(Kid: null);
+        var kid = primero.NuevoKid();
+        primero.RotarDeEmergencia(kid, inicial);
+        segundo.RotarDeEmergencia(segundo.NuevoKid(), new(kid));
+        var renovado = UnToken(segundo);
+        var antes = File.ReadAllBytes(Fichero);
+
+        primero.Invoking(f => f.RotarDeEmergencia(kid, inicial)).Should().Throw<ClaveCarnesCambiadaException>();
+        File.ReadAllBytes(Fichero).Should().Equal(antes);
+        Crear().Verificar(renovado).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Dos_versiones_ilegibles_para_una_instancia_no_son_la_misma_confirmacion()
+    {
+        var firmante = Crear();
+        UnToken(firmante);
+        var sinProteccionOriginal = new LlaveroCredencialAcceso(Fichero, new EphemeralDataProtectionProvider());
+        var observada = sinProteccionOriginal.ConsultarActiva().Activa;
+        observada.Ilegible.Should().BeTrue();
+        firmante.RotarDeEmergencia(firmante.NuevoKid(), new(firmante.ClavesPublicasVigentes().Single().Kid));
+        var renovado = UnToken(firmante);
+        var antes = File.ReadAllBytes(Fichero);
+
+        sinProteccionOriginal.Invoking(l => l.RotarDeEmergencia(firmante.NuevoKid(), observada))
+            .Should().Throw<ClaveCarnesCambiadaException>();
+        File.ReadAllBytes(Fichero).Should().Equal(antes);
+        Crear().Verificar(renovado).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Dos_ficheros_ilegibles_con_el_mismo_texto_decodificado_exigen_confirmaciones_distintas()
+    {
+        Directory.CreateDirectory(_directorio);
+        var llavero = new LlaveroCredencialAcceso(Fichero, _proteccion);
+        byte[] primera = [0x80];
+        File.WriteAllBytes(Fichero, primera);
+        var texto = File.ReadAllText(Fichero);
+        var observada = llavero.ConsultarActiva().Activa;
+        observada.Ilegible.Should().BeTrue();
+
+        byte[] segunda = [0x81];
+        File.WriteAllBytes(Fichero, segunda);
+        File.ReadAllText(Fichero).Should().Be(texto);
+        llavero.Invoking(l => l.RotarDeEmergencia(LlaveroCredencialAcceso.NuevoKid(), observada))
+            .Should().Throw<ClaveCarnesCambiadaException>();
+        File.ReadAllBytes(Fichero).Should().Equal(segunda);
+    }
+
+    [Fact]
+    public void La_emergencia_puede_sustituir_el_mismo_llavero_ilegible_que_se_confirmo()
+    {
+        var llavero = new LlaveroCredencialAcceso(Fichero, _proteccion);
+        UnToken(Crear());
+        File.WriteAllText(Fichero, "{");
+        var observada = llavero.ConsultarActiva().Activa;
+        observada.Ilegible.Should().BeTrue();
+
+        var kid = LlaveroCredencialAcceso.NuevoKid();
+        llavero.RotarDeEmergencia(kid, observada);
+        Crear().ClavesPublicasVigentes().Single().Kid.Should().Be(kid);
     }
 
     [Fact]
@@ -492,7 +667,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Rotar();
         var t1 = UnToken(f);
 
-        f.RotarDeEmergencia();
+        f.RotarDeEmergencia(f.NuevoKid(), new(f.ClavesPublicasVigentes().Single(c => c.Activa).Kid));
 
         f.ClavesPublicasVigentes().Should().ContainSingle();
         f.Verificar(t0).Should().BeNull();
@@ -513,7 +688,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         caducado.Should().NotBeNull("dentro de los 30 días la clave retirada sigue verificando para la salida");
         caducado!.Cubre(Centro1).Should().BeTrue();
 
-        f.RotarDeEmergencia();
+        f.RotarDeEmergencia(f.NuevoKid(), new(f.ClavesPublicasVigentes().Single(c => c.Activa).Kid));
 
         f.Verificar(t0).Should().BeNull("la emergencia no conserva nada, tampoco para la salida");
     }

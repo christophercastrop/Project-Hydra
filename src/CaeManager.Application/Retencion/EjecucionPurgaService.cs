@@ -32,7 +32,7 @@ namespace CaeManager.Application.Retencion;
 ///
 /// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": el
 /// tiempo transcurrido entre la autorización y la ejecución no añade registros a
-/// lo autorizado. En Trabajadores se aplica la regla con esa fecha y los datos
+/// lo autorizado. En Trabajadores se limita a los identificadores propuestos, con esa fecha y los datos
 /// de hoy (<see cref="CriterioPurgaTrabajadores"/>), y si la cumplen más de los que registró la propuesta no se
 /// anonimiza a nadie (<see cref="MasTrabajadoresQueLosPropuestos"/>). En Documentos, desde que
 /// el plazo va por Tenant propietario y por tipo (decisión del 2026-11-18, R4), ni
@@ -74,6 +74,12 @@ public class EjecucionPurgaService(
     public const string MasTrabajadoresQueLosPropuestos =
         "Ahora cumplen el plazo más Trabajadores que los que registró esta propuesta: no se ejecuta. " +
         "Cancélala y vuelve a buscar datos purgables.";
+
+    public const string SinListaDeTrabajadores =
+        "La propuesta no conserva la lista completa de Trabajadores. Cancélala y vuelve a detectar.";
+
+    public const string ActividadModificada =
+        "Han cambiado los datos que justificaban la purga. Se ha revertido la ejecución.";
 
     /// <summary>Devuelve cuántos registros se anonimizaron.</summary>
     public async Task<int> EjecutarAsync(Guid solicitudId, DateOnly hoy, CancellationToken cancellationToken = default)
@@ -125,20 +131,29 @@ public class EjecucionPurgaService(
         if (solicitud.TipoDato == TipoDatoPurgable.Documentos)
             await almacenamiento.VerificarVolumenAsync(cancellationToken);
 
-        // Si hoy cumplen la regla más Trabajadores de los que registró la propuesta, no se ejecuta. Se comprueba antes de
-        // tocar nada y sobre la misma lista que se anonimiza después.
+        // Tras perder el acuse solo se retoma la fase física de una ejecución confirmada.
+        // La política, el Tenant propietario y el volumen se comprueban también en el reintento.
+        if (solicitud.TipoDato == TipoDatoPurgable.Documentos && solicitud.Estado == EstadoSolicitudPurga.Ejecutada
+            && solicitud.ResultadoEjecucion is null && solicitud.EjecutadaEnUtc is not null
+            && solicitud.AutorizadaPorUsuarioId is not null && solicitud.TenantId == tenantId
+            && registroArchivos is IBorradoArchivoPurga purga)
+        {
+            var lote = await purga.LeerLoteAsync(tenantId, solicitudId, cancellationToken);
+            if (lote.Count == 0 || lote[0].Candidatos > solicitud.RegistrosAfectados)
+                throw new InvalidOperationException("No consta un lote válido de esta solicitud.");
+            return (new ResultadoAnonimizacion(lote[0].Candidatos, lote, [], Reintento: true), solicitud.TipoDato);
+        }
+
         IReadOnlyList<Trabajador> trabajadores = solicitud.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja
-            ? await TrabajadoresPurgablesAsync(tenantId, solicitud.FechaCorte, cancellationToken)
+            ? await TrabajadoresPurgablesAsync(tenantId, solicitud, cancellationToken)
             : [];
-        if (trabajadores.Count > solicitud.RegistrosAfectados)
-            throw new InvalidOperationException(MasTrabajadoresQueLosPropuestos);
 
         // Lanza si no está autorizada o si no ha llegado la fecha. Se deja
         // propagar a propósito: llegar aquí sin autorización es un error de
         // programación, no un caso de negocio que haya que tragar.
         solicitud.Ejecutar(hoy);
 
-        var ahora = DateTime.UtcNow;
+        var ahora = solicitud.EjecutadaEnUtc!.Value;
 
         var resultado = solicitud.TipoDato switch
         {
@@ -165,6 +180,25 @@ public class EjecucionPurgaService(
         foreach (var trabajadorId in resultado.TrabajadoresAnonimizados)
             await enmascaradoAuditoria.EnmascararAsync(trabajadorId, cancellationToken);
 
+        // READ COMMITTED. Otra conexión puede haber confirmado actividad incluso durante SaveChanges.
+        // Antes de confirmar se releen los datos en la base. Un cambio revierte también fotos, apuntes y caché.
+        if (resultado.RevalidarDocumentos is { } revalidar && !await revalidar(cancellationToken))
+            throw new InvalidOperationException(ActividadModificada);
+
+        if (resultado.TrabajadoresAnonimizados.Count > 0)
+        {
+            var ids = resultado.TrabajadoresAnonimizados;
+            var corte = solicitud.FechaCorte;
+            var asignaciones = asignacionesContext.Asignaciones
+                .Where(a => a.TenantId == tenantId && ids.Contains(a.TrabajadorId) && (a.FechaBaja == null || a.FechaBaja > corte))
+                .Select(a => a.TrabajadorId);
+            var visitas = retencionContext.FinesDeVisita
+                .Where(f => f.TenantId == tenantId && ids.Contains(f.TrabajadorId) && f.FechaFin > corte)
+                .Select(f => f.TrabajadorId);
+            if (await asignaciones.Concat(visitas).AnyAsync(cancellationToken))
+                throw new InvalidOperationException(ActividadModificada);
+        }
+
         return (resultado, solicitud.TipoDato);
     }
 
@@ -173,9 +207,8 @@ public class EjecucionPurgaService(
     /// y qué Trabajadores se anonimizaron (para borrar sus perfiles y enmascarar su historial de auditoría).
     /// </summary>
     private readonly record struct ResultadoAnonimizacion(
-        int Candidatos, IReadOnlyList<ArchivoPorBorrar> Archivos, IReadOnlyList<Guid> TrabajadoresAnonimizados);
-
-    private readonly record struct ArchivoPorBorrar(Guid DocumentoId, string Clave);
+        int Candidatos, IReadOnlyList<ArchivoPurgaRegistrado> Archivos, IReadOnlyList<Guid> TrabajadoresAnonimizados,
+        Func<CancellationToken, Task<bool>>? RevalidarDocumentos = null, bool Reintento = false);
 
     private async Task<ResultadoAnonimizacion> AnonimizarDocumentosAsync(
         Guid tenantId, Guid solicitudId, DateOnly hoy, DateTime ahora, CancellationToken cancellationToken)
@@ -193,27 +226,40 @@ public class EjecucionPurgaService(
         var aniosTenant = await CriterioPurgaDocumentos.PlazoDelTenantAsync(
             configuracionContext.ParametrosSistema, tenantId, cancellationToken);
         var propuestos = DocumentosConPapelera(tenantId)
-            .Where(d => d.AnonimizadoEnUtc == null)
             .Where(d => retencionContext.DocumentosPropuestosPurga
                 .Any(p => p.SolicitudPurgaId == solicitudId && p.TenantId == tenantId && p.DocumentoId == d.Id));
-        var documentos = await CriterioPurgaDocumentos.Purgables(
+        var purgables = CriterioPurgaDocumentos.Purgables(
                 propuestos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId),
                 trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),
                 asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
-                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy)
-            .ToListAsync(cancellationToken);
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy);
+        var documentos = await purgables.Where(d => d.AnonimizadoEnUtc == null).ToListAsync(cancellationToken);
+        var ids = documentos.Select(d => d.Id).ToArray();
+
+        async Task<bool> SiguenCumpliendoAsync(CancellationToken ct)
+        {
+            if (ids.Length == 0) return true;
+            var general = await CriterioPurgaDocumentos.PlazoDelTenantAsync(configuracionContext.ParametrosSistema, tenantId, ct);
+            return general == aniosTenant
+                && await purgables.CountAsync(d => ids.Contains(d.Id) && d.AnonimizadoEnUtc == ahora, ct) == ids.Length;
+        }
 
         // Aquí no se borra ningún archivo: hasta el COMMIT, la purga puede deshacerse y el Documento seguiría necesitándolo.
         // La clave se apunta en la misma transacción que suelta la referencia, para que un archivo que no llegue a borrarse
         // se pueda localizar aunque el proceso caiga justo después de confirmar.
-        var archivos = new List<ArchivoPorBorrar>();
+        var archivos = new List<ArchivoPurgaRegistrado>();
+        var conArchivo = documentos.Count(d => d.ArchivoUrl is not null);
         foreach (var documento in documentos)
         {
             if (documento.ArchivoUrl is { } original)
             {
                 var clave = ArchivoPendienteDeReferencia.FormaDelApunte(original);
                 await registroArchivos.ApuntarAsync(tenantId, clave, cancellationToken);
-                archivos.Add(new ArchivoPorBorrar(documento.Id, clave));
+                if (registroArchivos is not IBorradoArchivoPurga purga)
+                    throw new InvalidOperationException("No se puede registrar el lote de borrado.");
+                var apunteId = await purga.VincularAsync(tenantId, solicitudId, documento.Id, clave,
+                    documentos.Count, conArchivo, cancellationToken);
+                archivos.Add(new ArchivoPurgaRegistrado(documento.Id, apunteId, clave, documentos.Count));
             }
 
             documento.Anonimizar(ahora);
@@ -225,7 +271,7 @@ public class EjecucionPurgaService(
             await extraccionIaCacheRepositorio.PurgarVinculadosADocumentosAsync(
                 documentos.Select(d => d.Id).ToList(), cancellationToken);
 
-        return new ResultadoAnonimizacion(documentos.Count, archivos, []);
+        return new ResultadoAnonimizacion(documentos.Count, archivos, [], SiguenCumpliendoAsync);
     }
 
     /// <summary>
@@ -237,30 +283,39 @@ public class EjecucionPurgaService(
     {
         // Sin el token de quien pidió la purga: ya está confirmada y dejarla a medias solo conservaría archivos de más.
         var cancellationToken = CancellationToken.None;
-        var incidencias = new List<IncidenciaPurga>();
+        var incidencias = new List<(Guid ObjetivoId, TipoIncidenciaPurga Tipo, string Detalle)>();
         foreach (var porClave in resultado.Archivos.GroupBy(a => a.Clave))
         {
-            var (tipo, detalle) = await BorrarArchivoAsync(tenantId, solicitudId, porClave.Key, porClave.First().DocumentoId, cancellationToken);
-            if (detalle is not null)
-                incidencias.AddRange(porClave.Select(a => IncidenciaPurga.Crear(solicitudId, a.DocumentoId, tipo, detalle)));
+            var primero = porClave.First();
+            var (tipo, detalle) = porClave.Key is { } clave && porClave.All(a => a.ApunteId == primero.ApunteId)
+                ? await BorrarArchivoAsync(tenantId, solicitudId, primero.ApunteId, clave, primero.DocumentoId, resultado.Reintento, cancellationToken)
+                : (TipoIncidenciaPurga.ArchivoEnUso, "Se conserva el archivo porque ya no consta el apunte original.");
+            if (detalle is null) continue;
+            foreach (var archivo in porClave)
+                incidencias.Add((archivo.DocumentoId, tipo, detalle));
         }
 
+        // Solo se reintenta el registro del resultado. El disco queda fuera de esta transacción.
+        await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            var solicitud = await solicitudRepositorio.ObtenerPorIdAsync(solicitudId, ct)
+                ?? throw new InvalidOperationException("La solicitud de purga ejecutada ya no está disponible.");
+            solicitud.RegistrarResultadoEjecucion(
+                resultado.Candidatos, resultado.Candidatos - incidencias.Count, incidencias.Count);
+            foreach (var incidencia in incidencias)
+                solicitudRepositorio.AgregarIncidencia(IncidenciaPurga.Crear(
+                    solicitudId, incidencia.ObjetivoId, incidencia.Tipo, incidencia.Detalle));
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result.Exito();
+        }, cancellationToken);
+
         if (incidencias.Count > 0)
-            // La solicitud ya está ejecutada y nada reintenta el borrado: la alerta es el aviso inmediato y cada
-            // IncidenciaPurga, el rastro durable.
+            // Las incidencias cerradas quedan para revisión. Solo se reanuda una ejecución sin resultado.
             alertaOperativa.Emitir(
                 $"Purga {solicitudId}: {incidencias.Count} documento(s) anonimizados conservan su archivo en el almacenamiento. " +
                 $"Ids: {string.Join(", ", incidencias.Select(i => i.ObjetivoId))}.",
                 NivelAlertaOperativa.Critica);
 
-        // Si este guardado no llega, la solicitud queda ejecutada y sin resultado: no afirma que la supresión sea completa.
-        var solicitud = await solicitudRepositorio.ObtenerPorIdAsync(solicitudId, cancellationToken)
-            ?? throw new InvalidOperationException("La solicitud de purga ejecutada ya no está disponible.");
-        foreach (var incidencia in incidencias)
-            solicitudRepositorio.AgregarIncidencia(incidencia);
-        solicitud.RegistrarResultadoEjecucion(
-            resultado.Candidatos, resultado.Candidatos - incidencias.Count, incidencias.Count);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
         return resultado.Candidatos - incidencias.Count;
     }
 
@@ -270,15 +325,26 @@ public class EjecucionPurgaService(
             .Where(d => d.TenantId == tenantId);
 
     private async Task<(TipoIncidenciaPurga Tipo, string? Detalle)> BorrarArchivoAsync(
-        Guid tenantId, Guid solicitudId, string clave, Guid documentoId, CancellationToken cancellationToken)
+        Guid tenantId, Guid solicitudId, Guid apunteId, string clave, Guid documentoId, bool reintento, CancellationToken cancellationToken)
     {
         try
         {
             if (registroArchivos is not IBorradoArchivoPurga purga)
                 throw new InvalidOperationException("No se puede comprobar el uso del archivo bajo bloqueo.");
 
-            if (!await purga.BorrarSiLibreAsync(tenantId, solicitudId, clave,
-                    ct => almacenamiento.EliminarTrasPurgaAsync(clave, ct), cancellationToken))
+            async Task EliminarAsync(CancellationToken ct)
+            {
+                if (reintento)
+                {
+                    var estado = await almacenamiento.ConsultarDisponibilidadAsync(clave, ct);
+                    if (estado == DisponibilidadArchivo.Ausente) return;
+                    if (estado != DisponibilidadArchivo.Disponible)
+                        throw new IOException("No se pudo verificar el archivo pendiente.");
+                }
+                await almacenamiento.EliminarTrasPurgaAsync(clave, ct);
+            }
+
+            if (!await purga.BorrarSiLibreAsync(tenantId, solicitudId, apunteId, clave, EliminarAsync, cancellationToken))
                 return (TipoIncidenciaPurga.ArchivoEnUso, "Se conserva el archivo porque se ha tomado su apunte o se sigue usando.");
             return default;
         }
@@ -293,19 +359,29 @@ public class EjecucionPurgaService(
         }
     }
 
-    private Task<List<Trabajador>> TrabajadoresPurgablesAsync(
-        Guid tenantId, DateOnly fechaCorte, CancellationToken cancellationToken)
+    private async Task<List<Trabajador>> TrabajadoresPurgablesAsync(
+        Guid tenantId, SolicitudPurga solicitud, CancellationToken cancellationToken)
     {
         // La misma regla que la detección (CriterioPurgaTrabajadores), con la fecha de corte de la propuesta y los datos
         // de hoy. IgnoreQueryFilters() + Where(TenantId) explícito — ver el comentario de AnonimizarDocumentosAsync.
         var candidatos = trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
             .Where(t => t.TenantId == tenantId);
-        return CriterioPurgaTrabajadores
-            .Purgables(
-                candidatos, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
-                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), fechaCorte)
-            .ToListAsync(cancellationToken);
+        var purgables = CriterioPurgaTrabajadores.Purgables(
+            candidatos, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+            retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), solicitud.FechaCorte);
+
+        // Se mantiene el freno por cantidad. La selección exige además la identidad y no carga
+        // las fichas de quienes hayan entrado en el criterio después de la propuesta.
+        if (await purgables.CountAsync(cancellationToken) > solicitud.RegistrosAfectados)
+            throw new InvalidOperationException(MasTrabajadoresQueLosPropuestos);
+
+        var propuestos = await solicitudRepositorio.TrabajadoresPropuestosAsync(tenantId, solicitud.Id, cancellationToken);
+        if (propuestos.Count != solicitud.RegistrosAfectados)
+            throw new InvalidOperationException(SinListaDeTrabajadores);
+
+        var ids = propuestos.ToArray();
+        return await purgables.Where(t => ids.Contains(t.Id)).ToListAsync(cancellationToken);
     }
 
     private async Task<ResultadoAnonimizacion> AnonimizarTrabajadoresAsync(

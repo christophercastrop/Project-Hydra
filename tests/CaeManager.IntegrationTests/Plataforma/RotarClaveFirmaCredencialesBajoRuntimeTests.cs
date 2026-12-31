@@ -82,7 +82,7 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         await using var runtime = CrearRuntime(_actorGlobal, perdida);
 
         var resultado = await Handler(runtime, _actorGlobal, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
-            .Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación con reintento"), default);
+            .Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación con reintento", new(anterior)), default);
 
         perdida.Provocada.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
@@ -110,7 +110,7 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
                 "cae_app_runtime", "control del instrumento: fuera de una Sesión Privilegiada la conexión es la del runtime");
 
             var resultado = await Handler(runtime, _actorGlobal, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
-                .Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual"), default);
+                .Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual", new(kidAnterior)), default);
 
             resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
         }
@@ -135,11 +135,13 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         var credencial = new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))]);
         var token = firmante.Firmar(credencial).Single();
         firmante.Verificar(token).Should().NotBeNull();
+        var observada = new ClaveCarnesObservada(firmante.ClavesPublicasVigentes().Single().Kid);
+        var emergencia = new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida", observada);
 
         await using (var runtime = CrearRuntime(_actorGlobal))
         {
             var resultado = await Handler(runtime, _actorGlobal, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
-                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+                .Handle(emergencia, default);
 
             resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
         }
@@ -164,7 +166,59 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         verificado.CredencialId.Should().Be(credencial.CredencialId);
         firmante.Verificar(nuevo).Should().NotBeNull();
         recargado.Verificar(token).Should().BeNull();
+
+        // Otra sesión conservaba la confirmación anterior. Se vuelve a enviar como una transacción nueva.
+        await using var otra = CrearRuntime(_actorGlobal);
+        var consulta = Consulta(otra, _actorGlobal);
+        var estado = await consulta.ConsultarAsync();
+        estado.Should().NotBeNull();
+        estado!.Activa.Should().Be(new ClaveCarnesObservada(activa));
+        estado.CreadaUtc.Should().NotBeNull();
+        estado.Ultima.Should().Be(new RotacionCarnesAuditada(_actorGlobal, fila.FechaUtc, true, activa));
+        var antes = await File.ReadAllBytesAsync(Fichero);
+        var repetida = await Handler(otra, _actorGlobal, recargado, new AutorizacionAdminPlataformaPorConcesion(otra))
+            .Handle(emergencia, default);
+
+        repetida.Error.Should().Be(ErroresRotacionClaveFirma.ClaveCambiada);
+        (await File.ReadAllBytesAsync(Fichero)).Should().Equal(antes);
+        CrearFirmante().Verificar(nuevo).Should().NotBeNull();
+        (await FilaUnicaAsync()).Id.Should().Be(fila.Id);
+
+        // Una carpeta en lugar de un fichero impide leer los bytes incluso con permisos elevados.
+        var sinFicheroLegible = await Consulta(otra, _actorGlobal, ruta: _directorio).ConsultarAsync();
+        sinFicheroLegible.Should().Be(new EstadoRotacionCarnes(null, null, estado.Ultima));
+
+        await using var limitada = CrearRuntime(_actorAcotado);
+        (await Consulta(limitada, _actorAcotado).ConsultarAsync()).Should().BeNull();
+        (await Consulta(otra, _actorGlobal, dobleFactor: false).ConsultarAsync()).Should().BeNull();
     }
+
+    [Theory]
+    [InlineData("kid nuevo nombre privado; retirado k1")]
+    [InlineData("kid viejo 0123abcd; retirado k1")]
+    [InlineData("kid nuevo 0123abcd")]
+    public async Task Una_rotacion_con_detalle_no_reconocido_se_muestra_sin_publicar_el_identificador(string detalle)
+    {
+        await using (var propietario = CrearPropietario())
+        {
+            propietario.RegistrosAuditoriaPlataforma.Add(RegistroAuditoriaPlataforma.Registrar(
+                _actorGlobal, AccionAuditoriaPlataforma.RotacionClaveFirmaCredenciales, "Rotación anual",
+                segundoFactorVerificado: true, DateTime.UtcNow, detalle: detalle));
+            await propietario.SaveChangesAsync();
+        }
+
+        await using var runtime = CrearRuntime(_actorGlobal);
+        var estado = await Consulta(runtime, _actorGlobal).ConsultarAsync();
+
+        estado!.Ultima.Should().NotBeNull();
+        estado.Ultima!.Kid.Should().BeNull();
+    }
+
+    private ConsultaRotacionCarnes Consulta(CaeManagerDbContext runtime, Guid actor, bool dobleFactor = true, string? ruta = null) =>
+        new(new CurrentUserServiceFalso(actor, Roles.Administrador, tenantOrigenId: _tenantPlataforma,
+                tieneDobleFactorActivo: dobleFactor),
+            new SinSesionPrivilegiada(), new AutorizacionAdminPlataformaPorConcesion(runtime),
+            new PuertaAccesoDatos(), runtime, new LlaveroCredencialAcceso(ruta ?? Fichero, _proteccion));
 
     [Fact]
     public async Task Con_la_concesion_acotada_ni_la_aplicacion_ni_la_base_dejan_rotar()
@@ -172,17 +226,18 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         var firmante = CrearFirmante();
         firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))]));
         var antes = await File.ReadAllBytesAsync(Fichero);
+        var observada = new ClaveCarnesObservada(firmante.ClavesPublicasVigentes().Single().Kid);
 
         await using (var runtime = CrearRuntime(_actorAcotado))
         {
             // Barrera de Application con la autorización real.
             var resultado = await Handler(runtime, _actorAcotado, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
-                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida", observada), default);
             resultado.Error.Should().Be(ErroresRotacionClaveFirma.SoloActorDePlataforma);
 
             // Barrera de la base: una autorización que miente deja pasar al handler, y la RLS lo para antes de rotar.
             var intento = () => Handler(runtime, _actorAcotado, firmante, new AutorizacionQueSiempreDiceGlobal())
-                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida", observada), default);
             (await intento.Should().ThrowAsync<DbUpdateException>()).Which.InnerException.Should().BeOfType<PostgresException>()
                 .Which.SqlState.Should().Be("42501", "la política de alta exige AdminPlataforma global sobre la identidad del contexto firmado");
         }

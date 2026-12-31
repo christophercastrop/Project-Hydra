@@ -183,6 +183,13 @@
                                         Descartar
                                     </Boton>
                                 }
+                                else if (solicitud.BorradoPendiente && PuedeAvanzar(solicitud))
+                                {
+                                    <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Destructivo"
+                                           Deshabilitado="_procesando" OnClick="() => AbrirEjecutar(solicitud)">
+                                        @Textos["ReintentarBorrado"]
+                                    </Boton>
+                                }
                                 else
                                 {
                                     <span class="sin-acciones" title="Resuelta: se conserva como registro, sin acciones">—</span>

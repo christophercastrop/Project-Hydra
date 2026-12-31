@@ -17,6 +17,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -27,6 +28,7 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -728,6 +730,77 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (fila.CentroId, fila.CredencialId).Should().Be((_asignado.CentroId, _credencial.Id));
         (await control.CredencialesAcceso.AsNoTracking().SingleAsync(c => c.Id == _credencial.Id)).Estado
             .Should().Be(EstadoCredencialAcceso.Revocada, "registrar la salida no toca la credencial");
+    }
+
+    [Fact]
+    public async Task Tras_la_emergencia_el_carne_anterior_no_cierra_la_entrada_y_el_regenerado_si()
+    {
+        var carpeta = Directory.CreateTempSubdirectory("porteria-");
+        try
+        {
+            var proteccion = new EphemeralDataProtectionProvider();
+            FirmanteCredencialAcceso Abrir() => new(
+                new LlaveroCredencialAcceso(Path.Combine(carpeta.FullName, "llavero.json"), proteccion),
+                Options.Create(new OpcionesFirmaCredencialAcceso()));
+            var emisor = Abrir();
+            var porteria = Abrir();
+            var centro = _asignado.CentroId;
+            string Firmar(CredencialAcceso carnet) => emisor.Firmar(new CredencialParaFirmar(carnet.Id, carnet.Serie,
+                [new CentroConFechaMaxima(centro, DiaDeNegocio.Hoy().AddDays(30))])).Single();
+            var anterior = Firmar(_credencial);
+            var inicial = emisor.ClavesPublicasVigentes().Single().Kid;
+            (porteria.Verificar(anterior)?.Kid).Should().Be(inicial);
+            var entrada = Entrada(_asignado, Guid.NewGuid());
+            await using (var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            {
+                puesto.RegistrosAcceso.Add(entrada);
+                await puesto.SaveChangesAsync();
+            }
+
+            emisor.Rotar();
+            var trasOrdinaria = Firmar(_credencial);
+            var activa = emisor.ClavesPublicasVigentes().Single(c => c.Activa).Kid;
+            activa.Should().NotBe(inicial);
+            (porteria.Verificar(anterior)?.Kid).Should().Be(inicial);
+            (porteria.Verificar(trasOrdinaria)?.Kid).Should().Be(activa);
+
+            emisor.RotarDeEmergencia(emisor.NuevoKid(), new(activa));
+            (await IntentarSalidaAsync(anterior)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+            (await IntentarSalidaAsync(trasOrdinaria)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+            string renovado;
+            await using (var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
+            {
+                (await gestion.RegistrosAcceso.AnyAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().BeFalse();
+                var carnet = await gestion.CredencialesAcceso.SingleAsync(c => c.Id == _credencial.Id);
+                carnet.Regenerar(carnet.SujetoNombre, carnet.SujetoDocumentoIdentidad, _gestor, DateTime.UtcNow);
+                await gestion.SaveChangesAsync();
+                renovado = Firmar(carnet);
+            }
+
+            var salida = await IntentarSalidaAsync(renovado);
+            salida.EsExitoso.Should().BeTrue(salida.Error.Codigo);
+            await using var control = Contexto(_tceX.Id);
+            var regenerada = await control.CredencialesAcceso.SingleAsync(c => c.Id == _credencial.Id);
+            regenerada.Serie.Should().Be(_credencial.Serie + 1);
+            regenerada.RegeneradaPorUsuarioId.Should().Be(_gestor);
+            (porteria.Verificar(renovado)?.Serie).Should().Be(regenerada.Serie);
+            var fila = await control.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Salida);
+            (fila.CredencialId, fila.CentroId, fila.RegistradoPorUsuarioId).Should().Be((_credencial.Id, centro, (Guid?)_portero));
+
+            async Task<Result<RegistroAccesoDto>> IntentarSalidaAsync(string token)
+            {
+                await using var db = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+                var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+                var handler = new RegistrarSalidaCommandHandler(porteria, new CredencialAccesoRepository(db),
+                    new UsuarioControlAccesoCentroRepository(db), db, db, db, db, new AlcanceDatosServiceFalso(),
+                    usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(db), new TransaccionDeComando(db), TimeProvider.System);
+                return await handler.Handle(new RegistrarSalidaCommand(token, centro, Guid.NewGuid(), entrada.Id), CancellationToken.None);
+            }
+        }
+        finally
+        {
+            carpeta.Delete(recursive: true);
+        }
     }
 
     private async Task<Result<RegistroAccesoDto>> Salida(

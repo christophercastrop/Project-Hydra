@@ -103,3 +103,35 @@ test('los enlaces download al PDF y al ZIP de Visita muestran la pregunta en vez
     assert.deepEqual(preguntas, ['Varias firmas', 'Varias firmas']);
     assert.equal(guardados.length, 0);
 });
+
+const fuenteZip = readFileSync(rutaModulo('exportacion-completa.js'), 'utf8');
+const { descargar: descargarZip } = await import('data:text/javascript,' + encodeURIComponent(fuenteZip));
+const zip = () => ({ stream: async () => new Blob(['zip']).stream() });
+
+test('la exportación completa solo confirma el enlace tras ofrecer todos los bytes', async t => {
+    const enlaces = navegador();
+    t.mock.method(globalThis, 'setTimeout', fn => fn());
+    assert.equal(await descargarZip(zip(), 'datos.zip', 3, { isConnected: true }), true);
+    assert.equal(enlaces.length, 1);
+    assert.equal(enlaces[0].nombre, 'datos.zip');
+    assert.equal(enlaces[0].blob.size, 3);
+});
+
+test('la exportación completa informa de una vista retirada y no ofrece el enlace', async () => {
+    const enlaces = navegador();
+    assert.equal(await descargarZip(zip(), 'datos.zip', 3, { isConnected: false }), false);
+    assert.equal(enlaces.length, 0);
+});
+
+test('un ZIP truncado o un error de lectura impide ofrecer el enlace', async () => {
+    const enlaces = navegador();
+    await assert.rejects(descargarZip(zip(), 'datos.zip', 4, { isConnected: true }), /ZIP incompleto/);
+    const roto = { stream: async () => new ReadableStream({
+        start(control) {
+            control.enqueue(new Uint8Array([1]));
+            control.error(new Error('lectura fallida'));
+        },
+    }) };
+    await assert.rejects(descargarZip(roto, 'datos.zip', 3, { isConnected: true }), /lectura fallida/);
+    assert.equal(enlaces.length, 0);
+});

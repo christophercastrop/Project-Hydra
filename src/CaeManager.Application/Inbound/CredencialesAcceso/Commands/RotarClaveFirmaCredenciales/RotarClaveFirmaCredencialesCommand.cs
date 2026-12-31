@@ -37,11 +37,9 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 ///
 /// <para>
 /// Si se pierde la respuesta del COMMIT, se recupera el éxito de la transacción confirmada sin repetir la auditoría.
-/// <b>Límite tras una reversión.</b> Una rotación ordinaria borra del fichero la clave retirada que nunca firmó, y
-/// una de emergencia las borra todas: si el <c>kid</c> del reintento ya se borró, el llavero no lo reconoce como relevado y
-/// vuelve a rotar. Una emergencia repetida puede, por tanto, vaciar de nuevo el llavero, y la fila de auditoría lleva el
-/// detalle calculado antes del primer intento. Solo se cierra con un almacén transaccional del llavero, que es un incremento
-/// propio.
+/// En emergencia se compara la clave observada al confirmar con la activa en disco bajo el cerrojo de escritura.
+/// Incluso si otra emergencia borró el kid de un intento anterior, una confirmación obsoleta no vacía el llavero.
+/// En la ordinaria, si ya se borró el kid del reintento tras una reversión, puede volver a rotar.
 /// </para>
 ///
 /// <para>
@@ -53,8 +51,9 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// </summary>
 /// <param name="Emergencia"><c>true</c> para retirar todas las claves al momento (clave comprometida).</param>
 /// <param name="Motivo">Por qué se rota, obligatorio; va a la auditoría de plataforma.</param>
+/// <param name="ClaveEsperada">Estado observado antes de confirmar. La emergencia exige que siga vigente.</param>
 [AreaDelEncargo("Plataforma")]
-public record RotarClaveFirmaCredencialesCommand(bool Emergencia, string Motivo) : ICommand;
+public record RotarClaveFirmaCredencialesCommand(bool Emergencia, string Motivo, ClaveCarnesObservada ClaveEsperada) : ICommand;
 
 public class RotarClaveFirmaCredencialesCommandValidator : AbstractValidator<RotarClaveFirmaCredencialesCommand>
 {
@@ -90,9 +89,35 @@ public static class ErroresRotacionClaveFirma
         "RotacionClaveFirma.LlaveroIlegible",
         "No se puede leer el llavero de claves de firma, así que no se ha rotado. Si la clave está comprometida, usa la rotación de emergencia.");
 
+    public static readonly Error ClaveCambiada = Error.Crear(
+        "RotacionClaveFirma.ClaveCambiada",
+        "El llavero ha cambiado. Revisa la clave activa y la auditoría antes de iniciar otra emergencia.");
+
     public static readonly Error RotacionYaSustituida = Error.Crear(
         "RotacionClaveFirma.RotacionYaSustituida",
         "Esta rotación ya se hizo, pero otra rotación posterior la ha sustituido, así que no se repite. Revisa en la auditoría de plataforma cuál es la clave activa.");
+}
+
+public static class AutorizacionRotacionCarnes
+{
+    public static async Task<Result<Guid>> ComprobarAsync(
+        ICurrentUserService usuarioActual, ISesionPrivilegiadaActual sesionPrivilegiada,
+        IAutorizacionAdminPlataforma autorizacion, CancellationToken cancellationToken)
+    {
+        // Mismo orden y mismas barreras que AutorizacionSubencargados.ActorDePlataformaAsync.
+        if (await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null)
+            return Result.Fallo<Guid>(ErroresRotacionClaveFirma.SoloActorDePlataforma);
+        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } actorId)
+            return Result.Fallo<Guid>(ErroresRotacionClaveFirma.SinUsuario);
+        if (!await autorizacion.PuedeGlobalmenteAsync(actorId, cancellationToken))
+            return Result.Fallo<Guid>(ErroresRotacionClaveFirma.SoloActorDePlataforma);
+        if (!await usuarioActual.TieneDobleFactorActivoAsync())
+            return Result.Fallo<Guid>(ErroresRotacionClaveFirma.SinDobleFactor);
+        if (!await usuarioActual.SuperoTotpEnSesionAsync())
+            return Result.Fallo<Guid>(ErroresRotacionClaveFirma.TotpNoVerificado);
+
+        return Result.Exito(actorId);
+    }
 }
 
 public class RotarClaveFirmaCredencialesCommandHandler(
@@ -131,17 +156,11 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         if (string.IsNullOrWhiteSpace(request.Motivo) || request.Motivo.Trim().Length > RegistroAuditoriaPlataforma.LongitudMaximaMotivo)
             return Result.Fallo(ErroresRotacionClaveFirma.MotivoObligatorio);
 
-        // Mismo orden y mismas barreras que AutorizacionSubencargados.ActorDePlataformaAsync.
-        if (await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null)
-            return Result.Fallo(ErroresRotacionClaveFirma.SoloActorDePlataforma);
-        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } actorId)
-            return Result.Fallo(ErroresRotacionClaveFirma.SinUsuario);
-        if (!await autorizacion.PuedeGlobalmenteAsync(actorId, cancellationToken))
-            return Result.Fallo(ErroresRotacionClaveFirma.SoloActorDePlataforma);
-        if (!await usuarioActual.TieneDobleFactorActivoAsync())
-            return Result.Fallo(ErroresRotacionClaveFirma.SinDobleFactor);
-        if (!await usuarioActual.SuperoTotpEnSesionAsync())
-            return Result.Fallo(ErroresRotacionClaveFirma.TotpNoVerificado);
+        var actor = await AutorizacionRotacionCarnes.ComprobarAsync(
+            usuarioActual, sesionPrivilegiada, autorizacion, cancellationToken);
+        if (actor.EsFallido)
+            return Result.Fallo(actor.Error);
+        var actorId = actor.Valor;
 
         var accion = request.Emergencia
             ? AccionAuditoriaPlataforma.RotacionEmergenciaClaveFirmaCredenciales
@@ -169,16 +188,19 @@ public class RotarClaveFirmaCredencialesCommandHandler(
                     // Con kidNuevo ya activo (lo rotó un intento anterior de esta transacción) el llavero no cambia nada:
                     // éxito idempotente, y la fila de este intento es la que queda.
                     if (request.Emergencia)
-                        llavero.RotarDeEmergencia(kidNuevo);
+                        llavero.RotarDeEmergencia(kidNuevo, request.ClaveEsperada);
                     else
                         llavero.Rotar(kidNuevo);
                     rotado = true;
                 }
+                catch (ClaveCarnesCambiadaException)
+                {
+                    // Deshacer la fila de este intento. Otro envío ya cambió la clave que se confirmó.
+                    return Result.Fallo(ErroresRotacionClaveFirma.ClaveCambiada);
+                }
                 catch (RotacionDeClaveSustituidaException)
                 {
-                    // Un intento anterior sí rotó con este kid, pero otra rotación posterior ya lo relevó y el kid sigue en el
-                    // fichero del llavero: no se repite, y esa rotación queda sin fila (la de este intento se deshace con el
-                    // fallo). Si el kid ya se había borrado del fichero, no se llega aquí: el reintento vuelve a rotar.
+                    // Un intento anterior sí publicó el kid, que sigue en disco pero ya fue relevado.
                     rotado = true;
                     return Result.Fallo(ErroresRotacionClaveFirma.RotacionYaSustituida);
                 }

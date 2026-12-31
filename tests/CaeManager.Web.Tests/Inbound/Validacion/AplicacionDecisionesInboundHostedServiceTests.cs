@@ -21,6 +21,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -47,6 +48,7 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
     private readonly Envios _envios = new();
     private readonly IConfigurationRoot _configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
+        ["Despliegue:Identificador"] = "staging",
         [AplicacionDecisionesEnServidor.Clave] = "true",
         [DisponibilidadColaInicioInbound.Clave] = "true",
     }).Build();
@@ -54,11 +56,13 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
     private AplicacionDecisionesInboundHostedService _servicio = null!;
     private Guid _tenant;
     private Guid _otroTenant;
+    private Action? _alCrearContexto;
 
     public async Task InitializeAsync()
     {
         await _conexion.OpenAsync();
         var servicios = new ServiceCollection();
+        servicios.AddValidacionInbound(_configuracion);
         servicios.AddLogging();
         servicios.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         servicios.AddScoped<ITenantActual, TenantActual>();
@@ -67,7 +71,11 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         servicios.AddScoped<IClienteActivoSeleccionado, ClienteActivoSeleccionado>();
         servicios.AddScoped<ICurrentUserService, CurrentUserService>();
         servicios.AddSingleton<TimeProvider>(_reloj);
-        servicios.AddDbContext<CaeManagerDbContext>(o => o.UseSqlite(_conexion));
+        servicios.AddDbContext<CaeManagerDbContext>(o =>
+        {
+            _alCrearContexto?.Invoke();
+            o.UseSqlite(_conexion);
+        });
         servicios.AddScoped<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         servicios.AddScoped<IEstadoOperativoTenant, EstadoOperativoTenant>();
         servicios.AddIdentityCore<ApplicationUser>()
@@ -80,7 +88,7 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         servicios.AddScoped<ISender, MediadorQueAnota>();
         _servicios = servicios.BuildServiceProvider(validateScopes: true);
         _servicio = new(_servicios.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, _reloj,
-            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, _configuracion);
+            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, _servicios.GetRequiredService<AplicacionDecisionesEnServidor>());
 
         using var ambito = _servicios.CreateScope();
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -132,7 +140,9 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
     [Theory]
     [InlineData(AplicacionDecisionesEnServidor.Clave, null)]
     [InlineData(AplicacionDecisionesEnServidor.Clave, "false")]
+    [InlineData(AplicacionDecisionesEnServidor.Clave, "invalida")]
     [InlineData(DisponibilidadColaInicioInbound.Clave, null)]
+    [InlineData(DisponibilidadColaInicioInbound.Clave, "false")]
     public async Task Sin_las_dos_claves_encendidas_no_se_envia_nada(string clave, string? valor)
     {
         await DecisionAsync(_tenant, await CuentaAsync(_tenant));
@@ -146,32 +156,109 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         _envios.Lista.Should().ContainSingle("control: al encenderla, sin reiniciar, sí");
     }
 
-    /// <summary>Con las dos claves encendidas, una decisión vencida y el líder disponible: mientras falten piezas, no hace nada.</summary>
     [Fact]
-    public async Task Mientras_no_este_completa_encender_la_clave_no_aplica_nada()
+    public async Task En_staging_el_servicio_arranca_y_el_lider_aplica_la_decision_vencida()
     {
-        AplicacionDecisionesEnServidor.Completa.Should().BeFalse();
-        await DecisionAsync(_tenant, await CuentaAsync(_tenant));
+        AplicacionDecisionesEnServidor.Completa.Should().BeTrue();
+        var id = await DecisionAsync(_tenant, await CuentaAsync(_tenant));
         var lider = new SiempreLider();
         using var servicio = new AplicacionDecisionesInboundHostedService(_servicios.GetRequiredService<IServiceScopeFactory>(), lider, _reloj,
-            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, _configuracion);
+            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, _servicios.GetRequiredService<AplicacionDecisionesEnServidor>());
 
         await servicio.StartAsync(default);
         await Task.WhenAny(servicio.ExecuteTask!, lider.PrimerCiclo.Task).WaitAsync(TimeSpan.FromSeconds(30));
         await servicio.StopAsync(default);
 
+        lider.PrimerCiclo.Task.IsCompletedSuccessfully.Should().BeTrue();
+        _envios.Lista.Should().ContainSingle().Which.DecisionId.Should().Be(id);
+    }
+
+    [Theory]
+    [InlineData("produccion")]
+    [InlineData(null)]
+    [InlineData("desconocido")]
+    public async Task Fuera_de_staging_ni_con_ambas_claves_se_aplica_o_se_promete(string? despliegue)
+    {
+        await DecisionAsync(_tenant, await CuentaAsync(_tenant));
+        _configuracion["Despliegue:Identificador"] = despliegue;
+        using var servicios = new ServiceCollection().AddValidacionInbound(_configuracion).BuildServiceProvider();
+        var opciones = servicios.GetRequiredService<IOptions<OpcionesValidacionInbound>>().Value;
+        var lider = new SiempreLider();
+        using var servicio = new AplicacionDecisionesInboundHostedService(_servicios.GetRequiredService<IServiceScopeFactory>(),
+            lider, _reloj, NullLogger<AplicacionDecisionesInboundHostedService>.Instance,
+            servicios.GetRequiredService<AplicacionDecisionesEnServidor>());
+
+        await servicio.StartAsync(default);
+        await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
+        await servicio.StopAsync(default);
+        lider.PrimerCiclo.Task.IsCompleted.Should().BeFalse();
+        await servicio.ProcesarAsync(default);
         _envios.Lista.Should().BeEmpty();
-        lider.PrimerCiclo.Task.IsCompleted.Should().BeFalse("el servicio acaba sin pedir el turno de líder");
+        (opciones.Habilitado, opciones.AplicarEnServidor).Should().Be((true, false));
+
+        _configuracion["Despliegue:Identificador"] = "staging";
+        await servicio.ProcesarAsync(default);
+        _envios.Lista.Should().BeEmpty("una recarga no convierte en staging una ranura que arrancó fuera");
+        opciones.AplicarEnServidor.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(AplicacionDecisionesEnServidor.Clave, "false", "true")]
+    [InlineData("Despliegue:Identificador", "produccion", "staging")]
+    public async Task Apagar_entre_dos_decisiones_del_mismo_lote_para_el_servidor_y_actualiza_la_pantalla_abierta(
+        string clave, string apagado, string encendido)
+    {
+        var autor = await CuentaAsync(_tenant);
+        var primera = await DecisionAsync(_tenant, autor, Vencida + TimeSpan.FromMinutes(1));
+        var segunda = await DecisionAsync(_tenant, autor);
+        var opciones = _servicios.GetRequiredService<IOptions<OpcionesValidacionInbound>>().Value;
+        opciones.AplicarEnServidor.Should().BeTrue();
+        _envios.AlEnviar = () => _configuracion[clave] = apagado;
+
+        await _servicio.ProcesarAsync(default);
+        await _servicio.ProcesarAsync(default);
+
+        _envios.Lista.Select(e => e.DecisionId).Should().Equal(primera);
+        opciones.AplicarEnServidor.Should().BeFalse();
+        opciones.Habilitado.Should().BeTrue();
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        (await db.VeredictosInbound.SingleAsync(v => v.Id == segunda)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        _configuracion[clave] = encendido;
+        opciones.AplicarEnServidor.Should().BeTrue();
     }
 
     [Fact]
-    public void Mientras_no_este_completa_la_pantalla_no_promete_que_se_aplica_sola()
+    public async Task Tras_fallar_el_primer_Tenant_propietario_se_aplica_el_segundo_y_se_restaura_el_ambito()
     {
-        using var servicios = new ServiceCollection().AddValidacionInbound(_configuracion).BuildServiceProvider();
+        var a = await CuentaAsync(_tenant);
+        var b = await CuentaAsync(_otroTenant);
+        var primera = await DecisionAsync(_tenant, a);
+        var segunda = await DecisionAsync(_otroTenant, b);
+        var previo = Guid.NewGuid();
+        using var exterior = AmbitoTenantExplicito.Establecer(previo);
+        Guid? fallido = null;
+        _alCrearContexto = () =>
+        {
+            // El catálogo no promete un orden. Fallar al abrir la primera lectura de pendientes, antes del envío.
+            var actual = AmbitoTenantExplicito.TenantIdActual;
+            if (fallido is null && (actual == _tenant || actual == _otroTenant))
+            {
+                fallido = actual;
+                throw new IOException("No se pudieron leer las decisiones.");
+            }
+        };
 
-        var opciones = servicios.GetRequiredService<IOptions<OpcionesValidacionInbound>>().Value;
+        await _servicio.ProcesarAsync(default);
 
-        (opciones.Habilitado, opciones.AplicarEnServidor).Should().Be((true, false));
+        fallido.Should().NotBeNull();
+        _envios.Lista.Should().Equal(fallido == _tenant ? new Envio(segunda, true, b, _otroTenant) : new Envio(primera, true, a, _tenant));
+        AmbitoTenantExplicito.TenantIdActual.Should().Be(previo);
+        _envios.Lista.Clear();
+        _alCrearContexto = null;
+        await _servicio.ProcesarAsync(default);
+        _envios.Lista.Should().BeEquivalentTo(new[] { new Envio(primera, true, a, _tenant), new Envio(segunda, true, b, _otroTenant) });
     }
 
     [Theory]
@@ -201,6 +288,65 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         await _servicio.ProcesarAsync(default);
 
         _envios.Lista.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_se_suspende_el_Tenant_propietario_durante_la_espera_no_se_envia_hasta_la_reactivacion()
+    {
+        var decision = await DecisionAsync(_tenant, await CuentaAsync(_tenant));
+        var vencimiento = _reloj.GetUtcNow().UtcDateTime - Vencida + VeredictoInbound.VentanaDeshacer;
+        var registro = new RegistroDeAplazamientos();
+        using var servicio = new AplicacionDecisionesInboundHostedService(_servicios.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, _reloj, registro, _servicios.GetRequiredService<AplicacionDecisionesEnServidor>());
+        _envios.NoSeAplica.Add(decision);
+        await servicio.ProcesarAsync(default);
+        _envios.Lista.Should().ContainSingle();
+        registro.Comprobar(decision, _tenant, vencimiento, 1, 5, "sin efecto");
+
+        using var ambito = _servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var propietario = await db.Tenants.SingleAsync(t => t.Id == _tenant);
+        propietario.Suspender();
+        await db.SaveChangesAsync();
+        _envios.NoSeAplica.Remove(decision);
+        _reloj.Avanzar(TimeSpan.FromMinutes(5));
+        await servicio.ProcesarAsync(default);
+        _envios.Lista.Should().ContainSingle("la autoridad se vuelve a comprobar al reintentar");
+        registro.Comprobar(decision, _tenant, vencimiento, 2, 10, "quien la tomó ya no puede actuar");
+
+        propietario.Reactivar();
+        await db.SaveChangesAsync();
+        _reloj.Avanzar(TimeSpan.FromMinutes(10));
+        await servicio.ProcesarAsync(default);
+        _envios.Lista.Should().HaveCount(2);
+        _envios.Lista.Last().DecisionId.Should().Be(decision);
+    }
+
+    private sealed class RegistroDeAplazamientos : ILogger<AplicacionDecisionesInboundHostedService>
+    {
+        private readonly List<Dictionary<string, object?>> _avisos = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning && state is IEnumerable<KeyValuePair<string, object?>> campos)
+                _avisos.Add(campos.ToDictionary(c => c.Key, c => c.Value));
+        }
+
+        public void Comprobar(Guid decision, Guid propietario, DateTime vencimiento, int intento, double minutos, string motivo)
+        {
+            _avisos.Should().HaveCount(intento);
+            var aviso = _avisos[^1];
+            aviso["DecisionId"].Should().Be(decision);
+            aviso["TenantId"].Should().Be(propietario);
+            aviso["VencidaDesdeUtc"].Should().Be(vencimiento);
+            aviso["Intento"].Should().Be(intento);
+            aviso["Minutos"].Should().Be(minutos);
+            aviso["Motivo"].Should().Be(motivo);
+        }
     }
 
     [Fact]
@@ -372,6 +518,7 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
 
     private sealed class Envios
     {
+        public Action? AlEnviar { get; set; }
         public List<Envio> Lista { get; } = [];
         public HashSet<Guid> NoSeAplica { get; } = [];
         public HashSet<Guid> Falla { get; } = [];
@@ -384,6 +531,7 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
             var comando = request.Should().BeOfType<MaterializarVeredictosInboundCommand>().Subject;
             var id = comando.VeredictoId!.Value;
             envios.Lista.Add(new(id, comando.SoloElPedido, await usuario.ObtenerUsuarioActualIdAsync(), tenant.TenantId));
+            envios.AlEnviar?.Invoke();
             if (envios.Falla.Contains(id))
                 throw new IOException("El almacén no responde.");
             return (TResponse)(object)Result.Exito(envios.NoSeAplica.Contains(id) ? 0 : 1);

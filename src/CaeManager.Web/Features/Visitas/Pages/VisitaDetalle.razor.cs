@@ -9,6 +9,7 @@ using CaeManager.Application.Visitas.Commands;
 using CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisita;
 using CaeManager.Application.Visitas.Commands.MarcarDocumentacionGestionada;
 using CaeManager.Application.Visitas.Commands.QuitarMarcaDocumentacionGestionada;
+using CaeManager.Application.Visitas.Commands.ReabrirExpedienteVisita;
 using CaeManager.Application.Visitas.Commands.MarcarNotificadoCliente;
 using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Application.Visitas.PaqueteDocumental;
@@ -169,6 +170,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     private bool _reactivando;
     private bool _deshaciendoCancelacion;
 
+    private bool _confirmarReaperturaVisible;
+    private string _motivoReapertura = string.Empty;
+    private bool _reabriendo;
+
     private string _pestana = PestanaComprobacion;
     private IReadOnlySet<string> _estadosMarcados = new HashSet<string>();
     private readonly HashSet<string> _gruposPlegados = [];
@@ -278,6 +283,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         _cargando = true;
         _error = false;
         _noEncontrada = false;
+        // Ningún motivo escrito para una versión anterior se aplica a la ficha nueva.
+        CerrarReapertura();
         _detalle = null;
         _documentacion = null;
         _errorDocumentacion = false;
@@ -691,7 +698,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task AlternarNotificadoAsync()
     {
-        if (_detalle is not { EstaCancelada: false } detalle || _marcandoNotificado)
+        if (_detalle is not { EstaCancelada: false } detalle || _marcandoNotificado || _confirmarReaperturaVisible)
             return;
 
         var notificado = !detalle.NotificadoCliente;
@@ -768,6 +775,13 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         if (_detalle is not { EstaCancelada: false } detalle || _marcandoDocumentacionGestionada)
             return;
 
+        // «Deshacer» en el aviso sigue accesible por encima del diálogo.
+        if (_confirmarReaperturaVisible)
+        {
+            ToastService.Mostrar(Textos["DeshacerDuranteReapertura"], TonoToast.Error);
+            return;
+        }
+
         _marcandoDocumentacionGestionada = true;
         try
         {
@@ -796,7 +810,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task MarcarDocumentacionGestionadaAsync()
     {
-        if (_detalle is not { EstaCancelada: false } detalle || _marcandoDocumentacionGestionada)
+        if (_detalle is not { EstaCancelada: false } detalle || _marcandoDocumentacionGestionada || _confirmarReaperturaVisible)
             return;
 
         _marcandoDocumentacionGestionada = true;
@@ -829,7 +843,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             ? Textos["DetalleDocumentacionGestionadaEl", DiaDeNegocio.De(gestionadaEn)].Value
             : Textos["BadgeDocumentacionPorGestionar"].Value;
 
-    // ---------------------------------------------------------------- Cancelar, deshacer y reactivar
+    // ---------------------------------------------------------------- Reabrir el expediente, cancelar, deshacer y reactivar
 
     /// <summary>
     /// Regla del 2026-09-29 (toda pérdida de edición pregunta): un diálogo de confirmación con
@@ -841,12 +855,88 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
 
     private bool HayMotivoEnAlgunDialogo() =>
         HayMotivoSinConfirmar(_confirmarCancelarVisible, _motivoCancelacion)
-        || HayMotivoSinConfirmar(_confirmarReactivarVisible, _motivoReactivacion);
+        || HayMotivoSinConfirmar(_confirmarReactivarVisible, _motivoReactivacion)
+        || HayMotivoSinConfirmar(_confirmarReaperturaVisible, _motivoReapertura);
 
     private void CerrarDialogosDescartando()
     {
         _confirmarCancelarVisible = false;
         _confirmarReactivarVisible = false;
+        CerrarReapertura();
+    }
+
+    private bool MotivoReaperturaValido =>
+        !string.IsNullOrWhiteSpace(_motivoReapertura) && _motivoReapertura.Length <= Visita.LongitudMaximaMotivo;
+
+    private string? ErrorMotivoReapertura => _motivoReapertura.Length > Visita.LongitudMaximaMotivo
+        ? Textos["MotivoReaperturaLargo", Visita.LongitudMaximaMotivo].Value
+        : null;
+
+    // El menú sigue abierto mientras se guarda una marca. La recarga que le sigue
+    // descartaría sin preguntar un motivo escrito entretanto para la versión anterior.
+    private bool PuedeAbrirReapertura =>
+        _puedeEscribir && _detalle is { PuedeReabrirExpediente: true }
+        && !_marcandoNotificado && !_marcandoDocumentacionGestionada && !_reabriendo;
+
+    private void AbrirReapertura()
+    {
+        if (!PuedeAbrirReapertura || _confirmarReaperturaVisible)
+            return;
+
+        _motivoReapertura = string.Empty;
+        _confirmarReaperturaVisible = true;
+    }
+
+    private void CerrarReapertura()
+    {
+        _confirmarReaperturaVisible = false;
+        _motivoReapertura = string.Empty;
+    }
+
+    private async Task ConfirmarReaperturaAsync()
+    {
+        if (_reabriendo || !_confirmarReaperturaVisible || !MotivoReaperturaValido
+            || !_puedeEscribir || _detalle is not { PuedeReabrirExpediente: true } detalle)
+            return;
+
+        _reabriendo = true;
+        try
+        {
+            var resultado = await Mediator.Send(new ReabrirExpedienteVisitaCommand(
+                detalle.Id, detalle.Version, _motivoReapertura));
+            if (!ReferenceEquals(detalle, _detalle))
+                return;
+
+            if (resultado.EsFallido)
+            {
+                // Si la reevaluación falló, la transacción se deshizo y se puede reintentar con el mismo motivo.
+                if (resultado.Error.Codigo == "Visita.ReaperturaNoEvaluada")
+                {
+                    ToastService.Mostrar(Textos["ReaperturaNoEvaluada"], TonoToast.Error);
+                    return;
+                }
+
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    ToastService.Mostrar(Textos["ConflictoReapertura"], TonoToast.Error);
+                else
+                    ToastService.MostrarError(resultado.Error);
+                await CargarAsync();
+                return;
+            }
+
+            // El comando puede haber vuelto a sellar el expediente en la misma transacción.
+            ToastService.Mostrar(Textos["ToastExpedienteReevaluado"], TonoToast.Exito);
+            await CargarAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (ReferenceEquals(detalle, _detalle))
+                ToastService.Mostrar(Textos["ToastErrorReapertura"], TonoToast.Error);
+        }
+        finally
+        {
+            _reabriendo = false;
+        }
     }
 
     private void AbrirCancelar()

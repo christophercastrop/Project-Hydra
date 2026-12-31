@@ -1424,6 +1424,26 @@ public class RepartoAdjuntosPanelTests : BunitContext
     }
 
     [Fact]
+    public void El_reparto_muestra_todas_las_filas_por_paginas_y_conserva_la_edicion_al_volver()
+    {
+        var adjuntos = Enumerable.Range(1, 23).Select(i => Adj($"doc-{i}.pdf", trabajador: Marta, tipo: TipoDniTrabajador)).ToArray();
+        Preparar(Roles.GestorCae, adjuntos);
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb-w").Should().HaveCount(20));
+        var ids = cut.FindAll(".adjb-w").Select(e => e.GetAttribute("data-adjunto")).ToList();
+
+        cut.Find(".adjb-l button[aria-label='Siguiente']").Click();
+        cut.FindAll(".adjb-w").Should().HaveCount(3);
+        ids.AddRange(cut.FindAll(".adjb-w").Select(e => e.GetAttribute("data-adjunto")));
+        ids.Should().Equal(adjuntos.Select(a => a.Id.ToString()));
+
+        EscribirEmision(cut, "doc-23.pdf", "2026-03-01");
+        cut.Find(".adjb-l button[aria-label='Anterior']").Click();
+        cut.FindAll(".adjb-w").Should().HaveCount(21, "el adjunto listo ya pertenece a otro grupo");
+        cut.Find("input[aria-label='Fecha de emisión de doc-23.pdf']").GetAttribute("value").Should().Be("2026-03-01");
+    }
+
+    [Fact]
     public void Mas_de_veinte_listos_se_asignan_en_tandas_de_veinte()
     {
         var adjuntos = Enumerable.Range(1, 25).Select(i => Adj($"doc-{i}.pdf", trabajador: Marta, tipo: TipoDniTrabajador)).ToArray();

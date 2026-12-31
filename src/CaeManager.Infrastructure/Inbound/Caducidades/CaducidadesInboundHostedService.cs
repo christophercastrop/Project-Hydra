@@ -102,6 +102,49 @@ public sealed class CaducidadesInboundHostedService(
         // Lo que escribe este servicio lo escribe la propia plataforma (P41c), declarado en el punto de entrada.
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
+        // El índice comparte la enumeración y la identidad de Sistema. Su líder y su frecuencia
+        // son independientes de las caducidades. Requiere el permiso de lectura y activación expresa.
+        var caducidades = EjecutarCaducidadesAsync(stoppingToken);
+        if (!IndiceHabilitado())
+        {
+            await caducidades;
+            return;
+        }
+
+        var indice = new IndicePendientesInbound(ambitoFactory, reloj, logger, IndiceHabilitado);
+        await Task.WhenAll(caducidades, SondeoConRetroceso.EjecutarAsync(
+            eleccionLider, "indice-pendientes-inbound", ct => ProcesarIndiceAsync(indice, ct),
+            new RetrocesoSondeo(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)), reloj,
+            ex => logger.LogError("Falló un ciclo del índice Inbound. Tipo {Tipo}.", ex.GetBaseException().GetType().Name),
+            stoppingToken));
+    }
+
+    private bool IndiceHabilitado() =>
+        bool.TryParse(configuracion?[IndicePendientesInbound.Clave], out var activo) && activo;
+
+    private async Task<bool> ProcesarIndiceAsync(IndicePendientesInbound indice, CancellationToken ct)
+    {
+        var huboTrabajo = false;
+        if (!IndiceHabilitado())
+            return false;
+        foreach (var tenantId in await TenantsAsync(ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await EnTenantAsync(tenantId, async id => huboTrabajo |= await indice.ProcesarTenantAsync(id, ct));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError("Falló el índice Inbound del Tenant propietario {TenantId}. Tipo {Tipo}.",
+                    tenantId, ex.GetBaseException().GetType().Name);
+            }
+        }
+        return huboTrabajo;
+    }
+
+    private async Task EjecutarCaducidadesAsync(CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             var diaDelCiclo = DiaDeNegocio.Hoy(reloj);
@@ -133,6 +176,19 @@ public sealed class CaducidadesInboundHostedService(
         }
     }
 
+    private async Task<List<Guid>> TenantsAsync(CancellationToken ct)
+    {
+        using var ambito = ambitoFactory.CreateScope();
+        return await ambito.ServiceProvider.GetRequiredService<ITenantsQueryContext>()
+            .Tenants.Select(t => t.Id).ToListAsync(ct);
+    }
+
+    private static async Task EnTenantAsync(Guid tenantId, Func<Guid, Task> procesar)
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+        await procesar(tenantId);
+    }
+
     /// <summary>
     /// Un ciclo sobre todos los Tenants, uno a uno, con el día de negocio de ahora. Interno para los tests, sin elección de
     /// líder ni espera. Devuelve lo emitido por Tenant en este ciclo (los que ya tenían su pasada del día no aparecen).
@@ -142,14 +198,7 @@ public sealed class CaducidadesInboundHostedService(
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
         var hoy = DiaDeNegocio.Hoy(reloj);
-        List<Guid> tenants;
-        using (var ambito = ambitoFactory.CreateScope())
-        {
-            // Tenants es catálogo global (sin TenantId): listarlo no cruza nada.
-            tenants = await ambito.ServiceProvider.GetRequiredService<ITenantsQueryContext>()
-                .Tenants.Select(t => t.Id)
-                .ToListAsync(stoppingToken);
-        }
+        var tenants = await TenantsAsync(stoppingToken);
 
         var resultados = new Dictionary<Guid, ResultadoEmisionCaducidades>();
         foreach (var tenantId in tenants)
@@ -191,12 +240,6 @@ public sealed class CaducidadesInboundHostedService(
             }
         }
         return resultados;
-
-        static async Task EnTenantAsync(Guid tenantId, Func<Guid, Task> procesar)
-        {
-            using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
-            await procesar(tenantId);
-        }
 
         async Task EmitirCaducidadesAsync(Guid tenantId)
         {

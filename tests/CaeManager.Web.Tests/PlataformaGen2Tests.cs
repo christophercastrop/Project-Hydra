@@ -2,7 +2,10 @@ using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
+using CaeManager.Application.Plataforma.Commands.ConcederAdministradorPorPlataforma;
+using CaeManager.Application.Plataforma.Commands.RevocarOperadorCaeExternoPorSoporte;
 using CaeManager.Application.Plataforma.Commands.CambiarSegundoFactorDelTenantPorPlataforma;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
@@ -101,12 +104,27 @@ public class PlataformaGen2Tests : BunitContext
             => Task.CompletedTask;
     }
 
+    private static readonly ClaveCarnesObservada Inicial = new("1111222233334444");
+    private static readonly DateTime Creada = new(2026, 12, 20, 12, 34, 56, DateTimeKind.Utc);
+
+    private sealed class ConsultaCarnes : IConsultaRotacionCarnes
+    {
+        public EstadoRotacionCarnes? Estado { get; set; } = new(Inicial, Creada, null);
+
+        public Task<EstadoRotacionCarnes?> ConsultarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Estado);
+    }
+
+    private readonly ConsultaCarnes _consulta = new();
+
     public PlataformaGen2Tests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddScoped<CaeManager.Application.Cumplimiento.Subencargados.ICatalogoSubencargados>(_ => new PanelSubencargadosTests.Registro());
         AddAuthorization().SetAuthorized("raiz@ejemplo.test");
         Services.AddScoped<AntiforgeryStateProvider, AntiforgeryFalso>();
+        Services.AddSingleton<IConsultaRotacionCarnes>(_consulta);
         Services.AddScoped<CaeManager.Web.Features.Plataforma.IRotacionFirmaCarnes,
             CaeManager.Web.Features.Inbound.RotacionFirmaCarnes>();
     }
@@ -129,6 +147,106 @@ public class PlataformaGen2Tests : BunitContext
     private static readonly IdentidadPlataformaDto IdentidadNormal = new(
         Guid.Parse("11111111-1111-1111-1111-111111111111"), null,
         TipoViaAcceso.Normal, null, null);
+
+    [Theory]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador)]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno)]
+    public void La_impersonacion_no_ofrece_intervenciones_ni_consulta_destinos(CapacidadPrivilegio capacidad)
+    {
+        var destinos = new DestinosFalsos(() => null);
+        Services.AddSingleton<IConsultaDestinosDeSoporte>(destinos);
+        var (cut, _) = Renderizar(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => new IdentidadPlataformaDto(Guid.NewGuid(), Guid.NewGuid(),
+                TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid(), capacidad),
+            _ => throw new NotSupportedException()
+        });
+
+        cut.FindAll("#acto-soporte").Should().BeEmpty();
+        cut.FindAll("a[href*='?acto=']").Should().BeEmpty();
+        destinos.Lecturas.Should().BeEmpty();
+    }
+
+    private sealed class DestinosFalsos(Func<DestinosDeSoporteDto?> datos) : IConsultaDestinosDeSoporte
+    {
+        public List<(Guid, CapacidadPrivilegio)> Lecturas { get; } = [];
+
+        public Task<DestinosDeSoporteDto?> ConsultarAsync(
+            Guid sesionId, CapacidadPrivilegio capacidad, CancellationToken cancellationToken = default)
+        {
+            Lecturas.Add((sesionId, capacidad));
+            return Task.FromResult(datos());
+        }
+    }
+
+    [Theory]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador, false, false, false)]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador, true, false, false)]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador, false, true, false)]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador, false, false, true)]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno, false, false, false)]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno, true, false, false)]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno, false, true, false)]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno, false, false, true)]
+    public async Task Soporte_revisa_la_cuenta_o_el_acceso_y_solo_confirma_si_sigue_siendo_el_mismo(
+        CapacidadPrivilegio capacidad, bool cambia, bool cambiaConMismoNombre, bool incierta)
+    {
+        var sesion = Guid.NewGuid();
+        var alta = capacidad == CapacidadPrivilegio.ConcesionAdministrador;
+        var destino = new DestinoDeSoporteDto(Guid.NewGuid(), "Delta", alta ? null : Guid.NewGuid())
+        {
+            Version = alta ? Guid.NewGuid() : Guid.Empty,
+            Rol = alta ? "GestorCae" : null,
+            Revocaciones = alta ? null : 3
+        };
+        var datos = new DestinosDeSoporteDto(Guid.NewGuid(), "Norte", [destino]);
+        var destinos = new DestinosFalsos(() => datos);
+        Services.AddSingleton<IConsultaDestinosDeSoporte>(destinos);
+        var (cut, mediator) = Renderizar(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => new IdentidadPlataformaDto(Guid.NewGuid(), null,
+                TipoViaAcceso.SesionPrivilegiada, sesion, capacidad),
+            ConcederAdministradorPorPlataformaCommand or RevocarOperadorCaeExternoPorSoporteCommand =>
+                incierta ? Result.Fallo(ConcesionConRecuperacion.ConfirmacionIncierta) : Result.Exito(),
+            _ => throw new NotSupportedException()
+        });
+        const string zona = "section[aria-labelledby='acto-soporte'] ";
+        await cut.Find(zona + "select").ChangeAsync(new ChangeEventArgs { Value = destino.Id.ToString() });
+        cut.Find(zona + "button").HasAttribute("disabled").Should().BeTrue();
+        await cut.Find(zona + "input").InputAsync(new ChangeEventArgs { Value = "  SOP-0042  " });
+        await cut.Find(zona + "button").ClickAsync(new MouseEventArgs());
+        cut.Find(zona.Trim()).TextContent.Should().Contain(destino.Id.ToString()).And.Contain(datos.TenantPropietarioId.ToString());
+        if (alta) cut.Find(zona.Trim()).TextContent.Should().Contain("Gestor CAE");
+        IEnumerable<object> Ordenes() => mediator.Enviados.Where(p =>
+            p is ConcederAdministradorPorPlataformaCommand or RevocarOperadorCaeExternoPorSoporteCommand);
+        Ordenes().Should().BeEmpty();
+        if (cambia) datos = datos with { Opciones = [destino with { Nombre = "Otra" }] };
+        if (cambiaConMismoNombre)
+        {
+            var actual = alta ? destino with { Rol = "CoordinadorCae" } : destino with { Revocaciones = 4 };
+            datos = datos with { Opciones = [actual] };
+        }
+        await cut.FindAll(zona + "button").Last().ClickAsync(new MouseEventArgs());
+        destinos.Lecturas.Should().Equal((sesion, capacidad), (sesion, capacidad));
+        cut.FindAll(zona + "button").Should().BeEmpty();
+        if (cambia || cambiaConMismoNombre)
+        {
+            Ordenes().Should().BeEmpty();
+            cut.FindAll(zona + "[role=alert]").Should().ContainSingle();
+            return;
+        }
+        object orden = alta ? new ConcederAdministradorPorPlataformaCommand(destino.Id, "SOP-0042", "GestorCae", destino.Version, sesion)
+            : new RevocarOperadorCaeExternoPorSoporteCommand(destino.Id, "SOP-0042", 3, sesion);
+        Ordenes().Should().Equal(orden);
+        if (incierta)
+        {
+            cut.Find(zona + "[role=alert]").TextContent.Should().Contain("Comprueba la auditoría");
+            return;
+        }
+        cut.FindAll(zona + "[role=status]").Should().ContainSingle();
+    }
 
     [Theory]
     [InlineData(CapacidadPrivilegio.Aprovisionamiento, false, 1)]
@@ -205,7 +323,14 @@ public class PlataformaGen2Tests : BunitContext
         Services.AddScoped<IMediator>(_ => mediator);
         var cut = Render<Plataforma>();
         cut.FindAll("a[href='/plataforma/alta-organizacion']").Should().HaveCount(enlaces);
+        var gestion = capacidad is null && !simulado ? 1 : 0;
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento?acto=administrador']").Should().HaveCount(gestion);
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento?acto=revocacion']").Should().HaveCount(gestion);
         cut.FindAll("#rotacion-carnes").Should().HaveCount(enlaces);
+        var paneles = cut.FindComponents<CaeManager.Web.Features.Cumplimiento.PanelSubencargados>();
+        paneles.Should().HaveCount(enlaces);
+        if (enlaces == 1)
+            paneles.Single().Instance.Plataforma.Should().BeTrue();
     }
 
     [Theory]
@@ -225,12 +350,42 @@ public class PlataformaGen2Tests : BunitContext
         const string zona = "section[aria-labelledby='rotacion-carnes'] ";
         cut.FindAll(zona + "button")[emergencia ? 1 : 0].Click();
         cut.FindAll(zona + "button").Last().HasAttribute("disabled").Should().BeTrue();
-        await cut.Find(zona + "input").InputAsync(new ChangeEventArgs { Value = "  Simulacro  " });
+        await cut.Find(zona + "input:not([type=checkbox])").InputAsync(new ChangeEventArgs { Value = "  Simulacro  " });
+        if (emergencia)
+        {
+            cut.FindAll(zona + "button").Last().HasAttribute("disabled").Should().BeTrue();
+            await cut.Find(zona + "input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+        }
         mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().BeEmpty();
+        const string nueva = "aaaabbbbccccdddd";
+        _consulta.Estado = new(new(nueva), Creada.AddHours(1),
+            new RotacionCarnesAuditada(Guid.NewGuid(), Creada.AddHours(1), emergencia, nueva));
         await cut.FindAll(zona + "button").Last().ClickAsync(new MouseEventArgs());
         mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().Equal(
-            new RotarClaveFirmaCredencialesCommand(emergencia, "Simulacro"));
+            new RotarClaveFirmaCredencialesCommand(emergencia, "Simulacro", Inicial));
         cut.Find(zona + "[role=status]").TextContent.Should().Contain(emergencia ? "descargar" : "conservan");
+        if (emergencia)
+            cut.FindAll(zona + "button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_una_emergencia_sigue_a_la_ordinaria_no_se_anuncia_que_se_conservan_los_carnes()
+    {
+        var mediator = new MediatorRegistrador(_ => Result.Exito());
+        Services.AddScoped<IMediator>(_ => mediator);
+        var cut = Render<RotacionCarnes>();
+        cut.FindAll("button").First().Click();
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        const string nueva = "aaaabbbbccccdddd";
+        _consulta.Estado = new(new(nueva), Creada.AddHours(1),
+            new RotacionCarnesAuditada(Guid.NewGuid(), Creada.AddHours(1), true, nueva));
+        await cut.FindAll("button").Last().ClickAsync(new MouseEventArgs());
+
+        mediator.Enviados.Should().ContainSingle().Which.Should().Be(
+            new RotarClaveFirmaCredencialesCommand(false, "Simulacro", Inicial));
+        cut.Find("dl").TextContent.Should().Contain("Rotación de emergencia");
+        cut.Find("[role=alert]").TextContent.Should().Contain("No repitas la operación");
+        cut.FindAll("[role=status], button").Should().BeEmpty();
     }
 
     [Fact]
@@ -246,12 +401,99 @@ public class PlataformaGen2Tests : BunitContext
         Services.AddScoped<IMediator>(_ => mediator);
         var cut = Render<Plataforma>();
         const string zona = "section[aria-labelledby='rotacion-carnes'] ";
+        cut.Find(zona + "dl").TextContent.Should().Contain(Inicial.Kid!).And.Contain("12:34:56 UTC")
+            .And.Contain("No consta ninguna rotación");
         cut.FindAll(zona + "button").Last().Click();
-        await cut.Find(zona + "input").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        var actor = Guid.NewGuid();
+        const string nueva = "aaaabbbbccccdddd";
+        _consulta.Estado = new(new(nueva), Creada.AddHours(1),
+            new RotacionCarnesAuditada(actor, Creada.AddMinutes(59), true, nueva));
+        await cut.Find(zona + "input:not([type=checkbox])").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        await cut.Find(zona + "input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
         await cut.FindAll(zona + "button").Last().ClickAsync(new MouseEventArgs());
         mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().ContainSingle();
         cut.Find(zona + "[role=alert]").TextContent.Should().Contain("auditoría");
+        cut.Find(zona + "dl").TextContent.Should().Contain(actor.ToString()).And.Contain("Rotación de emergencia")
+            .And.Contain("13:33:56 UTC").And.Contain("13:34:56 UTC").And.NotContain(Inicial.Kid!);
+        cut.FindAll(zona + "code").Select(c => c.TextContent).Should().Equal(nueva, nueva);
         cut.FindAll(zona + "button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_recargar_se_ve_la_emergencia_y_hay_que_confirmar_que_es_otra()
+    {
+        _consulta.Estado = new(Inicial, Creada, new RotacionCarnesAuditada(Guid.NewGuid(), Creada, true, Inicial.Kid));
+        var mediator = new MediatorRegistrador(_ => throw new NotSupportedException());
+        Services.AddScoped<IMediator>(_ => mediator);
+        var cut = Render<RotacionCarnes>();
+
+        cut.Find("section").TextContent.Should().Contain("carnés renovados");
+        cut.FindAll("button").Last().Click();
+        await cut.Find("input:not([type=checkbox])").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        cut.Find("input[type=checkbox]").HasAttribute("checked").Should().BeFalse();
+        cut.FindAll("button").Last().HasAttribute("disabled").Should().BeTrue();
+        mediator.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_caducar_el_segundo_factor_en_una_emergencia_se_bloquean_el_motivo_y_la_confirmacion()
+    {
+        var mediator = new MediatorRegistrador(_ => Result.Fallo(ErroresRotacionClaveFirma.TotpNoVerificado), global: true);
+        Services.AddScoped<IMediator>(_ => mediator);
+        var cut = Render<RotacionCarnes>();
+        cut.FindAll("button").Last().Click();
+        await cut.Find("input:not([type=checkbox])").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.FindAll("button").Last().ClickAsync(new MouseEventArgs());
+
+        mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().ContainSingle();
+        cut.Find("input:not([type=checkbox])").HasAttribute("readonly").Should().BeTrue();
+        cut.Find("input[type=checkbox]").HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Last().HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_segundo_factor_caducado_indica_como_verificar_y_permite_copiar_el_motivo_sin_reenviar()
+    {
+        var mediator = new MediatorRegistrador(_ => Result.Fallo(ErroresRotacionClaveFirma.TotpNoVerificado), global: true);
+        Services.AddScoped<IMediator>(_ => mediator);
+        var cut = Render<RotacionCarnes>();
+        cut.FindAll("button").First().Click();
+        await cut.Find("input:not([type=checkbox])").InputAsync(new ChangeEventArgs { Value = "Simulacro" });
+        _consulta.Estado = null;
+        await cut.FindAll("button").Last().ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("code").Should().BeEmpty();
+        cut.FindAll("[role=alert]").Should().ContainSingle();
+        cut.Find("[role=alert]").TextContent.Should().Contain("Vuelve a iniciar sesión");
+        cut.Find("input:not([type=checkbox])").GetAttribute("value").Should().Be("Simulacro");
+        cut.FindAll("button").Last().HasAttribute("disabled").Should().BeTrue();
+        mediator.Enviados.OfType<RotarClaveFirmaCredencialesCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Sin_acceso_al_fichero_se_conserva_la_auditoria_pero_no_se_puede_rotar()
+    {
+        var actor = Guid.NewGuid();
+        _consulta.Estado = new(null, null, new RotacionCarnesAuditada(actor, Creada, true, Inicial.Kid));
+        Services.AddScoped<IMediator>(_ => new MediatorRegistrador(_ => throw new NotSupportedException()));
+        var cut = Render<RotacionCarnes>();
+
+        cut.Find("dl").TextContent.Should().Contain(actor.ToString()).And.Contain("Rotación de emergencia");
+        cut.Find("code").TextContent.Should().Be(Inicial.Kid);
+        cut.Find("[role=alert]").TextContent.Should().Contain("bloqueada");
+        cut.FindAll("button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_lectura_autorizada_no_hay_identificadores_ni_rotacion()
+    {
+        _consulta.Estado = null;
+        Services.AddScoped<IMediator>(_ => new MediatorRegistrador(_ => throw new NotSupportedException()));
+        var cut = Render<RotacionCarnes>();
+
+        cut.FindAll("button, code").Should().BeEmpty();
+        cut.Find("[role=alert]").TextContent.Should().Contain("segundo factor");
     }
 
     [Fact]

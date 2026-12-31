@@ -262,7 +262,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador, observador);
         var politica = PoliticaNotaInternaPruebas.Con(Roles.Administrador);
         var handler = new ObtenerContratosAccesoQueryHandler(contexto, new AlcanceDatosServiceFalso([_cliente]),
-            politica, new AutorizacionInboundQuePermite());
+            politica, new AutorizacionInboundQuePermite(),
+            RecuentoAsignacionesPruebas.Para(_propietario.Id, _administrador));
 
         var indice = await handler.Handle(new() { SoloIndice = true }, default);
         var proximos = await handler.Handle(new(SoloProximosAVencer: true) { SoloIndice = true }, default);
@@ -278,7 +279,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         pagina.Single().ParticipacionesCargadas.Should().BeTrue();
         observador.Ids.Should().Equal(pagina.Single().Participaciones.Single().Id);
         var sinCartera = new ObtenerContratosAccesoQueryHandler(contexto, new AlcanceDatosServiceFalso([]),
-            politica, new AutorizacionInboundQuePermite());
+            politica, new AutorizacionInboundQuePermite(),
+            RecuentoAsignacionesPruebas.Para(_propietario.Id, _administrador));
         (await sinCartera.Handle(seleccion, default)).Should().BeEmpty();
 
         var todos = await handler.Handle(new(), default);
@@ -326,7 +328,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, tenantOrigenId: _propietario.Id);
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
         var alcance = new AlcanceDatosService(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
-        var handler = new ObtenerContratosAccesoQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite());
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite(),
+            RecuentoAsignacionesPruebas.Para(_propietario.Id, _administrador));
 
         (await handler.Handle(new ObtenerContratosAccesoQuery(CentroId: _centro), CancellationToken.None))
             .Select(c => c.Id).Should().Equal(_contratoCaducado, _contratoVigente);

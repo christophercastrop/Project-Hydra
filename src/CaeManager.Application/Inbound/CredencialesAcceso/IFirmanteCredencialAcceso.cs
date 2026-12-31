@@ -1,3 +1,4 @@
+using CaeManager.Application.Plataforma;
 namespace CaeManager.Application.Inbound.CredencialesAcceso;
 
 /// <summary>
@@ -64,22 +65,24 @@ public interface IAdministradorLlaveroCredencialAcceso
     void Rotar(string? kidNuevo = null);
 
     /// <summary>
-    /// Retira todas las claves y crea una nueva: ningún token emitido hasta ahora vuelve a verificar, tampoco para la
-    /// salida de DI-4. Sustituye el llavero aunque sea ilegible. Con <paramref name="kidNuevo"/> ya como única clave solo
-    /// lo asegura en disco si faltaba; si ese <c>kid</c> sigue en un llavero legible pero ya no es la única clave activa, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo. Límite aceptado: solo mientras el
-    /// <c>kid</c> siga en el fichero; una emergencia posterior las borra todas, y entonces el reintento no lo encuentra y
-    /// vuelve a vaciar el llavero (cierre: almacén transaccional del llavero, incremento propio). Si lanza
-    /// <see cref="LlaveroSinAsegurarException"/>, la rotación ya está publicada.
+    /// Retira todas las claves, también para la salida, solo si el estado confirmado sigue vigente.
+    /// Si el nuevo kid ya es la única clave, asegura el fichero sin rotar de nuevo. Si sigue presente
+    /// pero ha sido relevado, lanza <see cref="RotacionDeClaveSustituidaException"/>. Ante otro cambio
+    /// lanza <see cref="ClaveCarnesCambiadaException"/>. Un llavero ilegible exige confirmarlo como tal.
+    /// Si lanza <see cref="LlaveroSinAsegurarException"/>, la rotación ya está publicada.
     /// </summary>
-    void RotarDeEmergencia(string? kidNuevo = null);
+    void RotarDeEmergencia(string kidNuevo, ClaveCarnesObservada esperada);
+}
+
+public sealed class ClaveCarnesCambiadaException : InvalidOperationException
+{
 }
 
 /// <summary>
 /// La rotación con este <c>kid</c> ya ocurrió (en un intento anterior de la misma transacción) y otra rotación posterior la
 /// ha sustituido: el <c>kid</c> sigue en el llavero, pero ya no es el activo. No es un llavero ilegible: no se vuelve a
 /// rotar, porque eso desharía la rotación posterior. Solo se lanza mientras el <c>kid</c> siga en el fichero; si una
-/// rotación posterior ya lo borró, el reintento no lo reconoce y vuelve a rotar.
+/// rotación posterior ya lo borró, la emergencia comprueba igualmente el estado confirmado.
 /// </summary>
 public sealed class RotacionDeClaveSustituidaException(string kid)
     : InvalidOperationException($"La rotación con el kid {kid} ya ocurrió y otra rotación posterior la sustituyó.")

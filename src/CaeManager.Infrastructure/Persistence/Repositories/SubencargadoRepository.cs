@@ -15,8 +15,29 @@ public class SubencargadoRepository(CaeManagerDbContext dbContext) : ISubencarga
 {
     public void Agregar(Subencargado subencargado) => dbContext.Subencargados.Add(subencargado);
 
+    public Task<bool> BloquearAsync(Guid subencargadoId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El bloqueo del subencargado exige una transacción.");
+
+        // La clave es global por propuesta. El Administrador del Tenant propietario solo puede leer
+        // el catálogo por RLS, por lo que un SELECT FOR UPDATE no le serviría.
+        return CandadoDeTenantConTope.TomarAsync(dbContext, "app.subencargado:" + subencargadoId, cancellationToken);
+    }
+
     public Task<Subencargado?> ObtenerAsync(Guid subencargadoId, CancellationToken cancellationToken = default) =>
-        dbContext.Subencargados.FirstOrDefaultAsync(s => s.Id == subencargadoId, cancellationToken);
+        dbContext.ObtenerActualAsync(dbContext.Subencargados.Where(s => s.Id == subencargadoId), cancellationToken);
+
+    public async Task<IReadOnlyList<Subencargado>> ListarAsync(bool plataforma, CancellationToken cancellationToken) =>
+        await dbContext.Subencargados.AsNoTracking()
+            .Where(s => plataforma || s.Estado == EstadoSubencargado.Avisado || s.Estado == EstadoSubencargado.Activo)
+            .OrderByDescending(s => s.PropuestoEnUtc).ThenBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlySet<Guid>> ObjetadosAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.ObjecionesSubencargado.AsNoTracking()
+            .Where(o => o.TenantId == tenantId)
+            .Select(o => o.SubencargadoId).ToHashSetAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> TenantsPropietariosAsync(CancellationToken cancellationToken = default) =>
         await dbContext.Tenants.AsNoTracking()

@@ -1,3 +1,4 @@
+using EventoTransaccional = CaeManager.Domain.BandejaSalida.EventoBandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using System.Reflection;
@@ -560,7 +561,9 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> EstadosEntidad => Set<CaeManager.Domain.EstadoMaterializado.EstadoEntidad>();
     public DbSet<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant> VersionesEstadoTenant => Set<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant>();
     public DbSet<CaeManager.Domain.EstadoMaterializado.RecalculoPendiente> RecalculosPendientes => Set<CaeManager.Domain.EstadoMaterializado.RecalculoPendiente>();
-    public DbSet<CaeManager.Domain.BandejaSalida.EventoBandejaSalida> EventosBandejaSalida => Set<CaeManager.Domain.BandejaSalida.EventoBandejaSalida>();
+    public DbSet<EventoTransaccional> EventosBandejaSalida => Set<EventoTransaccional>();
+    internal IQueryable<EventoTransaccional> EventosDeTipo(string tipo) =>
+        Set<EventoTransaccional>().Where(e => e.Tipo == tipo);
     public DbSet<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida> ProcesamientosEventoBandejaSalida => Set<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida>();
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosEntidad => EstadosEntidad;
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosRequisito => EstadosRequisito;
@@ -723,6 +726,7 @@ public partial class CaeManagerDbContext(
                    {
                        Id = u.Id,
                        TenantId = u.TenantId,
+                       SelloDeConcurrencia = u.ConcurrencyStamp,
                        Nombre = u.UserName ?? u.NombreCompleto,
                        Activada = !string.IsNullOrEmpty(u.PasswordHash) || UserLogins.Any(l => l.UserId == u.Id),
                        Rol = r.Name
@@ -1320,6 +1324,7 @@ public partial class CaeManagerDbContext(
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
         FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
+        LectorIndiceInboundEnBase.Mapear(builder);
         MapearCatalogoDeDisparadores(builder);
         LectorVeredictosTecEnBase.Mapear(builder);
         MapearPerfilesAsignados(builder);

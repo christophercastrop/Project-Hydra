@@ -13,6 +13,32 @@ public class LlaveroCredencialAccesoRegistroSinDatosPersonalesTests
     private const string CorreoPersonal = "persona@ejemplo.test";
 
     [Fact]
+    public void La_intencion_identifica_cada_rotacion_sin_duplicarse_en_un_reintento()
+    {
+        var directorio = Directory.CreateTempSubdirectory("llavero-prueba-");
+        try
+        {
+            var registro = new RegistroQueCapturaTodo<LlaveroCredencialAcceso>();
+            var llavero = new LlaveroCredencialAcceso(Path.Combine(directorio.FullName, "prueba.json"),
+                new EphemeralDataProtectionProvider(), registro);
+            var ordinaria = LlaveroCredencialAcceso.NuevoKid();
+            var emergencia = LlaveroCredencialAcceso.NuevoKid();
+            llavero.Rotar(new DateOnly(2026, 12, 30), ordinaria);
+            llavero.RotarDeEmergencia(emergencia, new(ordinaria));
+            llavero.RotarDeEmergencia(emergencia, new(ordinaria));
+
+            var intentos = registro.Entradas.Where(e => e.Nivel == LogLevel.Information).Select(e => e.Contenido).ToList();
+            intentos.Should().HaveCount(2);
+            intentos[0].Should().Contain($"Kid={ordinaria}");
+            intentos[1].Should().Contain($"Kid={emergencia}");
+        }
+        finally
+        {
+            directorio.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Un_llavero_ilegible_deniega_la_verificacion_y_registra_solo_el_diagnostico()
     {
         var directorio = Directory.CreateTempSubdirectory("llavero-prueba-");

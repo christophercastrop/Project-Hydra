@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Exportació completa de l’organització</value>
+  </data>
+  <data name="Guardar" xml:space="preserve">
+    <value>Desa ara la contrasenya del ZIP en un lloc segur. Només es mostra una vegada.</value>
+  </data>
+  <data name="Descartar" xml:space="preserve">
+    <value>Ja l’he desada. Amaga la contrasenya</value>
+  </data>
+  <data name="Consultar" xml:space="preserve">
+    <value>Consulta les exportacions</value>
+  </data>
+  <data name="Solicitud" xml:space="preserve">
+    <value>Sol·licitud del {0:g} · {1}</value>
+  </data>
+  <data name="Caduca" xml:space="preserve">
+    <value>Disponible fins al {0:g} (hora peninsular).</value>
+  </data>
+  <data name="Descargar" xml:space="preserve">
+    <value>Baixa el ZIP xifrat</value>
+  </data>
+  <data name="Aviso" xml:space="preserve">
+    <value>El ZIP conté les dades de tota l’organització. En pots demanar un cada 24 hores. Quan estigui a punt substituirà l’anterior i el podràs baixar durant set dies.</value>
+  </data>
+  <data name="Pedir" xml:space="preserve">
+    <value>Sol·licita l’exportació completa</value>
+  </data>
+  <data name="Confirmar" xml:space="preserve">
+    <value>Confirma la sol·licitud</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancel·la</value>
+  </data>
+  <data name="Pendiente" xml:space="preserve">
+    <value>Pendent</value>
+  </data>
+  <data name="EnCurso" xml:space="preserve">
+    <value>En preparació</value>
+  </data>
+  <data name="Lista" xml:space="preserve">
+    <value>A punt</value>
+  </data>
+  <data name="Fallida" xml:space="preserve">
+    <value>No s’ha pogut generar</value>
+  </data>
+  <data name="Caducada" xml:space="preserve">
+    <value>Ja no està disponible</value>
+  </data>
+  <data name="ErrorConsulta" xml:space="preserve">
+    <value>No s’han pogut consultar les exportacions.</value>
+  </data>
+  <data name="SinConfirmacion" xml:space="preserve">
+    <value>No sabem si s’ha registrat la sol·licitud. Consulta les exportacions abans de tornar-la a enviar.</value>
+  </data>
+  <data name="NoDisponible" xml:space="preserve">
+    <value>No es pot baixar el ZIP. Torna a consultar les exportacions.</value>
+  </data>
+  <data name="Totp" xml:space="preserve">
+    <value>Torna a iniciar sessió amb el codi de verificació en dos passos i repeteix l’operació.</value>
+  </data>
+  <data name="Limite" xml:space="preserve">
+    <value>La teva organització ja ha sol·licitat una exportació en les últimes 24 hores. Espera que acabi el termini.</value>
+  </data>
+  <data name="SinAcceso" xml:space="preserve">
+    <value>Només qui administra directament l’organització pot exportar-ne les dades des del seu compte.</value>
+  </data>
+  <data name="EnPreparacion" xml:space="preserve">
+    <value>Hi ha una exportació en preparació. Espera que acabi.</value>
+  </data>
+</root>

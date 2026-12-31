@@ -238,9 +238,86 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: [.. empresas.Select(e => e.Id)], empresaIdsParaGestion: [.. empresas.Select(e => e.Id)],
             centroIdsParaGestion: [], trabajadorIdsVisibles: []);
 
+    [Theory]
+    [InlineData(CifUno, false, false)]
+    [InlineData(CifUno, false, true)]
+    [InlineData(CifUno, true, false)]
+    [InlineData(CifUno, true, true)]
+    [InlineData("B10380202", false, true)]
+    public async Task Con_cartera_acotada_un_CIF_ajeno_o_libre_no_desvia_las_referencias_a_una_Empresa_visible_sin_CIF(
+        string cif, bool deBaja, bool reemplazar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var ajena = Cliente("Empresa ajena", CifUno);
+        if (deBaja) ajena.MarcarComoEliminado(Guid.NewGuid());
+        var visible = Cliente("Empresa B", CifDos);
+        visible.Actualizar(visible.RazonSocial, null);
+        var propia = new Empresa(EmpresaProveedora);
+        var vigente = Cliente(ClienteUnico, CifLibre);
+        escenario.EmpresaRepositorio.Empresas.AddRange([ajena, visible, propia, vigente]);
+        escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(propia.Id, vigente.Id, DateTime.UtcNow));
+        escenario.Relaciones.Permitir = true;
+        const string nombre = "EMPRESA B";
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto(visible.RazonSocial, cif, false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
+            empresas:
+            [
+                new EmpresaCombinadaImportadaDto(EmpresaProveedora, [visible.RazonSocial], YaExiste: true, Fila: 3, ClientesConRelacion: [vigente.Id]),
+                new EmpresaCombinadaImportadaDto(nombre, [ClienteUnico], YaExiste: true, Fila: 4),
+            ],
+            centros:
+            [
+                new CentroImportadoDto("Centro A", nombre, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 5),
+                new CentroImportadoDto("Centro B", ClienteUnico, visible.RazonSocial, null, null, null, null, YaExiste: false, Fila: 6),
+            ],
+            trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 7)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar, CarteraDe(visible, propia, vigente), AutoridadCargaMasiva.Acotada);
+
+        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3, 4, 5, 6, 7);
+        if (cif == CifUno)
+            resultado.Omitidos.First().Motivo.Should().Contain("fuera de tu ámbito");
+        resultado.Omitidos.Skip(1).Select(o => o.Motivo).Should().Equal(
+            MotivosDeOmision.ClienteConOtroCif(visible.RazonSocial), MotivosDeOmision.EmpresaConOtroCif(nombre),
+            MotivosDeOmision.ClienteConOtroCif(nombre), MotivosDeOmision.EmpresaConOtroCif(visible.RazonSocial),
+            MotivosDeOmision.EmpresaConOtroCif(nombre));
+        resultado.Omitidos.Should().OnlyContain(o => !o.Motivo.Contains(ajena.RazonSocial) && !o.Motivo.Contains(CifUno));
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        (resultado.EmpresasActualizadas, resultado.TrabajadoresCreados).Should().Be((0, 0));
+    }
+
+    [Fact]
+    public async Task Fusionar_omite_el_nombre_que_no_se_aplico_y_conserva_las_referencias_al_nombre_real()
+    {
+        const string declarado = "Nombre del archivo";
+        var escenario = new EscenarioImportacionCombinada();
+        var existente = Cliente(ClienteUnico, CifUno);
+        escenario.EmpresaRepositorio.Empresas.AddRange([existente, new Empresa(EmpresaProveedora)]);
+        escenario.Relaciones.Permitir = true;
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto(declarado, CifUno, false, YaExiste: true, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [declarado], YaExiste: true, Fila: 3)],
+            centros:
+            [
+                new CentroImportadoDto("Centro A", declarado.ToUpperInvariant(), EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4),
+                new CentroImportadoDto("Centro B", ClienteUnico, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 5),
+            ]);
+
+        var resultado = await escenario.EjecutarAsync(plan);
+
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4));
+        resultado.Omitidos.Select(o => o.Motivo).Should().Equal(
+            MotivosDeOmision.EmpresaDeFilaClienteSinImportar(declarado),
+            MotivosDeOmision.EmpresaDeFilaClienteSinImportar(declarado.ToUpperInvariant()));
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().ContainSingle().Which.Nombre.Should().Be("Centro B");
+        existente.RazonSocial.Should().Be(ClienteUnico);
+    }
+
     /// <summary>
-    /// Con cartera acotada, que el CIF que da el archivo sea de alguien a quien quien carga no puede ver no cambia nada: ni se
-    /// dice ni se omite la fila que cita el nombre.
+    /// Si el análisis ya descartó la fila, el CIF de una Empresa fuera de cartera no puede cambiar el resultado.
     /// </summary>
     [Theory]
     [InlineData(false)]

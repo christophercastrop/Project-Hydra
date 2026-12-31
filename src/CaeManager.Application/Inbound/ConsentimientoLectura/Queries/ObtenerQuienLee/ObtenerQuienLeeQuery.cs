@@ -72,7 +72,7 @@ public sealed record ContratoQuienLeeDto(
 /// <param name="TrabajadoresAsignados">Trabajadores distintos, ni eliminados ni anonimizados, con una asignación vigente y Confirmada a un
 /// contrato vinculado que cuenta hoy para la lectura (<see cref="ContratoQuienLeeDto.EnVigor"/>) y a su mismo Centro (C4): los únicos
 /// cuyos Documentos lee o leería.</param>
-/// <param name="UltimaLecturaUtc">La lectura más reciente que dejó traza en el Tenant TEC; null si no hay ninguna.</param>
+/// <param name="UltimaLecturaUtc">La última lectura de una persona en el Tenant TEC, sin las pasadas de Sistema.</param>
 /// <param name="Estado">Si lee hoy y, si no, el primer motivo.</param>
 /// <param name="RevocacionId">Identifica la revocación vista para restablecer solo esa fila.</param>
 /// <param name="ConfirmadaEnUtc">Fecha de la confirmación vigente del Tenant TCE por el Tenant TEC, si la hay.</param>
@@ -218,6 +218,7 @@ public class ObtenerQuienLeeQueryHandler(
             .ToHashSet();
 
         var ultimas = request.SoloEntrega ? [] : await contexto.AccesosLecturaInbound
+            .Where(a => a.Tipo != TipoAccesoLecturaInbound.IndicePendientes && a.Tipo != TipoAccesoLecturaInbound.EntregasSinDecidir)
             .GroupBy(a => a.TenantLectorId)
             .Select(g => new { TenantTceId = g.Key, Ultima = g.Max(a => a.MomentoUtc) })
             .ToListAsync(cancellationToken);

@@ -100,6 +100,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<VentanaSaludOperativa>();
         // Orden global del menú lateral: una caché por proceso, invalidada al guardar.
         services.AddSingleton<CaeManager.Application.Plataforma.OrdenMenu.CacheOrdenMenuLateral>();
+        services.AddScoped<CaeManager.Application.Plataforma.IConsultaDestinosDeSoporte,
+            CaeManager.Application.Plataforma.ConsultaDestinosDeSoporte>();
         // Esqueleto común de los Commands que cambian una tarea del asistente de flujos.
         services.AddScoped<CaeManager.Application.AsistenteIa.Tareas.ModificacionTareaAsistente>();
         services.AddScoped<CaeManager.Application.AsistenteIa.Edicion.RevisionPlanAsistente>();
@@ -114,6 +116,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Integraciones.ElegibilidadRetenida>();
         services.AddScoped<CaeManager.Application.Operaciones.IAsignacionAutomaticaDePrincipal,
             CaeManager.Application.Operaciones.AsignacionAutomaticaDePrincipal>();
+        services.AddScoped<CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno.ReemisionInicialPorPlataforma>();
         // Quién puede restablecer la 2FA de otra cuenta, separado del acto: el
         // Administrador del Tenant (P0-8) o Soporte TALVEG con Sesión Privilegiada
         // (ADR-011 § 8.7, punto 3). La compuesta elige por la sesión, nunca prueba los dos.
@@ -379,6 +382,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Visitas.AltaDeVisita.IPlanAltaVisitaService, Visitas.AltaDeVisita.PlanAltaVisitaService>();
         services.AddScoped<Visitas.AltaDeVisita.IAltaDeVisitaConAsignaciones, Visitas.AltaDeVisita.AltaDeVisitaConAsignaciones>();
         services.AddScoped<IVerificacionIaDocumentoService, VerificacionIaDocumentoService>();
+        services.AddScoped<CaeManager.Application.Cumplimiento.Subencargados.ICatalogoSubencargados, CaeManager.Application.Cumplimiento.Subencargados.CatalogoSubencargados>();
         services.AddScoped<CaeManager.Application.Cumplimiento.IInstruccionTratamientoIaService, CaeManager.Application.Cumplimiento.InstruccionTratamientoIaService>();
         services.AddScoped<CaeManager.Application.Cumplimiento.AceptacionContractual.IRegistroAceptacionContractualAlta, CaeManager.Application.Cumplimiento.AceptacionContractual.RegistroAceptacionContractualAlta>();
         services.AddScoped<CaeManager.Application.Cumplimiento.AceptacionContractual.IEnvioAcuseAceptacionContractual, CaeManager.Application.Cumplimiento.AceptacionContractual.EnvioAcuseAceptacionContractual>();
@@ -386,6 +390,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IRegistroAccesoDocumentoSensibleService, RegistroAccesoDocumentoSensibleService>();
         services.AddScoped<IRegistroAccesoDatoSensibleService, RegistroAccesoDatoSensibleService>();
         services.AddScoped<IRegistroExportacionService, RegistroExportacionService>();
+        services.AddScoped<Exportacion.IConsultaExportacionesCompletas, Exportacion.ConsultaExportacionesCompletas>();
         services.AddScoped<RegistroSalidaAceptada>();
         services.AddScoped<IRegistroCambioContexto, RegistroCambioContextoService>();
         // Web registra la suya, con la cookie de contexto; fuera de Web no hay pestañas.

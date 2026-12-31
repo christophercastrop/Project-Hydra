@@ -98,10 +98,11 @@ public class IngestaWebhookServiceTests
     private sealed class GraphConHomonimos : Microsoft365GraphClientFalso, IMicrosoft365GraphClient
     {
         public Error? ErrorAdjunto { get; set; }
+        public Error? ErrorPdf { get; set; }
 
         Task<Result<byte[]>> IMicrosoft365GraphClient.ObtenerContenidoAdjuntoAsync(
             string accessToken, BuzonGraph buzon, string mensajeId, string adjuntoExternoId, CancellationToken cancellationToken) =>
-            Task.FromResult(ErrorAdjunto is { } error
+            Task.FromResult((ErrorAdjunto ?? (adjuntoExternoId == "pdf" ? ErrorPdf : null)) is { } error
                 ? Result.Fallo<byte[]>(error)
                 : Result.Exito<byte[]>(adjuntoExternoId == "otro" ? [2, 1] : [1, 2]));
     }
@@ -202,6 +203,91 @@ public class IngestaWebhookServiceTests
         conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
         mensaje.Adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo(["doc.pdf", "doc.pdf", "libre.pdf"]);
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
+    [Theory]
+    [InlineData("imagen", 1)]
+    [InlineData("otro", 2)]
+    public async Task Una_imagen_antigua_sin_marca_solo_se_descuenta_si_coincide_el_contenido(string idImagen, int imagenes)
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var conversaciones = new ConversacionRepositorioFalso();
+        var hilo = new Conversacion("Solicitud");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        conversaciones.Agregar(hilo);
+        const string cuerpo = "<img src=\"cid:foto@1\">";
+        var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "acceso@example.test", cuerpo, mensajeExternoId: "correo");
+        var almacen = new FileStorageServiceFalso();
+        using var copia = new MemoryStream([1, 2]);
+        mensaje.AgregarAdjunto("foto.png", "image/png", 2, await almacen.GuardarAsync(copia, "foto.png"), false);
+        conversaciones.AvisarDeArchivosSinGuardar(mensaje, 1);
+        var imagen = new AdjuntoGraphDto(idImagen, "foto.png", "image/png", 2, IsInline: true, ContentId: "foto@1");
+        var pdf = new AdjuntoGraphDto("pdf", "anexo.pdf", "application/pdf", 2);
+        var graph = new GraphConHomonimos
+        {
+            MensajeIdsADevolver = ["correo"],
+            MensajeADevolver = new MensajeGraphDto("correo", "hilo", "Solicitud", "acceso@example.test", cuerpo,
+                DateTime.UtcNow, [], [imagen, pdf])
+        };
+
+        await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+            .ProcesarAsync(new EventoWebhook(conexion.Id, "{}"), CancellationToken.None);
+
+        mensaje.Adjuntos.Count(a => a.NombreArchivo == "foto.png").Should().Be(imagenes);
+        mensaje.Adjuntos.Should().ContainSingle(a => a.NombreArchivo == "anexo.pdf");
+        conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("otro")]
+    [InlineData("copia")]
+    public async Task Reintentar_el_pdf_no_duplica_la_imagen_historica_ni_su_homonima_en_linea(string segunda)
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var conversaciones = new ConversacionRepositorioFalso();
+        var hilo = new Conversacion("Solicitud");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        conversaciones.Agregar(hilo);
+        const string cuerpo = "<img src=\"cid:foto@1\"><img src=\"cid:foto@2\">";
+        var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "acceso@example.test", cuerpo, mensajeExternoId: "correo");
+        var almacen = new FileStorageServiceFalso();
+        using var copia = new MemoryStream([1, 2]);
+        mensaje.AgregarAdjunto("foto.png", "image/png", 2, await almacen.GuardarAsync(copia, "foto.png"), false);
+        conversaciones.AvisarDeArchivosSinGuardar(mensaje, 2);
+        var graph = new GraphConHomonimos
+        {
+            MensajeIdsADevolver = ["correo"],
+            ErrorPdf = Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "Sin respuesta"),
+            MensajeADevolver = new MensajeGraphDto("correo", "hilo", "Solicitud", "acceso@example.test", cuerpo,
+                DateTime.UtcNow, [], [new("imagen", "foto.png", "image/png", 2, IsInline: true, ContentId: "foto@1"),
+                    new(segunda, "foto.png", "image/png", 2, IsInline: true, ContentId: "foto@2"),
+                    new("pdf", "anexo.pdf", "application/pdf", 2)])
+        };
+        var evento = new EventoWebhook(conexion.Id, "{}");
+
+        await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+            .ProcesarAsync(evento, CancellationToken.None);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        conversaciones.ConArchivosSinGuardar.Should().ContainSingle();
+        mensaje.Adjuntos.Select(a => a.IsInline).Should().BeEquivalentTo([false, true]);
+
+        graph.ErrorPdf = null;
+        await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+            .ProcesarAsync(evento, CancellationToken.None);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        mensaje.Adjuntos.Where(a => a.NombreArchivo == "foto.png").Select(a => a.IsInline).Should().BeEquivalentTo([false, true]);
+        mensaje.Adjuntos.Should().ContainSingle(a => a.NombreArchivo == "anexo.pdf");
+        conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
     }
 
     [Theory]

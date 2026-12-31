@@ -68,7 +68,11 @@ else
 
     servidorPg = Environment.GetEnvironmentVariable("CAEMANAGER_TESTS_PG") ?? "Host=localhost;Username=postgres;Password=postgres";
     nombreBd = $"caemanager_carga_{Guid.NewGuid():N}";
-    var cadenaConexion = $"{servidorPg};Database={nombreBd}";
+    // Solo la base desechable de esta ejecución. El modo adjunto no migra.
+    var conexion = new NpgsqlConnectionStringBuilder(servidorPg) { Database = nombreBd };
+    var opciones = conexion.Options ?? Environment.GetEnvironmentVariable("PGOPTIONS");
+    conexion.Options = $"{opciones} -c talveg.inbound_04=sin_anteriores_al_corte_3:{nombreBd}".TrimStart();
+    var cadenaConexion = conexion.ConnectionString;
 
     var rutaDll = LocalizarCaeManagerWebDll();
     var puerto = ObtenerPuertoLibre();

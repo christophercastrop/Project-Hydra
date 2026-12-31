@@ -190,6 +190,40 @@ public class RecuentoArchivosSinDuenoBajoRuntimeTests : IAsyncLifetime
         _registro.Lineas.Should().ContainSingle(l => l.Contains($"{tenants - 1} Tenants contados, 1 con fallo"));
     }
 
+    [Fact]
+    public async Task Si_falla_el_primero_se_cuenta_el_segundo_en_su_ambito_y_se_restaura_el_anterior()
+    {
+        var a = await SembrarTenantAsync("Tenant A");
+        var b = await SembrarTenantAsync("Tenant B");
+        var consultas = new List<(Guid Propietario, Guid? Ambito)>();
+        _almacen.AntesDeConsultar = clave =>
+        {
+            if (!Guid.TryParseExact(clave.Split('/')[0], "N", out var propietario) || (propietario != a && propietario != b))
+                return;
+            consultas.Add((propietario, AmbitoTenantExplicito.TenantIdActual));
+            // El catálogo no promete un orden. Falla siempre el primero que realmente se consulta.
+            if (consultas.Count == 1)
+                _almacen.SinResponder = $"{propietario:N}/";
+        };
+        var previo = Guid.NewGuid();
+        using var exterior = AmbitoTenantExplicito.Establecer(previo);
+        var lider = new LiderDeUnCiclo();
+        using var servicio = new RecuentoArchivosSinDuenoHostedService(
+            _arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), lider,
+            _arnes.Servicios.GetRequiredService<IOptions<RecuentoArchivosSinDuenoOptions>>(), _registro);
+
+        await servicio.StartAsync(default);
+        await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromMinutes(1));
+        await servicio.StopAsync(default);
+
+        consultas.Should().OnlyContain(c => c.Ambito == c.Propietario);
+        var orden = consultas.Select(c => c.Propietario).Distinct().ToList();
+        orden.Should().BeEquivalentTo(new[] { a, b });
+        _registro.Lineas.Should().ContainSingle(l => l.Contains(orden[0].ToString()) && l.StartsWith("Falló", StringComparison.Ordinal));
+        _registro.Lineas.Should().ContainSingle(l => l.Contains(orden[1].ToString()) && l.Contains("5 en uso, 1 sin dueño"));
+        lider.AmbitoAlVolver.Should().Be(previo);
+    }
+
     /// <summary>
     /// Ocho filas: un Documento, otro dado de baja, un sello y el logotipo, con su archivo; un Documento sin él; un archivo
     /// suelto; una clave apuntada que no llegó a escribirse; y un archivo suelto reciente, que todavía no cuenta.
@@ -294,11 +328,13 @@ public class RecuentoArchivosSinDuenoBajoRuntimeTests : IAsyncLifetime
 
         /// <summary>Carpeta que no se puede mirar. <see cref="ExisteAsync"/> sigue diciendo que no está, como el almacén de disco.</summary>
         public string? SinResponder { get; set; }
+        public Action<string>? AntesDeConsultar { get; set; }
 
         public ConcurrentBag<string> Consultas { get; } = [];
 
         private bool Responde(string identificador)
         {
+            AntesDeConsultar?.Invoke(identificador);
             Consultas.Add(identificador);
             return SinResponder is null || !identificador.StartsWith(SinResponder, StringComparison.Ordinal);
         }
@@ -337,6 +373,7 @@ public class RecuentoArchivosSinDuenoBajoRuntimeTests : IAsyncLifetime
     private sealed class LiderDeUnCiclo : IEleccionLiderService
     {
         public TaskCompletionSource CicloTerminado { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Guid? AmbitoAlVolver { get; private set; }
 
         public async Task<bool> IntentarEjecutarComoLiderAsync(
             string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken)
@@ -344,6 +381,7 @@ public class RecuentoArchivosSinDuenoBajoRuntimeTests : IAsyncLifetime
             try
             {
                 await trabajo(cancellationToken);
+                AmbitoAlVolver = AmbitoTenantExplicito.TenantIdActual;
                 CicloTerminado.TrySetResult();
                 return true;
             }

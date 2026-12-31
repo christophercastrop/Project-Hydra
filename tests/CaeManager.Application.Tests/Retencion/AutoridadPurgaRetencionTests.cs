@@ -134,6 +134,12 @@ public class AutoridadPurgaRetencionTests
         public Task<IReadOnlyList<SolicitudPurga>> ObtenerEjecutablesAsync(DateOnly hoy, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public void Agregar(SolicitudPurga solicitud) => throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> ConLoteDeArchivosAsync(IReadOnlyCollection<Guid> solicitudes, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public void AgregarTrabajadoresPropuestos(SolicitudPurga propuesta, IReadOnlyCollection<Guid> ids) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> TrabajadoresPropuestosAsync(Guid tenantId, Guid solicitudId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
         public void AgregarDocumentosPropuestos(IEnumerable<DocumentoPropuestoPurga> propuestos) => throw new NotSupportedException();
         public void AgregarIncidencia(IncidenciaPurga incidencia) => throw new NotSupportedException();
         public Task BorrarPerfilesTrabajadorAsync(

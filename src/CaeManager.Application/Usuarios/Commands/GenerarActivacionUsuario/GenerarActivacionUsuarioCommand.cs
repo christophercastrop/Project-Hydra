@@ -1,4 +1,5 @@
 ﻿using CaeManager.Application.Common;
+using CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using MediatR;
@@ -6,9 +7,9 @@ using MediatR;
 namespace CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
 
 /// <summary>
-/// Genera un token de activación nuevo para una cuenta del Tenant activo que sigue
-/// pendiente de activación, para reenviarle el correo (P1-I2: antes lo hacía
-/// <c>Usuarios.razor.cs</c> contra <c>UserManager</c>).
+/// Genera un token nuevo para una cuenta pendiente. Por Id solo opera en el Tenant
+/// activo. Desde Plataforma solo permite continuar el alta inicial con la autorización
+/// y las restricciones de <see cref="ReemisionInicialPorPlataforma"/>.
 ///
 /// <para>
 /// Se revalida contra la cuenta recién leída, no contra la fila con la que se
@@ -25,13 +26,27 @@ namespace CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
-public record GenerarActivacionUsuarioCommand(Guid UsuarioId) : ICommand<ActivacionEmitida>;
+public record GenerarActivacionUsuarioCommand(Guid UsuarioId) : ICommand<ActivacionEmitida>
+{
+    // La administración global no elige un Id de cuenta. Se resuelve en la organización
+    // y nunca se cae a la vía ordinaria si falla la autorización de Plataforma.
+    public ActivacionInicial? Inicial { get; private init; }
+
+    public static GenerarActivacionUsuarioCommand DesdePlataforma(string organizacion, string correo) =>
+        new(Guid.Empty) { Inicial = new(organizacion, correo) };
+
+    public sealed record ActivacionInicial(string Organizacion, string Correo)
+    {
+        public override string ToString() => nameof(ActivacionInicial);
+    }
+}
 
 public class GenerarActivacionUsuarioCommandHandler(
     IGestionCuentasUsuario cuentas,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
-    IEncargoDeAdministracionActual? encargoActual = null)
+    IEncargoDeAdministracionActual? encargoActual = null,
+    ReemisionInicialPorPlataforma? plataforma = null)
     : IRequestHandler<GenerarActivacionUsuarioCommand, Result<ActivacionEmitida>>
 {
     public static readonly Error YaActivada = Error.Crear(
@@ -39,6 +54,11 @@ public class GenerarActivacionUsuarioCommandHandler(
 
     public async Task<Result<ActivacionEmitida>> Handle(GenerarActivacionUsuarioCommand request, CancellationToken cancellationToken)
     {
+        if (request.Inicial is { } inicial)
+            return plataforma is not null && request.UsuarioId == Guid.Empty
+                ? await plataforma.EmitirAsync(inicial, cancellationToken)
+                : Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.SinAutoridad);
+
         if (!await AutoridadSobreCuentas.PuedeGestionarCuentasAsync(currentUserService))
             return Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.SinAutoridad);
 

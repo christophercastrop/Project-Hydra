@@ -45,7 +45,7 @@ public class SolicitudPurga : EntidadConTenant
     /// dependa de cuándo acabe corriendo.
     ///
     /// <para>
-    /// En Trabajadores la ejecución vuelve a seleccionar con ella a quienes cesaron, como tarde, ese día
+    /// En Trabajadores la ejecución solo admite a los propuestos que siguen cumpliendo el corte
     /// (<c>CriterioPurgaTrabajadores</c>). En Documentos, desde que el plazo va por Tenant propietario
     /// y por tipo de documento (decisión del 2026-11-18), es solo informativa: el corte más reciente que se aplicó
     /// (el del plazo más corto entre los propuestos), y la ejecución purga la lista de

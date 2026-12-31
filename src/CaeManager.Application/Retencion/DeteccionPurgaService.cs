@@ -81,7 +81,7 @@ public class DeteccionPurgaService(
         var documentos = await (await DocumentosPurgablesAsync(tenantId, hoy, cancellationToken)).CountAsync(cancellationToken);
 
         var trabajadores = _opciones.PlazoDeTrabajadores is { } anios
-            ? await ContarTrabajadoresPurgablesAsync(tenantId, hoy.AddYears(-anios), cancellationToken)
+            ? await EvaluarTrabajadoresAsync(tenantId, hoy.AddYears(-anios), cancellationToken)
             : 0;
 
         return new ResultadoDiagnosticoPurga(documentos, trabajadores);
@@ -155,14 +155,7 @@ public class DeteccionPurgaService(
             return false;
 
         var limite = hoy.AddYears(-anios);
-        var candidatos = await ContarTrabajadoresPurgablesAsync(tenantId, limite, cancellationToken);
-
-        if (candidatos == 0) return false;
-
-        solicitudRepositorio.Agregar(
-            new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, candidatos, limite));
-
-        return true;
+        return await EvaluarTrabajadoresAsync(tenantId, limite, cancellationToken, proponer: true) > 0;
     }
 
     /// <summary>
@@ -172,16 +165,26 @@ public class DeteccionPurgaService(
     /// Project-Hydra-Negocio/MATURITY_REVIEW.md). IgnoreQueryFilters() vale para la consulta entera, así que las
     /// Asignaciones y los fines de Visita llevan también su TenantId a mano.
     /// </summary>
-    private Task<int> ContarTrabajadoresPurgablesAsync(Guid tenantId, DateOnly corte, CancellationToken cancellationToken)
+    private async Task<int> EvaluarTrabajadoresAsync(
+        Guid tenantId, DateOnly corte, CancellationToken cancellationToken, bool proponer = false)
     {
         var trabajadores = trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
             .Where(t => t.TenantId == tenantId);
 
-        return CriterioPurgaTrabajadores
+        var candidatos = CriterioPurgaTrabajadores
             .Purgables(
                 trabajadores, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
-                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), corte)
-            .CountAsync(cancellationToken);
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), corte);
+        if (!proponer)
+            return await candidatos.CountAsync(cancellationToken);
+
+        var ids = await candidatos.Select(t => t.Id).ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+
+        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, ids.Count, corte);
+        solicitudRepositorio.Agregar(solicitud);
+        solicitudRepositorio.AgregarTrabajadoresPropuestos(solicitud, ids);
+        return ids.Count;
     }
 }

@@ -63,11 +63,15 @@ public static class AutorizacionReaperturaExpediente
         "Solo el Gestor CAE con el Centro de la visita en su cartera puede reabrir el expediente.");
 
     /// <summary>null si puede reabrir; si no, el error que se devuelve.</summary>
-    public static async Task<Error?> ComprobarAsync(
-        ICurrentUserService currentUser, IAlcanceDatosService alcanceDatos, Visita visita, CancellationToken cancellationToken)
+    public static Task<Error?> ComprobarAsync(
+        ICurrentUserService currentUser, IAlcanceDatosService alcanceDatos, Visita visita, CancellationToken cancellationToken) =>
+        ComprobarCentroAsync(currentUser, alcanceDatos, visita.CentroId, cancellationToken);
+
+    internal static async Task<Error?> ComprobarCentroAsync(
+        ICurrentUserService currentUser, IAlcanceDatosService alcanceDatos, Guid centroId, CancellationToken cancellationToken)
     {
         // Fuera del alcance de gestión se responde igual que «no existe», sin revelar qué hay fuera.
-        if (!await alcanceDatos.CentroParaGestionVisibleAsync(visita.CentroId, cancellationToken))
+        if (!await alcanceDatos.CentroParaGestionVisibleAsync(centroId, cancellationToken))
             return NoEncontrada;
 
         if (await currentUser.ObtenerRolEfectivoAsync() != RolQueReabre)
@@ -76,7 +80,7 @@ public static class AutorizacionReaperturaExpediente
         // Defensa en profundidad: el Gestor CAE siempre tiene alcance acotado. Uno «sin restricción» no es una
         // Asignación de Cartera, así que no basta.
         var cartera = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
-        return cartera is not null && cartera.Contains(visita.CentroId) ? null : SoloGestorCae;
+        return cartera is not null && cartera.Contains(centroId) ? null : SoloGestorCae;
     }
 }
 

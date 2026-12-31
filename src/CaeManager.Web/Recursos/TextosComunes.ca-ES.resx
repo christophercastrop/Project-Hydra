@@ -1093,4 +1093,7 @@
   <data name="AltaMotivoIncidencia" xml:space="preserve"><value>Cada incidència és d’un Centre.</value></data>
   <data name="AltaMotivoProyecto" xml:space="preserve"><value>Cada projecte és d’un Client i un Centre.</value></data>
   <data name="AltaErrorOpciones" xml:space="preserve"><value>No s’han pogut carregar les opcions del formulari. Torna-ho a provar.</value></data>
+  <data name="CabeceraDerechosInteresado" xml:space="preserve">
+    <value>Drets de la persona interessada</value>
+  </data>
 </root>

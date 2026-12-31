@@ -9,8 +9,11 @@ using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Plataforma.Pages;
 
-public partial class ConcederAprovisionamiento
+public partial class ConcederAprovisionamiento : IDisposable
 {
+    [SupplyParameterFromQuery(Name = "acto")] private string? Acto { get; set; }
+    private ActoDeConcesion? _acto;
+    private string Titulo => Textos[_acto?.Gestion ?? "GestionErrorCarga"];
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ILogger<ConcederAprovisionamiento> Logger { get; set; } = default!;
 
@@ -18,6 +21,7 @@ public partial class ConcederAprovisionamiento
     private ConcederPrivilegioCommand? _alta;
     private AprovisionamientoRevocableDto? _baja;
     private bool _ocupado;
+    private bool _revisionDescartada;
     private string? _error;
     private string? _aviso;
     private string _cuenta = "";
@@ -27,7 +31,7 @@ public partial class ConcederAprovisionamiento
 
     private ConcederPrivilegioCommand? Propuesta(OpcionesConcesionDto? opciones)
     {
-        if (opciones is null || !Guid.TryParse(_cuenta, out var cuenta)
+        if (_acto is null || opciones is null || !Guid.TryParse(_cuenta, out var cuenta)
             || !opciones.Cuentas.Any(c => c.Id == cuenta)
             || !Guid.TryParse(_organizacion, out var objetivo)
             || !opciones.Organizaciones.Any(o => o.Id == objetivo)
@@ -35,7 +39,7 @@ public partial class ConcederAprovisionamiento
             || string.IsNullOrWhiteSpace(_motivo) || _motivo.Length > ConcesionPrivilegio.LongitudMaximaMotivo)
             return null;
 
-        return new(cuenta, objetivo, dias, _motivo.Trim(), CapacidadPrivilegio.Aprovisionamiento);
+        return new(cuenta, objetivo, dias, _motivo.Trim(), _acto.Capacidad);
     }
 
     private static (string Cuenta, string Organizacion) NombresDeLaConcesion(
@@ -53,16 +57,29 @@ public partial class ConcederAprovisionamiento
             fila.ConcesionId];
     }
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    protected override Task OnInitializedAsync()
+    {
+        _acto = ActoDeConcesion.Para(Acto);
+        return CargarAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_acto != ActoDeConcesion.Para(Acto))
+            DescartarRevision();
+    }
+
+    public void Dispose() => DescartarRevision();
 
     private async Task CargarAsync()
     {
+        if (_acto is null) return;
         _ocupado = true;
         _error = null;
         _datos = null;
         try
         {
-            _datos = await Mediator.Send(new ObtenerGestionAprovisionamientoQuery());
+            _datos = await Mediator.Send(new ObtenerGestionAprovisionamientoQuery { Capacidad = _acto.Capacidad });
         }
         catch (Exception ex)
         {
@@ -78,6 +95,7 @@ public partial class ConcederAprovisionamiento
     private void Revisar(AprovisionamientoRevocableDto? baja = null)
     {
         if (_ocupado || _alta is not null || _baja is not null) return;
+        _revisionDescartada = false;
         _error = _aviso = null;
         _baja = baja;
         _alta = baja is null ? Propuesta(_datos?.Opciones) : null;
@@ -90,19 +108,31 @@ public partial class ConcederAprovisionamiento
         _baja = null;
     }
 
+    private void DescartarRevision()
+    {
+        _revisionDescartada = true;
+        Cancelar();
+    }
+
     private async Task ConfirmarAsync()
     {
-        if (_ocupado || (_alta is null && _baja is null)) return;
+        if (_ocupado || _acto is null || _acto != ActoDeConcesion.Para(Acto) || (_alta is null && _baja is null)) return;
         _ocupado = true;
         try
         {
             // El circuito puede seguir abierto tras perder la autoridad o vencer la concesión.
-            var actuales = await Mediator.Send(new ObtenerGestionAprovisionamientoQuery());
-            if (_alta is { } alta && alta == Propuesta(actuales?.Opciones))
+            var consulta = new ObtenerGestionAprovisionamientoQuery { Capacidad = _acto.Capacidad };
+            var actuales = await Mediator.Send(consulta);
+            // Si la página se cerró o cambió de acto durante la consulta, incluso de ida
+            // y vuelta, ya no queda una confirmación vinculada a esta revisión.
+            if (_revisionDescartada) return;
+            if (_alta is { } alta && alta == Propuesta(actuales?.Opciones)
+                && _datos?.Opciones is { } vistas && actuales?.Opciones is { } nuevas
+                && NombresDeLaConcesion(vistas, alta) == NombresDeLaConcesion(nuevas, alta))
             {
                 var resultado = await Mediator.Send(alta);
                 if (resultado.EsExitoso)
-                    _aviso = Textos["GestionConcedida", resultado.Valor];
+                    _aviso = Textos[_acto.EsSoporte ? "SoporteConcesion" : "GestionConcedida", resultado.Valor];
                 else
                     _error = MensajeError(resultado);
             }
@@ -120,7 +150,7 @@ public partial class ConcederAprovisionamiento
             else
                 _error = Textos["GestionDenegada"];
 
-            _datos = await Mediator.Send(new ObtenerGestionAprovisionamientoQuery());
+            _datos = await Mediator.Send(consulta);
         }
         catch (Exception ex)
         {

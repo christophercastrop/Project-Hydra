@@ -542,6 +542,53 @@ public class TiempoAgotadoDeProveedorHttpTests
         resultado.Error.ReintentarTras.Should().Be(TimeSpan.FromSeconds(120));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Las_continuaciones_distintas_comparten_plazo_y_respetan_la_cancelacion_externa(bool cancelar)
+    {
+        const string ruta = "https://graph.microsoft.com/v1.0/me/messages/mensaje-1/attachments?$skiptoken=";
+        var reloj = new RelojManual();
+        using var parada = new CancellationTokenSource();
+        var paginas = 0;
+        var red = new Red((peticion, _) =>
+        {
+            if (EsLaLlamada(Llamada.Mensaje, peticion))
+                return Task.FromResult(ConCuerpo(new StringContent($$$"""
+                    {"from":{"emailAddress":{"address":"origen@ejemplo.test"}},"receivedDateTime":"2026-11-09T10:00:00Z",
+                     "conversationId":"hilo","body":{"content":"Hola"},"attachments":[{"id":"a"}],
+                     "attachments@odata.nextLink":"{{{ruta}}}0"}
+                    """)));
+
+            // Cada cuerpo tarda 14 s. La quinta página cruza el minuto y sin plazo se aceptaría la sexta.
+            var pagina = ++paginas == 6
+                ? """{"value":[{"id":"b"}]}"""
+                : $$$"""{"value":[{"id":"a"}],"@odata.nextLink":"{{{ruta}}}{{{paginas}}}"}""";
+            return Task.FromResult(ConCuerpo(new CuerpoPorFragmentos(() =>
+            {
+                if (cancelar)
+                    parada.Cancel();
+                reloj.Avanzar(TimeSpan.FromSeconds(14));
+            }, Encoding.UTF8.GetBytes(pagina))));
+        });
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var lectura = LlamarAsync(servicios, Llamada.Mensaje, parada.Token).WaitAsync(GuardaDePrueba);
+        if (cancelar)
+        {
+            Func<Task> esperar = () => lectura;
+            await esperar.Should().ThrowAsync<OperationCanceledException>();
+            paginas.Should().Be(1);
+        }
+        else
+        {
+            var resultado = await lectura;
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+            paginas.Should().Be(5);
+        }
+    }
+
     /// <summary>También en lo que no es un adjunto, el plazo es entre fragmentos.</summary>
     [Fact]
     public async Task Una_respuesta_que_avanza_despacio_se_lee_entera()

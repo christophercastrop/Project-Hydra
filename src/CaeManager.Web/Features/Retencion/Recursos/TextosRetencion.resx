@@ -22,4 +22,13 @@
     <value>Se van a anonimizar los {0} Documentos propuestos que hoy sigan cumpliendo su plazo de conservación y a borrar sus archivos asociados; los que ya no lo cumplan (vigencia corregida o plazo alargado) se conservan. </value>
     <comment>Confirmación de «Ejecutar ahora» para una propuesta de Documentos. {0}: cuántos Documentos se propusieron al detectarla. Retencion.razor.cs, MensajeEjecutar.</comment>
   </data>
+  <data name="ReintentarBorrado" xml:space="preserve">
+    <value>Reintentar borrado</value>
+  </data>
+  <data name="ConfirmarReintento" xml:space="preserve">
+    <value>Los Documentos ya se anonimizaron. Se volverá a comprobar si se pueden borrar los archivos pendientes de esta solicitud. El borrado es irreversible.</value>
+  </data>
+  <data name="BorradoRevisado" xml:space="preserve">
+    <value>Se ha registrado el resultado del borrado. Revisa si hay incidencias.</value>
+  </data>
 </root>

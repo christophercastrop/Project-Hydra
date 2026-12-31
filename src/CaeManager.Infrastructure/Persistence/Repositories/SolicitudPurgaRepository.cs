@@ -17,8 +17,15 @@ public class SolicitudPurgaRepository(CaeManagerDbContext dbContext) : ISolicitu
         EstadoSolicitudPurga.Programada
     ];
 
-    public Task<SolicitudPurga?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        dbContext.SolicitudesPurga.FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+    public async Task<SolicitudPurga?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // La ejecución y el cierre abren cada uno su transacción. Dos reintentos no pueden
+        // registrar resultados distintos, ni reutilizar el estado rastreado antes de esperar.
+        if (dbContext.Database.CurrentTransaction is not null)
+            await CandadoTransaccionalDeTenant.TomarAsync(dbContext, $"app.purga:{id:N}", cancellationToken);
+        var solicitudes = await dbContext.ListarActualesAsync(dbContext.SolicitudesPurga, s => s.Id == id, cancellationToken);
+        return solicitudes.SingleOrDefault();
+    }
 
     public Task<bool> ExisteAbiertaAsync(TipoDatoPurgable tipoDato, CancellationToken cancellationToken = default) =>
         dbContext.SolicitudesPurga.AnyAsync(
@@ -39,6 +46,31 @@ public class SolicitudPurgaRepository(CaeManagerDbContext dbContext) : ISolicitu
             .ToListAsync(cancellationToken);
 
     public void Agregar(SolicitudPurga solicitud) => dbContext.SolicitudesPurga.Add(solicitud);
+
+    public async Task<IReadOnlySet<Guid>> ConLoteDeArchivosAsync(
+        IReadOnlyCollection<Guid> solicitudes, CancellationToken cancellationToken) =>
+        await dbContext.EventosDeTipo(ObjetivoPurgaRegistrado.TipoEvento)
+            .Where(e => solicitudes.Contains(e.AgregadoId))
+            .Select(e => e.AgregadoId).Distinct().ToHashSetAsync(cancellationToken);
+
+    public void AgregarTrabajadoresPropuestos(SolicitudPurga solicitud, IReadOnlyCollection<Guid> ids)
+    {
+        if (solicitud.TipoDato != TipoDatoPurgable.TrabajadoresDadosDeBaja || solicitud.RegistrosAfectados != ids.Count
+            || ids.Contains(Guid.Empty) || ids.Distinct().Count() != ids.Count)
+            throw new InvalidOperationException("La lista de Trabajadores no concuerda con la propuesta.");
+
+        foreach (var id in ids)
+            new ObjetivoPurgaRegistrado(solicitud.Id, id, ids.Count, null, ids.Count).Registrar(dbContext);
+    }
+
+    public async Task<IReadOnlySet<Guid>> TrabajadoresPropuestosAsync(
+        Guid tenantId, Guid solicitudId, CancellationToken cancellationToken)
+    {
+        var lote = await ObjetivoPurgaRegistrado.LeerLoteAsync(dbContext, tenantId, solicitudId, cancellationToken);
+        if (lote.Any(f => f.ApunteId is not null || f.Candidatos != lote.Count))
+            throw new InvalidOperationException("El lote no corresponde a una propuesta de Trabajadores.");
+        return lote.Select(f => f.ObjetivoId).ToHashSet();
+    }
 
     public void AgregarDocumentosPropuestos(IEnumerable<DocumentoPropuestoPurga> propuestos) =>
         dbContext.DocumentosPropuestosPurga.AddRange(propuestos);

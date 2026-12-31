@@ -27,6 +27,9 @@ internal sealed class CatalogoValidacionInbound(IEnumerable<TipoValidacionInboun
             .ToListAsync(ct));
 
     public TipoValidacionInbound? Resolver(DocumentoInboundDto documento) =>
-        _tipos.GetValueOrDefault(documento.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador)
-            ?.GetValueOrDefault(documento.TipoDocumentoNombre);
+        Resolver(documento.TrabajadorId, documento.TipoDocumentoNombre);
+
+    internal TipoValidacionInbound? Resolver(Guid? trabajadorId, string nombre) =>
+        _tipos.GetValueOrDefault(trabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador)
+            ?.GetValueOrDefault(nombre);
 }

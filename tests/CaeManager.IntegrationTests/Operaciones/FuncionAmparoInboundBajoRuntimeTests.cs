@@ -18,6 +18,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Inbound;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -234,7 +235,8 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
         await using var db = ContextoRuntimeEnTce(tce, usuario);
         var alcance = new AlcanceDatosService(db, usuario, new TenantActualAmbiental { TenantId = tce }, new SesionPrivilegiadaAusente());
         var permiso = new AutorizacionInbound(usuario);
-        var listado = new ObtenerContratosAccesoQueryHandler(db, alcance, PoliticaNotaInternaPruebas.Con(rol), permiso);
+        var listado = new ObtenerContratosAccesoQueryHandler(db, alcance, PoliticaNotaInternaPruebas.Con(rol), permiso,
+            RecuentoAsignacionesPruebas.Para(tce, gestor));
         var filas = await listado.Handle(new ObtenerContratosAccesoQuery(), default);
         filas.Select(f => f.Id).Should().Equal(contrato.Id);
 

@@ -209,7 +209,7 @@ internal static class EscriturasI3
         await ProbarAsync(new ProponerPlanDeTareaAsistenteCommand(id));
         await ProbarAsync(new SolicitarCertificacionTgssCommand(empresa, clienteEmpresarial, hoy, null));
         await ProbarAsync(new RegistrarUsoRecienteCommand("I3", null, "I3", null, "I3"));
-        await ProbarAsync(new RevocarCapacidadTenantCommand(id, default));
+        await ProbarAsync(new RevocarCapacidadTenantCommand(id, default, id));
         await ProbarAsync(new CrearCentroCommand(clienteEmpresarial, empresa, "I3", null, null, null, null));
         await ProbarAsync(new EditarCentroCommand(centro, "I3", null, null, null, null));
         await ProbarAsync(new EliminarCentroCommand(centro));
@@ -236,7 +236,7 @@ internal static class EscriturasI3
         await ProbarAsync(new AceptarDocumentosContractualesCommand([], true, null));
         await ProbarAsync(new RegistrarInstruccionTratamientoIaTenantPropietarioCommand(tenant, "I3", "I3"));
         await ProbarAsync(new ActivarSubencargadoCommand(id));
-        await ProbarAsync(new ObjetarSubencargadoCommand(id, "I3"));
+        await ProbarAsync(new ObjetarSubencargadoCommand(id, "I3", tenant));
         await ProbarAsync(new FijarTarifasOperadorCaeCommand(tenant, "I3", []));
         await ProbarAsync(new AceptarDeteccionesIaEnBloqueCommand([id]));
         await ProbarAsync(new CambiarEstadoAcreditacionEnCentroCommand(centro, id, default, hoy, null, null, version));

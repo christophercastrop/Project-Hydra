@@ -57,4 +57,34 @@
   <data name="NoPublicado" xml:space="preserve">
     <value>Esta versión del documento no está publicada.</value>
   </data>
+  <data name="HistorialTitulo" xml:space="preserve">
+    <value>Aceptaciones contractuales</value>
+  </data>
+  <data name="HistorialVacio" xml:space="preserve">
+    <value>Aún no hay documentos aceptados.</value>
+  </data>
+  <data name="HistorialVersion" xml:space="preserve">
+    <value>{0} · versión {1}</value>
+  </data>
+  <data name="HistorialFecha" xml:space="preserve">
+    <value>Aceptado el {0:g} (hora peninsular)</value>
+  </data>
+  <data name="HistorialAcuse" xml:space="preserve">
+    <value>Último acuse el {0:g} (hora peninsular)</value>
+  </data>
+  <data name="HistorialDestino" xml:space="preserve">
+    <value>Recibirás en el correo de tu cuenta la última versión aceptada de cada documento.</value>
+  </data>
+  <data name="HistorialReenviar" xml:space="preserve">
+    <value>Reenviar el acuse</value>
+  </data>
+  <data name="HistorialEnviado" xml:space="preserve">
+    <value>Acuse enviado al correo de tu cuenta.</value>
+  </data>
+  <data name="HistorialErrorCarga" xml:space="preserve">
+    <value>No se ha podido consultar el historial de aceptaciones.</value>
+  </data>
+  <data name="HistorialSinConfirmar" xml:space="preserve">
+    <value>No se ha podido confirmar el envío. Comprueba tu correo.</value>
+  </data>
 </root>

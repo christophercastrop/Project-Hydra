@@ -1,3 +1,7 @@
+// Vocabulario común de los productores y suscriptores de la salida transaccional.
+global using IEventoDominio = CaeManager.Application.BandejaSalida.IEventoDominio;
+global using ISuscriptorDeEventos = CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida;
+global using RegistroDeEventos = CaeManager.Infrastructure.BandejaSalida.BandejaSalidaEventos;
 using System.Net;
 using CaeManager.Application.Comercial.Common;
 using CaeManager.Application.Common;
@@ -92,8 +96,8 @@ public static class InfrastructureServiceCollectionExtensions
     }
 
     private static void AgregarSuscriptor<T>(this IServiceCollection services)
-        where T : class, CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida =>
-        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, T>();
+        where T : class, ISuscriptorDeEventos =>
+        services.AddScoped<ISuscriptorDeEventos, T>();
 
     internal static void AgregarAvisosSucesoInbound(this IServiceCollection services)
     {
@@ -595,8 +599,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IRegistroAccesoDocumentoSensibleRepository, RegistroAccesoDocumentoSensibleRepository>();
         services.AddScoped<IRegistroAccesoDatoSensibleRepository, RegistroAccesoDatoSensibleRepository>();
         services.AddScoped<CaeManager.Domain.Retencion.ISolicitudPurgaRepository, SolicitudPurgaRepository>();
+        services.AddScoped<CaeManager.Application.Configuracion.IBloqueoPlazosConservacion, BloqueoPlazosConservacion>();
+        services.AddScoped<CaeManager.Application.Configuracion.LecturaPlazosConservacion>();
         services.AddScoped<CaeManager.Application.Retencion.DeteccionPurgaService>();
         services.AddScoped<CaeManager.Application.Retencion.EjecucionPurgaService>();
+        services.AgregarSuscriptor<ComprobarObjetivoPurga>();
         services.AddScoped<CaeManager.Application.Retencion.IEnmascaradoAuditoriaTrabajadorAnonimizado,
             CaeManager.Infrastructure.Auditing.EnmascaradoAuditoriaTrabajadorAnonimizado>();
         services.AddScoped<IIncidenciaRepository, IncidenciaRepository>();
@@ -630,6 +637,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Tenants.IContactoSeguridadTenantRepository, ContactoSeguridadTenantRepository>();
         services.AddScoped<CaeManager.Domain.Tenants.IConcesionCapacidadTenantRepository, ConcesionCapacidadTenantRepository>();
         services.AddScoped<CaeManager.Domain.DerechosInteresado.ISolicitudDerechoInteresadoRepository, SolicitudDerechoInteresadoRepository>();
+        services.AddScoped<CaeManager.Application.DerechosInteresado.IAlertasPlazoDerechos,
+            CaeManager.Application.DerechosInteresado.AlertasPlazoDerechos>();
         // Capacidades del Tenant (decisión D-3 del 2026-11-15): quién resuelve derechos del interesado.
         services.AddScoped<CaeManager.Application.CapacidadesTenant.IAutoridadCapacidadesTenant,
             CaeManager.Application.CapacidadesTenant.AutoridadCapacidadesTenant>();
@@ -887,7 +896,7 @@ public static class InfrastructureServiceCollectionExtensions
             ProteccionLoteInbound>();
         // Señal sin datos X-3 (B-12): app_inbound_senalar, la emite el Tenant TEC tras subir un Documento o declarar un perfil.
         services.AddScoped<CaeManager.Application.Inbound.Senales.ISenalizadorInbound, CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase>();
-        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Infrastructure.Inbound.Senales.SuscriptorSenalesInbound>();
+        services.AgregarSuscriptor<CaeManager.Infrastructure.Inbound.Senales.SuscriptorSenalesInbound>();
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound, CotejoCifInboundEnBase>();
         // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, con transacción propia.
@@ -895,6 +904,7 @@ public static class InfrastructureServiceCollectionExtensions
         // Asignaciones confirmables, PR 2: el Tenant TCE confirma o rechaza una asignación por app_inbound_tce_decidir_asignacion (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce, DecisorAsignacionTrabajadorTceEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes.IContadorAsignacionesPendientesTce, ContadorAsignacionesPendientesTceEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso.RecuentoAsignacionesPagina>();
         // Asignaciones confirmables: el Tenant TCE lee las asignaciones de su contrato por app_inbound_reservar_lectura y
         // app_inbound_tce_asignaciones_del_contrato_v2 (DEFINER, VOLATILE; traza confirmada antes de entregar datos).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce, LectorAsignacionesContratoTceEnBase>();
@@ -998,7 +1008,12 @@ public static class InfrastructureServiceCollectionExtensions
         // Quién registra, retira y lee el encargo: nunca el rol efectivo (ver la clase).
         services.AddScoped<CaeManager.Application.Tenants.Encargo.AutoridadSobreElEncargo>();
 
-        services.Configure<DiskFileStorageServiceOptions>(configuration.GetSection(DiskFileStorageServiceOptions.SeccionConfiguracion));
+        var almacenamiento = configuration.GetSection(DiskFileStorageServiceOptions.SeccionConfiguracion);
+        services.Configure<DiskFileStorageServiceOptions>(almacenamiento);
+        // El disco exige el análisis siempre que reciba un motor, incluso sin la bandera.
+        if (almacenamiento.GetValue<bool>(nameof(DiskFileStorageServiceOptions.ExigirAntivirus)))
+            services.AddSingleton<CaeManager.Application.Common.Archivos.IAnalizadorAntivirusLocal>(
+                new AnalizadorAntivirusClamd(almacenamiento.GetSection("Clamd")));
 
         // Seguimiento de S-C-3 (ASVS 4.0.3 V12.1.1): un único presupuesto por proceso de
         // los bytes de documento cargados en memoria, compartido por el almacenamiento y
@@ -1141,6 +1156,8 @@ public static class InfrastructureServiceCollectionExtensions
         // Data Protection) vive en el directorio del llavero de Data Protection: mismo volumen, sin tabla nueva.
         services.Configure<CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso>(
             configuration.GetSection(CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso.Seccion));
+        services.AddScoped<CaeManager.Application.Plataforma.IConsultaRotacionCarnes,
+            CaeManager.Infrastructure.Inbound.ConsultaRotacionCarnes>();
         services.AddSingleton(sp => new CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso(
             Path.Combine(CaeManager.Infrastructure.DataProtection.RegistroDataProtection.RutaAbsolutaDelLlavero(configuration, entorno),
                 "llavero-credencial-acceso.json"),
@@ -1181,7 +1198,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         // Bandeja de salida transaccional de eventos de dominio (IN-41): el puerto del productor comparte el DbContext del
         // comando (mismo SaveChanges); el despachador recorre los Tenants uno a uno, por elección de líder.
-        services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, CaeManager.Infrastructure.BandejaSalida.BandejaSalidaEventos>();
+        services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, RegistroDeEventos>();
         services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
         services.AgregarCumplimientoInbound();
         services.AgregarSuscriptor<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.SuscriptorConclusionAptitudCorregida>();

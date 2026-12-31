@@ -1,0 +1,188 @@
+@using CaeManager.Application.Exportacion
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Exportacion
+@using CaeManager.Web.Features.Cumplimiento.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IConsultaExportacionesCompletas Consulta
+@inject IJSRuntime JS
+@implements IDisposable
+@inject IStringLocalizer<TextosExportacion> Textos
+
+<Tarjeta Titulo="@Textos["Titulo"]" Class="tarjeta-configuracion">
+    @if (_contrasena is not null)
+    {
+        <p role="status">@Textos["Guardar"]</p>
+        <code dir="ltr" translate="no">@_contrasena</code>
+        <Boton Variante="VarianteBoton.Secundario" OnClick="Descartar">@Textos["Descartar"]</Boton>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <p role="alert">@_error</p>
+        }
+        @if (_filas is not null)
+        {
+            @foreach (var fila in _filas)
+            {
+                <p>@Textos["Solicitud", fila.SolicitadaEnUtc.EnHoraPeninsular(), Estado(fila)]</p>
+                @if (fila.DescargableHastaUtc is DateTime fin)
+                {
+                    <p @ref="_disponibilidad">@Textos["Caduca", fin.EnHoraPeninsular()]</p>
+                    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_ocupado || _confirmando)"
+                           OnClick="() => DescargarAsync(fila.Id)">@Textos["Descargar"]</Boton>
+                }
+            }
+            @if (!_filas.Any(f => f.Estado is EstadoSolicitudExportacionCompleta.Pendiente or EstadoSolicitudExportacionCompleta.EnCurso))
+            {
+                <p>@Textos["Aviso"]</p>
+                @if (_confirmando)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" Cargando="_ocupado" OnClick="SolicitarAsync">@Textos["Confirmar"]</Boton>
+                    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_ocupado" OnClick="Cancelar">@Textos["Cancelar"]</Boton>
+                }
+                else
+                {
+                    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="Preparar">@Textos["Pedir"]</Boton>
+                }
+            }
+        }
+        @if (!_confirmando)
+        {
+            <Boton Variante="VarianteBoton.Secundario" Cargando="_ocupado" OnClick="ConsultarAsync">@Textos["Consultar"]</Boton>
+        }
+    }
+</Tarjeta>
+
+@code {
+    private readonly CancellationTokenSource _vida = new();
+    private ElementReference _disponibilidad;
+    private IReadOnlyList<EstadoExportacionCompletaDto>? _filas;
+    private string? _contrasena, _error;
+    private bool _ocupado, _confirmando;
+
+    private string Estado(EstadoExportacionCompletaDto fila) => fila.Estado switch
+    {
+        EstadoSolicitudExportacionCompleta.Pendiente => Textos["Pendiente"],
+        EstadoSolicitudExportacionCompleta.EnCurso => Textos["EnCurso"],
+        EstadoSolicitudExportacionCompleta.Lista when fila.DescargableHastaUtc is not null => Textos["Lista"],
+        EstadoSolicitudExportacionCompleta.Fallida => Textos["Fallida"],
+        _ => Textos["Caducada"]
+    };
+
+    private void Preparar() => _confirmando = true;
+    private void Cancelar() => _confirmando = false;
+    private void Descartar() => _contrasena = null;
+
+    private string Mensaje(Error error, string alternativa)
+    {
+        if (error.Equals(AutoridadExportacionCompleta.TotpReciente)) return Textos["Totp"];
+        if (error.Equals(AutoridadExportacionCompleta.SoloAdministradorDelTenant)
+            || error.Equals(AutoridadExportacionCompleta.SinSesionPrivilegiadaNiSuplantacion)) return Textos["SinAcceso"];
+        if (error.Equals(ErroresSolicitudExportacionCompleta.UnaCadaVeinticuatroHoras)) return Textos["Limite"];
+        if (error.Equals(ErroresSolicitudExportacionCompleta.EnPreparacion)) return Textos["EnPreparacion"];
+        return Textos[alternativa];
+    }
+
+    private async Task ConsultarAsync()
+    {
+        if (_ocupado || _contrasena is not null) return;
+        _ocupado = true;
+        _error = null;
+        _filas = null;
+        try
+        {
+            var resultado = await Consulta.ConsultarAsync(_vida.Token);
+            if (resultado.EsExitoso)
+                _filas = resultado.Valor;
+            else
+                _error = Mensaje(resultado.Error, "ErrorConsulta");
+        }
+        catch (Exception)
+        {
+            _error = Textos["ErrorConsulta"];
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    private async Task SolicitarAsync()
+    {
+        if (!_confirmando || _ocupado || _filas is null) return;
+        _ocupado = true;
+        _error = null;
+        try
+        {
+            var resultado = await Mediator.Send(new SolicitarExportacionCompletaCommand());
+            if (_vida.IsCancellationRequested) return;
+            if (resultado.EsExitoso)
+                _contrasena = resultado.Valor.Contrasena;
+            else
+                _error = Mensaje(resultado.Error, "SinConfirmacion");
+        }
+        catch (Exception)
+        {
+            _error = Textos["SinConfirmacion"];
+        }
+        finally
+        {
+            _filas = null;
+            _ocupado = false;
+            _confirmando = false;
+        }
+    }
+
+    private async Task DescargarAsync(Guid id)
+    {
+        if (_ocupado || _confirmando || _filas?.Any(f => f.Id == id && f.DescargableHastaUtc.HasValue) != true) return;
+        _ocupado = true;
+        _error = null;
+        var ct = _vida.Token;
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", ct, "./js/exportacion-completa.js");
+            var resultado = await Mediator.Send(new DescargarExportacionCompletaCommand(id), ct);
+            if (resultado.EsFallido)
+            {
+                _error = Mensaje(resultado.Error, "NoDisponible");
+                _filas = null;
+                return;
+            }
+
+            var archivo = resultado.Valor;
+            using var referencia = new DotNetStreamReference(archivo.Contenido);
+            // Una exportación puede superar el tiempo de una llamada JS ordinaria. La vista cancela al salir.
+            var ofrecido = await archivo.TransferirAsync(async () =>
+            {
+                try
+                {
+                    return await modulo.InvokeAsync<bool?>("descargar", ct, referencia, archivo.NombreFichero, archivo.TamanoBytes, _disponibilidad);
+                }
+                catch (JSDisconnectedException)
+                {
+                    return null;
+                }
+            });
+            if (!ofrecido)
+                _error = Textos["NoDisponible"];
+        }
+        catch (Exception)
+        {
+            _error = Textos["NoDisponible"];
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _contrasena = null;
+        _vida.Cancel();
+        _vida.Dispose();
+    }
+}

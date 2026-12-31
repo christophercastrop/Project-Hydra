@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Cumplimiento.Subencargados;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tests.Comercial;
 using CaeManager.Application.Tests.Plataforma;
 using CaeManager.Domain.Common;
@@ -58,6 +59,58 @@ public class SubencargadosD7Tests
         ICurrentUserService? usuario = null, IAutorizacionAdminPlataforma? autorizacion = null, SesionPrivilegiadaActiva? sesion = null) =>
         new(usuario ?? ActorConDobleFactor(), new SesionFalsa(sesion), autorizacion ?? AutorizacionAdminPlataformaFalsa.Global(),
             _repositorio, _repositorio, _transaccion, _transaccion, _reloj);
+
+    [Fact]
+    public async Task Sin_bloqueo_no_se_activa_aunque_consten_todos_los_avisos_y_haya_vencido_el_plazo()
+    {
+        var subencargado = Avisado();
+        _repositorio.AvisoGuardado(TenantA, subencargado.Id, FaseAvisoCambioSubencargado.Enviado, Inicio);
+        _repositorio.AvisoGuardado(TenantB, subencargado.Id, FaseAvisoCambioSubencargado.Enviado, Inicio);
+        _reloj.Ahora = Inicio.AddDays(30);
+        _repositorio.BloqueoDisponible = false;
+
+        var resultado = await Activador().Handle(new ActivarSubencargadoCommand(subencargado.Id), default);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        subencargado.Estado.Should().Be(EstadoSubencargado.Avisado);
+        _repositorio.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_bloqueo_no_se_prepara_ni_se_envia_el_primer_aviso()
+    {
+        var subencargado = Avisado();
+        var correo = new CorreoFalso(_repositorio);
+        _repositorio.BloqueoDisponible = false;
+
+        var resultado = await Avisador(correo).Handle(new AvisarCambioSubencargadoCommand(subencargado.Id), default);
+
+        resultado.Valor.Interrumpido.Should().BeTrue();
+        correo.Enviados.Should().BeEmpty();
+        _repositorio.Avisos.Should().BeEmpty();
+        _repositorio.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_bloqueo_no_se_objeta_ni_se_retira_el_subencargado_avisado()
+    {
+        var subencargado = Avisado();
+        var tenant = TenantPropietario();
+        var objetor = Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant), tenant);
+        var retirada = new RetirarSubencargadoCommandHandler(
+            ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.Global(),
+            _repositorio, _repositorio, _transaccion, _reloj);
+        _repositorio.BloqueoDisponible = false;
+
+        var objecion = await objetor.Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), default);
+        var resultado = await retirada.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Fin", subencargado.Version), default);
+
+        objecion.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Objeciones.Should().BeEmpty();
+        subencargado.Estado.Should().Be(EstadoSubencargado.Avisado);
+        _repositorio.VecesGuardado.Should().Be(0);
+    }
 
     [Fact]
     public async Task Activar_cierra_las_altas_dentro_de_la_transaccion_despues_de_comprobar_y_antes_de_releer_y_guardar()
@@ -212,7 +265,7 @@ public class SubencargadosD7Tests
     // ---------- Avisar ----------
 
     private AvisarCambioSubencargadoCommandHandler Avisador(CorreoFalso correo) =>
-        new(ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.Global(), _repositorio, correo, _repositorio, _reloj);
+        new(ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.Global(), _repositorio, correo, _repositorio, _transaccion, _reloj);
 
     private Subencargado Propuesto()
     {
@@ -221,6 +274,31 @@ public class SubencargadosD7Tests
             ConmutadorExclusionSubencargado.Ia, ActorPlataforma, Inicio);
         _repositorio.Subencargados[subencargado.Id] = subencargado;
         return subencargado;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_retirada_durante_el_primer_correo_conserva_su_resultado_y_detiene_el_lote(bool mismoTenant)
+    {
+        if (mismoTenant)
+            _repositorio.TenantsActivos.Remove(TenantA);
+        var propuesta = Avisado();
+        var correo = new CorreoFalso(_repositorio)
+        {
+            AlEnviar = () =>
+            {
+                _transaccion.Abierta.Should().BeFalse();
+                propuesta.Retirar("Fin", Inicio.AddMinutes(1));
+            }
+        };
+
+        var resultado = await Avisador(correo).Handle(new AvisarCambioSubencargadoCommand(propuesta.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be(new ResultadoAvisoSubencargado(1, 0, 0, 0, Interrumpido: true));
+        correo.Enviados.Should().ContainSingle();
+        _repositorio.Avisos.Select(a => a.Aviso.Fase).Should().Equal(
+            FaseAvisoCambioSubencargado.Preparado, FaseAvisoCambioSubencargado.Enviado);
     }
 
     [Fact]
@@ -246,7 +324,7 @@ public class SubencargadosD7Tests
         _repositorio.Avisos.Should().OnlyContain(a => a.Aviso.AvisadoPorUsuarioId == ActorPlataforma);
         correo.Enviados.Should().OnlyContain(e => e.Cuerpo.Contains("Proveedor de IA") && e.Cuerpo.Contains("16/12/2026"));
         correo.Enviados.Should().OnlyContain(e => e.Cuerpo.Contains("puede objetar") && !e.Cuerpo.Contains("respondiendo") && !e.Cuerpo.Contains("desde TALVEG"),
-            "no hay pantalla ni endpoint para objetar: el correo no promete un canal que no existe");
+            "el aviso conserva su redacción y responder al correo no registra una objeción");
     }
 
     [Fact]
@@ -355,7 +433,7 @@ public class SubencargadosD7Tests
         var subencargado = Propuesto();
         var correo = new CorreoFalso(_repositorio);
         var handler = new AvisarCambioSubencargadoCommandHandler(
-            ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.SinNada(), _repositorio, correo, _repositorio, _reloj);
+            ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.SinNada(), _repositorio, correo, _repositorio, _transaccion, _reloj);
 
         (await handler.Handle(new AvisarCambioSubencargadoCommand(subencargado.Id), CancellationToken.None))
             .Error.Codigo.Should().Be("Subencargado.SoloActorDePlataforma");
@@ -365,13 +443,32 @@ public class SubencargadosD7Tests
     // ---------- Objetar ----------
 
     private readonly TenantsQueryContextFalso _tenants = new();
+    private readonly AdministracionEnBaseFalsa _administracion = new();
+    private readonly SeleccionFalsa _seleccion = new();
+
+    private sealed class AdministracionEnBaseFalsa : IAdministradorDelTenantPropietario
+    {
+        public bool Vigente { get; set; } = true;
+        public List<(Guid Usuario, Guid Tenant)> Consultas { get; } = [];
+
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+        {
+            Consultas.Add((usuarioId, tenantId));
+            return Task.FromResult(Vigente);
+        }
+    }
+
+    private sealed class SeleccionFalsa : ICoordenadaSesionPrivilegiada
+    {
+        public bool HaySeleccionada { get; set; }
+    }
 
     private ObjetarSubencargadoCommandHandler Objetor(
         ICurrentUserService usuario, Guid tenantActual, SesionPrivilegiadaActiva? sesion = null, IAutorizacionAdminPlataforma? autorizacion = null)
     {
         _repositorio.TenantDeLaSesion = tenantActual;
         return new(usuario, new TenantActualFalso(tenantActual), new SesionFalsa(sesion),
-            autorizacion ?? AutorizacionAdminPlataformaFalsa.SinNada(), _tenants, _repositorio, _reloj);
+            autorizacion ?? AutorizacionAdminPlataformaFalsa.SinNada(), _tenants, _administracion, _repositorio, _transaccion, _reloj);
     }
 
     private Guid TenantPropietario(bool esPlataforma = false)
@@ -384,6 +481,25 @@ public class SubencargadosD7Tests
     }
 
     [Fact]
+    public async Task Si_la_retirada_gana_el_bloqueo_no_se_registra_la_objecion()
+    {
+        var propuesta = Avisado(admiteExclusion: false);
+        var tenant = TenantPropietario();
+        _repositorio.AlBloquear = () =>
+        {
+            _transaccion.Abierta.Should().BeTrue();
+            propuesta.Retirar("Fin", Inicio.AddMinutes(1));
+        };
+
+        var resultado = await Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant), tenant)
+            .Handle(new ObjetarSubencargadoCommand(propuesta.Id, "Objeción", tenant), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Subencargado.NoAdmiteObjecion");
+        _repositorio.Objeciones.Should().BeEmpty();
+        _repositorio.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task La_objecion_del_Administrador_a_un_subencargado_excluible_apaga_la_IA_solo_para_su_Tenant()
     {
         var subencargado = Avisado(admiteExclusion: true);
@@ -392,7 +508,7 @@ public class SubencargadosD7Tests
         var administrador = Guid.NewGuid();
 
         var resultado = await Objetor(new CurrentUserServiceFalso(administrador, "Administrador", tenant), tenant)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "No queremos tratamiento con IA"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "No queremos tratamiento con IA", tenant), CancellationToken.None);
 
         resultado.Valor.Should().Be(EfectoObjecionSubencargado.ExcluidoParaElTenant);
         var (tenantDeLaFila, objecion) = _repositorio.Objeciones.Should().ContainSingle().Subject;
@@ -438,7 +554,7 @@ public class SubencargadosD7Tests
         (await gate.EstaHabilitadaAsync(tenant)).Should().BeTrue("control: antes de objetar, la IA está habilitada");
 
         (await Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant), tenant)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "No queremos IA"), CancellationToken.None)).EsExitoso.Should().BeTrue();
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "No queremos IA", tenant), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         (await gate.EstaHabilitadaAsync(tenant)).Should().BeFalse();
         instrucciones.Filas.Should().OnlyContain(i => i.RevocadaEnUtc == null);
@@ -451,7 +567,7 @@ public class SubencargadosD7Tests
         var tenant = TenantPropietario();
 
         var resultado = await Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant), tenant)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Ubicación no aceptable"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Ubicación no aceptable", tenant), CancellationToken.None);
 
         resultado.Valor.Should().Be(EfectoObjecionSubencargado.ResolucionSinPenalizacionDisponible);
         _repositorio.Objeciones.Should().ContainSingle().Which.Objecion.Conmutador.Should().BeNull();
@@ -475,7 +591,7 @@ public class SubencargadosD7Tests
         var tenant = TenantPropietario();
 
         var resultado = await Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), rol, tenant), tenant)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Subencargado.SoloAdministradorDelTenantPropietario", quien + " no objeta");
         _repositorio.Objeciones.Should().BeEmpty();
@@ -491,7 +607,7 @@ public class SubencargadosD7Tests
         var operadorCaeExterno = TenantPropietario();
 
         var resultado = await Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), rol, operadorCaeExterno), tenant)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Subencargado.SoloAdministradorDelTenantPropietario", quien + " no objeta");
         _repositorio.Objeciones.Should().BeEmpty();
@@ -508,7 +624,7 @@ public class SubencargadosD7Tests
         var sesion = Sesion(capacidad) with { TenantObjetivoId = tenant };
 
         var resultado = await Objetor(new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant), tenant, sesion)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Subencargado.SoloAdministradorDelTenantPropietario");
         _repositorio.Objeciones.Should().BeEmpty();
@@ -522,13 +638,13 @@ public class SubencargadosD7Tests
         var tenant = TenantPropietario();
 
         var desdePlataforma = await Objetor(new CurrentUserServiceFalso(ActorPlataforma, "Administrador", plataforma), plataforma)
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", plataforma), CancellationToken.None);
         desdePlataforma.Error.Codigo.Should().Be("Subencargado.SoloAdministradorDelTenantPropietario", "el Tenant de Plataforma no objeta");
 
         var conConcesionGlobal = await Objetor(
                 new CurrentUserServiceFalso(ActorPlataforma, "Administrador", tenant), tenant,
                 autorizacion: AutorizacionAdminPlataformaFalsa.Global())
-            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None);
+            .Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), CancellationToken.None);
         conConcesionGlobal.Error.Codigo.Should().Be("Subencargado.SoloAdministradorDelTenantPropietario",
             "quien propone el subencargado no objeta en nombre de un Tenant propietario");
 
@@ -542,13 +658,13 @@ public class SubencargadosD7Tests
         var tenant = TenantPropietario();
         var administrador = new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant);
 
-        (await Objetor(administrador, tenant).Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None))
+        (await Objetor(administrador, tenant).Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
-        (await Objetor(administrador, tenant).Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Otra vez"), CancellationToken.None))
+        (await Objetor(administrador, tenant).Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Otra vez", tenant), CancellationToken.None))
             .Error.Codigo.Should().Be("Subencargado.YaObjetado");
 
         var propuesto = Propuesto();
-        (await Objetor(administrador, tenant).Handle(new ObjetarSubencargadoCommand(propuesto.Id, "Motivo"), CancellationToken.None))
+        (await Objetor(administrador, tenant).Handle(new ObjetarSubencargadoCommand(propuesto.Id, "Motivo", tenant), CancellationToken.None))
             .Error.Codigo.Should().Be("Subencargado.NoAdmiteObjecion");
 
         _repositorio.Objeciones.Should().ContainSingle();
@@ -567,11 +683,108 @@ public class SubencargadosD7Tests
             _repositorio.Objeciones.Add((tenant, new ObjecionSubencargado(subencargado, Guid.NewGuid(), "La otra", Inicio)));
         };
 
-        var resultado = await objetor.Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo"), CancellationToken.None);
+        var resultado = await objetor.Handle(new ObjetarSubencargadoCommand(subencargado.Id, "Motivo", tenant), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Subencargado.YaObjetado", "la carrera se responde igual que una segunda objeción");
         _repositorio.Objeciones.Should().ContainSingle().Which.Objecion.Motivo.Should().Be("La otra");
         _repositorio.HayCambiosPendientes.Should().BeFalse("el lote perdedor se descarta");
+    }
+
+    [Fact]
+    public async Task Cada_vista_usa_su_autorizacion_y_solo_la_organizacion_ve_sus_objeciones()
+    {
+        var propuesto = Propuesto();
+        var avisado = Avisado();
+        var retirado = Avisado();
+        retirado.Retirar("Fin", Inicio);
+        var tenant = TenantPropietario();
+        var otro = TenantPropietario();
+        var administrador = new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenant);
+        var objetor = Objetor(administrador, tenant);
+        var organizacion = new CatalogoSubencargados(new PuertaAccesoDatos(), administrador, new TenantActualFalso(tenant),
+            new SesionFalsa(null), _seleccion, _administracion, AutorizacionAdminPlataformaFalsa.SinNada(), _tenants, _repositorio);
+        var plataforma = new CatalogoSubencargados(new PuertaAccesoDatos(), ActorConDobleFactor(), new TenantActualFalso(tenant),
+            new SesionFalsa(null), _seleccion, _administracion, AutorizacionAdminPlataformaFalsa.Global(), _tenants, _repositorio);
+        var ct = CancellationToken.None;
+
+        (await organizacion.ListarAsync(false, otro, ct)).EsFallido.Should().BeTrue();
+        (await organizacion.ListarAsync(true, null, ct)).EsFallido.Should().BeTrue();
+        (await plataforma.ListarAsync(false, tenant, ct)).EsFallido.Should().BeTrue();
+        (await objetor.Handle(new ObjetarSubencargadoCommand(avisado.Id, "Motivo", otro), ct)).EsFallido.Should().BeTrue();
+        _repositorio.Objeciones.Should().BeEmpty();
+        _repositorio.Objeciones.Add((otro, new ObjecionSubencargado(avisado, Guid.NewGuid(), "Ajena", Inicio)));
+        var fila = (await organizacion.ListarAsync(false, tenant, ct)).Valor.Should().ContainSingle().Which;
+        fila.Id.Should().Be(avisado.Id);
+        fila.TenantPropietarioId.Should().Be(tenant);
+        fila.Objetado.Should().BeFalse();
+        fila.FechaMinimaActivacionUtc.Should().BeNull();
+        (await objetor.Handle(new ObjetarSubencargadoCommand(avisado.Id, "Motivo", tenant), ct)).EsExitoso.Should().BeTrue();
+        (await organizacion.ListarAsync(false, tenant, ct)).Valor.Single().Objetado.Should().BeTrue();
+
+        var todas = (await plataforma.ListarAsync(true, null, ct)).Valor;
+        todas.Select(s => s.Id).Should().BeEquivalentTo(new[] { propuesto.Id, avisado.Id, retirado.Id });
+        todas.Should().OnlyContain(s => !s.Objetado && s.TenantPropietarioId == null);
+    }
+
+    [Fact]
+    public async Task Al_perder_el_rol_en_base_no_se_consultan_ni_registran_objeciones_con_la_sesion_anterior()
+    {
+        var avisado = Avisado();
+        var tenant = TenantPropietario();
+        var usuarioId = Guid.NewGuid();
+        var usuario = new CurrentUserServiceFalso(usuarioId, "Administrador", tenant);
+        var objetor = Objetor(usuario, tenant);
+        var catalogo = new CatalogoSubencargados(new PuertaAccesoDatos(), usuario, new TenantActualFalso(tenant),
+            new SesionFalsa(null), _seleccion, _administracion, AutorizacionAdminPlataformaFalsa.SinNada(), _tenants, _repositorio);
+        (await catalogo.ListarAsync(false, tenant)).Valor.Should().ContainSingle();
+
+        _administracion.Vigente = false;
+        var lectura = await catalogo.ListarAsync(false, tenant);
+        var escritura = await objetor.Handle(new ObjetarSubencargadoCommand(avisado.Id, "Motivo", tenant), CancellationToken.None);
+
+        lectura.Error.Codigo.Should().Be(ErroresSubencargado.SoloAdministradorDelTenantPropietario.Codigo);
+        escritura.Error.Codigo.Should().Be(ErroresSubencargado.SoloAdministradorDelTenantPropietario.Codigo);
+        _administracion.Consultas.Should().Equal((usuarioId, tenant), (usuarioId, tenant), (usuarioId, tenant));
+        _repositorio.Objeciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_catalogo_de_Plataforma_rechaza_una_sesion_privilegiada_caducada_aun_seleccionada()
+    {
+        Propuesto();
+        var catalogo = new CatalogoSubencargados(new PuertaAccesoDatos(), ActorConDobleFactor(), new TenantActualFalso(TenantA),
+            new SesionFalsa(null), _seleccion, _administracion, AutorizacionAdminPlataformaFalsa.Global(), _tenants, _repositorio);
+        (await catalogo.ListarAsync(true, null)).Valor.Should().ContainSingle();
+
+        _seleccion.HaySeleccionada = true;
+        var lectura = await catalogo.ListarAsync(true, null);
+        lectura.Error.Codigo.Should().Be(ErroresSubencargado.SoloActorDePlataforma.Codigo);
+    }
+
+    [Theory]
+    [MemberData(nameof(RechazosDeActorDePlataforma))]
+    public async Task El_catalogo_de_Plataforma_exige_concesion_global_y_segundo_factor_sin_sesion_privilegiada(string caso)
+    {
+        var (usuario, autorizacion, sesion, codigo) = Rechazo(caso);
+        var handler = new CatalogoSubencargados(new PuertaAccesoDatos(), usuario, new TenantActualFalso(TenantA),
+            new SesionFalsa(sesion), _seleccion, _administracion, autorizacion, _tenants, _repositorio);
+        var resultado = await handler.ListarAsync(true, null, CancellationToken.None);
+        resultado.Error.Codigo.Should().Be(codigo);
+    }
+
+    [Fact]
+    public async Task No_se_retira_si_ha_cambiado_desde_la_confirmacion()
+    {
+        var subencargado = Avisado();
+        var handler = new RetirarSubencargadoCommandHandler(
+            ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.Global(), _repositorio, _repositorio, _transaccion, _reloj);
+        foreach (var version in new[] { Guid.NewGuid(), Guid.Empty })
+        {
+            var resultado = await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Fin", version), CancellationToken.None);
+            resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        }
+        subencargado.Estado.Should().Be(EstadoSubencargado.Avisado);
+        _repositorio.VecesGuardado.Should().Be(0);
     }
 
     // ---------- Proponer y retirar ----------
@@ -595,11 +808,11 @@ public class SubencargadosD7Tests
     {
         var subencargado = Avisado();
         var handler = new RetirarSubencargadoCommandHandler(
-            ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.Global(), _repositorio, _repositorio, _reloj);
+            ActorConDobleFactor(), new SesionFalsa(null), AutorizacionAdminPlataformaFalsa.Global(), _repositorio, _repositorio, _transaccion, _reloj);
 
-        (await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Sustituido"), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Sustituido", subencargado.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
         subencargado.Estado.Should().Be(EstadoSubencargado.Retirado);
-        (await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Otra vez"), CancellationToken.None))
+        (await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Otra vez", subencargado.Version), CancellationToken.None))
             .Error.Codigo.Should().Be("Subencargado.YaRetirado");
     }
 
@@ -639,9 +852,9 @@ public class SubencargadosD7Tests
     {
         var subencargado = Avisado();
         var (usuario, autorizacion, sesion, codigo) = Rechazo(caso);
-        var handler = new RetirarSubencargadoCommandHandler(usuario, new SesionFalsa(sesion), autorizacion, _repositorio, _repositorio, _reloj);
+        var handler = new RetirarSubencargadoCommandHandler(usuario, new SesionFalsa(sesion), autorizacion, _repositorio, _repositorio, _transaccion, _reloj);
 
-        var resultado = await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Sustituido"), CancellationToken.None);
+        var resultado = await handler.Handle(new RetirarSubencargadoCommand(subencargado.Id, "Sustituido", subencargado.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(codigo, caso);
         subencargado.Estado.Should().Be(EstadoSubencargado.Avisado);
@@ -712,6 +925,7 @@ public class SubencargadosD7Tests
 
     private sealed class CorreoFalso(SubencargadoRepositoryFalso repositorio, string[]? fallan = null) : IEmailService
     {
+        public Action? AlEnviar { get; init; }
         public List<(string Destinatario, string Cuerpo, bool PreparadoGuardadoAlEnviar)> Enviados { get; } = [];
 
         public Task<Result> EnviarAsync(
@@ -721,6 +935,7 @@ public class SubencargadosD7Tests
             var preparadoGuardado = !repositorio.HayCambiosPendientes
                 && repositorio.Avisos.Any(a => a.Aviso.Fase == FaseAvisoCambioSubencargado.Preparado
                                                && repositorio.Avisos.Count(b => b.Aviso.EnvioId == a.Aviso.EnvioId) == 1);
+            AlEnviar?.Invoke();
             Enviados.Add((destinatarioEmail, cuerpoHtml, preparadoGuardado));
             return Task.FromResult(fallan?.Contains(destinatarioEmail) == true
                 ? Result.Fallo(Error.Crear("Correo.Fallo", "No se pudo enviar."))

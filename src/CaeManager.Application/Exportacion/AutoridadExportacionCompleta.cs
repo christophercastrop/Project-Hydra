@@ -5,19 +5,20 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Exportacion;
 
 /// <summary>
-/// Quién puede pedir y descargar la exportación completa en autoservicio (#2008, D-8): solo el Administrador del
+/// Quién puede consultar, pedir y descargar la exportación completa en autoservicio (#2008, D-8): solo el Administrador del
 /// Tenant propietario, actuando él mismo, con un TOTP reciente.
 /// <list type="bullet">
 /// <item>Rol efectivo Administrador en el Tenant en curso y sin contexto cruzado: un Gestor CAE de un Operador CAE
 /// externo que entra por Asignación de Operación nunca, aunque su perfil de origen sea Administrador.</item>
 /// <item>Y Administrador de ese Tenant leído en la base (<see cref="IAdministradorDelTenantPropietario"/>), no solo en
 /// la claim, como la seguridad de acceso del Tenant.</item>
-/// <item>El Tenant en curso no es el de plataforma TALVEG.</item>
+/// <item>El Tenant en curso no es el de plataforma TALVEG ni está en suspensión operativa.</item>
 /// <item>Sin Sesión Privilegiada (revalidada en la base) y en vía normal: ni impersonación, ni Operación delegada, ni
 /// Encargo de administración. El Actor real es el usuario de la sesión.</item>
 /// <item>TOTP superado en esta sesión y reciente (<see cref="ICurrentUserService.SuperoTotpEnSesionAsync"/>).</item>
@@ -66,7 +67,8 @@ public static class AutoridadExportacionCompleta
         if (await usuarioActual.ObtenerRolEfectivoAsync() != RolAdministrador
             || RolesReservadosAlTenantDeOrigen.EsContextoCruzado(await usuarioActual.ObtenerTenantOrigenIdAsync(), tenantId)
             || !await administradorDelTenant.EsAdministradorEnBaseAsync(usuarioId, tenantId, cancellationToken)
-            || !await tenants.Tenants.AnyAsync(t => t.Id == tenantId && !t.EsPlataforma, cancellationToken))
+            || !await tenants.Tenants.AnyAsync(t => t.Id == tenantId && !t.EsPlataforma
+                && t.Estado != EstadoTenant.Suspendido, cancellationToken))
             return (SoloAdministradorDelTenant, Guid.Empty, Guid.Empty);
 
         if (!await usuarioActual.SuperoTotpEnSesionAsync())
@@ -78,7 +80,7 @@ public static class AutoridadExportacionCompleta
 
 /// <summary>
 /// Las filas de auditoría propias de la exportación completa, una por acto: solicitud, generación (lista o
-/// fallida), descarga y caducidad. Ninguna lleva la contraseña ni la ubicación del fichero.
+/// fallida), autorización del flujo, resultado de transferencia si se conoce y caducidad. Ninguna lleva la contraseña ni la ubicación del fichero.
 /// </summary>
 public static class AuditoriaExportacionCompleta
 {
@@ -86,7 +88,9 @@ public static class AuditoriaExportacionCompleta
     public const string FaseSolicitada = "Solicitada";
     public const string FaseLista = "Lista";
     public const string FaseFallida = "Fallida";
+    // Nombre histórico. Acredita la autorización del flujo, no que se guardara el ZIP en disco.
     public const string FaseDescargada = "Descargada";
+    public const string FaseTransferencia = "Transferencia";
     public const string FaseCaducada = "Caducada";
 
     /// <summary>Un acto de una persona autenticada (solicitud y descarga): el Actor real es el autor.</summary>

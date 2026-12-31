@@ -23,7 +23,8 @@ public sealed record CandidatoPurgaDocumento(Guid DocumentoId, int Anios);
 /// activa; cuenta desde la más tardía entre la baja en la Empresa, el envío a la papelera, la última
 /// <see cref="Asignacion.FechaBaja"/>, el fin de la última Visita no cancelada en la que sigue incluido
 /// (<see cref="FinDeVisitaDeTrabajador"/>), también si es futura, y la emisión del Documento, que puede ser posterior al
-/// cese. La anonimización acredita el cese, pero no aporta fecha; la Visita solo aporta fecha, y por sí sola no es un
+/// cese. Si la anonimización suprimió la baja, solo se puede acreditar que esta fue anterior o simultánea a la
+/// anonimización. Se exige que esa cota también haya pasado el corte. La Visita solo aporta fecha y por sí sola no es un
 /// cese. Terminar todas las Asignaciones no basta: puede seguir contratado y volver a otra obra;</item>
 /// <item>purgable si inicio ≤ hoy − plazo.</item>
 /// </list>
@@ -89,6 +90,7 @@ public static class CriterioPurgaDocumentos
                 // Cesado, y ni sus fechas ni la emisión del Documento posteriores al corte: cuenta la más tardía.
                 (x.Documento.FechaEmision <= x.Corte && trabajadores.Any(t => t.Id == x.Documento.TrabajadorId
                         && (t.FechaBajaEmpresa != null || t.EliminadoEnUtc != null || t.AnonimizadoEnUtc != null)
+                        && (t.AnonimizadoEnUtc == null || t.AnonimizadoEnUtc < x.CorteUtc)
                         && (t.FechaBajaEmpresa == null || t.FechaBajaEmpresa <= x.Corte)
                         && (t.EliminadoEnUtc == null || t.EliminadoEnUtc < x.CorteUtc))
                     && !asignaciones.Any(a => a.TrabajadorId == x.Documento.TrabajadorId

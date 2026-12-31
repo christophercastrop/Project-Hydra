@@ -1,3 +1,4 @@
+using CaeManager.Application.Plataforma;
 using System.Security.Cryptography;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using Microsoft.Extensions.Options;
@@ -93,7 +94,8 @@ public sealed class FirmanteCredencialAcceso(
 
     public void Rotar(string? kidNuevo = null) => llavero.Rotar(Hoy(), kidNuevo);
 
-    public void RotarDeEmergencia(string? kidNuevo = null) => llavero.RotarDeEmergencia(kidNuevo);
+    public void RotarDeEmergencia(string kidNuevo, ClaveCarnesObservada esperada) =>
+        llavero.RotarDeEmergencia(kidNuevo, esperada);
 
     /// <summary>El día de negocio (Europe/Madrid) con el que se compara la fecha máxima y el plazo de las claves retiradas.</summary>
     private DateOnly Hoy() => CaeManager.Domain.Common.DiaDeNegocio.Hoy(reloj ?? TimeProvider.System);

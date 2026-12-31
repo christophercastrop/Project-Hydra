@@ -1,0 +1,120 @@
+@page "/derechos-interesado"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv)]
+@using CaeManager.Application.DerechosInteresado
+@using CaeManager.Application.DerechosInteresado.Queries
+@using CaeManager.Domain.DerechosInteresado
+@using CaeManager.Web.Features.Cumplimiento.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosDerechos> T
+@inject MediatR.IMediator Mediator
+
+<LimiteDeErrores Pagina="this">
+    <PageTitle>@T["Titulo"] — @Marca.Nombre</PageTitle>
+    <TituloDePaginaSinPrerender Titulo="@($"{T["Titulo"]} — {Marca.Nombre}")" />
+    <h1 class="titulo-pagina">@T["Titulo"]</h1>
+    <div hidden="@(_ficha is not null)">
+        <RegistroDerecho AlRegistrar="TrasRegistrarAsync" />
+    </div>
+    @if (_error)
+    {
+        <p role="alert">@T["ErrorLectura"]</p>
+        <Boton Variante="VarianteBoton.Secundario" OnClick="RecargarAsync">@T["Recargar"]</Boton>
+    }
+    else if (_ficha is { } ficha)
+    {
+        <TramitacionDerecho @key="ficha.Id" Ficha="ficha" Volver="RecargarAsync" />
+    }
+    else if (_cargando)
+    {
+        <EstadoCargando Filas="2" />
+    }
+    else if (_lista.Filas.Count == 0)
+    {
+        <p>@T["SinVisibles"]</p>
+    }
+    else
+    {
+        <Tarjeta Titulo="@T["Registro"]">
+            <ul class="solicitudes-derechos">
+                @foreach (var fila in _lista.Filas)
+                {
+                    <li @key="fila.Id">
+                        <Boton Variante="VarianteBoton.Secundario" FijarAlPintar="true"
+                               data-accion="abrir-solicitud" OnClick="() => AbrirAsync(fila.Id)">
+                            @fila.NombreInteresado · @T[fila.Tipo.ToString()]
+                        </Boton>
+                        @T[fila.Estado.ToString()] · @T["Vencimiento", fila.PlazoVencimiento]
+                        @if (fila.Estado is EstadoSolicitudDerecho.Recibida or EstadoSolicitudDerecho.IdentidadVerificada or EstadoSolicitudDerecho.EnCurso)
+                        {
+                            var hoy = Hoy();
+                            if (fila.PlazoVencimiento <= hoy)
+                            {
+                                <strong>@(fila.PlazoVencimiento == hoy ? T["Hoy"] : T["Vencida"])</strong>
+                            }
+                            else if (fila.PlazoVencimiento <= hoy.AddDays(AvisosPlazoDerechos.DiasDeAntelacion))
+                            {
+                                <strong>@T["Proxima"]</strong>
+                            }
+                        }
+                    </li>
+                }
+            </ul>
+            @if (_lista.TotalPaginas > 1)
+            {
+                <PaginadorSimple ElementosEnPagina="_lista.Filas.Count" PaginaActual="_lista.Pagina" TotalPaginas="_lista.TotalPaginas"
+                                 TotalElementos="_lista.Total" TamanoPagina="PaginaSolicitudesDerecho.Tamano" PaginaActualChanged="CambiarPaginaAsync" />
+            }
+        </Tarjeta>
+    }
+</LimiteDeErrores>
+
+@code {
+    private PaginaSolicitudesDerecho _lista = new([], 1, 0);
+    private SolicitudDerechoInteresadoDto? _ficha;
+    private bool _error, _cargando, _abriendoFicha;
+    private int _lectura;
+
+    protected override Task OnInitializedAsync() => RecargarAsync();
+
+    // El alta puede terminar mientras se abre o se tramita otra solicitud. Volver ya recarga la lista.
+    private Task TrasRegistrarAsync() => _abriendoFicha || _ficha is not null ? Task.CompletedTask : RecargarAsync();
+
+    private Task CambiarPaginaAsync(int pagina) => LeerAsync(null, pagina);
+    private Task RecargarAsync() => LeerAsync(null, _lista.Pagina);
+    private Task AbrirAsync(Guid id) => LeerAsync(id);
+
+    private async Task LeerAsync(Guid? id, int? pagina = null)
+    {
+        var lectura = ++_lectura;
+        _error = false;
+        _cargando = true;
+        _abriendoFicha = id.HasValue;
+        _ficha = null;
+        _lista = new([], pagina ?? _lista.Pagina, 0);
+        try
+        {
+            if (id is Guid solicitud)
+            {
+                var ficha = await Mediator.Send(new ObtenerSolicitudDerechoInteresadoQuery(solicitud));
+                if (lectura != _lectura) return;
+                _ficha = ficha;
+                _error = ficha is null;
+            }
+            else
+            {
+                var filas = await Mediator.Send(new ListarSolicitudesDerechoInteresadoQuery(_lista.Pagina));
+                if (lectura == _lectura) _lista = filas;
+            }
+        }
+        catch (Exception)
+        {
+            if (lectura == _lectura) _error = true;
+        }
+        finally
+        {
+            if (lectura == _lectura) _cargando = _abriendoFicha = false;
+        }
+    }
+}

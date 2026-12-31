@@ -333,7 +333,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Application/Tenants/Commands/CrearClienteDelegante/CrearClienteDeleganteCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado, "tenantCliente.Id, del Tenant recién creado por el propio comando en la misma transacción"),
         ["src/CaeManager.Application/Tenants/Commands/CrearOperadorCaeExterno/CrearOperadorCaeExternoCommand.cs"] =
-            new(Categoria.DelegacionOClienteYaValidado, "tenantOperador.Id, del Tenant recién creado por el propio comando tras la autorización global, en la misma transacción"),
+            new(Categoria.DelegacionOClienteYaValidado, "Tenant creado o resuelto por nombre tras verificar la concesión global y el origen. En la reemisión inicial se excluye la organización de plataforma y se exige la única cuenta de Administración habilitada, aún pendiente, bajo el candado de Administradores del Tenant."),
         ["src/CaeManager.Application/Tenants/Commands/CrearTenantPropietarioDeOperadorCaeExterno/CrearTenantPropietarioDeOperadorCaeExternoCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado, "tenantPropietario.Id, del Tenant recién creado por el propio comando tras la autorización global (PuedeGlobalmenteAsync) y la validación del Operador, en la misma transacción"),
         ["src/CaeManager.Application/Operaciones/IncorporacionCartera/Commands/AceptarSolicitudIncorporacionCarteraCommand.cs"] =

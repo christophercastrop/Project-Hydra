@@ -1,3 +1,4 @@
+using CaeManager.Application.CapacidadesTenant;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Application.Usuarios;
@@ -146,7 +147,10 @@ public record CuentaUsuario(
     bool PermisoConsultarAccesoDocumentosSensibles,
     Guid Version,
     Guid? CoordinadorUsuarioId = null,
-    Guid? ClienteId = null);
+    Guid? ClienteId = null)
+{
+    public PermisoDerechosDto? PermisoDerechos { get; init; }
+}
 
 public record NuevaCuentaUsuario(
     string Email,
@@ -186,6 +190,9 @@ public record CuentaCreada(Guid Id, Guid Version);
 /// <summary>Token para la URL y versiones de la misma cuenta justo antes y después de la escritura de emisión.</summary>
 public sealed record ActivacionEmitida(string TokenCodificado, Guid VersionAnterior, Guid VersionNueva)
 {
+    /// <summary>En la reemisión inicial solo el servidor conoce el Id al que corresponde el enlace.</summary>
+    public Guid? UsuarioInicialId { get; init; }
+
     public override string ToString() => nameof(ActivacionEmitida);
 }
 

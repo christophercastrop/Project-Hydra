@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bunit;
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Plataforma.Pages;
 using FluentAssertions;
@@ -35,6 +36,33 @@ public class AbrirAprovisionamientoTests : BunitContext
 
     private static ConcesionAprovisionamientoDto Vigente(string nombre) =>
         new(Guid.NewGuid(), Guid.NewGuid(), nombre, DateTime.UtcNow.AddDays(1));
+
+    [Fact]
+    public void Un_acto_desconocido_no_consulta_concesiones_para_abrir_una_sesion()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/plataforma/abrir-aprovisionamiento?acto=desconocido");
+        var pagina = Mostrar(Vigente("Delta"));
+
+        ((MediadorPorFuncion)Services.GetRequiredService<IMediator>()).Enviadas.Should().BeEmpty();
+        pagina.FindAll("select").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("administrador", CapacidadPrivilegio.ConcesionAdministrador)]
+    [InlineData("revocacion", CapacidadPrivilegio.RevocacionOperadorCaeExterno)]
+    public async Task La_apertura_conserva_el_acto_en_la_consulta_y_el_retorno(string acto, CapacidadPrivilegio capacidad)
+    {
+        var ruta = $"/plataforma/abrir-aprovisionamiento?acto={acto}";
+        Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);
+        var opcion = Vigente("Delta");
+        var pagina = Mostrar(opcion);
+        var mediador = (MediadorPorFuncion)Services.GetRequiredService<IMediator>();
+        mediador.Enviadas.OfType<ObtenerConcesionesAprovisionamientoQuery>()
+            .Should().ContainSingle().Which.Capacidad.Should().Be(capacidad);
+        pagina.Find("select").TextContent.Should().Contain(opcion.TenantObjetivoId.ToString());
+        await pagina.Find("select").ChangeAsync(new ChangeEventArgs { Value = $"{opcion.ConcesionId:N}/{opcion.TenantObjetivoId:N}" });
+        pagina.Find("input[name=returnUrl]").GetAttribute("value").Should().Be(ruta);
+    }
 
     private IRenderedComponent<AbrirAprovisionamiento> Mostrar(params ConcesionAprovisionamientoDto[] opciones) =>
         MostrarConRespuesta(() => opciones);
