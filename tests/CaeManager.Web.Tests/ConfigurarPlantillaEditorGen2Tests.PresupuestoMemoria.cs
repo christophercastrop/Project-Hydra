@@ -2,7 +2,7 @@ using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
-using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+using CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Domain.Common;
@@ -72,7 +72,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         {
             Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador,
                 elementos: [], formato: FormatoOrigenPlantilla.PdfVisual)),
-            Retener = p => p is DetectarCamposPlantillaQuery { Formato: FormatoOrigenPlantilla.PdfVisual }
+            Retener = p => p is DetectarCamposPlantillaCommand { Formato: FormatoOrigenPlantilla.PdfVisual }
                 ? Task.FromResult<object>(Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(Error.Crear(codigo, "Motivo de la lectura.")))
                 : null
         };
@@ -80,7 +80,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var cut = Renderizar(mediador);
 
         cut.FindAll(".editor-plantilla-pagina").Should().HaveCount(1);
-        mediador.Enviadas.OfType<DetectarCamposPlantillaQuery>().Should().ContainSingle().Which.Formato.Should().Be(FormatoOrigenPlantilla.PdfVisual);
+        mediador.Enviadas.OfType<DetectarCamposPlantillaCommand>().Should().ContainSingle().Which.Formato.Should().Be(FormatoOrigenPlantilla.PdfVisual);
         Toasts.Mensajes.Count(t => t.Tono == TonoToast.Advertencia && t.Mensaje == "Motivo de la lectura.").Should().Be(avisa ? 1 : 0);
         Toasts.Mensajes.Should().NotContain(t => t.Tono == TonoToast.Error);
     }
@@ -93,7 +93,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         {
             Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador,
                 elementos: [], formato: FormatoOrigenPlantilla.PdfConCampos)),
-            Retener = p => p is DetectarCamposPlantillaQuery { Formato: FormatoOrigenPlantilla.PdfConCampos }
+            Retener = p => p is DetectarCamposPlantillaCommand { Formato: FormatoOrigenPlantilla.PdfConCampos }
                 ? Task.FromResult<object>(Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(error))
                 : null
         };
@@ -101,7 +101,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var cut = Renderizar(mediador);
 
         cut.FindAll(".editor-plantilla-pagina").Should().HaveCount(1);
-        mediador.Enviadas.OfType<DetectarCamposPlantillaQuery>().Should().ContainSingle().Which.Formato.Should().Be(FormatoOrigenPlantilla.PdfConCampos);
+        mediador.Enviadas.OfType<DetectarCamposPlantillaCommand>().Should().ContainSingle().Which.Formato.Should().Be(FormatoOrigenPlantilla.PdfConCampos);
         Toasts.Mensajes.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Mensaje == error.Mensaje && m.Tono == TonoToast.Error);
     }
 
@@ -115,7 +115,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var mediador = new MediatorFalso
         {
             Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador, elementos: [])),
-            Retener = p => p is DetectarCamposPlantillaQuery
+            Retener = p => p is DetectarCamposPlantillaCommand
                 ? Task.FromException<object>(new InvalidOperationException("Fallo simulado de la detección."))
                 : null
         };
@@ -167,11 +167,11 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var mediador = new MediatorFalso
         {
             Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador, elementos: [])),
-            Retener = p => p is DetectarCamposPlantillaQuery ? deteccion.Task : null
+            Retener = p => p is DetectarCamposPlantillaCommand ? deteccion.Task : null
         };
         Registrar(mediador);
         var cut = Render<ConfigurarPlantilla>(p => p.Add(c => c.PlantillaDocumentoVersionId, _versionId));
-        cut.WaitForAssertion(() => mediador.Veces<DetectarCamposPlantillaQuery>().Should().Be(1), TimeSpan.FromSeconds(10));
+        cut.WaitForAssertion(() => mediador.Veces<DetectarCamposPlantillaCommand>().Should().Be(1), TimeSpan.FromSeconds(10));
 
         // B sustituye a A y monta sus páginas mientras A sigue esperando la detección.
         mediador.Version = Result.Exito(Detalle(versionB));

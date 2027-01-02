@@ -6,14 +6,14 @@ namespace CaeManager.E2ETests;
 /// Cubre /documentos/subida-masiva (SubidaMasiva.razor) — sin ningún E2E
 /// hasta ahora. A diferencia de las otras 4 pantallas de este bloque, esta
 /// no sube un Excel: arrastra archivos (PDF/imagen/Word/.zip) y detecta
-/// Trabajador + TipoDocumento por archivo (DetectarCamposDocumentoQuery). La IA
+/// Trabajador + TipoDocumento por archivo (DetectarCamposDocumentoCommand). La IA
 /// solo propone: todo archivo queda "Pendiente de confirmar" con lo detectado
 /// prellenado y el Documento no existe hasta que una persona lo confirma
 /// (decisión del propietario, 2026-09-19; antes, confianza >=95 lo creaba solo).
 ///
 /// DeteccionPreviaDocumentoOptions.Activa es false por defecto (mismo
 /// criterio "inerte por defecto" que el resto de integraciones de IA — ver
-/// DetectarCamposDocumentoQueryHandler) y WebAppFixture no la activa, así
+/// DetectarCamposDocumentoCommandHandler) y WebAppFixture no la activa, así
 /// que en este entorno de test la detección devuelve confianza 0 siempre:
 /// el archivo subido termina "Pendiente de confirmar" de forma
 /// determinista, sin depender de que una IA real acierte. El test cubre por

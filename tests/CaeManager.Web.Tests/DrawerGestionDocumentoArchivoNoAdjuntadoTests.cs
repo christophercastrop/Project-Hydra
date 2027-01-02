@@ -21,7 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Web.Features.Documentos.Recursos;
 using Microsoft.Extensions.Localization;
@@ -55,10 +55,10 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            if (request is DetectarCamposDocumentoQuery && ExcepcionAlDetectar is { } excepcion)
+            if (request is DetectarCamposDocumentoCommand && ExcepcionAlDetectar is { } excepcion)
                 throw excepcion;
 
-            if (request is DetectarCamposDocumentoQuery retenida && DeteccionPendiente is { } deteccion)
+            if (request is DetectarCamposDocumentoCommand retenida && DeteccionPendiente is { } deteccion)
             {
                 AnotarDeteccion(retenida);
                 return (TResponse)(object)Result.Exito(await deteccion.Task);
@@ -72,7 +72,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)Trabajadores,
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
                 CrearDocumentoCommand crear => Anotar(crear),
-                DetectarCamposDocumentoQuery detectar => AnotarDeteccion(detectar),
+                DetectarCamposDocumentoCommand detectar => AnotarDeteccion(detectar),
                 // La detección automática de campos es de mejor esfuerzo: si falla, el drawer sigue.
                 ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar.Clave),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
@@ -91,7 +91,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
             return Result.Exito();
         }
 
-        private Result<DeteccionCamposDocumentoDto> AnotarDeteccion(DetectarCamposDocumentoQuery consulta)
+        private Result<DeteccionCamposDocumentoDto> AnotarDeteccion(DetectarCamposDocumentoCommand consulta)
         {
             Detectados.Add(consulta.Contenido);
             ReservadoAlDetectar.Add(LeerReservado());

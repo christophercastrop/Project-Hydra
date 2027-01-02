@@ -181,6 +181,9 @@ DeshacerDerivacionAlertaCriticaCommand	pendiente	DN-5 (Comunicaciones del Tenant
 DeshacerSubidaDesdeExtensionCommand	cerrado-behavior	acreditación desde la extensión del navegador (lista explícita de RegistroLimiteTenantTec.CerradasSinLinea)
 DeshacerVeredictoInboundCommand	no-aplica
 DesignarGestorCaePrincipalCommand	cerrado-handler	sin principal actual, designar es asumir la operación sin una baja previa y se deniega con el Tenant beneficiario, el Tenant de origen del Operador CAE externo o los dos cerrados (R1, DECISION_LOG 2026-11-20 punto 5); con principal actual sustituye, tiene el trato del relevo (DN-7) y sigue permitido (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6)
+DetectarActualizacionDocumentoDesdeAdjuntoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+DetectarCamposDocumentoCommand	no-aplica
+DetectarCamposPlantillaCommand	no-aplica
 DiagnosticarDatosPurgablesCommand	no-aplica
 DividirAdjuntoPdfCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 EditarCanalGestionCommand	cerrado-behavior

@@ -1,6 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
-using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Plataforma;
@@ -23,7 +23,7 @@ namespace CaeManager.Application.Tests.Documentos;
 /// propietario): en cualquiera de los dos, esta detección no debe enviar
 /// ningún PDF de Trabajador al proveedor de IA.
 /// </summary>
-public class DetectarCamposDocumentoQueryHandlerTests
+public class DetectarCamposDocumentoCommandHandlerTests
 {
     private static readonly Guid TenantId = Guid.NewGuid();
 
@@ -33,7 +33,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
         // El router lanza si se invoca — si el gate fallara, este test
         // fallaría con la excepción del router, no con una aserción confusa.
         var routerQueNuncaDebeLlamarse = new RouterQueLanzaSiSeInvoca();
-        var handler = new DetectarCamposDocumentoQueryHandler(
+        var handler = new DetectarCamposDocumentoCommandHandler(
             routerQueNuncaDebeLlamarse,
             tiposDocumentoContext: null!,
             trabajadoresContext: null!,
@@ -44,7 +44,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
             new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposDocumentoQuery([1, 2, 3], "reconocimiento-medico.pdf", AmbitoAplicacion.Trabajador),
+            new DetectarCamposDocumentoCommand([1, 2, 3], "reconocimiento-medico.pdf", AmbitoAplicacion.Trabajador),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -59,7 +59,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
         // Nivel 0: la opción de despliegue está ACTIVA a propósito, para que
         // solo el gate de instrucción pueda estar bloqueando la llamada.
         var routerQueNuncaDebeLlamarse = new RouterQueLanzaSiSeInvoca();
-        var handler = new DetectarCamposDocumentoQueryHandler(
+        var handler = new DetectarCamposDocumentoCommandHandler(
             routerQueNuncaDebeLlamarse,
             tiposDocumentoContext: null!,
             trabajadoresContext: null!,
@@ -70,7 +70,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
             new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposDocumentoQuery([1, 2, 3], "reconocimiento-medico.pdf", AmbitoAplicacion.Trabajador),
+            new DetectarCamposDocumentoCommand([1, 2, 3], "reconocimiento-medico.pdf", AmbitoAplicacion.Trabajador),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -140,7 +140,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
     {
         // Opción e instrucción activas a propósito: solo la Sesión Privilegiada puede bloquear la
         // llamada. cae_app_soporte no lee ExtraccionJson, así que el router daría 42501.
-        var handler = new DetectarCamposDocumentoQueryHandler(
+        var handler = new DetectarCamposDocumentoCommandHandler(
             new RouterQueLanzaSiSeInvoca(),
             tiposDocumentoContext: null!,
             trabajadoresContext: null!,
@@ -151,7 +151,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
             new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador),
+            new DetectarCamposDocumentoCommand([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -225,7 +225,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
     {
         var campos = new Dictionary<string, string?> { ["documentoIdentidadTrabajador"] = dniLeido, ["nombreTrabajador"] = nombreLeido };
         var extraccion = new ExtraccionEstructuradaDto(TipoDetectado: null, campos, ConfianzaGeneral: 90, NotasValidacion: null);
-        var handler = new DetectarCamposDocumentoQueryHandler(
+        var handler = new DetectarCamposDocumentoCommandHandler(
             new RouterQueDevuelve(Result.Exito(extraccion)),
             tiposDocumentoContext: null!,
             new TrabajadoresEnMemoria(trabajadores),
@@ -235,7 +235,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
             new SesionFalsa(),
             alcance);
 
-        return handler.Handle(new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
+        return handler.Handle(new DetectarCamposDocumentoCommand([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
     }
 
     private sealed class TrabajadoresEnMemoria(Trabajador[] trabajadores) : ITrabajadoresQueryContext
@@ -249,7 +249,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
     {
         var extraccion = new ExtraccionEstructuradaDto(TipoDetectado: null, campos, confianza, NotasValidacion: null,
             PaginasSinLeer: paginasSinLeer);
-        var handler = new DetectarCamposDocumentoQueryHandler(
+        var handler = new DetectarCamposDocumentoCommandHandler(
             new RouterQueDevuelve(Result.Exito(extraccion)),
             tiposDocumentoContext: null!,
             trabajadoresContext: null!,
@@ -259,7 +259,7 @@ public class DetectarCamposDocumentoQueryHandlerTests
             new SesionFalsa(),
             new AlcanceDatosServiceFalso());
 
-        return handler.Handle(new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
+        return handler.Handle(new DetectarCamposDocumentoCommand([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
     }
 
     private sealed class RouterQueDevuelve(Result<ExtraccionEstructuradaDto> resultado) : IDocumentAIRouterService

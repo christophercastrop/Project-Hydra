@@ -8,7 +8,7 @@ using MediatR;
 namespace CaeManager.Application.Trabajadores.Commands.AsignarAliasTrabajador;
 
 /// <summary>
-/// Alta de un clic desde la sugerencia de DetectarCamposDocumentoQuery (ver
+/// Alta de un clic desde la sugerencia de DetectarCamposDocumentoCommand (ver
 /// Trabajador.AsignarAlias) — deliberadamente sin Version: es la misma
 /// concesión que MarcarRequisitoDocumentalCumplidoCommand/CompletarGestionCommand,
 /// una edición de un único campo de bajo riesgo de conflicto, no el

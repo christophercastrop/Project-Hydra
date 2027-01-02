@@ -26,7 +26,7 @@ public sealed record LecturaVegaDto(
 
 /// <summary>
 /// La lectura de un adjunto por Vega que comparten la detección a demanda (F-05,
-/// <c>DetectarActualizacionDocumentoDesdeAdjuntoQuery</c>) y la lectura en segundo plano de los adjuntos de entrada
+/// <c>DetectarActualizacionDocumentoDesdeAdjuntoCommand</c>) y la lectura en segundo plano de los adjuntos de entrada
 /// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Antes de llamar al router, una comprobación local previa (no es el C0 de
 /// <c>ValidacionesDeterministasDocumento</c>, que además abre el PDF y rechaza formatos no admitidos) verifica que el
 /// adjunto tenga contenido, respete el límite de tamaño y su cabecera coincida si se conoce la firma de la extensión.
@@ -44,7 +44,7 @@ public sealed class LectorVegaAdjunto(
     ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext,
     IEmpresasQueryContext empresasContext)
 {
-    /// <summary>Mismo umbral que DetectarCamposDocumentoQuery. También es el de «no CAE» (DN-K, D2).</summary>
+    /// <summary>Mismo umbral que DetectarCamposDocumentoCommand. También es el de «no CAE» (DN-K, D2).</summary>
     public const int UmbralConfianzaSugerencia = 70;
 
     /// <summary>
@@ -115,7 +115,7 @@ public sealed class LectorVegaAdjunto(
             extraccion.ModeloExacto));
     }
 
-    /// <summary>Solo sugiere ante una única coincidencia razonable — mismo criterio que DetectarCamposDocumentoQueryHandler.</summary>
+    /// <summary>Solo sugiere ante una única coincidencia razonable — mismo criterio que DetectarCamposDocumentoCommandHandler.</summary>
     private async Task<TipoDocumentoDetectado?> DetectarTipoDocumentoAsync(string? tipoDetectado, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(tipoDetectado))
@@ -137,7 +137,7 @@ public sealed class LectorVegaAdjunto(
     }
 
     /// <summary>
-    /// La identidad se confirma por DNI, nunca por el nombre — mismo criterio que DetectarCamposDocumentoQueryHandler.
+    /// La identidad se confirma por DNI, nunca por el nombre — mismo criterio que DetectarCamposDocumentoCommandHandler.
     /// Id y nombre son los del primero que casa, como siempre ha hecho F-05; las coincidencias dicen si es único.
     /// </summary>
     private async Task<Identificado> DetectarTrabajadorAsync(

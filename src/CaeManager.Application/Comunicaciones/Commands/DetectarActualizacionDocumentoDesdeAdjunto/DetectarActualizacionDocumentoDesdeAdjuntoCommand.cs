@@ -13,22 +13,24 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
-namespace CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
+namespace CaeManager.Application.Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto;
 
 /// <summary>
 /// Flujo "Actualizar documentación desde conversación" (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md
-/// § 12.7): mismo espíritu que DetectarCamposDocumentoQuery (solo sugiere,
-/// el gestor conserva todos los campos editables — Issue #19), pero sobre
+/// § 12.7): mismo espíritu que DetectarCamposDocumentoCommand (solo sugiere,
+/// el Gestor CAE conserva todos los campos editables — Issue #19), pero sobre
 /// un adjunto de mensaje en vez de una subida manual, y sin conocer el
 /// Ámbito de antemano (aquí se infiere del TipoDocumento detectado, acotado
 /// a Trabajador/Empresa — los dos casos reales del mockup; Cliente/Vehículo/
 /// Proyecto quedan fuera de este flujo, YAGNI). El envío del adjunto a un
 /// proveedor de IA externo está detrás de <see cref="ExtraccionDocumentoAdjuntoOptions"/>,
 /// apagado por defecto.
+/// La detección requiere escritura porque el router guarda la auditoría y puede guardar
+/// la extracción en caché. Crear o renovar el Documento exige otra acción explícita.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
-public record DetectarActualizacionDocumentoDesdeAdjuntoQuery(Guid AdjuntoId)
-    : IRequest<Result<DeteccionActualizacionDocumentoDto>>;
+public record DetectarActualizacionDocumentoDesdeAdjuntoCommand(Guid AdjuntoId)
+    : ICommand<DeteccionActualizacionDocumentoDto>;
 
 public record DeteccionActualizacionDocumentoDto(
     Guid AdjuntoId,
@@ -38,20 +40,20 @@ public record DeteccionActualizacionDocumentoDto(
     DateOnly? FechaEmision, DateOnly? FechaVencimiento,
     int ConfianzaGeneral);
 
-public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
+public class DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler(
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos, IFileStorageService almacenamiento,
     IDocumentAIRouterService router, IOptions<ExtraccionDocumentoAdjuntoOptions> opciones,
     ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext,
     IEmpresasQueryContext empresasContext,
     IInstruccionTratamientoIaService instruccionTratamientoIa, ITenantActual tenantActual,
     ICurrentUserService currentUserService, IPresupuestoMemoriaDocumentos presupuestoMemoria)
-    : IRequestHandler<DetectarActualizacionDocumentoDesdeAdjuntoQuery, Result<DeteccionActualizacionDocumentoDto>>
+    : IRequestHandler<DetectarActualizacionDocumentoDesdeAdjuntoCommand, Result<DeteccionActualizacionDocumentoDto>>
 {
     private const string TipoEsperadoDesconocido =
         "documento CAE recibido por correo o WhatsApp (tipo todavía no seleccionado por el gestor, infiérelo libremente del contenido)";
 
     public async Task<Result<DeteccionActualizacionDocumentoDto>> Handle(
-        DetectarActualizacionDocumentoDesdeAdjuntoQuery request, CancellationToken cancellationToken)
+        DetectarActualizacionDocumentoDesdeAdjuntoCommand request, CancellationToken cancellationToken)
     {
         var adjunto = await (
             from a in comunicacionesContext.AdjuntosMensaje

@@ -13,7 +13,7 @@ namespace CaeManager.IntegrationTests.Trabajadores;
 
 /// <summary>
 /// Pieza 6: alta de un clic del Alias sugerido por
-/// DetectarCamposDocumentoQuery (ver Trabajador.AsignarAlias).
+/// DetectarCamposDocumentoCommand (ver Trabajador.AsignarAlias).
 /// </summary>
 public class AsignarAliasTrabajadorCommandTests : IAsyncLifetime
 {

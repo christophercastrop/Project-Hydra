@@ -14,7 +14,7 @@ using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
 using CaeManager.Application.Plantillas.Commands.GuardarElementosPlantilla;
 using CaeManager.Application.Plantillas.Commands.IniciarLoteGeneracionDocumentos;
 using CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion;
-using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+using CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerLoteGeneracionDocumentos;
 using CaeManager.Application.Plantillas.Queries.ObtenerLotesEnCursoDeVersion;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
@@ -665,7 +665,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _paginas = paginas;
 
             if (_elementos.Count == 0 && estadoConfiguracion == EstadoConfiguracionPlantilla.Borrador)
-                await EjecutarDeteccionInicialAsync(carga, formatoOrigen, contenidoPdf, reserva);
+                await EjecutarDeteccionInicialAsync(carga, versionId, formatoOrigen, contenidoPdf, reserva);
 
             if (estadoConfiguracion == EstadoConfiguracionPlantilla.Confirmada && EsVigente(carga))
                 await CargarOpcionesGeneracionAsync(carga);
@@ -1157,9 +1157,10 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _reservasEditor.Clear();
     }
 
-    private async Task EjecutarDeteccionInicialAsync(int carga, FormatoOrigenPlantilla formatoOrigen, byte[] contenidoPdf, ReservaMemoriaDocumentos reserva)
+    private async Task EjecutarDeteccionInicialAsync(int carga, Guid versionId, FormatoOrigenPlantilla formatoOrigen, byte[] contenidoPdf, ReservaMemoriaDocumentos reserva)
     {
-        var deteccion = await Mediator.Send(new DetectarCamposPlantillaQuery(contenidoPdf, formatoOrigen) { ReservaEntrada = reserva }, _ciclo.Token);
+        var deteccion = await Mediator.Send(new DetectarCamposPlantillaCommand(versionId, contenidoPdf, formatoOrigen)
+        { ReservaEntrada = reserva }, _ciclo.Token);
         if (!EsVigente(carga)) return;
 
         if (deteccion.EsFallido)

@@ -127,11 +127,13 @@
                                             <span class="timeline-adjunto-nombre">@adjunto.NombreArchivo</span>
                                             <span class="timeline-adjunto-tamano">@FormatearTamano(adjunto.TamanoBytes)</span>
                                         </a>
-                                        <button type="button" class="timeline-adjunto-actualizar-documento"
-                                                title="Actualizar documentación con este adjunto"
-                                                @onclick="() => OnActualizarDocumentoDesdeAdjunto.InvokeAsync(adjunto.Id)">
-                                            <Icono Nombre="tipos-documento" Tamano="TamanoIcono.Pequeno" /> Actualizar documentación
-                                        </button>
+                                        <SoloConEscritura>
+                                            <button type="button" class="timeline-adjunto-actualizar-documento"
+                                                    title="Actualizar documentación con este adjunto"
+                                                    @onclick="() => OnActualizarDocumentoDesdeAdjunto.InvokeAsync(adjunto.Id)">
+                                                <Icono Nombre="tipos-documento" Tamano="TamanoIcono.Pequeno" /> Actualizar documentación
+                                            </button>
+                                        </SoloConEscritura>
                                     }
                                     else
                                     {

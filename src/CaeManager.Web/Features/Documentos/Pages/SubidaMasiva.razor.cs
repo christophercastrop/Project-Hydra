@@ -5,7 +5,7 @@ using CaeManager.Application.Common;
 using SubidaApuntada = CaeManager.Application.Common.Archivos.SubidaApuntada;
 using SubidaNoApuntadaException = CaeManager.Application.Common.Archivos.SubidaNoApuntadaException;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
-using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
@@ -29,7 +29,7 @@ namespace CaeManager.Web.Features.Documentos.Pages;
 /// arrastrar varios archivos de golpe, o un único .zip con varios dentro, y
 /// dar de alta un Documento de Trabajador por cada uno. Ámbito acotado a
 /// Trabajador — mismo criterio que Fase 38 (Revisión IA): es el único
-/// ámbito que <see cref="DetectarCamposDocumentoQuery"/> sabe resolver
+/// ámbito que <see cref="DetectarCamposDocumentoCommand"/> sabe resolver
 /// (empareja por DNI), y no se pidió Cliente/Empresa esta vez.
 ///
 /// Cada archivo se convierte a PDF (mismo <see cref="ConversorArchivosPdf"/>
@@ -950,7 +950,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
     {
         try
         {
-            var resultado = await Mediator.Send(new DetectarCamposDocumentoQuery(contenidoPdf, nombreArchivo, AmbitoAplicacion.Trabajador), token);
+            var resultado = await Mediator.Send(new DetectarCamposDocumentoCommand(contenidoPdf, nombreArchivo, AmbitoAplicacion.Trabajador), token);
             if (resultado.EsExitoso) return resultado.Valor;
 
             if (LimitesLecturasIa.EsUnLimite(resultado.Error))

@@ -92,10 +92,10 @@ public class TodaRutaDeIaCompruebaElConmutadorDelTenantTests
         ["CaeManager.Application.Comunicaciones.Deteccion.AlertaCriticaService"] = "Segunda opinión de alertas críticas: envía el texto del mensaje a ISegundaOpinionCriticaIa.",
         ["CaeManager.Application.Trabajadores.Deteccion.DeteccionTrabajadoresService"] = "Extracción de trabajadores desde adjuntos: envía el documento a IExtraccionTrabajadoresIaService.",
         ["CaeManager.Application.Documentos.Verificacion.VerificacionIaDocumentoService"] = "Verificación IA de un documento: extracción de metadatos vía IExtraccionMetadatosDocumentoIaService (router documental).",
-        ["CaeManager.Application.Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQueryHandler"] = "Detección de campos de un documento: envía el PDF al router documental IDocumentAIRouterService.",
-        ["CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla.DetectarCamposPlantillaQueryHandler"] = "Detección de campos de una plantilla: envía el PDF al router documental IDocumentAIRouterService.",
+        ["CaeManager.Application.Documentos.Commands.DetectarCamposDocumento.DetectarCamposDocumentoCommandHandler"] = "Detección de campos de un documento: envía el PDF al router documental IDocumentAIRouterService.",
+        ["CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla.DetectarCamposPlantillaCommandHandler"] = "Detección de campos de una plantilla: envía el PDF al router documental IDocumentAIRouterService.",
         ["CaeManager.Application.Comunicaciones.LecturaVega.LectorVegaAdjunto"] = "Lectura de un adjunto por Vega, compartida por F-05 y la lectura en segundo plano de los adjuntos de entrada (DN-K): envía el adjunto al router documental IDocumentAIRouterService.",
-        ["CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler"] = "Detección de actualización de documento desde un adjunto: envía el adjunto al router documental IDocumentAIRouterService.",
+        ["CaeManager.Application.Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler"] = "Detección de actualización de documento desde un adjunto: envía el adjunto al router documental IDocumentAIRouterService.",
     };
     // ---------------------------------------------------------------- tests sobre el código real
 

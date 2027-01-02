@@ -43,7 +43,7 @@ public interface IMotorCoincidenciaConversacionesService
 /// por Cliente) y Ventana temporal (timestamps reales, sin inventar nada). El
 /// resto se deja en 0 y documentado aquí mismo, en vez de fabricar una señal
 /// que el sistema no tiene todavía (mismo criterio que ya se aplicó con
-/// SugerenciaVisitaCorreo/DetectarCamposDocumentoQuery — CLAUDE.md):
+/// SugerenciaVisitaCorreo/DetectarCamposDocumentoCommand — CLAUDE.md):
 ///
 /// - <b>Similaridad semántica</b>: no existe ningún servicio de
 ///   embeddings/similaridad vectorial en el repo (se buscó en
