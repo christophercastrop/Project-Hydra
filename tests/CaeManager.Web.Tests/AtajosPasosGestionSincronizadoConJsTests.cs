@@ -74,9 +74,14 @@ public class AtajosPasosGestionSincronizadoConJsTests
             .And.Contain("activo.tagName === 'TEXTAREA'")
             .And.Contain("activo.tagName === 'SELECT'")
             .And.Contain("activo.tagName === 'INPUT' && !TIPOS_INPUT_NO_TEXTO.has(activo.type)");
-        var noTexto = Regex.Match(Js, @"TIPOS_INPUT_NO_TEXTO = new Set\(\[(?<t>[^\]]*)\]\)").Groups["t"].Value;
+        Js.Should().MatchRegex(@"import\s*\{[^}]*\bTIPOS_INPUT_NO_TEXTO\b[^}]*\}\s*from\s*'\./atajos-contexto\.js'");
+        var contexto = SinComentarios(LeerJs("atajos-contexto.js"));
+        var lista = Regex.Match(contexto, @"export const TIPOS_INPUT_NO_TEXTO = new Set\(\[(?<t>[^\]]*)\]\)");
+        lista.Success.Should().BeTrue("la lista compartida debe poder leerse para comprobar los tipos de campo");
+        var noTexto = lista.Groups["t"].Value;
         Regex.Matches(noTexto, @"'(\w+)'").Select(m => m.Groups[1].Value)
-            .Should().NotContain(["text", "date", "search", "email", "number", "tel", "url", "password"],
+            .Should().BeEquivalentTo(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"])
+            .And.NotContain(["text", "date", "search", "email", "number", "tel", "url", "password"],
                 "un campo donde se escribe nunca cuenta como «no texto»");
     }
 

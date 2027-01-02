@@ -10,6 +10,7 @@
 @using CaeManager.Application.Blindaje42.Commands.SolicitarCertificacionTgss
 @using CaeManager.Application.Blindaje42.Queries.ObtenerHistorialCertificacionesTgss
 @using CaeManager.Domain.Blindaje42
+@using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Blindaje42.Recursos
 @using MediatR
 @using Microsoft.AspNetCore.Components.Forms
@@ -272,10 +273,27 @@
         }
     }
 
+    private async Task<string?> ErrorDeRegistroAsync<T>(IRequest<T> comando) where T : Result
+    {
+        try
+        {
+            var resultado = await Mediator.Send(comando);
+            return resultado.EsFallido ? resultado.Error.Mensaje : null;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRegistro"].Value;
+        }
+        catch (Exception)
+        {
+            return Textos["ErrorRegistro"];
+        }
+    }
+
     private async Task RegistrarSolicitudAsync()
     {
         // El pie del kit solo conoce el guardado de la solicitud: mientras se guarda la respuesta, «Registrar solicitud» no hace nada.
-        if (_guardandoRespuesta) return;
+        if (_guardandoSolicitud || _guardandoRespuesta) return;
 
         if (!DateOnly.TryParse(_fechaSolicitud, out var fecha))
         {
@@ -289,12 +307,13 @@
 
         try
         {
-            var resultado = await Mediator.Send(new SolicitarCertificacionTgssCommand(
+            var consulta = _consulta;
+            var error = await ErrorDeRegistroAsync(new SolicitarCertificacionTgssCommand(
                 EmpresaId, ClienteId, fecha, string.IsNullOrWhiteSpace(_observacionesNueva) ? null : _observacionesNueva));
-
-            if (resultado.EsFallido)
+            if (!Visible || !ReferenceEquals(consulta, _consulta)) return;
+            if (error is not null)
             {
-                _errorSolicitud = resultado.Error.Mensaje;
+                _errorSolicitud = error;
                 return;
             }
 
@@ -354,7 +373,7 @@
     {
         // La respuesta solo se registra una vez y el justificante va con ella: no se guarda a medio leer, ni sin el que se
         // eligió y no se pudo leer. Para registrarla sin justificante, se cancela y se abre de nuevo.
-        if (_subiendoEvidencia) return;
+        if (_guardandoRespuesta || _guardandoSolicitud || _subiendoEvidencia) return;
         if (_evidenciaIlegible)
         {
             _errorRespuesta = Textos["ErrorLeerJustificante"];
@@ -378,12 +397,13 @@
 
         try
         {
-            var resultadoComando = await Mediator.Send(new RegistrarRespuestaCertificacionTgssCommand(
+            var consulta = _consulta;
+            var error = await ErrorDeRegistroAsync(new RegistrarRespuestaCertificacionTgssCommand(
                 solicitudId, resultado, fecha, _evidenciaContenido, _evidenciaNombreArchivo));
-
-            if (resultadoComando.EsFallido)
+            if (!Visible || !ReferenceEquals(consulta, _consulta)) return;
+            if (error is not null)
             {
-                _errorRespuesta = resultadoComando.Error.Mensaje;
+                _errorRespuesta = error;
                 return;
             }
 

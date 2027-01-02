@@ -611,7 +611,6 @@ public class EjecutarImportacionMaestraCommandHandler(
         }
 
         // ---- Centros (Cliente empresarial + nombre) ----
-        var clientePorId = todas.Concat(clientesPorCif.Values).Concat(gestionadasPorCif.Values).DistinctBy(e => e.Id).ToDictionary(e => e.Id);
         static string ClaveCentro(Guid idDelCliente, string nombre) => $"{idDelCliente:N}|{Centro.NormalizarNombre(nombre)}";
         // Para la huella: CIF del Cliente empresarial y nombre (la clave de la fila), y la Empresa gestionada a la que va.
         static string ClaveNaturalCentro(CentroMaestraDto fila) => $"{fila.CifCliente}|{fila.Nombre}|{fila.CifEmpresaGestionada}";

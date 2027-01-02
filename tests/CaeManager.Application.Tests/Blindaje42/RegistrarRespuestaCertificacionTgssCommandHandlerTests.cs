@@ -80,6 +80,26 @@ public class RegistrarRespuestaCertificacionTgssCommandHandlerTests
     }
 
     [Fact]
+    public async Task Respuesta_anterior_a_la_solicitud_no_guarda_ni_la_respuesta_ni_el_justificante()
+    {
+        var contexto = new Contexto();
+        var solicitud = new SolicitudCertificacionTgss(Guid.NewGuid(), Guid.NewGuid(), Hoy, UsuarioId);
+        contexto.Repositorio.Agregar(solicitud);
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new RegistrarRespuestaCertificacionTgssCommand(solicitud.Id, ResultadoCertificacionTgss.SinDescubiertos,
+                Hoy.AddDays(-1), "%PDF-"u8.ToArray(), "certificado.pdf"), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("CertificacionTgss.RespuestaAnterior");
+        resultado.Error.Mensaje.Should().Be("La respuesta no puede ser anterior a la solicitud.");
+        solicitud.Resultado.Should().BeNull();
+        solicitud.FechaRespuesta.Should().BeNull();
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(0);
+        contexto.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Registra_la_respuesta_y_la_evidencia()
     {
         var contexto = new Contexto();

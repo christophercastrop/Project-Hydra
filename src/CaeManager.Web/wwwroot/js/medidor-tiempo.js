@@ -12,19 +12,19 @@
 
 const medidores = new Map();
 
-export function iniciar(clave, referenciaDotNet, segundosInactividad) {
+export function iniciar(clave, referenciaDotNet, segundosInactividad, apertura) {
     detener(clave);
 
     const estado = {
         referenciaDotNet,
         segundosInactividad,
         temporizadorInactividad: null,
-        pausadoPorFoco: false
+        motivoPausa: null
     };
 
     const notificar = (metodo, argumento) => {
         try {
-            estado.referenciaDotNet.invokeMethodAsync(metodo, argumento);
+            estado.referenciaDotNet.invokeMethodAsync(metodo, argumento, apertura);
         } catch {
             // El circuito ya no existe (pestaña cerrándose): no hay nada que hacer
             // ni nadie a quien avisar.
@@ -32,15 +32,15 @@ export function iniciar(clave, referenciaDotNet, segundosInactividad) {
     };
 
     const pausar = (motivo) => {
-        if (estado.pausadoPorFoco) return;
-        estado.pausadoPorFoco = true;
+        if (estado.motivoPausa === motivo) return;
+        estado.motivoPausa = motivo;
         cancelarTemporizador(estado);
         notificar('EnPausaPorEntorno', motivo);
     };
 
     const reanudar = () => {
-        if (!estado.pausadoPorFoco) return;
-        estado.pausadoPorFoco = false;
+        if (!estado.motivoPausa || document.hidden || !document.hasFocus()) return;
+        estado.motivoPausa = null;
         notificar('ReanudadoPorEntorno', null);
         armarTemporizador(estado, pausar);
     };
@@ -48,6 +48,10 @@ export function iniciar(clave, referenciaDotNet, segundosInactividad) {
     estado.alCambiarVisibilidad = () => (document.hidden ? pausar('oculta') : reanudar());
     estado.alPerderFoco = () => pausar('sinFoco');
     estado.alGanarFoco = () => reanudar();
+    estado.alInteractuar = () => {
+        if (estado.motivoPausa === 'inactividad') reanudar();
+        else if (!estado.motivoPausa) armarTemporizador(estado, pausar);
+    };
 
     document.addEventListener('visibilitychange', estado.alCambiarVisibilidad);
     window.addEventListener('blur', estado.alPerderFoco);
@@ -59,6 +63,8 @@ export function iniciar(clave, referenciaDotNet, segundosInactividad) {
     // restaurando una sesión), nace en pausa en vez de contar tiempo que nadie
     // está dedicando.
     if (document.hidden) pausar('oculta');
+    else if (!document.hasFocus()) pausar('sinFoco');
+    else armarTemporizador(estado, pausar);
 }
 
 export function detener(clave) {
@@ -73,16 +79,9 @@ export function detener(clave) {
 }
 
 // Reinicia la cuenta atrás de inactividad. Lo llama el componente Blazor cuando
-// el Gestor hace algo real sobre el hilo — no lo dispara ningún listener de
-// teclado o ratón.
+// el Gestor CAE completa una acción sobre el hilo o pulsa «Reanudar».
 export function marcarInteraccion(clave) {
-    const estado = medidores.get(clave);
-    if (!estado || estado.pausadoPorFoco) return;
-
-    armarTemporizador(estado, (motivo) => {
-        estado.pausadoPorFoco = true;
-        estado.referenciaDotNet.invokeMethodAsync('EnPausaPorEntorno', motivo);
-    });
+    medidores.get(clave)?.alInteractuar();
 }
 
 function armarTemporizador(estado, pausar) {

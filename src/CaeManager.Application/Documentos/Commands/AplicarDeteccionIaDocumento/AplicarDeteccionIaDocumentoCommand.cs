@@ -205,7 +205,7 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, fechaEmision) is { } fechasIncoherentes)
             return Result.Fallo(fechasIncoherentes);
 
-        documento.CorregirVigencia(fechaEmision, vigencia);
+        await VigenciaRevisionIa.AplicarAsync(documento, fechaEmision, vigencia, publisher, cancellationToken);
         revision.Resolver();
         aprobacionRepositorio.Agregar(AprobacionDocumento.CrearManual(revision.DocumentoId, revision.ConfianzaGeneral, usuarioId.Value));
 

@@ -10,7 +10,7 @@
 //
 // Lo registra atajos-globales.js (una vez, en MainLayout): ninguna ficha monta un componente
 // de interop propio.
-import { hayDialogoModalAbierto, atajosDeLista } from './atajos-contexto.js';
+import { hayDialogoModalAbierto, atajosDeLista, TIPOS_INPUT_NO_TEXTO } from './atajos-contexto.js';
 
 // Debe coincidir con CatalogoAtajos.Ficha (CatalogoAtajosSincronizadoConJsTests). Las cifras
 // 1–9 van aparte: no son una lista de teclas sino un rango.
@@ -39,10 +39,6 @@ const SELECTOR_ACCIONES_CABECERA = '.cabecera-identidad-acciones, .acciones-cabe
 // sus pestañas y sus filas son suyas. El lateral de la ficha es un <aside> sin role explícito.
 const SELECTOR_SUPERFICIE_AJENA = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="complementary"]';
 const SELECTOR_CONTROL = 'button, a[href], select, summary, input, textarea, [role="button"], [role="tab"]';
-
-const TIPOS_INPUT_NO_TEXTO = new Set([
-    'checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'
-]);
 
 // Una fila «display: contents» (las de documento de Trabajador 360: sus celdas entran en la
 // rejilla del padre) no tiene caja propia; la que se mide es la de su primera celda.

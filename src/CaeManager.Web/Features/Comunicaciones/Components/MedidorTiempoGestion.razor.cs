@@ -50,6 +50,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     private IJSObjectReference? _modulo;
     private IJSObjectReference? _moduloReloj;
     private bool _cargandoModulos;
+    private bool _iniciarEntorno;
     private ElementReference _valor;
     private DotNetObjectReference<MedidorTiempoGestion>? _referencia;
 
@@ -60,6 +61,8 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     private int _segundosPrevios;
 
     private Guid _conversacionMedida;
+    private Guid _conversacionSolicitada;
+    private int _apertura;
     private DateTime? _tramoInicioUtc;
     private DateTime? _ultimoReanudadoUtc;
     private int _segundosAcumuladosDelTramo;
@@ -95,30 +98,34 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
     protected override async Task OnParametersSetAsync()
     {
-        if (ConversacionId == _conversacionMedida) return;
+        if (ConversacionId == _conversacionSolicitada) return;
+        var conversacion = _conversacionSolicitada = ConversacionId;
+        var apertura = ++_apertura;
+        _iniciarEntorno = false;
 
         // Cambiar de hilo cierra el tramo del anterior: lo que se estaba midiendo era
         // trabajo sobre aquella conversación, no sobre esta.
-        await CerrarTramoAsync(MotivoCierreSesionGestion.NavegacionFuera);
+        var cierre = CerrarTramoAsync(MotivoCierreSesionGestion.NavegacionFuera);
+        _medicionActiva = false;
+        await cierre;
+        if (_retirado || apertura != _apertura || conversacion == Guid.Empty) return;
 
-        _conversacionMedida = ConversacionId;
-        _segundosPrevios = 0;
+        var estado = await Mediator.Send(new ObtenerTiempoGestionConversacionQuery(conversacion));
+        if (_retirado || apertura != _apertura) return;
+
+        _conversacionMedida = conversacion;
         _pausaManual = false;
         _pausaEntorno = false;
         _motivoPausaEntorno = null;
-
-        if (ConversacionId == Guid.Empty)
-        {
-            _medicionActiva = false;
-            return;
-        }
-
-        var estado = await Mediator.Send(new ObtenerTiempoGestionConversacionQuery(ConversacionId));
         _medicionActiva = estado.MedicionActiva;
         _segundosPrevios = estado.SegundosAcumulados;
         _segundosInactividad = estado.SegundosInactividadPausa;
 
-        if (_medicionActiva) await ArrancarTramoAsync();
+        if (_medicionActiva)
+        {
+            _iniciarEntorno = true;
+            await ArrancarTramoAsync();
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool primeraVez)
@@ -129,7 +136,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         // carga sincroniza el reloj al terminar con el estado de ese momento.
         if (_cargandoModulos) return;
 
-        if (_modulo is null || _moduloReloj is null)
+        if (_modulo is null || _moduloReloj is null || _iniciarEntorno)
         {
             _cargandoModulos = true;
             try
@@ -139,10 +146,23 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
                     _modulo = await ImportarAsync("./js/medidor-tiempo.js");
                     if (_modulo is null) return;
                     _referencia = DotNetObjectReference.Create(this);
-                    await _modulo.InvokeVoidAsync("iniciar", ClaveJs, _referencia, _segundosInactividad);
                 }
 
-                _moduloReloj ??= await ImportarAsync(ModuloReloj);
+                // Escuchar el foco antes de esperar al reloj visible. Si cambia la Conversación
+                // en cualquiera de las esperas, queda pendiente el arranque de la nueva apertura.
+                do
+                {
+                    if (!_medicionActiva || _retirado) return;
+                    if (_iniciarEntorno)
+                    {
+                        _iniciarEntorno = false;
+                        await _modulo.InvokeVoidAsync("iniciar", ClaveJs, _referencia, _segundosInactividad, _apertura);
+                    }
+
+                    if (!_medicionActiva || _retirado) return;
+                    _moduloReloj ??= await ImportarAsync(ModuloReloj);
+                }
+                while (_iniciarEntorno);
             }
             finally
             {
@@ -150,7 +170,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
             }
         }
 
-        await SincronizarRelojAsync();
+        if (!_retirado && _medicionActiva) await SincronizarRelojAsync();
     }
 
     /// <summary>
@@ -229,9 +249,15 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     }
 
     [JSInvokable]
-    public async Task EnPausaPorEntorno(string? motivo)
+    public async Task EnPausaPorEntorno(string? motivo, int apertura)
     {
-        if (_pausaEntorno) return;
+        if (_retirado || !_medicionActiva || apertura != _apertura) return;
+        if (_pausaEntorno)
+        {
+            _motivoPausaEntorno = motivo;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
 
         if (!_pausaManual) Congelar();
         _pausaEntorno = true;
@@ -246,9 +272,9 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     }
 
     [JSInvokable]
-    public async Task ReanudadoPorEntorno(string? _)
+    public async Task ReanudadoPorEntorno(string? _, int apertura)
     {
-        if (!_pausaEntorno) return;
+        if (_retirado || !_medicionActiva || apertura != _apertura || !_pausaEntorno) return;
 
         _pausaEntorno = false;
         _motivoPausaEntorno = null;
@@ -259,10 +285,11 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
     private async Task AlternarPausaManualAsync()
     {
-        if (_pausaManual)
+        if (_pausaManual || _motivoPausaEntorno == "inactividad")
         {
             _pausaManual = false;
             if (!_pausaEntorno) _ultimoReanudadoUtc = Time.GetUtcNow().UtcDateTime;
+            await MarcarInteraccionAsync();
             return;
         }
 
@@ -272,7 +299,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>
-    /// Lo llama la Bandeja cuando el Gestor completa una acción real sobre el hilo
+    /// Lo llama la Bandeja cuando el Gestor CAE completa una acción real sobre el hilo
     /// (responder, confirmar una sugerencia, cambiar el estado): cierra el tramo con
     /// motivo <see cref="MotivoCierreSesionGestion.AccionCompletada"/> y abre uno nuevo.
     /// </summary>
@@ -285,13 +312,17 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
         // Si el rechazo del tramo cerró la conversación, el módulo ya está soltado.
         if (_retirado) return;
+        await MarcarInteraccionAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task MarcarInteraccionAsync()
+    {
         if (_modulo is not null)
         {
             try { await _modulo.InvokeVoidAsync("marcarInteraccion", ClaveJs); }
             catch (JSDisconnectedException) { }
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task CerrarTramoAsync(MotivoCierreSesionGestion motivo, bool reiniciar = false)

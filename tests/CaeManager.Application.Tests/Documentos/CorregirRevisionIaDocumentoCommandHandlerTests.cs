@@ -9,6 +9,8 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.DocumentosIa;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Documentos;
@@ -36,13 +38,23 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         var aprobaciones = new AprobacionesFalsas();
         var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
         auditorias.Agregar(auditoria);
+        var acreditaciones = new AcreditacionDocumentoPlataformaRepositorioFalso();
+        var propia = new AcreditacionDocumentoPlataforma(documento.Id, Guid.NewGuid());
+        var otra = new AcreditacionDocumentoPlataforma(Guid.NewGuid(), Guid.NewGuid());
+        propia.MarcarSubida();
+        otra.MarcarSubida();
+        acreditaciones.Acreditaciones.AddRange([propia, otra]);
+        await using var proveedor = PublicacionRevisionIa.Crear(acreditaciones);
 
-        var resultado = await CrearHandler(revisiones, documentos, tipos, unitOfWork, aprobaciones: aprobaciones, auditorias: auditorias).Handle(
+        var resultado = await CrearHandler(revisiones, documentos, tipos, unitOfWork, aprobaciones: aprobaciones,
+            auditorias: auditorias, publisher: proveedor.GetRequiredService<IPublisher>()).Handle(
             new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         documento.FechaEmision.Should().Be(new DateOnly(2026, 2, 10));
         documento.FechaVencimiento.Should().Be(new DateOnly(2027, 2, 10));
+        propia.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+        otra.Estado.Should().Be(EstadoAcreditacion.Subida);
         revision.Resuelta.Should().BeTrue();
         aprobaciones.Aprobaciones.Should().ContainSingle().Which.UsuarioId.Should().NotBeEmpty();
         auditoria.DecisionHumana.Should().Be(DecisionHumanaIa.DescartadaManual);
@@ -374,10 +386,11 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
     private static CorregirRevisionIaDocumentoCommandHandler CrearHandler(
         RevisionesFalsas revisiones, DocumentoRepositorioFalso documentos, TiposDocumentoQueryContextFalso tipos,
         UnitOfWorkFalso unitOfWork, bool sinUsuario = false, AprobacionesFalsas? aprobaciones = null,
-        AuditoriaExtraccionIaRepositorioFalso? auditorias = null, IAlcanceDatosService? alcance = null) =>
+        AuditoriaExtraccionIaRepositorioFalso? auditorias = null, IAlcanceDatosService? alcance = null,
+        IPublisher? publisher = null) =>
         new(revisiones, documentos, aprobaciones ?? new AprobacionesFalsas(), auditorias ?? new AuditoriaExtraccionIaRepositorioFalso(), tipos,
             alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(sinUsuario ? null : Guid.NewGuid()),
-            new PublisherFalso(), unitOfWork);
+            publisher ?? new PublisherFalso(), unitOfWork);
 
     private sealed class RevisionesFalsas(params RevisionIaDocumento[] revisiones) : IRevisionIaDocumentoRepository
     {

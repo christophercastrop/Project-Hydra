@@ -8,7 +8,7 @@
         <span class="medidor-tiempo-valor" @ref="_valor">@TextoTiempo</span>
         <Badge Tono="@(EnPausa ? TonoBadge.Neutro : TonoBadge.Info)">@TextoEstado</Badge>
         <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario" OnClick="AlternarPausaManualAsync">
-            @(_pausaManual ? "Reanudar" : "Pausar / Tarea externa")
+            @(_pausaManual || _motivoPausaEntorno == "inactividad" ? "Reanudar" : "Pausar / Tarea externa")
         </Boton>
     </div>
 }

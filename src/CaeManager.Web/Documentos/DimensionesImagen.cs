@@ -68,10 +68,15 @@ public static class DimensionesImagen
     /// (que es el caso de un PDF o un .docx: no son imágenes y no pasan por
     /// aquí).
     /// </summary>
-    public static long? PixelesDeclarados(byte[] contenido) =>
-        EsPng(contenido) ? PixelesDePng(contenido)
-        : EsJpeg(contenido) ? PixelesDeJpeg(contenido)
-        : null;
+    public static long? PixelesDeclarados(byte[] contenido) => PixelesDeclarados(contenido, out _);
+
+    private static long? PixelesDeclarados(byte[] contenido, out int orientacion)
+    {
+        orientacion = 1;
+        return EsPng(contenido) ? PixelesDePng(contenido)
+            : EsJpeg(contenido) ? PixelesDeJpeg(contenido, out orientacion)
+            : null;
+    }
 
     /// <summary>
     /// Falso solo cuando la cabecera declara más píxeles de los admitidos. Un
@@ -80,8 +85,10 @@ public static class DimensionesImagen
     /// esta comprobación opine sobre lo que no entiende la convertiría en un
     /// segundo validador de tipos, desacompasado del primero.
     /// </summary>
-    public static bool EstaDentroDelLimite(byte[] contenido) =>
-        PixelesDeclarados(contenido) is not { } pixeles || pixeles <= MaximoPixeles;
+    public static bool EstaDentroDelLimite(byte[] contenido) => EstaDentroDelLimite(contenido, out _);
+
+    internal static bool EstaDentroDelLimite(byte[] contenido, out int orientacion) =>
+        PixelesDeclarados(contenido, out orientacion) is not { } pixeles || pixeles <= MaximoPixeles;
 
     private static readonly byte[] FirmaPng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -108,8 +115,9 @@ public static class DimensionesImagen
     /// cuantización, miniaturas). Se recorren los segmentos por su longitud
     /// declarada hasta encontrarlo.
     /// </summary>
-    private static long? PixelesDeJpeg(byte[] contenido)
+    private static long? PixelesDeJpeg(byte[] contenido, out int orientacion)
     {
+        orientacion = 1;
         var i = 2;
 
         while (i + 3 < contenido.Length)
@@ -124,6 +132,13 @@ public static class DimensionesImagen
 
             var longitud = BinaryPrimitives.ReadUInt16BigEndian(contenido.AsSpan(i + 2, 2));
             if (longitud < 2) return null;
+
+            if (marcador == 0xE1 && longitud <= contenido.Length - i - 2)
+            {
+                var segmento = contenido.AsSpan(i + 4, longitud - 2);
+                if (segmento.StartsWith("Exif\0\0"u8))
+                    orientacion = OrientacionTiff(segmento[6..]);
+            }
 
             // SOF0-SOF3, SOF5-SOF7, SOF9-SOF11: los marcadores de inicio de
             // fotograma. Se excluyen DHT (0xC4), DAC (0xCC) y RSTn, que caen
@@ -144,5 +159,35 @@ public static class DimensionesImagen
         }
 
         return null;
+    }
+
+    // Solo IFD0 de la foto principal. Los desplazamientos son relativos a la cabecera TIFF
+    // y nunca se siguen fuera del segmento APP1 ni hacia una miniatura.
+    private static int OrientacionTiff(ReadOnlySpan<byte> tiff)
+    {
+        if (tiff.Length < 8) return 1;
+        var littleEndian = tiff.StartsWith("II"u8);
+        if (!littleEndian && !tiff.StartsWith("MM"u8)) return 1;
+
+        ushort Leer16(ReadOnlySpan<byte> bytes) => littleEndian
+            ? BinaryPrimitives.ReadUInt16LittleEndian(bytes) : BinaryPrimitives.ReadUInt16BigEndian(bytes);
+        uint Leer32(ReadOnlySpan<byte> bytes) => littleEndian
+            ? BinaryPrimitives.ReadUInt32LittleEndian(bytes) : BinaryPrimitives.ReadUInt32BigEndian(bytes);
+
+        if (Leer16(tiff[2..]) != 42) return 1;
+        var inicio = Leer32(tiff[4..]);
+        if (inicio < 8 || inicio > tiff.Length - 2) return 1;
+        var directorio = tiff[(int)inicio..];
+        var cantidad = Leer16(directorio);
+        if (cantidad > (directorio.Length - 2) / 12) return 1;
+        for (var i = 0; i < cantidad; i++)
+        {
+            var entrada = directorio.Slice(2 + 12 * i, 12);
+            if (Leer16(entrada) != 0x0112) continue;
+            if (Leer16(entrada[2..]) != 3 || Leer32(entrada[4..]) != 1) return 1;
+            var valor = Leer16(entrada[8..]);
+            return valor is >= 1 and <= 8 ? valor : 1;
+        }
+        return 1;
     }
 }

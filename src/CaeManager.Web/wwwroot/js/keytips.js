@@ -15,7 +15,7 @@
 // Windows: Alt suelta enfoca el menú del navegador (en Chrome y Edge, el botón «⋮»), y la
 // tecla siguiente se la queda el navegador. preventDefault() en el keydown Y en el keyup de
 // Alt lo evita; por eso se cancelan los dos siempre que el foco no esté en un campo de texto.
-import { hayDialogoModalAbierto } from './atajos-contexto.js';
+import { hayDialogoModalAbierto, TIPOS_INPUT_NO_TEXTO } from './atajos-contexto.js';
 import { letraDePestanaDeFicha, objetivosDeFicha } from './atajos-ficha.js';
 
 // Debe coincidir con CatalogoAtajos.KeyTips (CatalogoAtajosSincronizadoConJsTests). Son las
@@ -26,7 +26,6 @@ const LETRAS_ESTABLES = ['S', 'X', 'K', 'M', 'N', 'F', 'T', 'L', 'G', 'A', 'E'];
 const SELECTOR_DIALOGO = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], dialog:modal';
 const SELECTOR_ACTIVABLE = 'button, a[href], [role="tab"], [role="button"], input, select';
 const SELECTOR_ITEM_MENU = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]';
-const TIPOS_INPUT_NO_TEXTO = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
 const ALFABETO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const ESPERA_MENU_MS = 2000;
 

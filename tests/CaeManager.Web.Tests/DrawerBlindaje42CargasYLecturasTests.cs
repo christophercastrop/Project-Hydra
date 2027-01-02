@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Blindaje42.Commands.RegistrarRespuestaCertificacionTgss;
+using CaeManager.Application.Blindaje42.Commands.SolicitarCertificacionTgss;
 using CaeManager.Application.Blindaje42.Queries.ObtenerHistorialCertificacionesTgss;
 using CaeManager.Domain.Blindaje42;
 using CaeManager.Domain.Common;
@@ -7,6 +8,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Blindaje42.Components;
 using FluentAssertions;
+using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
@@ -36,13 +38,19 @@ public class DrawerBlindaje42CargasYLecturasTests : BunitContext
     {
         public Dictionary<Guid, TaskCompletionSource<List<SolicitudCertificacionTgssDto>>> Historiales { get; } = [];
         public List<RegistrarRespuestaCertificacionTgssCommand> Respuestas { get; } = [];
+        public Exception? FalloDeRegistro { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             switch (request)
             {
                 case ObtenerHistorialCertificacionesTgssQuery q: return (TResponse)(object)await Historiales[q.EmpresaId].Task;
+                case SolicitarCertificacionTgssCommand s:
+                    new SolicitarCertificacionTgssCommandValidator().ValidateAndThrow(s);
+                    return (TResponse)(object)Result.Exito(Guid.NewGuid());
                 case RegistrarRespuestaCertificacionTgssCommand c:
+                    new RegistrarRespuestaCertificacionTgssCommandValidator().ValidateAndThrow(c);
+                    if (FalloDeRegistro is { } fallo) throw fallo;
                     Respuestas.Add(c);
                     return (TResponse)(object)Result.Exito();
                 default: throw new NotSupportedException(request.GetType().Name);
@@ -155,6 +163,53 @@ public class DrawerBlindaje42CargasYLecturasTests : BunitContext
 
     private static Task Guardar(IRenderedComponent<DrawerBlindaje42> cut) =>
         cut.FindAll("button").Single(x => x.TextContent.Trim() == "Guardar respuesta").ClickAsync(new MouseEventArgs());
+
+    [Fact]
+    public async Task Solicitud_futura_muestra_el_motivo_y_conserva_las_observaciones()
+    {
+        var empresa = Guid.NewGuid();
+        _m.Historiales[empresa] = new();
+        _m.Historiales[empresa].SetResult([]);
+        var cut = Render<DrawerBlindaje42>(p => p.Add(x => x.Visible, true).Add(x => x.ClienteId, Guid.NewGuid()).Add(x => x.EmpresaId, empresa));
+        var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de la nueva solicitud");
+        await cut.InvokeAsync(() => fecha.Instance.ValorChanged.InvokeAsync("2099-01-01"));
+        await cut.InvokeAsync(() => cut.FindComponent<CampoTextarea>().Instance.ValorChanged.InvokeAsync("Revisar el lunes"));
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Registrar solicitud").ClickAsync(new MouseEventArgs());
+
+        cut.Find("[role=alert]").TextContent.Should().Contain("La fecha de solicitud no puede ser futura.");
+        cut.FindComponent<CampoTextarea>().Instance.Valor.Should().Be("Revisar el lunes");
+    }
+
+    [Fact]
+    public async Task Respuesta_futura_conserva_el_resultado_y_el_justificante_para_corregir_solo_la_fecha()
+    {
+        var cut = await AbrirRespuestaAsync();
+        await Soltar(cut, new Archivo("a.pdf", Task.FromResult("%PDF-"u8.ToArray())));
+        var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de respuesta");
+        await cut.InvokeAsync(() => fecha.Instance.ValorChanged.InvokeAsync("2099-01-01"));
+        await Guardar(cut);
+
+        cut.Find("[role=alert]").TextContent.Should().Contain("La fecha de respuesta no puede ser futura.");
+        _m.Respuestas.Should().BeEmpty();
+        await cut.InvokeAsync(() => fecha.Instance.ValorChanged.InvokeAsync("2026-09-10"));
+        await Guardar(cut);
+        var registrada = _m.Respuestas.Should().ContainSingle().Which;
+        registrada.Resultado.Should().Be(ResultadoCertificacionTgss.SinDescubiertos);
+        registrada.EvidenciaContenido.Should().Equal("%PDF-"u8.ToArray());
+    }
+
+    [Fact]
+    public async Task Un_fallo_inesperado_no_expone_la_excepcion_ni_borra_la_respuesta()
+    {
+        var cut = await AbrirRespuestaAsync();
+        _m.FalloDeRegistro = new IOException("detalle interno");
+        await Guardar(cut);
+        cut.Find("[role=alert]").TextContent.Should().Contain("Revisa el historial").And.NotContain("detalle interno");
+        _m.FalloDeRegistro = null;
+        await Guardar(cut);
+        _m.Respuestas.Should().ContainSingle();
+    }
 
     [Fact]
     public async Task No_se_guarda_mientras_se_lee_el_justificante_y_despues_va_con_el()

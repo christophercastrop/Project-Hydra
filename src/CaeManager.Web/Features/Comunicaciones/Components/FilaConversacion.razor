@@ -10,7 +10,7 @@
 
 <li class="bandeja-fila fila-conversacion @(Activa ? "bandeja-fila-activa" : null) @(Enfocada ? "fila-enfocada" : null) @(Conversacion.EsperandoCliente ? "bandeja-fila-esperando" : null)" @onclick="() => OnSeleccionar.InvokeAsync(Conversacion.Id)">
     <span class="bandeja-fila-avatar" aria-hidden="true">
-        @ObtenerIniciales(Conversacion.RemitentePrincipal)
+        @FormatoFilaComunicaciones.ObtenerIniciales(Conversacion.RemitentePrincipal)
         <span class="bandeja-fila-canal bandeja-fila-canal-@Conversacion.Canal.ToString().ToLowerInvariant()" title="@(Conversacion.Canal == CanalConversacion.WhatsApp ? "WhatsApp" : "Correo")">
             <Icono Nombre="@(Conversacion.Canal == CanalConversacion.WhatsApp ? "chat" : "correo")" Tamano="TamanoIcono.Pequeno" />
         </span>
@@ -27,7 +27,7 @@
                 aria-describedby="@(Conversacion.TotalAdjuntos > 0 ? $"{IdFila}-fecha {IdFila}-adjuntos" : $"{IdFila}-fecha")">
             <span class="bandeja-fila-linea1">
                 <span id="@IdFila-remitente" class="bandeja-fila-remitente" title="@(Conversacion.ClienteRazonSocial ?? Conversacion.RemitentePrincipal)">@(Conversacion.ClienteRazonSocial ?? Conversacion.RemitentePrincipal)</span>
-                <span id="@IdFila-fecha" class="bandeja-fila-fecha">@FormatearFechaRelativa(Conversacion.FechaUltimoMensajeUtc)</span>
+                <span id="@IdFila-fecha" class="bandeja-fila-fecha">@FormatoFilaComunicaciones.FormatearFechaRelativa(Conversacion.FechaUltimoMensajeUtc)</span>
             </span>
             <span class="bandeja-fila-linea2">
                 <span id="@IdFila-asunto" class="bandeja-fila-asunto" title="@Conversacion.Asunto">@Conversacion.Asunto</span>
@@ -169,24 +169,5 @@
             .Select(char.ToUpperInvariant)
             .ToArray();
         return new string(letras);
-    }
-
-    /// <summary>Dos letras del correo (local-part) o del teléfono del remitente para el avatar, sin depender de un nombre completo que este DTO no siempre trae.</summary>
-    private static string ObtenerIniciales(string remitente)
-    {
-        var local = remitente.Split('@')[0];
-        return local.Length >= 2 ? local[..2].ToUpperInvariant() : local.ToUpperInvariant();
-    }
-
-    private static string FormatearFechaRelativa(DateTime fechaUtc)
-    {
-        var transcurrido = DateTime.UtcNow - fechaUtc;
-
-        if (transcurrido.TotalMinutes < 1) return "ahora";
-        if (transcurrido.TotalMinutes < 60) return $"hace {(int)transcurrido.TotalMinutes} min";
-        if (transcurrido.TotalHours < 24) return $"hace {(int)transcurrido.TotalHours} h";
-        if (transcurrido.TotalDays < 30) return $"hace {(int)transcurrido.TotalDays} d";
-
-        return fechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy");
     }
 }

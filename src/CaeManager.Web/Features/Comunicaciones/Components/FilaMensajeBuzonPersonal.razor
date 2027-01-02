@@ -15,7 +15,7 @@
 @using CaeManager.Domain.Comunicaciones
 
 <li class="bandeja-fila @(Activa ? "bandeja-fila-activa" : null)" @onclick="() => OnSeleccionar.InvokeAsync(Mensaje.ConversacionId)">
-    <span class="bandeja-fila-avatar" aria-hidden="true">@ObtenerIniciales(Mensaje.Remitente)</span>
+    <span class="bandeja-fila-avatar" aria-hidden="true">@FormatoFilaComunicaciones.ObtenerIniciales(Mensaje.Remitente)</span>
     <div class="bandeja-fila-contenido">
         <div class="bandeja-fila-linea1">
             @* Abre la fila con teclado. Sin manejador propio: su clic sube al <li>, y así se abre una sola vez. *@
@@ -24,7 +24,7 @@
                 <span class="bandeja-fila-separador" aria-hidden="true">|</span>
                 <span class="bandeja-fila-asunto">@Mensaje.Asunto</span>
             </button>
-            <span class="bandeja-fila-fecha">@FormatearFechaRelativa(Mensaje.FechaUtc)</span>
+            <span class="bandeja-fila-fecha">@FormatoFilaComunicaciones.FormatearFechaRelativa(Mensaje.FechaUtc)</span>
         </div>
         @if (DescribirBadge(Mensaje) is { } badge)
         {
@@ -55,23 +55,4 @@
         { Motivo: MotivoRuidoMensaje.PosiblePhishing } => ("Posible phishing", TonoBadge.Neutro),
         _ => null
     };
-
-    /// <summary>Mismo criterio que FilaConversacion.ObtenerIniciales.</summary>
-    private static string ObtenerIniciales(string remitente)
-    {
-        var local = remitente.Split('@')[0];
-        return local.Length >= 2 ? local[..2].ToUpperInvariant() : local.ToUpperInvariant();
-    }
-
-    private static string FormatearFechaRelativa(DateTime fechaUtc)
-    {
-        var transcurrido = DateTime.UtcNow - fechaUtc;
-
-        if (transcurrido.TotalMinutes < 1) return "ahora";
-        if (transcurrido.TotalMinutes < 60) return $"hace {(int)transcurrido.TotalMinutes} min";
-        if (transcurrido.TotalHours < 24) return $"hace {(int)transcurrido.TotalHours} h";
-        if (transcurrido.TotalDays < 30) return $"hace {(int)transcurrido.TotalDays} d";
-
-        return fechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy");
-    }
 }

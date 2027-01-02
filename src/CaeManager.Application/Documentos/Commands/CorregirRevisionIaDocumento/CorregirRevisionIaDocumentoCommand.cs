@@ -95,7 +95,7 @@ public class CorregirRevisionIaDocumentoCommandHandler(
         if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
             return Result.Fallo(fechasIncoherentes);
 
-        documento.CorregirVigencia(request.FechaEmision, vigencia);
+        await VigenciaRevisionIa.AplicarAsync(documento, request.FechaEmision, vigencia, publisher, cancellationToken);
         revision.Resolver();
         aprobacionRepositorio.Agregar(AprobacionDocumento.CrearManual(revision.DocumentoId, revision.ConfianzaGeneral, usuarioId.Value));
 

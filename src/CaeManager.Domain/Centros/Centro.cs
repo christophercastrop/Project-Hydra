@@ -226,8 +226,6 @@ public class Centro : EntidadBase
         RenovarVersion();
     }
 
-    public bool ContratoCaducado(DateOnly hoy) => ContratoVigenteHasta is not null && ContratoVigenteHasta < hoy;
-
     /// <summary>El nombre como se guarda. Quien lo compare con los guardados lo pasa antes por aquí.</summary>
     public static string NormalizarNombre(string nombre) => nombre.Trim();
 
