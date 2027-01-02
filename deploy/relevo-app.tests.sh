@@ -31,6 +31,13 @@ mkdir -p "$TMP/bin"
 cp "$GUION" "$TMP/relevo-app.sh" || exit 1
 GUION="$TMP/relevo-app.sh"
 cat > "$TMP/comprobacion-previa.sh" <<'EOF'
+if [ "${3:-}" = posterior ]; then
+    [ "$#" = 5 ] && [ "$5" = transitoria ] || exit 1
+    echo "posterior $1 $2 $4" >> "$LOG"
+    printf '%b' "${RESPUESTA_POSTERIOR-APTO\\n}"
+    echo 'DETALLE_CENTINELA' >&2
+    exit "${ESTADO_POSTERIOR:-0}"
+fi
 echo "previa $*" >> "$LOG"
 if [ "${FALLO_FRIO:-0}" = 1 ] && grep -q pg_dump "$LOG"; then exit 1; fi
 printf '%b' "${RESPUESTA_PREVIA-APTO\\n}"
@@ -87,7 +94,10 @@ case "$1" in
       *RestartPolicy.Name*)
         [ -f "$(c "$nombre")/sin_reinicio" ] && echo no || echo unless-stopped ;;
       *.Id*) cat "$(c "$nombre")/id" ;;
-      *Config.Image*) cat "$(c "$nombre")/imagen" ;;
+      *Config.Image*)
+        cat "$(c "$nombre")/imagen"
+        if [ "${ERROR_TRAS_IMAGEN:-}" = "$nombre" ] ||
+           { [ -f "$ESTADO/reintentada" ] && [ "${ERROR_IMAGEN_REINTENTO:-}" = "$nombre" ]; }; then exit 1; fi ;;
       *Mounts*) cat "$(c "$nombre")/montajes" 2>/dev/null; echo ;;
       "") echo "{}" ;;
     esac ;;
@@ -116,7 +126,8 @@ case "$1" in
         f="$ESTADO/con-duda"; n="$(head -1 "$f" 2>/dev/null || echo 0)"
         [ "$(wc -l < "$f" 2>/dev/null || echo 0)" -gt 1 ] && sed -i 1d "$f"
         case "$*" in *"IS NOT TRUE"*) ;; *) [ -f "$ESTADO/siembra-con-duda" ] && n=$((n + 1)) ;; esac
-        echo "$n" ;;
+        [[ "$*" == *'FILTER (WHERE c."EstaEliminado")'* ]] || exit 1
+        if [ "$n" = 0 ]; then echo 0; else echo "$n:${ELIMINADOS_CON_DUDA:-0}"; fi ;;
       *psql*EFMigrationsHistory*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1
         h="$(cat "$ESTADO/historia" 2>/dev/null || echo f)"
         if [[ "$*" == *string_agg* && "${HISTORIA_DIVERGENTE:-0}" = 1 ]]; then
@@ -255,7 +266,8 @@ YAML
         [ "${COMPOSE_FALLA:-0}" = 1 ] && exit 1
         todo="$*"; ranura="${todo##* app-}"; pref=caemanager-app; case "$*" in *staging*) pref=caemanager-staging-app ;; esac
         d="$(c "$pref-$ranura")"; mkdir -p "$d"; echo true > "$d/en_marcha"; nuevo_id > "$d/id"
-        if [ "${COMPOSE_NO_CAMBIA:-0}" = 1 ]; then echo "caemanager:otra" > "$d/imagen"; else echo "caemanager:$IMAGEN_TAG" > "$d/imagen"; fi ;;
+        if [ "${COMPOSE_NO_CAMBIA:-0}" = 1 ]; then echo "caemanager:otra" > "$d/imagen"; else echo "caemanager:$IMAGEN_TAG" > "$d/imagen"; fi
+        [ "${FALLO_ESPERA:-0}" = 1 ] && exit 1 ;;
     esac ;;
   start)
     nombre="${*: -1}"
@@ -278,7 +290,13 @@ YAML
   update)
     nombre="${*: -1}"
     [ "${UPDATE_FALLA:-}" = "$nombre" ] && exit 1
-    [ -d "$(c "$nombre")" ] && : > "$(c "$nombre")/sin_reinicio" ;;
+    if [ -d "$(c "$nombre")" ]; then
+      case "$2" in
+        --restart=no) : > "$(c "$nombre")/sin_reinicio" ;;
+        --restart=unless-stopped) rm -f "$(c "$nombre")/sin_reinicio" ;;
+        *) exit 1 ;;
+      esac
+    fi ;;
   rm) rm -rf "$(c "$2")" ;;
   # Una línea por cada salida del contenedor: ninguna debe llegar a la salida
   # del guion, solo al fichero del volcado.
@@ -617,12 +635,51 @@ limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-a
 relevo COMPOSE_NO_CAMBIA=1 -- desplegar produccion "$B"
 comprobar "la ranura nueva no corre la imagen pedida: sale con 1 sin conmutar" "1 to caemanager-app-azul:8080" "$codigo $(ranuras produccion)"
 
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"
+relevo ERROR_TRAS_IMAGEN=caemanager-app-verde -- desplegar produccion "$B"
+comprobar "inspect devuelve la imagen pedida pero falla, sin posterior ni conmutación" "1 1 0 0 false" \
+  "$codigo $(grep -cx 'NO APTO IMAGEN' <<< "$salida") $(grep -c '^posterior ' "$LOG") $(grep -c '^RECARGA' "$LOG") $(en_marcha caemanager-app-verde)"
+
 limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
 relevo RECARGA_FALLA=1 -- desplegar produccion "$B"
 comprobar "Caddy rechaza la conmutación: sale con 1" 1 "$codigo"
 comprobar "  restaura el fichero con la de antes" "to caemanager-app-azul:8080" "$(ranuras produccion)"
 comprobar "  para la nueva y deja la de antes en marcha" "false true" "$(en_marcha caemanager-app-verde) $(en_marcha caemanager-app-azul)"
 comprobar "  sin drenaje" 0 "$(grep -c '^systemd-run' "$LOG")"
+comprobar "  sin confirmación de la restauración, queda pendiente retirar la candidata" si \
+  "$([ -f "$DIR_RANURAS/.produccion-retirada-pendiente" ] && echo si)"
+: > "$LOG"
+relevo RECARGA_FALLA=1 -- desplegar produccion "$B"
+comprobar "  tampoco la reutiliza mientras Caddy no confirme la retirada" "1 0" "$codigo $(grep -c ' up -d --wait' "$LOG")"
+: > "$LOG"
+relevo -- desplegar produccion "$B"
+comprobar "  el reintento repone el reinicio antes de la posterior" "0 si" \
+  "$codigo $(awk '/^docker update --restart=unless-stopped caemanager-app-verde / {u=NR} /^posterior / {p=NR} END {if (u && u<p) print "si"}' "$LOG")"
+
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"
+relevo RECARGA_FALLA=1 STOP_FALLA=caemanager-app-verde -- desplegar produccion "$B"
+comprobar "si falla stop tras el rechazo de Caddy, fuerza la parada y comprueba el reinicio" "1 false 1 1" \
+  "$codigo $(en_marcha caemanager-app-verde) $(grep -c '^docker kill caemanager-app-verde ' "$LOG") $(grep -cx 'NO APTO CONMUTACION' <<< "$salida")"
+
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"
+relevo FALLO_ESPERA=1 -- desplegar produccion "$B"
+comprobar "si falla la espera tras arrancar la candidata, la para sin publicar ni drenar" "1 false true 0 1" \
+  "$codigo $(en_marcha caemanager-app-verde) $(en_marcha caemanager-app-azul) $(grep -Ec '^(posterior |RECARGA|systemd-run)' "$LOG") $(grep -cx 'NO APTO ARRANQUE' <<< "$salida")"
+
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+export MV_REAL
+MV_REAL="$(command -v mv)"
+cat > "$TMP/bin/mv" <<'EOF'
+#!/bin/bash
+[ "${*: -1}" != "$DIR_RANURAS/produccion.caddy" ] || exit 1
+exec "$MV_REAL" "$@"
+EOF
+chmod +x "$TMP/bin/mv"
+relevo -- desplegar produccion "$B"
+rm "$TMP/bin/mv"
+comprobar "si falla la publicación del fichero tras la posterior, limpia el temporal y para la candidata" \
+  "1 1 1 0 false to caemanager-app-azul:8080 0" \
+  "$codigo $(grep -c '^posterior ' "$LOG") $(grep -cx 'NO APTO RANURAS' <<< "$salida") $(grep -c '^RECARGA' "$LOG") $(en_marcha caemanager-app-verde) $(ranuras produccion) $(find "$DIR_RANURAS" -name '.produccion.*' | wc -l)"
 
 limpio; fichero staging "to caemanager-staging-app-azul:8080"
 relevo -- desplegar produccion "$A"
@@ -697,6 +754,66 @@ relevo -- desplegar staging "$B"
 comprobar "sin guion no toca nada" "1 NO APTO PREVIA 0" "$codigo $salida $(wc -l < "$LOG")"
 mv "$TMP/guardada.sh" "$TMP/comprobacion-previa.sh"
 
+echo "comprobación posterior al migrador, antes de publicar la nueva"
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "# sin direcciones"
+relevo -- desplegar produccion "$B"
+comprobar "si el fichero no identifica las ranuras, no recrea la que puede estar sirviendo" "1 true 0 1" \
+  "$codigo $(en_marcha caemanager-app-azul) $(grep -c ' up -d --wait' "$LOG") $(grep -cx 'NO APTO RETIRADA' <<< "$salida")"
+limpio; contenedor caemanager-app-azul "$A"; contenedor caemanager-app-verde "$C"
+fichero produccion "to caemanager-app-azul:8080 caemanager-app-verde:8080"
+relevo RECARGA_FALLA=1 -- desplegar produccion "$B"
+comprobar "si Caddy aún puede enviar tráfico a la candidata, no la recrea" \
+  "1 0 0 to caemanager-app-azul:8080 caemanager-app-verde:8080" \
+  "$codigo $(grep -c ' up -d --wait' "$LOG") $(grep -c '^posterior ' "$LOG") $(ranuras produccion)"
+: > "$LOG"
+relevo ESTADO_POSTERIOR=1 -- desplegar produccion "$B"
+comprobar "el reintento retira la candidata antes del up y no la vuelve a publicar" "1 si to caemanager-app-azul:8080" \
+  "$codigo $(awk '/^RECARGA/ { n++ } /^RECARGA produccion=\[to caemanager-app-azul:8080\]/ { r=NR }
+    / up -d --wait/ { m=NR } /^posterior / { p=NR }
+    END { if (n==1 && r && r<m && m<p) print "si" }' "$LOG") $(ranuras produccion)"
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"
+: > "$DIR_RANURAS/.produccion-retirada-pendiente"
+relevo RECARGA_FALLA=1 -- desplegar produccion "$B"
+comprobar "una retirada interrumpida exige recarga aunque el fichero ya no anuncie la candidata" "1 0 1" \
+  "$codigo $(grep -c ' up -d --wait' "$LOG") $(grep -cx 'NO APTO RETIRADA' <<< "$salida")"
+relevo -- desplegar produccion "$B"
+comprobar "al confirmar la retirada se puede repetir el relevo" "0 si" \
+  "$codigo $([ ! -e "$DIR_RANURAS/.produccion-retirada-pendiente" ] && echo si)"
+limpio; contenedor caemanager-app-azul "$A" false; fichero produccion "to caemanager-app-azul:8080"
+relevo ESTADO_POSTERIOR=1 -- desplegar produccion "$B"
+comprobar "sin activa, la dirección antigua tampoco publica la candidata al arrancar" "1 si false" \
+  "$codigo $(awk '/^RECARGA produccion=\[to sin-ranura.invalid:8080\]/ { r=NR }
+    / up -d --wait/ { m=NR } /^posterior / { p=NR }
+    END { if (r && r<m && m<p) print "si" }' "$LOG") $(en_marcha caemanager-app-azul)"
+for entorno in staging produccion; do
+  escenario_correo
+  relevo -- desplegar "$entorno" "$B"
+  comprobar "$entorno solo conmuta tras la posterior del mismo SHA y ranura" "0 si" \
+    "$codigo $(awk -v buscada="posterior $entorno $B verde" '
+      / up -d --wait/ { m=NR } $0==buscada { p=NR; n++ } /^RECARGA/ { r=NR }
+      END { if (n==1 && m && m<p && p<r) print "si" }' "$LOG")"
+done
+for caso in 'RESPUESTA_POSTERIOR=' 'RESPUESTA_POSTERIOR=NO APTO\n' 'RESPUESTA_POSTERIOR=APTO\n\n' \
+            'RESPUESTA_POSTERIOR=APTO\nDETALLE_CENTINELA' 'ESTADO_POSTERIOR=1' 'ESTADO_POSTERIOR=124'; do
+  escenario_correo
+  relevo "$caso" -- desplegar produccion "$B"
+  comprobar "rechaza $caso sin conmutar ni drenar, para solo la candidata" "1 to caemanager-app-azul:8080 true false 0 0" \
+    "$codigo $(ranuras produccion) $(en_marcha caemanager-app-azul) $(en_marcha caemanager-app-verde) $(grep -c '^RECARGA' "$LOG") $(grep -c '^systemd-run' "$LOG")"
+  comprobar "  solo el veredicto de la posterior llega al registro público" "1 0" \
+    "$(grep -cx 'NO APTO POSTERIOR' <<< "$salida") $(grep -c DETALLE_CENTINELA <<< "$salida")"
+done
+escenario_correo
+relevo COMPOSE_FALLA=1 -- desplegar produccion "$B"
+comprobar "si falla Compose no se ejecuta la posterior" "1 0" "$codigo $(grep -c '^posterior ' "$LOG")"
+escenario_correo
+relevo ESTADO_POSTERIOR=1 STOP_FALLA=caemanager-app-verde KILL_FALLA=caemanager-app-verde -- desplegar produccion "$B"
+comprobar "si la candidata no se detiene, se distingue el fallo sin conmutar" "1 1 0 true" \
+  "$codigo $(grep -cx 'NO APTO PARADA' <<< "$salida") $(grep -c '^RECARGA' "$LOG") $(en_marcha caemanager-app-verde)"
+escenario_correo
+relevo ESTADO_POSTERIOR=1 UPDATE_FALLA=caemanager-app-verde -- desplegar produccion "$B"
+comprobar "una parada con reinicio aún habilitado no se da por segura" "1 1 0 false" \
+  "$codigo $(grep -cx 'NO APTO PARADA' <<< "$salida") $(grep -c '^RECARGA' "$LOG") $(en_marcha caemanager-app-verde)"
+
 echo "salto de 02A a 04: parada, copia y recuperación"
 ef05="$M5,$M6,$M7,$M8"
 AZUL=caemanager-app-azul
@@ -767,6 +884,9 @@ comprobar "el up falla sin migrar: vuelve la anterior y se conserva la copia" "1
 comprobar "  para el migrador y lee la historia después" si \
   "$(contiene "restart=no caemanager-migrador" "$(log)")"
 comprobar "  no mata las sesiones ajenas" 0 "$(grep -c pg_terminate_backend "$LOG")"
+escenario_salto; salto FALLO_ESPERA=1 STOP_FALLA=caemanager-app-verde KILL_FALLA=caemanager-app-verde
+comprobar "si la candidata no se puede parar, detiene el migrador sin arrancar la anterior" "1 false 0 1 1" \
+  "$codigo $(en_marcha "$AZUL") $(grep -c 'docker start' "$LOG") $(grep -cx 'NO APTO PARADA' <<< "$salida") $(grep -c 'restart=no caemanager-migrador' "$LOG")"
 escenario_salto; salto "RECREAR=$AZUL" COMPOSE_FALLA=1
 comprobar "una ranura sustituida no se recupera por nombre" "1 0" "$codigo $(grep -c 'docker start' "$LOG")"
 escenario_salto; salto HISTORIA_DIVERGENTE=1 COMPOSE_FALLA=1
@@ -797,7 +917,14 @@ done
 escenario_salto; salto CORTE_EN_UP=TERM COMPOSE_FALLA=1 MIGRA=t
 comprobar "señal y migración parcial no reactivan 02A" "1 false 0" "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
 salto CORTE_EN_UP=HUP MIGRA=t
-comprobar "la reanudación interrumpida conmuta sin repetir la copia" "1 true 1 1" "$codigo $(en_marcha $AZUL) $(copias) $(grep -c '^RECARGA' "$LOG")"
+comprobar "la reanudación interrumpida retira la dirección antigua y conmuta una sola vez sin repetir la copia" "1 true 1 si" \
+  "$codigo $(en_marcha $AZUL) $(copias) $(awk '
+    /^RECARGA produccion=\[to sin-ranura.invalid:8080\]/ { retirada=NR; retiros++; next }
+    / up -d --wait/ { m=NR }
+    /^posterior produccion .* azul$/ { p=NR }
+    /^RECARGA produccion=\[to caemanager-app-azul:8080\]/ { publicada=NR; publicaciones++; next }
+    /^RECARGA/ { otra=1 }
+    END { if (!otra && retiros==1 && publicaciones==1 && retirada<m && m<p && p<publicada) print "si" }' "$LOG")"
 escenario_salto; salto COMPOSE_FALLA=1 RELEVO_ESPERA_SALUD=1 "START_FALLA=$AZUL"
 comprobar "la anterior no arranca: sale con 1 y lo dice" "1 si" "$codigo $(contiene 'no volvió a estar sana' "$salida")"
 
@@ -818,6 +945,9 @@ comprobar "una recarga transitoria tras migrar se recupera con la sana sin repet
 escenario_salto; salto MIGRA=t RECARGA_TRANSITORIA=1 INSPECT_SALUD_FALLA=caemanager-app-verde
 comprobar "sin confirmar la salud no vuelve a intentar conmutar" "1 false 0" \
   "$codigo $(en_marcha $AZUL) $(grep -c 'docker start' "$LOG")"
+escenario_salto; salto MIGRA=t RECARGA_TRANSITORIA=1 ERROR_IMAGEN_REINTENTO=caemanager-app-verde
+comprobar "sin confirmar la imagen no vuelve a intentar conmutar a la nueva" "1 false 0" \
+  "$codigo $(en_marcha $AZUL) $(grep -c '^RECARGA produccion=\[to caemanager-app-verde:' "$LOG")"
 escenario_salto; salto COMPOSE_FALLA=1 MIGRA=t; salto MIGRA=t SALIDA_PRIVADA=1
 comprobar "repetir el despliegue termina el salto y conserva la única copia" "0 to $AZUL:8080 caemanager:$B true 1" "$codigo $(ranuras produccion) $(cat "$ESTADO/c/$AZUL/imagen") $(en_marcha $AZUL) $(copias)"
 escenario_salto; salto COMPOSE_FALLA=1 MIGRA=t
@@ -890,12 +1020,27 @@ comprobar "con las dos ranuras de la 6 vivas para las dos" "0 false si 1" \
   "$codigo $(en_marcha $AZUL) $(contiene "stop -t 30 $VERDE" "$(log)") $(copias)"
 
 echo " contratos con la propia actividad sin resolver"
+volcados_anteriores="$DIR_VOLCADOS"
+export DIR_VOLCADOS="$ESTADO/privado"
+recuento_privado() {
+  local f
+  for f in "$DIR_VOLCADOS"/*-salto-contratos-"$1"-*.log; do
+    [ -f "$f" ] && [ "$(stat -c %a "$f")" = 600 ] && grep -Fxq "$2" "$f" || return 1
+  done
+  ! grep -Eq 'tiene [0-9]+ contratos|propia actividad|Contratos de demostración|Eliminados:|si la migración quedó a medias' <<< "$salida"
+}
+rechazo_contratos() {
+  grep -Fxq 'NO APTO CONTRATOS' <<< "$salida" &&
+    recuento_privado "$1" "Contratos de acceso con la propia actividad sin resolver: $2" &&
+    recuento_privado "$1" "Eliminados: ${3:-0}" &&
+    recuento_privado "$1" "Si la aplicación está operativa, resuelve los visibles en ella. Para los eliminados o si la migración quedó a medias, solicita revisión antes de repetir el despliegue." && echo si
+}
 for entorno in produccion staging; do
   pref=caemanager-app; [ "$entorno" = staging ] && pref=caemanager-staging-app
-  escenario_7; echo 3 > "$ESTADO/con-duda"; relevo "EF_DESTINO=$tanda7" -- desplegar "$entorno" "$B"
+  escenario_7; echo 3 > "$ESTADO/con-duda"; relevo "EF_DESTINO=$tanda7" "ELIMINADOS_CON_DUDA=1" -- desplegar "$entorno" "$B"
   comprobar "$entorno: con tres, termina sin tocar nada" "1 0 0 0 to $pref-azul:8080 true 0 0 0" \
     "$codigo $(sin_tocar_nada "$entorno") $(grep -cE '^docker (stop|kill|update|start|rm)' "$LOG") $(restos) $(grep -c 'no-deps --no-build caddy' "$LOG")"
-  comprobar "  y dice cuántos" si "$(contiene "$entorno tiene 3 contratos de acceso" "$salida")"
+  comprobar "  y solo guarda el recuento en el registro privado" si "$(rechazo_contratos "$entorno" 3 1)"
 done
 for caso in "no se pueden contar|RECUENTO_FALLA=1" "la columna no se puede comprobar|COLUMNA_DUDA=" "la base no responde|BASE_FALLA=1"; do
   escenario_7; a7 "${caso#*|}"
@@ -903,7 +1048,7 @@ for caso in "no se pueden contar|RECUENTO_FALLA=1" "la columna no se puede compr
 done
 escenario_7; printf '0\n2\n' > "$ESTADO/con-duda"; a7
 comprobar "si aparecen entre el recuento y la parada, no copia ni migra y vuelve la anterior" "1 0 0 true to $AZUL:8080 si" \
-  "$codigo $(grep -c pg_dump "$LOG") $(ups) $(en_marcha $AZUL) $(ranuras produccion) $(contiene 'tiene 2 contratos' "$salida")"
+  "$codigo $(grep -c pg_dump "$LOG") $(ups) $(en_marcha $AZUL) $(ranuras produccion) $(rechazo_contratos produccion 2)"
 echo 0 > "$ESTADO/con-duda"; a7 "MIGRA=$apertura"
 comprobar "  y una vez resueltos, repetir termina el salto" "0 true to $VERDE:8080 1" "$codigo $(en_marcha $VERDE) $(ranuras produccion) $(copias)"
 escenario_7; echo 3 > "$ESTADO/con-duda"; relevo "EF_DESTINO=$tanda6" -- desplegar produccion "$B"
@@ -919,15 +1064,15 @@ duda7() { local e=$1; shift; relevo "EF_DESTINO=$tanda7" "$@" -- desplegar "$e" 
 AZUL_7=caemanager-staging-app-azul
 escenario_7; : > "$ESTADO/siembra-con-duda"; duda7 staging "MIGRA=$apertura"
 comprobar "staging lo resuelve solo, tras la copia y antes de migrar" "0 1 si si" \
-  "$codigo $(copias) $([ "$(linea pg_dump)" -lt "$(linea 'UPDATE public')" ] && [ "$(linea 'UPDATE public')" -lt "$(linea ' up -d --wait')" ] && echo si) $(contiene 'resuelta como «No»: 1.' "$salida")"
+  "$codigo $(copias) $([ "$(linea pg_dump)" -lt "$(linea 'UPDATE public')" ] && [ "$(linea 'UPDATE public')" -lt "$(linea ' up -d --wait')" ] && echo si) $(recuento_privado staging 'Contratos de demostración con la propia actividad resuelta como «No»: 1' && echo si)"
 escenario_7; : > "$ESTADO/siembra-con-duda"; echo 2 > "$ESTADO/con-duda"; duda7 staging
-comprobar "  con otros dos que no son de la siembra, no toca nada y dice cuántos" "1 0 0 0 to $AZUL_7:8080 true 0 si" \
-  "$codigo $(sin_tocar_nada staging) $(grep -c 'UPDATE public' "$LOG") $(contiene 'staging tiene 2 contratos' "$salida")"
+comprobar "  con otros dos que no son de la siembra, no toca nada y guarda el recuento en privado" "1 0 0 0 to $AZUL_7:8080 true 0 si" \
+  "$codigo $(sin_tocar_nada staging) $(grep -c 'UPDATE public' "$LOG") $(rechazo_contratos staging 2)"
 escenario_7; : > "$ESTADO/siembra-con-duda"; duda7 staging RESOLVER_FALLA=1
 comprobar "  si no se puede resolver, no migra y vuelve la anterior" "1 0 true" "$codigo $(ups) $(en_marcha $AZUL_7)"
 escenario_7; : > "$ESTADO/siembra-con-duda"; duda7 produccion
 comprobar "  en producción no se escribe: no toca nada y lo cuenta" "1 0 0 0 to $AZUL:8080 true 0 si" \
-  "$codigo $(sin_tocar_nada produccion) $(grep -c 'UPDATE public' "$LOG") $(contiene 'produccion tiene 1 contratos' "$salida")"
+  "$codigo $(sin_tocar_nada produccion) $(grep -c 'UPDATE public' "$LOG") $(rechazo_contratos produccion 1)"
 escenario_7; duda7 staging "MIGRA=$apertura"
 comprobar "  sin ninguno no se escribe" "0 0" "$codigo $(grep -c 'UPDATE public' "$LOG")"
 
@@ -969,7 +1114,8 @@ for cortada in "$primera7" "${turnos7[1]}" 20261229021000_IdentificaAltaDeContra
   comprobar "  repetir sigue desde ahí y conserva la copia de antes de migrar" "0 1 2 $declaracion" "$codigo $(copias) $(ups) $(cat "$ESTADO/declaracion-04")"
 done
 escenario_7; a7 COMPOSE_FALLA=1 MIGRA=20261229021000_IdentificaAltaDeContrato; echo 1 > "$ESTADO/con-duda"; a7
-comprobar "a medias y con un contrato sin resolver: no sigue y lo dice" "1 1 si" "$codigo $(ups) $(contiene 'tiene 1 contratos' "$salida")"
+comprobar "a medias y con un contrato sin resolver: no sigue y guarda el recuento" "1 1 si" "$codigo $(ups) $(rechazo_contratos produccion 1)"
+export DIR_VOLCADOS="$volcados_anteriores"
 escenario_7; a7 "REAPARECE_EN_COPIA=$AZUL"
 comprobar "si la 6 reaparece durante la copia no se migra" "1 0" "$codigo $(ups)"
 escenario_salto; echo "$M5" > "$ESTADO/historia"; a7 "MIGRA=$M6" COMPOSE_FALLA=1
@@ -1073,6 +1219,9 @@ comprobar "sin migrar vuelve la 7 con su reinicio y su copia" "1 1 true 1 1" \
   "$codigo $(ups) $(en_marcha "$AZUL") $(grep -c "update --restart=unless-stopped $AZUL" "$LOG") $(copias)"
 escenario_8; a8 FALLO_FRIO=1
 comprobar "si falla la segunda previa, vuelve la 7 sin migrar" "1 0 true 1" "$codigo $(ups) $(en_marcha "$AZUL") $(copias)"
+escenario_8; a8 "MIGRA=$ultima8" ESTADO_POSTERIOR=1
+comprobar "si falla la posterior de 8B, conserva la copia sin reactivar la 7 ni publicar la nueva" "1 1 1 false false 0 0" \
+  "$codigo $(ups) $(copias) $(en_marcha "$AZUL") $(en_marcha "$VERDE") $(grep -c 'docker start' "$LOG") $(grep -c '^RECARGA' "$LOG")"
 escenario_8; a8 COMPOSE_FALLA=1 HISTORIA_DIVERGENTE=1
 comprobar "una historia distinta impide recuperar la 7 aunque falte la primera de 8B" "1 false 0" \
   "$codigo $(en_marcha "$AZUL") $(grep -c 'docker start' "$LOG")"
@@ -1667,9 +1816,14 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   echo "mutaciones"
   mutar() { # NOMBRE SED ESCENARIO COMPROBACIÓN
     local nombre=$1 expr=$2 esc=$3 comp=$4
-    local m="$TMP/mutante.sh"
-    sed "$expr" "$GUION" > "$m"
-    if cmp -s "$GUION" "$m"; then comprobar "mutación '$nombre' cambia el guion" si no; return; fi
+    local m="$TMP/mutante.sh" rc=0
+    sed "$expr" "$GUION" > "$m" || { echo "  FALLO al aplicar la mutación '$nombre'" >&2; exit 1; }
+    cmp -s "$GUION" "$m" || rc=$?
+    case "$rc" in
+      0) echo "  FALLO la mutación '$nombre' no cambia el guion" >&2; exit 1 ;;
+      1) ;; # Solo las copias distintas pueden probar el escenario.
+      *) echo "  FALLO al comparar la mutación '$nombre'" >&2; exit 1 ;;
+    esac
     "$esc" "$m"
     comprobar "mutación '$nombre' la caza su caso" si "$("$comp")"
   }
@@ -1677,7 +1831,7 @@ if [ -z "${RELEVO_GUION:-}" ]; then
                   salida=$(RECARGA_FALLA=1 bash "$1" desplegar produccion "$B" 2>&1); codigo=$?; }
   comp_recarga() { [ "$(ranuras produccion)" != "to caemanager-app-azul:8080" ] && echo si || echo no; }
   mutar "no restaura el fichero si Caddy rechaza la conmutación" \
-    's#^            escribir_ranuras "\$entorno" "\${antes\[0\]}" "\${antes\[1\]:-}"$#            :#' esc_recarga comp_recarga
+    's#^        if escribir_ranuras "\$entorno" "\${antes\[0\]}" "\${antes\[1\]:-}" #        if : #' esc_recarga comp_recarga
 
   esc_volcado() { limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
                   salida=$(COMPOSE_FALLA=1 bash "$1" desplegar produccion "$B" 2>&1); codigo=$?; }
@@ -1709,7 +1863,7 @@ if [ -z "${RELEVO_GUION:-}" ]; then
                  salida=$(bash "$1" desplegar produccion "$B" 2>&1); }
   comp_drena() { [ "$(ranuras produccion)" != "to caemanager-app-verde:8080 caemanager-app-azul:8080" ] && echo si || echo no; }
   mutar "la anterior no queda detrás para drenar (corte inmediato)" \
-    's#^    escribir_ranuras "\$entorno" "\$cont_nueva" "\$activa_"$#    escribir_ranuras "$entorno" "$cont_nueva"#' esc_drena2 comp_drena
+    's#escribir_ranuras "\$entorno" "\$cont_nueva" "\$activa_"; then$#escribir_ranuras "$entorno" "$cont_nueva"; then#' esc_drena2 comp_drena
 
   esc_sana() { limpio; contenedor caemanager-app-verde "$B" false; contenedor caemanager-app-azul "$A" true 0 0
                fichero produccion "to caemanager-app-verde:8080 caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
@@ -1966,7 +2120,7 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   esc_salto_migrado() { COMPOSE_FALLA=1 MIGRA=t esc_salto "$1"; }
   mutar "vuelve la anterior aunque ya haya migraciones" 's#^    if \[ "\$empezado" != f \]; then$#    if false; then#' esc_salto_migrado comp_vuelve
   esc_salto_sesion() { COMPOSE_FALLA=1 SESIONES=1 esc_salto "$1"; }
-  mutar "no se espera a que cierre la sesión del migrador" 's#^        \[ "\$sesiones" = 0 \] \&\& { empezado=#        { empezado=#' esc_salto_sesion comp_vuelve
+  mutar "no se espera a que cierre la sesión del migrador" 's#\[ "\$sesiones" = 0 \] \&\& { empezado=#{ empezado=#' esc_salto_sesion comp_vuelve
   esc_salto_corte() { CORTE_EN_COPIA=TERM esc_salto "$1"; }
   mutar "un corte a medias deja la aplicación parada" "s#^            trap 'recuperar_parada || true' EXIT\$#            :#" esc_salto_corte comp_no_vuelve
 

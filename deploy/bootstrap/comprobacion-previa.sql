@@ -11,6 +11,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('talveg.comprobacion_previa', 0));
 SELECT current_database() = 'caemanager' AND NOT pg_is_in_recovery()
        AND NOT EXISTS (SELECT FROM pg_prepared_xacts WHERE database = current_database())
        AND count(*) FILTER (WHERE "MigrationId" = '20261229010300_AnadeCorreccionEvidenciasInbound') = 1
+       AND bool_and(strpos("MigrationId", ',') = 0)
        AND starts_with(:'destino' || ',', string_agg("MigrationId", ',' ORDER BY "MigrationId" COLLATE "C") || ',')
        AS compatible
 FROM public."__EFMigrationsHistory"

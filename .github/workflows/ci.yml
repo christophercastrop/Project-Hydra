@@ -326,6 +326,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Comprobar la previa en un PostgreSQL desechable
+        if: matrix.bloque == 1
+        run: bash deploy/comprobacion-previa-postgres.tests.sh
+
+      - name: Comprobar los lectores de la previa en un PostgreSQL desechable
+        if: matrix.bloque == 1
+        run: bash deploy/comprobacion-previa-lectores.tests.sh
+
       # "10.0.x" (comodín de banda de features, no solo de parche) resolvió
       # hoy el SDK 10.0.400 nada más publicarse, cuyas referencias implícitas
       # exigen paquetes Microsoft.Extensions.* >= 10.0.12 que nuget.org
@@ -2623,6 +2631,9 @@ jobs:
       - name: deploy/resolve-deploy-sha.tests.sh
         run: bash deploy/resolve-deploy-sha.tests.sh
 
+      - name: deploy/resolve-deploy-sha-archivos.tests.sh
+        run: bash deploy/resolve-deploy-sha-archivos.tests.sh
+
       # Una PR en borrador no puede dejar en verde ni saltado un obligatorio que no corrió.
       - name: scripts/ci-borrador.tests.sh
         run: bash scripts/ci-borrador.tests.sh
@@ -2674,8 +2685,14 @@ jobs:
       - name: deploy/relevo-app.tests.sh
         run: bash deploy/relevo-app.tests.sh
 
+      - name: deploy/relevo-app-fallos.tests.sh
+        run: bash deploy/relevo-app-fallos.tests.sh
+
       - name: deploy/comprobacion-previa.tests.sh
         run: bash deploy/comprobacion-previa.tests.sh
+
+      - name: deploy/comprobacion-posterior-argumentos.tests.sh
+        run: bash deploy/comprobacion-posterior-argumentos.tests.sh
 
       # Condición c de deploy.yml: un despliegue o relevo fallido no escribe
       # `docker logs` en el log (público) del run; van a un fichero 0600 del
