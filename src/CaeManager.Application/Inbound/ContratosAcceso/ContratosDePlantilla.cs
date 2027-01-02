@@ -22,11 +22,16 @@ public static class ContratosDePlantilla
         {
             TipoPlantillaRequisitos.DeCentro => abiertos.Where(c => c.CentroId == plantilla.CentroId),
             TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => abiertos.Where(c => c.ClienteEmpresarialId == plantilla.ClienteEmpresarialId),
-            TipoPlantillaRequisitos.PorActividad => abiertos.Where(c => contratos.ActividadesContrato.Any(a =>
-                a.ContratoAccesoId == c.Id && a.ActividadId == plantilla.ActividadId
-                && !(a.CerradaEnUtc != null && a.VigenteHasta == null) && (a.VigenteHasta == null || a.VigenteHasta >= hoy))),
-            TipoPlantillaRequisitos.PorRiesgo => abiertos.Where(c => contratos.RiesgosContrato.Any(r =>
-                r.ContratoAccesoId == c.Id && r.Validado && r.RiesgoId == plantilla.RiesgoId)),
+            // Una sola fila por contrato aunque haya varios tramos de la actividad.
+            TipoPlantillaRequisitos.PorActividad => abiertos.Join(
+                contratos.ActividadesContrato.Where(a => a.ActividadId == plantilla.ActividadId
+                    && !(a.CerradaEnUtc != null && a.VigenteHasta == null) && (a.VigenteHasta == null || a.VigenteHasta >= hoy))
+                    .Select(a => a.ContratoAccesoId).Distinct(),
+                c => c.Id, id => id, (c, _) => c),
+            TipoPlantillaRequisitos.PorRiesgo => abiertos.Join(
+                contratos.RiesgosContrato.Where(r => r.Validado && r.RiesgoId == plantilla.RiesgoId)
+                    .Select(r => r.ContratoAccesoId).Distinct(),
+                c => c.Id, id => id, (c, _) => c),
             _ => throw new InvalidOperationException("La plantilla no admite una edición general.")
         };
     }

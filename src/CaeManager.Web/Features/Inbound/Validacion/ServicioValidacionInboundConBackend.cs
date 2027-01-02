@@ -596,6 +596,7 @@ public sealed class ServicioValidacionInboundConBackend(
         {
             EsNuevaVersion = fila.NuevaVersionEnRevision,
             HayOtraMasReciente = hayOtraMasReciente,
+            ValidacionDescartada = fila.ValidacionDescartada,
             ContratoAccesoId = fila.ContratoAccesoId,
             TrabajadorId = fila.TrabajadorId
         };

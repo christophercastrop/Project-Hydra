@@ -2,7 +2,11 @@ using Bunit;
 using CaeManager.Application.Proyectos.Queries.ObtenerTecnicosProyecto;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador;
 using CaeManager.Domain.Documentos;
+using CaeManager.Web.Features.Proyectos.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Web.Tests;
 
@@ -11,6 +15,8 @@ public partial class Proyecto360PaginaTests
     [Fact]
     public async Task Si_fallan_el_lote_y_el_primer_tecnico_se_recupera_el_estado_del_segundo()
     {
+        var registro = new RegistroQueCapturaTodo<ProyectoDetalle>();
+        Services.AddSingleton<ILogger<ProyectoDetalle>>(registro);
         var segundo = Guid.NewGuid();
         _mediador.TecnicosAdicionales.Add(new TecnicoProyectoDto(
             Guid.NewGuid(), segundo, "López, Marta", new(2026, 6, 3), null, true));
@@ -31,5 +37,8 @@ public partial class Proyecto360PaginaTests
             filas.Single(f => f.TextContent.Contains("López, Marta")).TextContent.Should()
                 .Contain("Vencido").And.Contain("3 de 5");
         });
+        registro.DebeRegistrarDiagnostico("Falló la consulta por lote", nameof(InvalidOperationException))
+            .Nivel.Should().Be(LogLevel.Warning);
+        registro.DebeEstarLimpioDeDatosPersonales("Fallo de la lectura conjunta", "Fallo de la primera ficha");
     }
 }

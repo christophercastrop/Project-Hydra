@@ -840,6 +840,56 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public void La_resolucion_solo_excluye_el_ciclo_y_la_subida_acreditados_y_lee_los_veredictos_una_vez()
+    {
+        var corte = Ahora.UtcDateTime;
+        var subida = corte.AddMinutes(-3);
+        var original = Guid.NewGuid();
+        var huella = new string('b', 64);
+        var emision = Dia.AddDays(-2);
+        var decision = VeredictoInbound.Rechazar(new(_contrato.Id, _tenantContratista, original, huella, _seguro.Id,
+            emision, null), ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Incompleto, "Falta una hoja",
+            _usuario, corte.AddMinutes(-1));
+        var instante = corte.AddSeconds(-5);
+        var evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _tenantContratista, original, Guid.NewGuid()),
+            _seguro.Id, new(null, "Montajes", null), emision, null, false, null, new("archivo.pdf", huella),
+            _usuario, instante, subida, veredictoPrevio: decision);
+        var origen = new PendienteValidacionInbound.Procedencia(_contrato.Id, original);
+        var resuelta = PendienteValidacionInbound.Indexar(origen, null, _seguro.Id, instante, subida);
+        var posterior = PendienteValidacionInbound.Indexar(origen, null, _seguro.Id, corte, subida);
+        var otraSubida = PendienteValidacionInbound.Indexar(origen, null, _seguro.Id, subida, subida.AddSeconds(-1));
+        var otroSujeto = PendienteValidacionInbound.Indexar(origen, Guid.NewGuid(), _seguro.Id, subida, subida);
+        var futura = PendienteValidacionInbound.Indexar(origen, null, _seguro.Id, corte.AddSeconds(1), subida);
+        var sinTipo = PendienteValidacionInbound.Indexar(origen, null, null, subida, subida);
+        var sinFecha = PendienteValidacionInbound.Indexar(origen, null, _seguro.Id, subida);
+        var otroTipo = PendienteValidacionInbound.Indexar(origen, null, _formacion.Id, subida, subida);
+        var otroTenant = PendienteValidacionInbound.Indexar(origen, null, _seguro.Id, subida, subida);
+        var otroContrato = PendienteValidacionInbound.Indexar(new(Guid.NewGuid(), original), null, _seguro.Id, subida, subida);
+        var otroDocumento = PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id, subida, subida);
+        _subidos.AddRange([resuelta, posterior, otraSubida, otroSujeto, futura, sinTipo, sinFecha, otroTipo,
+            otroTenant, otroContrato, otroDocumento]);
+        var propietario = Guid.NewGuid();
+        TenantDeEntidad.Fijar(_contrato, propietario);
+        TenantDeEntidad.Fijar(evidencia, propietario);
+        TenantDeEntidad.Fijar(decision, propietario);
+        foreach (var entrada in _subidos)
+            TenantDeEntidad.Fijar(entrada, entrada == otroTenant ? Guid.NewGuid() : propietario);
+        var lecturas = 0;
+        IEnumerable<VeredictoInbound> Decisiones()
+        {
+            lecturas++;
+            yield return decision;
+            yield return decision; // Dos coincidencias de la misma entrada tampoco multiplican las demás.
+        }
+
+        var filas = PendientesSinVeredicto.AlCorte(new TestAsyncQueryable<PendienteValidacionInbound>(_subidos.AsQueryable()),
+            _contratos.ContratosAcceso, new[] { evidencia }.AsQueryable(), Decisiones().AsQueryable(), corte).ToList();
+
+        filas.Should().Equal(posterior, otraSubida, otroSujeto, sinTipo, sinFecha, otroTipo, otroTenant, otroContrato, otroDocumento);
+        lecturas.Should().Be(1);
+    }
+
+    [Fact]
     public async Task El_rechazo_solo_se_reclama_al_materializar_la_misma_subida_aunque_el_indice_siga_pendiente()
     {
         var ahora = Ahora.UtcDateTime;

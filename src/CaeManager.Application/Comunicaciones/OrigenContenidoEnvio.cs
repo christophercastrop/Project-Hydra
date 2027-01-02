@@ -74,7 +74,7 @@ public static class OrigenContenidoEnvio
         else
         {
             var hilos = comunicaciones.Conversaciones.Where(visibles);
-            macros = macros.Where(r => r.ConversacionId == conversacionId || hilos.Any(c => c.Id == r.ConversacionId));
+            macros = DelHiloODelBuzon(macros, conversacionId, hilos);
         }
         var normalizado = RespuestaSugerida.NormalizarTexto(cuerpo);
         var idsMacros = await macros.Select(r => r.Id).OrderBy(id => id).ToListAsync(cancellationToken);
@@ -179,10 +179,21 @@ public static class OrigenContenidoEnvio
         if (hilosVisibles is null)
             return vegaRevisadas.Where(r => r.ConversacionId == hilo);
 
-        var delBuzon = comunicaciones.Conversaciones.Where(hilosVisibles);
-        return conversacionId is null
-            ? vegaRevisadas.Where(r => delBuzon.Any(c => c.Id == r.ConversacionId))
-            : vegaRevisadas.Where(r => r.ConversacionId == hilo || delBuzon.Any(c => c.Id == r.ConversacionId));
+        return DelHiloODelBuzon(vegaRevisadas, conversacionId, comunicaciones.Conversaciones.Where(hilosVisibles));
+    }
+
+    private static IQueryable<RespuestaSugerida> DelHiloODelBuzon(
+        IQueryable<RespuestaSugerida> sugerencias, Guid? hilo, IQueryable<Conversacion> visibles)
+    {
+        // La visibilidad se vuelve a evaluar en cada lote. El hilo del envío cuenta también por sí mismo.
+        if (hilo is null)
+            return sugerencias.Join(visibles, r => r.ConversacionId, c => c.Id, (r, _) => r);
+
+        return from r in sugerencias
+               join c in visibles on r.ConversacionId equals c.Id into coincidencias
+               from c in coincidencias.DefaultIfEmpty()
+               where r.ConversacionId == hilo || c != null
+               select r;
     }
 
     /// <summary>

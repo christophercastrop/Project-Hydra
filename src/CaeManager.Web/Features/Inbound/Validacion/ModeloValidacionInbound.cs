@@ -85,6 +85,7 @@ public sealed record DocumentoPorValidar(
 
     /// <summary>Hay otra subida posterior aún pendiente del mismo Trabajador y requisito en el contrato de acceso.</summary>
     internal bool HayOtraMasReciente { get; init; }
+    internal bool ValidacionDescartada { get; init; }
 
     /// <summary>Identificadores para acotar la cola a un Trabajador en un Centro; no se pintan.</summary>
     public Guid ContratoAccesoId { get; init; }

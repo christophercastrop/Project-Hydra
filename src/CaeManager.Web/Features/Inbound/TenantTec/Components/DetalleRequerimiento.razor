@@ -185,6 +185,13 @@
                 }
             </section>
         }
+        @* La consulta de versiones se refiere al tipo pedido, nunca al equivalente que lo cubre. *@
+        @if (EnPagina && Visible && !r.EsAptitudMedica && r.DocumentoQueCubre is null
+            && r.ContratoAccesoId != Guid.Empty && r.Id != Guid.Empty)
+        {
+            var clavesHistorial = new ClavesDeHermanos();
+            <HistorialRequerimiento @key="clavesHistorial.De(r)" ContratoAccesoId="r.ContratoAccesoId" RequerimientoId="r.Id" />
+        }
     </section>;
 
     @if (EnPagina)
@@ -201,14 +208,19 @@
                 Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
             <ChildContent>
                 <div class="@ClaseCuerpo(r)">
-                    @if (r.HayDocumento)
+                    @if (r.MostrarVisor)
                     {
-                        <section class="det-visor" aria-label="@Textos["DetUltimo"]">
+                        var tituloVisor = r.OriginalConArchivo is not null
+                            ? Textos["DetTituloOriginal", r.TipoQueSeSube].Value : Textos["DetUltimo"].Value;
+                        <section class="det-visor" aria-label="@tituloVisor">
                             <div class="det-visor-cabecera">
-                                <strong>@Textos["DetUltimo"]</strong>
+                                <strong>@tituloVisor</strong>
                             </div>
-                            @* shortcut: sin backend, cablear cuando entre B-11 (la URL del visor llega con el documento). *@
-                            <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
+                            @if (Visible)
+                            {
+                                var clavesOriginal = new ClavesDeHermanos();
+                                <OriginalRequerimiento @key="clavesOriginal.De(r)" Requerimiento="r" />
+                            }
                         </section>
                     }
                     <div class="det-lateral">
@@ -266,7 +278,7 @@
                 }
                 @if (accion)
                 {
-                    <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@(r.DocumentoQueCubre is null ? Textos["Subir"] : Textos["Actualizar"])</Boton>
+                    <Boton Variante="VarianteBoton.Primario" data-accion="subir-requerimiento" OnClick="() => OnSubir.InvokeAsync(r.Id)">@(r.DocumentoQueCubre is null ? Textos["Subir"] : Textos["Actualizar"])</Boton>
                 }
                 else if (r.Accion == AccionRequerimientoTec.SubirOtro)
                 {
@@ -293,9 +305,9 @@
     /// <summary>Lo cubre un equivalente y la persona prefiere subir el tipo pedido, sin sustituirlo.</summary>
     [Parameter] public EventCallback<Guid> OnSubirPedido { get; set; }
 
-    private static AnchoDrawer AnchoDe(RequerimientoTec r) => r.HayDocumento ? AnchoDrawer.Ancho : AnchoDrawer.Estandar;
+    private static AnchoDrawer AnchoDe(RequerimientoTec r) => r.MostrarVisor ? AnchoDrawer.Ancho : AnchoDrawer.Estandar;
 
-    private static string ClaseCuerpo(RequerimientoTec r) => r.HayDocumento ? "det-cuerpo det-con-documento" : "det-cuerpo";
+    private static string ClaseCuerpo(RequerimientoTec r) => r.MostrarVisor ? "det-cuerpo det-con-documento" : "det-cuerpo";
 
     private static string Signo(LecturaCampoTec resultado) => resultado switch
     {

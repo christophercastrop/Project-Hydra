@@ -81,14 +81,18 @@ public static class FirmaParaSalida
 
         // Una verificación oficial y sus firmas se reemplazan juntas. Solo la huella del original permite
         // comprobar que esa firma personal corresponde a los bytes que salen. Nunca acredita el rol.
-        var sinTrazo = comprobar.Where(id => !ultimas.ContainsKey(id)).ToList();
+        var sinTrazo = comprobar.Where(id => !ultimas.ContainsKey(id)).ToHashSet();
         if (sinTrazo.Count == 0) return resultado;
-        var verificaciones = await documentos.VerificacionesDocumentoOficial
-            .Where(v => v.TenantId == tenantId && sinTrazo.Contains(v.DocumentoId) && v.HuellaOriginalSha256 != null
+        var firmados = documentos.FirmasDigitalesDocumento
+            .Where(f => f.TenantId == tenantId && sinTrazo.Contains(f.DocumentoId)
+                && !f.EsSelloDeOrgano && f.Estado == EstadoFirmaPdf.Valida && f.CubreDocumentoCompleto)
+            .Select(f => f.DocumentoId).Distinct();
+        var verificaciones = await (
+            from v in documentos.VerificacionesDocumentoOficial
+            join id in firmados on v.DocumentoId equals id
+            where v.TenantId == tenantId && v.HuellaOriginalSha256 != null
                 && v.NivelConfianza != NivelConfianzaDocumental.Manipulado
-                && documentos.FirmasDigitalesDocumento.Any(f => f.TenantId == tenantId && f.DocumentoId == v.DocumentoId
-                    && !f.EsSelloDeOrgano && f.Estado == EstadoFirmaPdf.Valida && f.CubreDocumentoCompleto))
-            .Select(v => new { v.DocumentoId, v.HuellaOriginalSha256 }).ToListAsync(ct);
+            select new { v.DocumentoId, v.HuellaOriginalSha256 }).ToListAsync(ct);
         foreach (var verificacion in verificaciones)
         {
             var id = verificacion.DocumentoId;

@@ -29,92 +29,35 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// El resultado sobre el servicio de alcance se comprueba en <c>AlcanceDespuesDeConvertirLasCarterasTests</c>.
 /// </para>
 /// </summary>
-public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
+public class ConvierteCarterasPorClienteATenantEnteroTests(CarterasConvertidas conversion)
+    : IClassFixture<CarterasConvertidas>
 {
-    private const string MigracionDelCambio = "20261002185604_ConvierteCarterasPorClienteATenantEntero";
-
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(MigracionDelCambio);
-
-    private readonly Tenant _interno = new("Tenant interno de la conversión");
-    private readonly Tenant _propietario = new("Tenant propietario de la conversión");
-    private readonly Tenant _operador = new("Operador CAE externo de la conversión");
-    private readonly Tenant _ajeno = new("Tenant ajeno de la conversión");
-
-    // Tenant interno (operación raíz).
-    private readonly Guid _dosClientes = Guid.NewGuid();
-    private readonly Guid _yaTieneUniversal = Guid.NewGuid();
-    private readonly Guid _conCaducidad = Guid.NewGuid();
-    private readonly Guid _indefinidaYConCaducidad = Guid.NewGuid();
-    private readonly Guid _caducadaSinCerrar = Guid.NewGuid();
-    private readonly Guid _soloHistorico = Guid.NewGuid();
-    private readonly Guid _programada = Guid.NewGuid();
-
-    // Tenant propietario con Operador CAE externo.
-    private readonly Guid _gestorExterno = Guid.NewGuid();
-    private readonly Guid _coordinadorExterno = Guid.NewGuid();
-    private readonly Guid _propiedadExterna = Guid.NewGuid();
-    private readonly Guid _bajoOperacionAcotada = Guid.NewGuid();
-    private readonly Guid _bajoOperacionAcotadaAOtroCliente = Guid.NewGuid();
-    private readonly Guid _administradorInterno = Guid.NewGuid();
-
-    // Tenant ajeno: ya tiene su universal y ninguna por Cliente empresarial.
-    private readonly Guid _gestorAjeno = Guid.NewGuid();
-
-    private DateTime _caducidadFutura;
-
-    /// <summary>La migración inmediatamente anterior a la del cambio: así la constante no caduca cuando entre otra posterior.</summary>
-    private string MigracionAnterior
-    {
-        get
-        {
-            using var contexto = ContextoParaMigrar();
-            var migraciones = contexto.Database.GetMigrations().ToList();
-            var indice = migraciones.IndexOf(MigracionDelCambio);
-            indice.Should().BeGreaterThan(0, "la migración del cambio existe en el ensamblado y no es la línea base");
-            return migraciones[indice - 1];
-        }
-    }
-
-    public async Task InitializeAsync()
-    {
-        // La base llega deshecha hasta la migración anterior a la del cambio, como estaba en staging y
-        // producción antes de desplegarlo.
-        await using (var contexto = NuevoContexto(null))
-        {
-            contexto.Tenants.AddRange(_interno, _propietario, _operador, _ajeno);
-            await contexto.SaveChangesAsync();
-        }
-
-        var ahora = DateTime.UtcNow;
-        _caducidadFutura = ahora.AddDays(10);
-
-        await SembrarInternoAsync(ahora);
-        await SembrarExternoAsync(ahora);
-        await SembrarAjenoAsync(ahora);
-    }
-
-    public async Task DisposeAsync() => await BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
-
     // ── El estado previo, para que ninguna aserción de abajo sea verde por vacío ──
 
     [Fact]
     public async Task Control_positivo_la_base_previa_tiene_carteras_por_Cliente_empresarial_vigentes()
     {
-        await using var contexto = NuevoContexto(null);
+        await using var datos = new EscenarioDeCarteras();
+        await datos.SembrarAsync();
+
+        await using var contexto = datos.NuevoContexto(null);
 
         (await contexto.AsignacionesCartera.CountAsync(c => c.AmbitoRelacionClienteId != null && c.Estado == EstadoAsignacion.Vigente))
             .Should().BeGreaterThan(8);
-        (await contexto.AsignacionesCartera.CountAsync(c => c.UsuarioId == _dosClientes && c.AmbitoRelacionClienteId != null))
+        (await contexto.AsignacionesCartera.CountAsync(c => c.UsuarioId == datos.DosClientes && c.AmbitoRelacionClienteId != null))
             .Should().Be(2);
     }
 
     [Fact]
     public async Task El_instrumento_ve_todos_los_Tenants_porque_la_tabla_no_tiene_RLS_forzada()
     {
+        await using var datos = new EscenarioDeCarteras();
+        await datos.SembrarAsync();
+
         // La migración la ejecuta el propietario de la tabla. Si AsignacionesCartera tuviera FORCE ROW LEVEL
         // SECURITY, ese propietario pasaría por las políticas y el SELECT/UPDATE de la conversión vería 0
         // filas sin ruido (la trampa de F1 del plan de migración). Este control fija el supuesto.
-        await using var contexto = NuevoContexto(null);
+        await using var contexto = datos.NuevoContexto(null);
         var conexion = contexto.Database.GetDbConnection();
         await conexion.OpenAsync();
         await using var comando = conexion.CreateCommand();
@@ -128,204 +71,309 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
     // ── La conversión ──────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Quien_tenia_carteras_por_Cliente_empresarial_pasa_a_tener_una_sola_universal_y_las_otras_se_cierran()
-    {
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-        var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == _dosClientes).ToListAsync();
-
-        var universales = del.Where(c => c.Ambito.EsUniversal).ToList();
-        universales.Should().ContainSingle();
-        universales[0].Estado.Should().Be(EstadoAsignacion.Vigente);
-        universales[0].Rol.Should().BeNull("una cartera interna no lleva rol propio");
-        universales[0].VigenciaHasta.Should().BeNull();
-        universales[0].PropietarioTenantId.Should().Be(_interno.Id);
-        universales[0].OperadorTenantId.Should().Be(_interno.Id);
-
-        var porCliente = del.Where(c => c.AmbitoRelacionClienteId != null).ToList();
-        porCliente.Should().HaveCount(2, "el histórico se conserva: se cierra, no se borra");
-        porCliente.Should().OnlyContain(c => c.Estado == EstadoAsignacion.Cerrada && c.MotivoCierre == MotivoCierreAsignacion.Reorganizada);
-    }
-
-    [Fact]
-    public async Task Si_ya_tenia_una_universal_vigente_no_se_abre_otra_y_se_cierra_la_de_Cliente_empresarial()
-    {
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-        var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == _yaTieneUniversal).ToListAsync();
-
-        del.Count(c => c.Ambito.EsUniversal && c.Estado == EstadoAsignacion.Vigente).Should().Be(1);
-        del.Should().Contain(c => c.AmbitoRelacionClienteId != null && c.Estado == EstadoAsignacion.Cerrada);
-    }
-
-    [Fact]
-    public async Task La_conversion_nunca_alarga_una_caducidad()
-    {
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-
-        var conCaducidad = await contexto.AsignacionesCartera
-            .SingleAsync(c => c.UsuarioId == _conCaducidad && c.AmbitoRelacionClienteId == null && c.Estado == EstadoAsignacion.Vigente);
-        conCaducidad.VigenciaHasta.Should().BeCloseTo(_caducidadFutura, TimeSpan.FromSeconds(1));
-
-        var indefinida = await contexto.AsignacionesCartera
-            .SingleAsync(c => c.UsuarioId == _indefinidaYConCaducidad && c.AmbitoRelacionClienteId == null && c.Estado == EstadoAsignacion.Vigente);
-        indefinida.VigenciaHasta.Should().BeNull("si alguna del grupo era indefinida, la universal también");
-    }
-
-    [Fact]
-    public async Task Una_cartera_caducada_programada_o_solo_historica_no_se_convierte()
-    {
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-        foreach (var usuario in new[] { _caducadaSinCerrar, _programada, _soloHistorico })
+    public Task Quien_tenia_carteras_por_Cliente_empresarial_pasa_a_tener_una_sola_universal_y_las_otras_se_cierran() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
         {
-            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == usuario).ToListAsync();
-            del.Should().NotBeEmpty("control: el usuario sí tenía carteras");
-            del.Should().NotContain(c => c.Ambito.EsUniversal, "lo que no concedía alcance hoy no pasa a concederlo");
-            del.Should().OnlyContain(c => c.Estado == EstadoAsignacion.Cerrada);
-        }
-    }
+            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == datos.DosClientes).ToListAsync();
+
+            var universales = del.Where(c => c.Ambito.EsUniversal).ToList();
+            universales.Should().ContainSingle();
+            universales[0].Estado.Should().Be(EstadoAsignacion.Vigente);
+            universales[0].Rol.Should().BeNull("una cartera interna no lleva rol propio");
+            universales[0].VigenciaHasta.Should().BeNull();
+            universales[0].PropietarioTenantId.Should().Be(datos.InternoId);
+            universales[0].OperadorTenantId.Should().Be(datos.InternoId);
+
+            var porCliente = del.Where(c => c.AmbitoRelacionClienteId != null).ToList();
+            porCliente.Should().HaveCount(2, "el histórico se conserva: se cierra, no se borra");
+            porCliente.Should().OnlyContain(c => c.Estado == EstadoAsignacion.Cerrada && c.MotivoCierre == MotivoCierreAsignacion.Reorganizada);
+        });
 
     [Fact]
-    public async Task Bajo_un_Operador_CAE_externo_la_universal_conserva_el_rol_y_cuelga_de_la_misma_operacion()
-    {
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-
-        foreach (var (usuario, rol) in new[] { (_gestorExterno, Roles.GestorCae), (_coordinadorExterno, Roles.CoordinadorCae) })
+    public Task Si_ya_tenia_una_universal_vigente_no_se_abre_otra_y_se_cierra_la_de_Cliente_empresarial() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
         {
-            var anterior = await contexto.AsignacionesCartera.SingleAsync(c => c.UsuarioId == usuario && c.AmbitoRelacionClienteId != null);
-            var universal = await contexto.AsignacionesCartera.SingleAsync(c => c.UsuarioId == usuario && c.AmbitoRelacionClienteId == null && c.AmbitoCentroId == null && c.AmbitoTrabajadorId == null && c.AmbitoProyectoId == null);
+            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == datos.YaTieneUniversal).ToListAsync();
 
-            universal.Rol.Should().Be(rol);
+            del.Count(c => c.Ambito.EsUniversal && c.Estado == EstadoAsignacion.Vigente).Should().Be(1);
+            del.Should().Contain(c => c.AmbitoRelacionClienteId != null && c.Estado == EstadoAsignacion.Cerrada);
+        });
+
+    [Fact]
+    public Task La_conversion_nunca_alarga_una_caducidad() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+
+            var conCaducidad = await contexto.AsignacionesCartera
+                .SingleAsync(c => c.UsuarioId == datos.ConCaducidad && c.AmbitoRelacionClienteId == null && c.Estado == EstadoAsignacion.Vigente);
+            conCaducidad.VigenciaHasta.Should().BeCloseTo(datos.CaducidadFutura, TimeSpan.FromSeconds(1));
+
+            var indefinida = await contexto.AsignacionesCartera
+                .SingleAsync(c => c.UsuarioId == datos.IndefinidaYConCaducidad && c.AmbitoRelacionClienteId == null && c.Estado == EstadoAsignacion.Vigente);
+            indefinida.VigenciaHasta.Should().BeNull("si alguna del grupo era indefinida, la universal también");
+        });
+
+    [Fact]
+    public Task Una_cartera_caducada_programada_o_solo_historica_no_se_convierte() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+            foreach (var usuario in new[] { datos.CaducadaSinCerrar, datos.Programada, datos.SoloHistorico })
+            {
+                var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == usuario).ToListAsync();
+                del.Should().NotBeEmpty("control: el usuario sí tenía carteras");
+                del.Should().NotContain(c => c.Ambito.EsUniversal, "lo que no concedía alcance hoy no pasa a concederlo");
+                del.Should().OnlyContain(c => c.Estado == EstadoAsignacion.Cerrada);
+            }
+        });
+
+    [Fact]
+    public Task Bajo_un_Operador_CAE_externo_la_universal_conserva_el_rol_y_cuelga_de_la_misma_operacion() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+
+            foreach (var (usuario, rol) in new[] { (datos.GestorExterno, Roles.GestorCae), (datos.CoordinadorExterno, Roles.CoordinadorCae) })
+            {
+                var anterior = await contexto.AsignacionesCartera.SingleAsync(c => c.UsuarioId == usuario && c.AmbitoRelacionClienteId != null);
+                var universal = await contexto.AsignacionesCartera.SingleAsync(c => c.UsuarioId == usuario && c.AmbitoRelacionClienteId == null && c.AmbitoCentroId == null && c.AmbitoTrabajadorId == null && c.AmbitoProyectoId == null);
+
+                universal.Rol.Should().Be(rol);
+                universal.Estado.Should().Be(EstadoAsignacion.Vigente);
+                universal.AsignacionOperacionId.Should().Be(anterior.AsignacionOperacionId);
+                universal.PropietarioTenantId.Should().Be(datos.PropietarioId);
+                universal.OperadorTenantId.Should().Be(datos.OperadorId);
+                anterior.Estado.Should().Be(EstadoAsignacion.Cerrada);
+            }
+        });
+
+    [Fact]
+    public Task Un_rol_de_Propiedad_no_se_convierte_nunca_y_su_cartera_se_cierra() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == datos.PropiedadExterna).ToListAsync();
+
+            del.Should().ContainSingle("solo la fila original");
+            del[0].Estado.Should().Be(EstadoAsignacion.Cerrada);
+            del[0].MotivoCierre.Should().Be(MotivoCierreAsignacion.Reorganizada);
+            (await contexto.AsignacionesCartera.AnyAsync(c => c.Rol == Roles.Administrador && c.AmbitoRelacionClienteId == null && c.Estado == EstadoAsignacion.Vigente))
+                .Should().BeFalse("una cartera no concede Administrador (decisión del 2026-09-23)");
+        });
+
+    [Fact]
+    public Task Bajo_una_operacion_acotada_al_mismo_Cliente_la_universal_da_lo_mismo_y_no_se_pierde_nada() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+            // El ámbito efectivo era {X} (cartera por X ∩ operación acotada a X). Una universal bajo esa operación
+            // da exactamente {X}: convertirla no gana ni pierde alcance.
+            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == datos.BajoOperacionAcotada).ToListAsync();
+
+            del.Should().HaveCount(2);
+            del.Single(c => c.AmbitoRelacionClienteId != null).Estado.Should().Be(EstadoAsignacion.Cerrada);
+            var universal = del.Single(c => c.Ambito.EsUniversal);
             universal.Estado.Should().Be(EstadoAsignacion.Vigente);
-            universal.AsignacionOperacionId.Should().Be(anterior.AsignacionOperacionId);
-            universal.PropietarioTenantId.Should().Be(_propietario.Id);
-            universal.OperadorTenantId.Should().Be(_operador.Id);
-            anterior.Estado.Should().Be(EstadoAsignacion.Cerrada);
-        }
-    }
+            universal.AsignacionOperacionId.Should().Be(del.Single(c => c.AmbitoRelacionClienteId != null).AsignacionOperacionId,
+                "cuelga de la misma operación acotada: la intersección sigue dando solo ese Cliente");
+        });
 
     [Fact]
-    public async Task Un_rol_de_Propiedad_no_se_convierte_nunca_y_su_cartera_se_cierra()
-    {
-        await MigrarAsync();
+    public Task Bajo_una_operacion_acotada_a_otro_Cliente_el_ambito_efectivo_era_vacio_y_se_cierra_sin_convertir() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+            // Cartera por Y bajo una operación acotada a X: la intersección era vacía, no daba nada. Una universal
+            // bajo esa operación daría X: convertirla concedería lo que no concedía.
+            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == datos.BajoOperacionAcotadaAOtroCliente).ToListAsync();
 
-        await using var contexto = NuevoContexto(null);
-        var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == _propiedadExterna).ToListAsync();
-
-        del.Should().ContainSingle("solo la fila original");
-        del[0].Estado.Should().Be(EstadoAsignacion.Cerrada);
-        del[0].MotivoCierre.Should().Be(MotivoCierreAsignacion.Reorganizada);
-        (await contexto.AsignacionesCartera.AnyAsync(c => c.Rol == Roles.Administrador && c.AmbitoRelacionClienteId == null && c.Estado == EstadoAsignacion.Vigente))
-            .Should().BeFalse("una cartera no concede Administrador (decisión del 2026-09-23)");
-    }
+            del.Should().ContainSingle();
+            del[0].Estado.Should().Be(EstadoAsignacion.Cerrada);
+        });
 
     [Fact]
-    public async Task Bajo_una_operacion_acotada_al_mismo_Cliente_la_universal_da_lo_mismo_y_no_se_pierde_nada()
-    {
-        // El ámbito efectivo era {X} (cartera por X ∩ operación acotada a X). Una universal bajo esa operación
-        // da exactamente {X}: convertirla no gana ni pierde alcance.
-        await MigrarAsync();
+    public Task Una_cartera_interna_de_un_usuario_que_en_Identity_es_Administrador_no_se_convierte() =>
+        conversion.ComprobarAsync(async (datos, contexto) =>
+        {
+            // Las carteras internas no llevan rol propio: el de Identity decide. Una universal latente sobre una
+            // cuenta de Propiedad se activaría si algún día cambiara de rol.
+            var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == datos.AdministradorInterno).ToListAsync();
 
-        await using var contexto = NuevoContexto(null);
-        var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == _bajoOperacionAcotada).ToListAsync();
-
-        del.Should().HaveCount(2);
-        del.Single(c => c.AmbitoRelacionClienteId != null).Estado.Should().Be(EstadoAsignacion.Cerrada);
-        var universal = del.Single(c => c.Ambito.EsUniversal);
-        universal.Estado.Should().Be(EstadoAsignacion.Vigente);
-        universal.AsignacionOperacionId.Should().Be(del.Single(c => c.AmbitoRelacionClienteId != null).AsignacionOperacionId,
-            "cuelga de la misma operación acotada: la intersección sigue dando solo ese Cliente");
-    }
-
-    [Fact]
-    public async Task Bajo_una_operacion_acotada_a_otro_Cliente_el_ambito_efectivo_era_vacio_y_se_cierra_sin_convertir()
-    {
-        // Cartera por Y bajo una operación acotada a X: la intersección era vacía, no daba nada. Una universal
-        // bajo esa operación daría X: convertirla concedería lo que no concedía.
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-        var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == _bajoOperacionAcotadaAOtroCliente).ToListAsync();
-
-        del.Should().ContainSingle();
-        del[0].Estado.Should().Be(EstadoAsignacion.Cerrada);
-    }
-
-    [Fact]
-    public async Task Una_cartera_interna_de_un_usuario_que_en_Identity_es_Administrador_no_se_convierte()
-    {
-        // Las carteras internas no llevan rol propio: el de Identity decide. Una universal latente sobre una
-        // cuenta de Propiedad se activaría si algún día cambiara de rol.
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-        var del = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == _administradorInterno).ToListAsync();
-
-        del.Should().ContainSingle();
-        del[0].Estado.Should().Be(EstadoAsignacion.Cerrada);
-        del[0].MotivoCierre.Should().Be(MotivoCierreAsignacion.Reorganizada);
-    }
+            del.Should().ContainSingle();
+            del[0].Estado.Should().Be(EstadoAsignacion.Cerrada);
+            del[0].MotivoCierre.Should().Be(MotivoCierreAsignacion.Reorganizada);
+        });
 
     [Fact]
     public async Task No_cambia_nada_para_quien_no_tenia_cartera_por_Cliente_empresarial_ni_en_otros_Tenants()
     {
-        var antes = await InstantaneaAsync(_gestorAjeno);
+        await using var datos = new EscenarioDeCarteras();
+        await datos.SembrarAsync();
 
-        await MigrarAsync();
+        var antes = await datos.InstantaneaAsync(datos.GestorAjeno);
 
-        (await InstantaneaAsync(_gestorAjeno)).Should().BeEquivalentTo(antes, "la fila de otro Tenant ni se toca ni cambia de versión");
+        await datos.MigrarAsync();
 
-        await using var verificacion = NuevoContexto(null);
-        (await verificacion.AsignacionesCartera.CountAsync(c => c.PropietarioTenantId == _ajeno.Id)).Should().Be(1);
+        (await datos.InstantaneaAsync(datos.GestorAjeno)).Should().BeEquivalentTo(antes, "la fila de otro Tenant ni se toca ni cambia de versión");
+
+        await using var verificacion = datos.NuevoContexto(null);
+        (await verificacion.AsignacionesCartera.CountAsync(c => c.PropietarioTenantId == datos.AjenoId)).Should().Be(1);
     }
 
     [Fact]
-    public async Task Tras_convertir_ninguna_cartera_por_Cliente_empresarial_queda_viva()
-    {
-        await MigrarAsync();
-
-        await using var contexto = NuevoContexto(null);
-        (await contexto.AsignacionesCartera.CountAsync(c => c.AmbitoRelacionClienteId != null && c.Estado != EstadoAsignacion.Cerrada))
-            .Should().Be(0);
-    }
+    public Task Tras_convertir_ninguna_cartera_por_Cliente_empresarial_queda_viva() =>
+        conversion.ComprobarAsync(async (_, contexto) =>
+        {
+            (await contexto.AsignacionesCartera.CountAsync(c => c.AmbitoRelacionClienteId != null && c.Estado != EstadoAsignacion.Cerrada))
+                .Should().Be(0);
+        });
 
     [Fact]
     public async Task La_conversion_es_idempotente()
     {
-        await MigrarAsync();
-        var primera = await TodasAsync();
+        await using var datos = new EscenarioDeCarteras();
+        await datos.SembrarAsync();
+
+        await datos.MigrarAsync();
+        var primera = await datos.TodasAsync();
 
         // Down no hace nada: deshacer y volver a aplicar ejecuta otra vez el SQL sobre los datos ya convertidos.
-        await using (var contexto = ContextoParaMigrar())
+        await using (var contexto = datos.ContextoParaMigrar())
         {
             var migrador = contexto.GetService<IMigrator>();
-            await migrador.MigrateAsync(MigracionAnterior);
+            await migrador.MigrateAsync(datos.MigracionAnterior);
             await migrador.MigrateAsync();
         }
 
-        var segunda = await TodasAsync();
+        var segunda = await datos.TodasAsync();
         segunda.Should().BeEquivalentTo(primera, "una segunda ejecución no encuentra nada que convertir");
     }
 
     [Fact]
     public async Task Down_no_repone_el_reparto_por_Cliente_empresarial()
     {
-        await MigrarAsync();
-        await using (var contexto = ContextoParaMigrar())
-            await contexto.GetService<IMigrator>().MigrateAsync(MigracionAnterior);
+        await using var datos = new EscenarioDeCarteras();
+        await datos.SembrarAsync();
 
-        await using var verificacion = NuevoContexto(null);
+        await datos.MigrarAsync();
+        await using (var contexto = datos.ContextoParaMigrar())
+            await contexto.GetService<IMigrator>().MigrateAsync(datos.MigracionAnterior);
+
+        await using var verificacion = datos.NuevoContexto(null);
         (await verificacion.AsignacionesCartera.CountAsync(c => c.AmbitoRelacionClienteId != null && c.Estado != EstadoAsignacion.Cerrada))
             .Should().Be(0, "el modo retirado no se repone: las universales abiertas y las cerradas quedan como están");
     }
+}
+
+/// <summary>Una conversión real para los casos que solo consultan su resultado.</summary>
+public sealed class CarterasConvertidas : IAsyncLifetime
+{
+    private EscenarioDeCarteras? _datos;
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    internal async Task ComprobarAsync(Func<DatosDeConversion, CaeManagerDbContext, Task> comprobar)
+    {
+        // Los casos de la clase son secuenciales. Los controles del estado previo, Down y la repetición
+        // usan bases propias y pueden ejecutarse por separado sin depender del éxito de esta conversión.
+        if (_datos is null)
+        {
+            var datos = new EscenarioDeCarteras();
+            try
+            {
+                await datos.SembrarAsync();
+                await datos.MigrarAsync();
+                _datos = datos;
+            }
+            catch
+            {
+                await datos.DisposeAsync();
+                throw;
+            }
+        }
+
+        await using var contexto = _datos.NuevoContexto(null);
+        await using var lectura = await contexto.Database.BeginTransactionAsync();
+        await contexto.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
+        await comprobar(_datos, contexto);
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_datos is not null)
+            await _datos.DisposeAsync();
+    }
+}
+
+/// <summary>Las lecturas reciben los valores de referencia sin acceso a los métodos de siembra ni de migración.</summary>
+internal abstract class DatosDeConversion
+{
+    protected readonly Tenant _interno = new("Tenant interno de la conversión");
+    protected readonly Tenant _propietario = new("Tenant propietario de la conversión");
+    protected readonly Tenant _operador = new("Operador CAE externo de la conversión");
+    protected readonly Tenant _ajeno = new("Tenant ajeno de la conversión");
+
+    internal Guid InternoId => _interno.Id;
+    internal Guid PropietarioId => _propietario.Id;
+    internal Guid OperadorId => _operador.Id;
+    internal Guid AjenoId => _ajeno.Id;
+
+    // Tenant interno (operación raíz).
+    internal Guid DosClientes { get; } = Guid.NewGuid();
+    internal Guid YaTieneUniversal { get; } = Guid.NewGuid();
+    internal Guid ConCaducidad { get; } = Guid.NewGuid();
+    internal Guid IndefinidaYConCaducidad { get; } = Guid.NewGuid();
+    internal Guid CaducadaSinCerrar { get; } = Guid.NewGuid();
+    internal Guid SoloHistorico { get; } = Guid.NewGuid();
+    internal Guid Programada { get; } = Guid.NewGuid();
+
+    // Tenant propietario con Operador CAE externo.
+    internal Guid GestorExterno { get; } = Guid.NewGuid();
+    internal Guid CoordinadorExterno { get; } = Guid.NewGuid();
+    internal Guid PropiedadExterna { get; } = Guid.NewGuid();
+    internal Guid BajoOperacionAcotada { get; } = Guid.NewGuid();
+    internal Guid BajoOperacionAcotadaAOtroCliente { get; } = Guid.NewGuid();
+    internal Guid AdministradorInterno { get; } = Guid.NewGuid();
+
+    // Tenant ajeno: ya tiene su universal y ninguna por Cliente empresarial.
+    internal Guid GestorAjeno { get; } = Guid.NewGuid();
+
+    internal DateTime CaducidadFutura { get; private protected set; }
+}
+
+internal sealed class EscenarioDeCarteras : DatosDeConversion, IAsyncDisposable
+{
+    private const string MigracionDelCambio = "20261002185604_ConvierteCarterasPorClienteATenantEntero";
+
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(MigracionDelCambio);
+
+    /// <summary>La migración inmediatamente anterior a la del cambio: así la constante no caduca cuando entre otra posterior.</summary>
+    internal string MigracionAnterior
+    {
+        get
+        {
+            using var contexto = ContextoParaMigrar();
+            var migraciones = contexto.Database.GetMigrations().ToList();
+            var indice = migraciones.IndexOf(MigracionDelCambio);
+            indice.Should().BeGreaterThan(0, "la migración del cambio existe en el ensamblado y no es la línea base");
+            return migraciones[indice - 1];
+        }
+    }
+
+    internal async Task SembrarAsync()
+    {
+        // La base llega deshecha hasta la migración anterior a la del cambio, como estaba en staging y
+        // producción antes de desplegarlo.
+        await using (var contexto = NuevoContexto(null))
+        {
+            contexto.Tenants.AddRange(_interno, _propietario, _operador, _ajeno);
+            await contexto.SaveChangesAsync();
+        }
+
+        var ahora = DateTime.UtcNow;
+        CaducidadFutura = ahora.AddDays(10);
+
+        await SembrarInternoAsync(ahora);
+        await SembrarExternoAsync(ahora);
+        await SembrarAjenoAsync(ahora);
+    }
+
+    public async ValueTask DisposeAsync() => await BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     // ── Estado previo ──────────────────────────────────────────────────────
 
@@ -344,29 +392,29 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
             CarteraLegadaPorCliente.Interna(raiz, usuario, clientes[cliente].Id, desde, hasta, ahora);
 
         contexto.AsignacionesCartera.AddRange(
-            Interna(_dosClientes, 0, ahora.AddDays(-30)),
-            Interna(_dosClientes, 1, ahora.AddDays(-20)),
-            Interna(_yaTieneUniversal, 2, ahora.AddDays(-30)),
-            AsignacionCartera.Interna(raiz, _yaTieneUniversal, AmbitoAsignacion.Universal, ahora.AddDays(-5), null, ahora),
-            Interna(_conCaducidad, 3, ahora.AddDays(-30), _caducidadFutura),
-            Interna(_indefinidaYConCaducidad, 4, ahora.AddDays(-30), ahora.AddDays(5)),
-            Interna(_indefinidaYConCaducidad, 5, ahora.AddDays(-30)),
-            Interna(_caducadaSinCerrar, 6, ahora.AddDays(-30), ahora.AddDays(-1)),
-            Interna(_programada, 7, ahora.AddDays(5), ahora.AddDays(50)));
+            Interna(DosClientes, 0, ahora.AddDays(-30)),
+            Interna(DosClientes, 1, ahora.AddDays(-20)),
+            Interna(YaTieneUniversal, 2, ahora.AddDays(-30)),
+            AsignacionCartera.Interna(raiz, YaTieneUniversal, AmbitoAsignacion.Universal, ahora.AddDays(-5), null, ahora),
+            Interna(ConCaducidad, 3, ahora.AddDays(-30), CaducidadFutura),
+            Interna(IndefinidaYConCaducidad, 4, ahora.AddDays(-30), ahora.AddDays(5)),
+            Interna(IndefinidaYConCaducidad, 5, ahora.AddDays(-30)),
+            Interna(CaducadaSinCerrar, 6, ahora.AddDays(-30), ahora.AddDays(-1)),
+            Interna(Programada, 7, ahora.AddDays(5), ahora.AddDays(50)));
 
         // Una cuenta del propio Tenant que en Identity es Administrador, con una cartera interna (sin rol propio).
         var rolAdministrador = await contexto.Roles.SingleAsync(x => x.Name == Roles.Administrador);
         await SiembraDeCuentasEnEsquemaAnterior.InsertarAsync(contexto, new ApplicationUser
         {
-            Id = _administradorInterno,
+            Id = AdministradorInterno,
             TenantId = _interno.Id,
             UserName = "admin@conversion.test",
             Email = "admin@conversion.test",
         });
-        contexto.UserRoles.Add(new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { UserId = _administradorInterno, RoleId = rolAdministrador.Id });
-        contexto.AsignacionesCartera.Add(Interna(_administradorInterno, 9, ahora.AddDays(-30)));
+        contexto.UserRoles.Add(new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { UserId = AdministradorInterno, RoleId = rolAdministrador.Id });
+        contexto.AsignacionesCartera.Add(Interna(AdministradorInterno, 9, ahora.AddDays(-30)));
 
-        var historica = Interna(_soloHistorico, 8, ahora.AddDays(-40));
+        var historica = Interna(SoloHistorico, 8, ahora.AddDays(-40));
         historica.Cerrar(MotivoCierreAsignacion.Revocada, ahora.AddDays(-10));
         contexto.AsignacionesCartera.Add(historica);
 
@@ -393,11 +441,11 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
             CarteraLegadaPorCliente.Externa(operacion, usuario, rol, clientes[cliente].Id, ahora.AddDays(-30), null, ahora);
 
         contexto.AsignacionesCartera.AddRange(
-            Externa(externa, _gestorExterno, Roles.GestorCae, 0),
-            Externa(externa, _coordinadorExterno, Roles.CoordinadorCae, 1),
-            Externa(externa, _propiedadExterna, Roles.Administrador, 2),
-            Externa(acotada, _bajoOperacionAcotada, Roles.GestorCae, 3),
-            Externa(acotada, _bajoOperacionAcotadaAOtroCliente, Roles.GestorCae, 4));
+            Externa(externa, GestorExterno, Roles.GestorCae, 0),
+            Externa(externa, CoordinadorExterno, Roles.CoordinadorCae, 1),
+            Externa(externa, PropiedadExterna, Roles.Administrador, 2),
+            Externa(acotada, BajoOperacionAcotada, Roles.GestorCae, 3),
+            Externa(acotada, BajoOperacionAcotadaAOtroCliente, Roles.GestorCae, 4));
 
         await contexto.SaveChangesAsync();
     }
@@ -410,7 +458,7 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
 
         contexto.AsignacionesCartera.Add(
-            AsignacionCartera.Interna(raiz, _gestorAjeno, AmbitoAsignacion.Universal, ahora.AddDays(-5), null, ahora));
+            AsignacionCartera.Interna(raiz, GestorAjeno, AmbitoAsignacion.Universal, ahora.AddDays(-5), null, ahora));
         await contexto.SaveChangesAsync();
     }
 
@@ -425,20 +473,20 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
 
     // ── Arnés ──────────────────────────────────────────────────────────────
 
-    private async Task MigrarAsync()
+    internal async Task MigrarAsync()
     {
         await using var contexto = ContextoParaMigrar();
         await contexto.GetService<IMigrator>().MigrateAsync();
     }
 
-    private async Task<List<(Guid Id, string Estado, string? Motivo, Guid Version, DateTime? Hasta)>> InstantaneaAsync(Guid usuario)
+    internal async Task<List<(Guid Id, string Estado, string? Motivo, Guid Version, DateTime? Hasta)>> InstantaneaAsync(Guid usuario)
     {
         await using var contexto = NuevoContexto(null);
         var filas = await contexto.AsignacionesCartera.Where(c => c.UsuarioId == usuario).ToListAsync();
         return filas.Select(c => (c.Id, c.Estado.ToString(), c.MotivoCierre?.ToString(), c.Version, c.VigenciaHasta)).ToList();
     }
 
-    private async Task<List<(Guid Usuario, string Estado, bool Universal, string? Motivo)>> TodasAsync()
+    internal async Task<List<(Guid Usuario, string Estado, bool Universal, string? Motivo)>> TodasAsync()
     {
         await using var contexto = NuevoContexto(null);
         var filas = await contexto.AsignacionesCartera.ToListAsync();
@@ -448,7 +496,7 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
             .ToList();
     }
 
-    private CaeManagerDbContext NuevoContexto(Guid? tenantId)
+    internal CaeManagerDbContext NuevoContexto(Guid? tenantId)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = ModeloSinColumnasDeConectores.Opciones()
@@ -460,7 +508,7 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
     }
 
     /// <summary>El contexto real: EF solo descubre las migraciones con el tipo exacto del contexto.</summary>
-    private CaeManagerDbContext ContextoParaMigrar()
+    internal CaeManagerDbContext ContextoParaMigrar()
     {
         var opciones = ModeloSinColumnasDeConectores.Opciones()
             .UseNpgsql(_cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))

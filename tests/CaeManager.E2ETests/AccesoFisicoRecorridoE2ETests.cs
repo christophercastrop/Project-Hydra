@@ -122,7 +122,7 @@ public partial class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fix
         await using var contextoGestora = await fixture.Browser.NewContextAsync();
         var gestora = await contextoGestora.NewPageAsync();
         await Ayudas.IniciarSesionAsync(gestora, fixture.BaseUrl, EmailGestoraTce, Ayudas.ContrasenaUsuariosPrueba);
-        await Ayudas.NavegarYEsperarAsync(gestora, $"{fixture.BaseUrl}/inbound/bitacora");
+        await AbrirAsync(gestora, "bitacora");
 
         // Una fila de la bitácora lleva a la vez el Trabajador, la Empresa y el Centro: se exige en una sola expresión sobre el
         // texto de la fila (sin localizar la fila por su texto), en cualquier orden.
@@ -179,10 +179,12 @@ public partial class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fix
         await using var contexto = await fixture.Browser.NewContextAsync(new BrowserNewContextOptions { AcceptDownloads = true });
         var page = await contexto.NewPageAsync();
         await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, EmailUsuarioMoncayo, Ayudas.ContrasenaUsuariosPrueba);
-        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/inbound/credenciales");
+        await AbrirAsync(page, "credenciales");
 
-        var fila = page.Locator("tr[data-credencial]").Filter(new() { Has = page.GetByRole(AriaRole.Cell, new() { Name = CentroZaragoza }) });
+        await page.Locator("[data-filtro-pantalla]").FillAsync(CentroZaragoza);
+        var fila = page.Locator("tr[data-credencial]");
         await Expect(fila).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
+        await Expect(fila).ToContainTextAsync(CentroZaragoza);
         await Expect(fila).ToContainTextAsync(Trabajador);
         return await LeerQrAsync(page, fila);
     }
@@ -212,7 +214,7 @@ public partial class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fix
 
     private async Task<ILocator> LeerEnPorteriaAsync(IPage page, string centroId, string token)
     {
-        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/inbound/porteria/{centroId}");
+        await AbrirAsync(page, $"porteria/{centroId}");
 
         // El bloque de lectura solo se pinta cuando la página terminó de cargar en el circuito: con él, el campo ya recibe eventos.
         await Expect(page.Locator("[data-pieza=\"porteria-lectura\"]")).ToBeVisibleAsync(new() { Timeout = EsperaMs });

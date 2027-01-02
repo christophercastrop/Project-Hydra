@@ -204,6 +204,9 @@
   <data name="DecisionSinAplicar" xml:space="preserve">
     <value>La decisió encara no s'ha aplicat. Es tornarà a intentar, com a molt tard, la pròxima vegada que es consulti la cua de Documents per validar.</value>
   </data>
+  <data name="ValidacionDescartada" xml:space="preserve">
+    <value>Es va descartar la teva validació anterior sense aplicar-la. Torna a revisar el document.</value>
+  </data>
   <data name="DecisionDescartada" xml:space="preserve">
     <value>La decisió no s'ha aplicat perquè alguna cosa ha canviat des que vas revisar el document. Comprova-ho a Documents per validar.</value>
   </data>

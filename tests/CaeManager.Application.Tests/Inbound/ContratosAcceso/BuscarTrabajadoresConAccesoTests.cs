@@ -349,6 +349,60 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     [Fact]
+    public async Task La_confirmacion_y_la_evaluacion_de_varios_Trabajadores_comparten_una_instantanea_de_lectura()
+    {
+        var otroTec = Guid.NewGuid();
+        var otra = Guid.NewGuid();
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        Dar(otra, "Pilar Martínez", contrato: Contrato(_centro, otroTec), tenantContratista: otroTec);
+        _contratos.AlLeerAsignaciones = _ => _contratos.DentroDeInstantanea.Should().BeTrue();
+
+        var resultado = await Buscar("pilar");
+
+        resultado.Trabajadores.Select(t => t.TrabajadorId).Should().BeEquivalentTo(new[] { _pilar, otra });
+        _contratos.OrigenesPorLote.First().Should().BeEquivalentTo(new[] { _tenantContratista, otroTec });
+        _contratos.InstantaneasAbiertas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Al_reintentar_la_busqueda_se_descartan_las_filas_del_intento_anterior()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        _contratos.EntreIntentos = () => _contratos.AsignacionesIndividuales.Clear();
+
+        await SinPistas("pilar");
+        _mediador.Enviados.Should().ContainSingle("el primer intento sí encontró a la Trabajadora");
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_Tenant_propietario_entre_intentos_no_se_repite_el_cotejo()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        var tenant = new TenantFijo(_tenant);
+        _contratos.EntreIntentos = () =>
+        {
+            tenant.TenantId = Guid.NewGuid();
+            _contratos.AlLeerAsignaciones = _ => throw new InvalidOperationException("Se repitió el cotejo con otro Tenant.");
+        };
+
+        (await Buscar("pilar", tenant: tenant)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+        _mediador.Enviados.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_Tenant_propietario_durante_el_cotejo_no_se_piden_nombres_ni_se_entregan_filas()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        var tenant = new TenantFijo(_tenant);
+        var otro = Guid.NewGuid();
+        _contratos.AlLeerAsignaciones = _ => tenant.TenantId = otro;
+
+        (await Buscar("pilar", tenant: tenant)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+        tenant.TenantId.Should().Be(otro);
+        _mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_muchas_Empresas_contratistas_solo_se_leen_las_asignaciones_que_hacen_falta()
     {
         for (var i = 0; i < 25; i++)

@@ -134,9 +134,15 @@ public sealed record RequerimientoTec(
     string? TambienVale = null,
     RequerimientoTec? SubidaTipoPedido = null)
 {
+    public Guid ContratoAccesoId { get; init; }
     public DestinatarioDocumento? DestinoPropuesto { get; init; }
     public string? NombreDestinatario { get; init; }
     public string TipoQueSeSube => DocumentoQueCubre ?? Nombre;
+
+    // Un original vencido puede seguir disponible para la sustitución aunque no dé cobertura.
+    internal OriginalParaCorreccionTec? OriginalConArchivo =>
+        Original is { Fechas.SinArchivo: false } original && original.DocumentoId != Guid.Empty ? original : null;
+    internal bool MostrarVisor => HayDocumento || OriginalConArchivo is not null;
 
     /// <summary>El documento de identidad del Trabajador, ya enmascarado (cuatro últimos caracteres); vacío en la Empresa.</summary>
     public string DocumentoEntidad { get; init; } = string.Empty;

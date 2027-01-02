@@ -16,10 +16,16 @@ internal static class PendientesSinVeredicto
     {
         // Al revalidar cambian el autor y la fecha de validación de la evidencia. La materialización
         // y la identidad de la subida permanecen. Una nueva entrada posterior abre otro ciclo.
+        var candidatos = pendientes.Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto
+            && p.IndexadoEnUtc <= corte);
+        // Se resuelve la entrada concreta del índice. Una segunda entrada de la misma subida
+        // puede ser posterior al veredicto. La igualdad de Trabajador admite dos nulos (Empresa).
         var resueltos =
             from v in veredictos
             join e in evidencias on v.EvidenciaId equals (Guid?)e.Id
             join c in contratos on v.ContratoAccesoId equals c.Id
+            join p in candidatos on new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId }
+                equals new { p.TenantId, p.ContratoAccesoId, p.DocumentoOrigenId }
             where v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc <= corte
                 && v.MaterializadoEnUtc >= v.EfectivoDesdeUtc
                 && v.TenantId == c.TenantId && e.TenantId == c.TenantId && e.ContratoAccesoId == c.Id
@@ -27,21 +33,14 @@ internal static class PendientesSinVeredicto
                 && v.DocumentoOrigenId == e.DocumentoOrigenId && v.TipoDocumentoId == e.TipoDocumentoId
                 && !e.SoloConclusionAptitud && e.SubidoEnUtc != null && e.SubidoEnUtc <= v.RegistradoEnUtc
                 && v.HuellaOriginalSha256 != null && v.HuellaOriginalSha256 == e.HuellaSha256
-            select new
-            {
-                e.TenantId,
-                e.ContratoAccesoId,
-                e.DocumentoOrigenId,
-                e.TrabajadorOrigenId,
-                e.TipoDocumentoId,
-                e.SubidoEnUtc,
-                v.MaterializadoEnUtc
-            };
+                && e.TrabajadorOrigenId == p.TrabajadorOrigenId && e.TipoDocumentoId == p.TipoDocumentoId
+                && e.SubidoEnUtc == p.SubidoEnUtc && v.MaterializadoEnUtc >= p.IndexadoEnUtc
+            select (Guid?)p.Id;
 
-        return pendientes.Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto
-            && p.IndexadoEnUtc <= corte && !resueltos.Any(r => r.TenantId == p.TenantId
-                && r.ContratoAccesoId == p.ContratoAccesoId && r.DocumentoOrigenId == p.DocumentoOrigenId
-                && r.TrabajadorOrigenId == p.TrabajadorOrigenId && r.TipoDocumentoId == p.TipoDocumentoId
-                && r.SubidoEnUtc == p.SubidoEnUtc && r.MaterializadoEnUtc >= p.IndexadoEnUtc));
+        return from p in candidatos
+               join id in resueltos on (Guid?)p.Id equals id into coincidencias
+               from id in coincidencias.DefaultIfEmpty()
+               where id == null
+               select p;
     }
 }

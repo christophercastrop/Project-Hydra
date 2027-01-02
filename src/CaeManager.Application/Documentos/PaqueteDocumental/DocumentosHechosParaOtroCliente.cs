@@ -123,23 +123,27 @@ public static class DocumentosHechosParaOtroCliente
         // Los campos de una versión confirmada, la única que genera, ya no cambian. Las de TALVEG no guardan sus campos aquí, así
         // que no se sabe qué llevan.
         var tenantId = generados[0].TenantId;
-        var versionIds = generados.Select(g => g.PlantillaDocumentoVersionId).Distinct().ToList();
+        var versionIds = generados.Select(g => g.PlantillaDocumentoVersionId).ToHashSet();
         var fuentesSinDatos = FuentesDePlantilla.FuentesSinDatosDelCliente;
         var fuentesDeLaEmpresa = FuentesDePlantilla.FuentesDeLaEmpresa;
+        // La unión exterior conserva las versiones sin fuentes. Cada grupo solo recorre los campos de su versión.
+        var campos = plantillasContext.PlantillasElemento.Where(e => e.TenantId == tenantId && e.FuenteDato != null);
         var versiones = await (
             from version in plantillasContext.PlantillasDocumentoVersion
             where version.TenantId == tenantId && versionIds.Contains(version.Id)
             join plantilla in plantillasContext.PlantillasDocumento.Where(p => p.TenantId == tenantId).CoordenadasDePlantillas()
                 on version.PlantillaDocumentoId equals plantilla.Id
+            join campo in campos on version.Id equals campo.PlantillaDocumentoVersionId into elementos
+            from campo in elementos.DefaultIfEmpty()
+            group campo by new { version.Id, plantilla.CentroId, plantilla.ClienteEmpresarialId, plantilla.Origen } into grupo
             select new
             {
-                version.Id,
-                plantilla.CentroId,
-                plantilla.ClienteEmpresarialId,
-                NoSeSabeSiLlevaDatos = plantilla.Origen != OrigenPlantilla.Externa || plantillasContext.PlantillasElemento.Any(e =>
-                    e.TenantId == tenantId && e.PlantillaDocumentoVersionId == version.Id && e.FuenteDato != null && !fuentesSinDatos.Contains(e.FuenteDato.Value)),
-                ConLaEmpresa = plantillasContext.PlantillasElemento.Any(e =>
-                    e.TenantId == tenantId && e.PlantillaDocumentoVersionId == version.Id && e.FuenteDato != null && fuentesDeLaEmpresa.Contains(e.FuenteDato.Value))
+                grupo.Key.Id,
+                grupo.Key.CentroId,
+                grupo.Key.ClienteEmpresarialId,
+                NoSeSabeSiLlevaDatos = grupo.Key.Origen != OrigenPlantilla.Externa
+                    || grupo.Count(e => e != null && !fuentesSinDatos.Contains(e.FuenteDato!.Value)) > 0,
+                ConLaEmpresa = grupo.Count(e => e != null && fuentesDeLaEmpresa.Contains(e.FuenteDato!.Value)) > 0
             }).ToDictionaryAsync(v => v.Id, cancellationToken);
 
         var trabajadorIds = generados.Where(g => g.TrabajadorId != null).Select(g => g.TrabajadorId!.Value).Distinct().ToList();

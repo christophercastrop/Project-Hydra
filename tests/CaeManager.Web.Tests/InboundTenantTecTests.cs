@@ -661,6 +661,110 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task La_vista_rapida_en_catalan_abre_el_original_de_la_fila_y_lo_retira_al_cerrar()
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+            var fila = Datos()[1] with { Original = original };
+            var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, fila).Add(x => x.Visible, true));
+
+            var boton = cut.Find(".det-visor [data-ver-original]");
+            boton.TextContent.Trim().Should().Be("Veure el document original");
+            cut.FindAll("iframe, .det-visor a").Should().BeEmpty();
+            await boton.ClickAsync(new MouseEventArgs());
+            var ruta = $"/documentos/{original.DocumentoId}/archivo";
+            cut.Find(".det-visor iframe").GetAttribute("src").Should().Be(ruta);
+            cut.Find(".det-visor a").GetAttribute("href").Should().Be(ruta);
+            await cut.Find(".det-visor [data-ver-original]").ClickAsync(new MouseEventArgs());
+            cut.FindAll("iframe, .det-visor a").Should().BeEmpty();
+
+            var sinId = fila with { Original = original with { DocumentoId = Guid.Empty } };
+            cut.Render(p => p.Add(x => x.Requerimiento, sinId).Add(x => x.Visible, true));
+            cut.FindAll("iframe, .det-visor a, [data-ver-original]").Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task El_original_de_salud_solo_se_abre_a_peticion_y_el_cambio_de_version_cierra_el_visor()
+    {
+        var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+        {
+            Fechas = new FechasDelOriginalTec(new DateTime(2026, 12, 21, 23, 30, 0, DateTimeKind.Utc), new DateOnly(2026, 12, 20)),
+        };
+        var fila = Datos()[0] with
+        {
+            ContratoAccesoId = Guid.NewGuid(),
+            HayDocumento = true,
+            Original = original,
+            Estado = EstadoRequerimientoTec.PendienteDeValidar,
+            Accion = AccionRequerimientoTec.SubirOtro,
+        };
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, fila)
+            .Add(x => x.EnPagina, true).Add(x => x.Visible, true));
+        cut.FindAll("iframe, [data-ver-historial]").Should().BeEmpty();
+        cut.Find(".original-requerimiento").TextContent.Should().Contain("22/12/2026 · 00:30");
+        cut.Markup.Should().NotContain(original.DocumentoId.ToString());
+        await cut.Find("[data-ver-original]").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-archivo iframe").GetAttribute("src").Should().Be($"/documentos/{original.DocumentoId}/archivo");
+        cut.Find(".aviso-certificado-aptitud").Should().NotBeNull();
+
+        void Cambiar(OriginalParaCorreccionTec? otro) => cut.Render(p => p
+            .Add(x => x.Requerimiento, fila with { Original = otro }).Add(x => x.EnPagina, true).Add(x => x.Visible, true));
+        Cambiar(original with { Version = Guid.NewGuid() });
+        cut.FindAll("iframe").Should().BeEmpty();
+        cut.FindAll("[data-ver-original]").Should().BeEmpty("la subida todavía coteja la versión anterior");
+        Cambiar(original with { DocumentoId = Guid.NewGuid() });
+        cut.FindAll("iframe, [data-ver-original]").Should().BeEmpty();
+
+        Cambiar(original);
+        await cut.Find("[data-ver-original]").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-archivo iframe").GetAttribute("src").Should().Be($"/documentos/{original.DocumentoId}/archivo");
+        Cambiar(original with { Fechas = new FechasDelOriginalTec(default, default) { SinArchivo = true } });
+        cut.FindAll("iframe, [data-ver-original]").Should().BeEmpty();
+        Cambiar(original);
+        cut.FindAll("iframe, .original-requerimiento a").Should().BeEmpty();
+        cut.Find("[data-ver-original]").GetAttribute("aria-expanded").Should().Be("false");
+        Cambiar(null);
+        cut.FindAll("iframe, [data-ver-original]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gestion_permite_consultar_el_original_vencido_solo_al_pedirlo(bool permiteSubir)
+    {
+        var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+        {
+            Fechas = new FechasDelOriginalTec(new DateTime(2026, 9, 1, 10, 0, 0, DateTimeKind.Utc), new DateOnly(2026, 8, 31)),
+        };
+        var fila = Datos()[1] with
+        {
+            HayDocumento = false,
+            Vigencias = 0,
+            Vigencia = VigenciaRequerimientoTec.Vencido,
+            Estado = EstadoRequerimientoTec.PendienteDeSubir,
+            Accion = permiteSubir ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna,
+            AdmiteSubida = permiteSubir,
+            Original = original,
+        };
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, fila)
+            .Add(x => x.EnPagina, true).Add(x => x.Visible, permiteSubir));
+
+        cut.FindAll("iframe, .original-requerimiento a").Should().BeEmpty();
+        await cut.Find(".sub-archivo [data-ver-original]").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-archivo iframe").GetAttribute("src").Should().Be($"/documentos/{original.DocumentoId}/archivo");
+    }
+
+    [Fact]
     public async Task Gestion_mantiene_el_aviso_de_salud_las_comprobaciones_y_la_subida()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));

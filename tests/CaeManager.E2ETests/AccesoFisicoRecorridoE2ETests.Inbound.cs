@@ -177,8 +177,17 @@ public partial class AccesoFisicoRecorridoE2ETests
             tec, "Has continuado sin autorizar. Puedes dar permiso cuando quieras en «Quién lee mis documentos».");
     }
 
-    private Task AbrirAsync(IPage pagina, string ruta) =>
-        Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/inbound/{ruta}");
+    private async Task AbrirAsync(IPage pagina, string ruta)
+    {
+        await pagina.GotoAsync($"{fixture.BaseUrl}/inbound/{ruta}");
+
+        // Sin prerender, el contenedor aparece al conectar el circuito. La cabecera y los filtros pueden
+        // aparecer antes de acabar la carga inicial. Cada paso espera después sus propios datos.
+        var contenido = ruta.StartsWith("control-acceso/asignar/", StringComparison.Ordinal)
+            ? pagina.GetByRole(AriaRole.Dialog)
+            : pagina.Locator("#contenido-principal .contenedor-pagina:not(:has(> .esqueleto-lista))");
+        await contenido.WaitForAsync(new() { Timeout = EsperaMs });
+    }
 
     private static ILocator BotonDelDialogo(IPage pagina, string nombre) =>
         pagina.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = nombre, Exact = true });

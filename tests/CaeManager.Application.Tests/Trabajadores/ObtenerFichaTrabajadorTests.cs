@@ -141,4 +141,25 @@ public class ObtenerFichaTrabajadorTests
             new AlcanceDatosServiceFalso(trabajadorIdsVisibles: []), PoliticaNotaInternaPruebas.Con("GestorCae"));
         (await handler.Handle(new(t.Id), CancellationToken.None)).Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_ficha_abre_sin_revelar_la_razon_social_si_la_empresa_empleadora_no_esta_visible(bool deSubcontrata)
+    {
+        var empleadorId = Guid.NewGuid();
+        var trabajador = deSubcontrata
+            ? Trabajador.DeSubcontrata(empleadorId, "Paula", "Campos", "12345678Z")
+            : Trabajador.DeEmpresa(empleadorId, "Paula", "Campos", "12345678Z");
+        var trabajadores = new TrabajadoresQueryContextFalso();
+        trabajadores.ListaTrabajadores.Add(trabajador);
+        var handler = new ObtenerTrabajadorPorIdQueryHandler(new EmpresasQueryContextFalso(), trabajadores,
+            new AlcanceDatosServiceFalso(), PoliticaNotaInternaPruebas.Con("GestorCae"));
+
+        var dto = await handler.Handle(new(trabajador.Id), CancellationToken.None);
+
+        dto.Should().NotBeNull();
+        dto!.Id.Should().Be(trabajador.Id);
+        dto.EmpleadorNombre.Should().Be("Empresa empleadora no disponible");
+    }
 }

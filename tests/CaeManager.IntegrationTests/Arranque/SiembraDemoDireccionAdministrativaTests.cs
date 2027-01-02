@@ -207,7 +207,8 @@ internal sealed class LoggerQueFalla(string fragmento) : ILogger
 }
 
 /// <summary>La siembra real sobre el arnés de runtime (RLS efectiva, interceptores de producción).</summary>
-public class SiembraDemoDireccionAdministrativaSobreBaseTests
+public class SiembraDemoDireccionAdministrativaSobreBaseTests(SiembraDemoDireccionAdministrativaSobreBaseTests.DemoSembrada demo)
+    : IClassFixture<SiembraDemoDireccionAdministrativaSobreBaseTests.DemoSembrada>
 {
     private const string Dominio = "demo-ejemplo.es";
 
@@ -226,6 +227,53 @@ public class SiembraDemoDireccionAdministrativaSobreBaseTests
     }
 
     private static string Directorio() => Directory.CreateTempSubdirectory("demo-direccion-").FullName;
+
+    /// <summary>Solo las tres lecturas de la siembra inicial comparten la base. Cada escritura usa su propio arnés.</summary>
+    public sealed class DemoSembrada : IAsyncLifetime
+    {
+        private ArnesDeArranqueRuntime? _arnes;
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        internal async Task ComprobarAsync(Func<CaeManagerDbContext, Task> comprobar)
+        {
+            // xUnit ejecuta los casos de la clase en serie. Un filtro que solo elija escrituras no siembra esta base.
+            if (_arnes is null)
+            {
+                var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+                try
+                {
+                    var directorio = Directorio();
+                    try
+                    {
+                        await SembrarAsync(arnes, directorio);
+                    }
+                    finally
+                    {
+                        Directory.Delete(directorio, recursive: true);
+                    }
+                    _arnes = arnes;
+                }
+                catch
+                {
+                    await arnes.DisposeAsync();
+                    throw;
+                }
+            }
+
+            var fabrica = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>();
+            await using var contexto = fabrica.Crear(reintentar: false);
+            await using var lectura = await contexto.Database.BeginTransactionAsync();
+            await contexto.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
+            await comprobar(contexto);
+        }
+
+        public async Task DisposeAsync()
+        {
+            if (_arnes is not null)
+                await _arnes.DisposeAsync();
+        }
+    }
 
     [Fact]
     public async Task Siembra_siete_tenants_marcados_y_cinco_cuentas_con_contrasena_unica_que_no_llega_a_ningun_log()
@@ -280,15 +328,9 @@ public class SiembraDemoDireccionAdministrativaSobreBaseTests
     }
 
     [Fact]
-    public async Task Cada_Tenant_propietario_recibe_su_historial_de_Comunicaciones_sin_ningun_canal_conectado()
-    {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
-        var directorio = Directorio();
-        try
+    public Task Cada_Tenant_propietario_recibe_su_historial_de_Comunicaciones_sin_ningun_canal_conectado() =>
+        demo.ComprobarAsync(async bootstrap =>
         {
-            await SembrarAsync(arnes, directorio);
-
-            await using var bootstrap = arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
             var tenantsPorNombre = await bootstrap.Tenants.ToDictionaryAsync(t => t.Nombre, t => t.Id);
             var conversaciones = await bootstrap.Conversaciones.IgnoreQueryFilters().GroupBy(c => c.TenantId)
                 .Select(g => new { TenantId = g.Key, Total = g.Count() }).ToListAsync();
@@ -328,23 +370,12 @@ public class SiembraDemoDireccionAdministrativaSobreBaseTests
                 asignadas.Where(a => a.TenantId == tenantsPorNombre[rama.NombreTenant]).Select(a => a.Usuario)
                     .Should().OnlyContain(u => idsPermitidos.Contains(u), $"MEDIDO ({rama.NombreTenant}): solo Gestores CAE con cartera en el Tenant");
             }
-        }
-        finally
-        {
-            Directory.Delete(directorio, recursive: true);
-        }
-    }
+        });
 
     [Fact]
-    public async Task Cada_Tenant_propietario_recibe_su_ciclo_documental_firmado_por_Gestores_CAE_del_lote()
-    {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
-        var directorio = Directorio();
-        try
+    public Task Cada_Tenant_propietario_recibe_su_ciclo_documental_firmado_por_Gestores_CAE_del_lote() =>
+        demo.ComprobarAsync(async bootstrap =>
         {
-            await SembrarAsync(arnes, directorio);
-
-            await using var bootstrap = arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
             var tenantsPorNombre = await bootstrap.Tenants.ToDictionaryAsync(t => t.Nombre, t => t.Id);
             var revisiones = await bootstrap.RevisionesIaDocumento.IgnoreQueryFilters().GroupBy(r => r.TenantId)
                 .Select(g => new { TenantId = g.Key, Total = g.Count() }).ToListAsync();
@@ -370,12 +401,7 @@ public class SiembraDemoDireccionAdministrativaSobreBaseTests
                 .Select(u => u.Id).ToListAsync();
             firmantes.Should().NotBeEmpty("control positivo: hay aprobaciones manuales que medir");
             firmantes.Should().OnlyContain(f => gestores.Contains(f));
-        }
-        finally
-        {
-            Directory.Delete(directorio, recursive: true);
-        }
-    }
+        });
 
     [Fact]
     public async Task El_ciclo_documental_y_las_comunicaciones_no_cambian_el_estado_de_ningun_centro_de_la_matriz()
@@ -422,15 +448,9 @@ public class SiembraDemoDireccionAdministrativaSobreBaseTests
     }
 
     [Fact]
-    public async Task Direccion_CAE_entra_en_cada_Tenant_propietario_solo_como_Consulta_delegada()
-    {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
-        var directorio = Directorio();
-        try
+    public Task Direccion_CAE_entra_en_cada_Tenant_propietario_solo_como_Consulta_delegada() =>
+        demo.ComprobarAsync(async bootstrap =>
         {
-            await SembrarAsync(arnes, directorio);
-
-            await using var bootstrap = arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
             var direccion = await bootstrap.Users.SingleAsync(u => u.Email == SiembraDemoDireccionAdministrativa.EmailsDe(Dominio).Direccion);
             var tenantsPorNombre = await bootstrap.Tenants.ToDictionaryAsync(t => t.Nombre, t => t.Id);
             var operadorId = tenantsPorNombre[SiembraDemoDireccionAdministrativa.NombreTenantOperador];
@@ -447,12 +467,7 @@ public class SiembraDemoDireccionAdministrativaSobreBaseTests
             var delegaciones = await bootstrap.DelegacionesTenant.Where(d => asignaciones.Select(a => a.DelegacionTenantId).Contains(d.Id)).ToListAsync();
             delegaciones.Select(d => d.TenantClienteId).Should().BeEquivalentTo(
                 SiembraDemoDireccionAdministrativa.Ramas.Select(r => tenantsPorNombre[r.NombreTenant]));
-        }
-        finally
-        {
-            Directory.Delete(directorio, recursive: true);
-        }
-    }
+        });
 
     [Fact]
     public async Task En_Linux_el_fichero_de_credenciales_nace_con_permisos_0600()

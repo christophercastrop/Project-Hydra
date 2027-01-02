@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Proyectos.Commands.ActualizarProyecto;
 using CaeManager.Application.Proyectos.Commands.AsignarTecnicoProyecto;
@@ -65,6 +66,7 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
     [Parameter, SupplyParameterFromQuery(Name = "pestana")] public string? Pestana { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private ILogger<ProyectoDetalle> Logger { get; set; } = default!;
     [Inject] private ContextWorkspaceService WorkspaceService { get; set; } = default!;
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
@@ -236,9 +238,11 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
             StateHasChanged();
         }
         catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested) { }
-        catch (Exception)
+        catch (Exception ex)
         {
-            if (activos.Length == 1) return;
+            if (activos.Length == 1 || !Vigente()) return;
+            Logger.LogWarning("Falló la consulta por lote de documentación en Proyecto 360. Se reintenta por Trabajador. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             foreach (var id in activos)
             {
                 if (!Vigente()) return;

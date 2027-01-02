@@ -204,6 +204,9 @@
   <data name="DecisionSinAplicar" xml:space="preserve">
     <value>La decisión todavía no se ha aplicado. Se volverá a intentar, como muy tarde, la próxima vez que se consulte la cola de Documentos por validar.</value>
   </data>
+  <data name="ValidacionDescartada" xml:space="preserve">
+    <value>Se descartó tu validación anterior sin aplicarla. Vuelve a revisar el documento.</value>
+  </data>
   <data name="DecisionDescartada" xml:space="preserve">
     <value>La decisión no se ha aplicado porque algo ha cambiado desde que revisaste el documento. Compruébalo en Documentos por validar.</value>
   </data>

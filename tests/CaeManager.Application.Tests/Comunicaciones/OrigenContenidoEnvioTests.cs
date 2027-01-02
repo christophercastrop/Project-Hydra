@@ -348,6 +348,24 @@ public class OrigenContenidoEnvioTests
     }
 
     [Fact]
+    public async Task Una_macro_sin_fuente_solo_impide_enviar_desde_el_hilo_actual_o_un_hilo_visible()
+    {
+        var buzon = Buzon();
+        var visible = Guid.NewGuid();
+        var otro = HiloDeCorreo(buzon, Guid.NewGuid());
+        Revisada(otro, deVega: false);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible]);
+
+        var ajena = await _comunicaciones.OrigenDelEnvioAsync(alcance, null, null, buzon.Id, TextoSugerido, default);
+        ajena.EsExitoso.Should().BeTrue();
+        var actual = await _comunicaciones.OrigenDelEnvioAsync(alcance, null, otro.Id, buzon.Id, TextoSugerido, default);
+        actual.EsFallido.Should().BeTrue();
+        otro.AsignarCliente(visible);
+        var enCartera = await _comunicaciones.OrigenDelEnvioAsync(alcance, null, null, buzon.Id, TextoSugerido, default);
+        enCartera.EsFallido.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Sin_id_el_texto_de_Vega_de_un_hilo_no_visible_no_cuenta()
     {
         var buzon = Buzon();

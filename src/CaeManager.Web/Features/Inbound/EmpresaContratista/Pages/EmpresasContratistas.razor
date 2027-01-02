@@ -114,7 +114,7 @@
                                 <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
                                     <td>
                                         <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida"
-                                                aria-label="@Textos["AbrirFicha", Nombre(fila.Empresa)]"
+                                                data-accion="abrir-empresa-contratista" aria-label="@Textos["AbrirFicha", Nombre(fila.Empresa)]"
                                                 @onclick="() => _ficha = fila.Empresa.Id">@Nombre(fila.Empresa)</button>
                                         @if (fila.Empresa.Cif is { Length: > 0 } cif)
                                         {

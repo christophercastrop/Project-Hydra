@@ -1071,6 +1071,23 @@ public partial class EvidenciasInboundTests
             "un veredicto deshecho devuelve el par a la cola");
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public async Task El_descarte_devuelve_el_original_y_solo_avisa_a_quien_lo_valido(
+        bool propio, bool rechazo, bool aviso)
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-20), propio ? _gestor : Guid.NewGuid(),
+            rechazo: rechazo ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo.") : null);
+        veredicto.Descartar(Ahora.UtcDateTime);
+
+        var pendientes = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        pendientes.Should().ContainSingle(p => p.ContratoAccesoId == _contrato.Id && p.DocumentoOrigenId == _documento)
+            .Which.ValidacionDescartada.Should().Be(aviso);
+    }
+
     [Fact]
     public async Task La_cola_lee_evidencias_y_veredictos_en_ventana_en_una_sola_lectura()
     {

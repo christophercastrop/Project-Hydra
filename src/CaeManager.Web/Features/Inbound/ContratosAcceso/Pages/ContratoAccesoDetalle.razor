@@ -102,7 +102,7 @@
                     }
                     @if (PuedeEditarCondiciones)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _editandoCondiciones = true; }">@Textos["AccionEditar"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" data-accion="editar-condiciones" OnClick="() => { if (PuedeAbrirDialogo) _editandoCondiciones = true; }">@Textos["AccionEditar"]</Boton>
                     }
                     @if (PuedeEditarFinONotas)
                     {

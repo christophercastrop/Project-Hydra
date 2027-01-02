@@ -70,10 +70,13 @@ public sealed class SuscriptorCumplimientoInbound(
                     // La ranura anterior puede haber valorado la nueva cobertura antes de despachar la renovación.
                     // Conservamos esa revisión para que un cierre posterior registre su baja. La salud no tiene historial que lo pruebe:
                     // se vacía hasta el siguiente recálculo, sin acreditar nada entre tanto.
-                    var cambios = lectura.CambiosCumplimientoInbound;
-                    var anteriores = estados.AsTracking().Where(e => e.Estado != null
-                        && !cambios.Any(c => c.EstadoCumplimientoId == e.Id && c.Revision == e.Revision
-                            && c.FechaEfecto >= nueva.InicioCobertura));
+                    var cambios = lectura.CambiosCumplimientoInbound.Where(c => c.FechaEfecto >= nueva.InicioCobertura);
+                    var anteriores = from e in estados.AsTracking()
+                                     join c in cambios on new { EstadoCumplimientoId = e.Id, e.Revision }
+                                         equals new { c.EstadoCumplimientoId, c.Revision } into revisiones
+                                     from c in revisiones.DefaultIfEmpty()
+                                     where e.Estado != null && c == null
+                                     select e;
                     foreach (var estado in await anteriores.ToListAsync(cancellationToken))
                         estado.InterrumpirCobertura();
                 }

@@ -349,6 +349,22 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "Se descartó tu validación anterior sin aplicarla. Vuelve a revisar el documento.")]
+    [InlineData("ca-ES", "Es va descartar la teva validació anterior sense aplicar-la. Torna a revisar el document.")]
+    public void La_cola_y_la_ficha_avisan_del_descarte_solo_en_el_documento_afectado(string idioma, string aviso)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { ValidacionDescartada = true };
+        EnIdioma(idioma, () =>
+        {
+            var cola = Render<DocumentosPorValidar>();
+            cola.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain(aviso);
+            cola.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContain(aviso);
+            Detalle(DocA).Find(".vd-lateral").TextContent.Should().Contain(aviso);
+            Detalle(DocB).Find(".vd-lateral").TextContent.Should().NotContain(aviso);
+        });
+    }
+
+    [Theory]
     [InlineData("es-ES", "Hay otra más reciente por validar")]
     [InlineData("ca-ES", "N'hi ha una de més recent per validar")]
     public void La_cola_y_la_ficha_avisan_solo_en_la_subida_anterior_sin_ocultar_ninguna(string idioma, string aviso)

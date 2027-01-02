@@ -219,6 +219,42 @@
   <data name="DetEmision" xml:space="preserve">
     <value>Emisión {0}</value>
   </data>
+  <data name="DetOriginalFecha" xml:space="preserve">
+    <value>Original subido el {0}</value>
+  </data>
+  <data name="DetVerOriginal" xml:space="preserve">
+    <value>Ver documento original</value>
+  </data>
+  <data name="DetOcultarOriginal" xml:space="preserve">
+    <value>Ocultar documento original</value>
+  </data>
+  <data name="DetAbrirOriginal" xml:space="preserve">
+    <value>Abrir documento en otra pestaña</value>
+  </data>
+  <data name="DetTituloOriginal" xml:space="preserve">
+    <value>Documento original de {0}</value>
+  </data>
+  <data name="DetVerHistorial" xml:space="preserve">
+    <value>Ver historial del documento</value>
+  </data>
+  <data name="DetOcultarHistorial" xml:space="preserve">
+    <value>Ocultar historial del documento</value>
+  </data>
+  <data name="DetHistorialNoDisponible" xml:space="preserve">
+    <value>No hay versiones disponibles para consultar.</value>
+  </data>
+  <data name="DetHistorialPropio" xml:space="preserve">
+    <value>Son las versiones de tu empresa. Su presencia aquí no confirma la entrega al Centro.</value>
+  </data>
+  <data name="DetRegistroFecha" xml:space="preserve">
+    <value>Registro sin archivo del {0}</value>
+  </data>
+  <data name="DetVencimientoFecha" xml:space="preserve">
+    <value>Vencimiento {0}</value>
+  </data>
+  <data name="DetSustitucionFecha" xml:space="preserve">
+    <value>Sustituido el {0}</value>
+  </data>
   <data name="DetHistorial" xml:space="preserve">
     <value>Historial</value>
   </data>

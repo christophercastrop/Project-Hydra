@@ -137,9 +137,11 @@ public class ObtenerTrabajadorPorIdQueryHandler(IEmpresasQueryContext empresasCo
 
         if (trabajador is null) return null;
 
-        var empleadorNombre = trabajador.EmpresaId is not null
-            ? await empresasContext.Empresas.Where(e => e.Id == trabajador.EmpresaId).Select(e => e.RazonSocial).FirstAsync(cancellationToken)
-            : await empresasContext.Empresas.Where(e => e.Id == trabajador.SubcontrataId).Select(e => e.RazonSocial).FirstAsync(cancellationToken);
+        // El Trabajador puede restaurarse mientras la Empresa empleadora sigue en la papelera.
+        // Se mantienen los filtros de Empresa y no se revela por qué falta su razón social.
+        var empleadorId = trabajador.EmpresaId ?? trabajador.SubcontrataId;
+        var empleadorNombre = await empresasContext.Empresas.Where(e => e.Id == empleadorId)
+            .Select(e => e.RazonSocial).FirstOrDefaultAsync(cancellationToken) ?? "Empresa empleadora no disponible";
 
         // Ver el comentario de la clase: sin la política, ni los tres campos del permiso, ni la nota interna, ni el
         // contacto de emergencia salen del servidor.

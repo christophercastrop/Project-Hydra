@@ -170,6 +170,10 @@
                                             <a class="dpv-titular dpv-recorte" title="@documento.Titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault @onclick:stopPropagation="true">@documento.Titular</a>
                                             <span class="dpv-identificador dpv-mut dpv-pequeno">@documento.Identificador</span>
                                         </div>
+                                        @if (documento.ValidacionDescartada)
+                                        {
+                                            <div class="dpv-pequeno" role="note">@TextosValidacion["ValidacionDescartada"]</div>
+                                        }
                                         @if (documento.HayOtraMasReciente)
                                         {
                                             <div class="dpv-pequeno" role="note">@TextosValidacion["OtraMasReciente"]</div>
