@@ -13,6 +13,35 @@ public sealed class VigenciaCumplimientoInboundTests
         Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio, Inicio.AddDays(4), null);
 
     [Fact]
+    public void La_revision_anticipada_no_adelanta_la_cobertura_y_la_tardia_no_la_retrotrae()
+    {
+        var anticipada = VigenciaCumplimientoInbound.Observar(_contrato, Inicio.AddDays(-2), null, null)!;
+        anticipada.Cubre(Inicio.AddDays(-1)).Should().BeFalse();
+        anticipada.Cubre(Inicio).Should().BeTrue();
+
+        var efecto = Inicio.AddDays(2);
+        _contrato.Renovar(Inicio.AddDays(8), Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(efecto));
+        var renovada = VigenciaCumplimientoInbound.Observar(_contrato, efecto, anticipada, null)!;
+        renovada.InicioCobertura.Should().Be(Inicio);
+        anticipada.Cubre(efecto.AddDays(-1)).Should().BeTrue();
+        renovada.Cubre(efecto.AddDays(-1)).Should().BeFalse();
+        renovada.Cubre(efecto).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Una_revision_futura_o_de_otro_contrato_se_rechaza_incluso_si_coincide_el_fin()
+    {
+        var revision = VigenciaCumplimientoInbound.Observar(_contrato, Inicio, null, null)!;
+        var otro = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio, Inicio.AddDays(4), null);
+
+        Action futura = () => VigenciaCumplimientoInbound.Observar(_contrato, Inicio.AddDays(-1), revision, null);
+        Action ajena = () => VigenciaCumplimientoInbound.Observar(otro, Inicio, revision, null);
+        futura.Should().Throw<InvalidOperationException>();
+        ajena.Should().Throw<InvalidOperationException>();
+        VigenciaCumplimientoInbound.Observar(_contrato, Inicio, revision, null).Should().BeNull();
+    }
+
+    [Fact]
     public void Renovar_tras_un_hueco_y_reanudar_no_rellena_los_dias_sin_cobertura()
     {
         var primera = VigenciaCumplimientoInbound.Observar(_contrato, Inicio, null, null)!;

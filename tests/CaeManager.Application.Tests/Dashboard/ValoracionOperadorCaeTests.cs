@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Dashboard;
@@ -140,6 +141,38 @@ public class ValoracionOperadorCaeTests
 
         ValoracionOperadorCae.Valorar(Medicion(), Empresa, versiones, Marzo.AddDays(-1)).Single().Importe.Should().Be(100m);
         ValoracionOperadorCae.Valorar(Medicion(), Empresa, versiones, Marzo).Single().Importe.Should().Be(160m);
+    }
+
+    [Fact]
+    public void El_cambio_de_precio_dentro_del_dia_respeta_el_instante_y_los_centimos()
+    {
+        var cambio = Marzo.AddHours(12);
+        var versiones = new[]
+        {
+            Tarifa(ConceptoTarifaOperadorCae.CentroNuevo, 4.19m, cambio.AddTicks(10)),
+            Tarifa(ConceptoTarifaOperadorCae.CentroNuevo, 1.07m, cambio.AddTicks(-10)),
+            Tarifa(ConceptoTarifaOperadorCae.CentroNuevo, 2.53m, cambio),
+        };
+        var medida = Medicion(altasCentros: 3);
+        decimal Importe(DateTime instante) =>
+            ValoracionOperadorCae.Valorar(medida, Empresa, versiones, instante).Single().Importe;
+
+        Importe(cambio.AddTicks(-10)).Should().Be(3.21m);
+        Importe(cambio).Should().Be(7.59m);
+        Importe(cambio.AddTicks(10)).Should().Be(12.57m);
+    }
+
+    [Fact]
+    public void Un_desglose_vacio_anula_el_bruto_y_una_foto_anterior_sin_desglose_lo_conserva()
+    {
+        var tarifa = Tarifa(ConceptoTarifaOperadorCae.CentroNuevo, 3.75m, Enero);
+        LineaFacturacionCuadroDto Linea(IReadOnlyList<AltaCentroDelMes>? desglose) =>
+            ValoracionOperadorCae.Valorar(Medicion(altasCentros: 4), Empresa, [tarifa], Marzo, desglose).Single();
+
+        var anterior = Linea(null);
+        (anterior.Unidades, anterior.Importe).Should().Be((4, 15m));
+        var vacia = Linea([]);
+        (vacia.Unidades, vacia.Importe).Should().Be((0, 0m));
     }
 
     [Fact]

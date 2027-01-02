@@ -249,6 +249,36 @@ public partial class ComprobarCredencialTests
         (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
     }
 
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(0, 1)]
+    [InlineData(1, -1)]
+    public async Task La_porteria_aplica_solo_la_fecha_del_Centro_de_Trabajo_consultado(int diasAqui, int diasEnOtro)
+    {
+        EnRegla();
+        var hoy = DiaDeNegocio.De(Ahora.UtcDateTime);
+        var limite = hoy.AddDays(diasAqui);
+        var token = _firmante.Firmar(new CredencialParaFirmar(_credencial.Id, _credencial.Serie,
+            [new CentroConFechaMaxima(Guid.NewGuid(), hoy.AddDays(diasEnOtro)),
+             new CentroConFechaMaxima(_centro, limite)])).Single();
+
+        var dto = await ComprobarOk(token);
+
+        if (diasAqui < 0)
+        {
+            // La credencial sigue emitida y la serie es la vigente. Solo ha vencido el QR en este Centro de Trabajo.
+            dto.Should().BeSameAs(ComprobacionCredencialDto.Caducado);
+            dto.Resultado.Should().Be(ResultadoComprobacionCredencial.CarneCaducado);
+            _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CarneCaducado\"}");
+            return;
+        }
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.CaducidadQr.Should().Be(limite);
+        dto.FechaMaxima.Should().Be(limite);
+        dto.LimiteContractualDelPase.Should().Be(limite);
+    }
+
     [Fact]
     public async Task La_porteria_con_todo_en_regla_ve_Autorizado_con_nombre_DNI_parcial_Empresa_y_fecha_maxima()
     {
