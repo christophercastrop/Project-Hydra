@@ -24,6 +24,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             // el modelo actual, incluidas las columnas de revisión añadidas después.
             await using var propietario = ContextoDeMigracion();
             var migrador = propietario.GetService<IMigrator>();
+            await RevocarSinEleccionAsync();
             await migrador.MigrateAsync("20261229010405_AnadeDestinatarioDocumentoInbound");
             try
             {
@@ -32,6 +33,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             finally
             {
                 await migrador.MigrateAsync();
+                await OtorgarDeNuevoAsync();
             }
         }
 

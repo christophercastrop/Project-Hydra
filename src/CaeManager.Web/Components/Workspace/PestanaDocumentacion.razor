@@ -73,7 +73,7 @@ else if (EnPagina)
         {
             @* Con ConVerDocumento (Empresa 360) el nombre es un enlace real a la ficha 360 del Documento, el panel de 520 px
                sigue a un clic en el botón 360 (el patrón de FilaRelacion) y la fila gana «Ver», que abre el visor del PDF. *@
-            <FilaRelacion Compacta="true" @key="documento.Id" Nombre="@documento.TipoDocumentoNombre"
+            <FilaRelacion Compacta="true" @key="documento.Id" Nombre="@documento.NombreEnPantalla"
                           Tono="@EstadoDocumentoFicha360.TonoFila(documento.Estado)"
                           Href="@(ConVerDocumento ? EstadoDocumentoFicha360.RutaFicha360(documento.Id) : null)"
                           OnNombre="@(ConVerDocumento ? default : EventCallback.Factory.Create(this, () => AbrirDocumentoAsync(documento)))"
@@ -174,7 +174,7 @@ else
     private void AbrirVisor(DocumentoListaDto documento)
     {
         _visorDocumentoId = documento.Id;
-        _visorTitulo = documento.TipoDocumentoNombre;
+        _visorTitulo = documento.NombreEnPantalla;
         _visorVisible = true;
     }
 
@@ -187,7 +187,7 @@ else
 
     private static readonly EstadoDocumento[] OrdenEstados =
     [
-        EstadoDocumento.Vencido, EstadoDocumento.EnTolerancia, EstadoDocumento.Faltante, EstadoDocumento.Urgente,
+        EstadoDocumento.Vencido, EstadoDocumento.EnTolerancia, EstadoDocumento.EnToleranciaMensual, EstadoDocumento.Faltante, EstadoDocumento.Urgente,
         EstadoDocumento.Proximo, EstadoDocumento.SinConfirmar, EstadoDocumento.Vigente, EstadoDocumento.SinCaducidad
     ];
 

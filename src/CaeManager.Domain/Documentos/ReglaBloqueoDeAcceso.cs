@@ -42,7 +42,11 @@ public readonly record struct DocumentoParaAcceso(VigenciaDocumento Vigencia, Da
 /// (<see cref="TipoDocumentoCentro.PeriodicidadEspecialMeses"/>) y los días de tolerancia ya resueltos
 /// (<see cref="ReglaBloqueoDeAcceso.ResolverToleranciaDias"/>).
 /// </summary>
-public readonly record struct CondicionesDeAccesoDelCentro(int? PeriodicidadEspecialMeses, int ToleranciaDias);
+public readonly record struct CondicionesDeAccesoDelCentro(int? PeriodicidadEspecialMeses, int ToleranciaDias)
+{
+    /// <summary>Plazo propio de un tipo mensual. La concesión del Centro de Trabajo es independiente.</summary>
+    public int ToleranciaMensualDias { get; init; }
+}
 
 /// <summary>
 /// Resultado de evaluar un requisito bloqueante en un Centro.
@@ -104,7 +108,12 @@ public readonly record struct ResultadoDeRequisito(
 /// </para>
 ///
 /// <para>
-/// <b>Tolerancia</b> (<see cref="ValidoParaAcceder"/>): el documento sigue valiendo para el acceso hasta
+/// <b>Tolerancia mensual</b>. Los días del tipo mensual y los del Centro se cuentan desde el mismo vencimiento
+/// efectivo. El documento cumple durante el plazo mensual. Una concesión contextual más larga solo conserva el acceso.
+/// </para>
+///
+/// <para>
+/// <b>Tolerancia contextual</b> (<see cref="ValidoParaAcceder"/>): el documento sigue valiendo para el acceso hasta
 /// <c>vencimiento efectivo + tolerancia</c> inclusive (con 15 días, vale el día 15 tras vencer y deja de valer el 16;
 /// con 0, vale el día en que vence y no el siguiente). Esta regla solo decide el acceso y expone «en tolerancia
 /// hasta X» como dato aparte (<see cref="ResultadoDeRequisito.EnToleranciaHasta"/>); el estado de vigencia del Documento
@@ -153,7 +162,7 @@ public static class ReglaBloqueoDeAcceso
     /// <summary>Último día en que el documento vale para acceder a este Centro; <c>null</c> si no vence.</summary>
     public static DateOnly? ValidoParaAccederHasta(DocumentoParaAcceso documento, CondicionesDeAccesoDelCentro condiciones) =>
         VencimientoEfectivo(documento, condiciones.PeriodicidadEspecialMeses) is { } vencimiento
-            ? SumarDias(vencimiento, condiciones.ToleranciaDias)
+            ? SumarDias(vencimiento, Math.Max(condiciones.ToleranciaDias, condiciones.ToleranciaMensualDias))
             : null;
 
     /// <summary>
@@ -184,6 +193,9 @@ public static class ReglaBloqueoDeAcceso
     public static DateOnly? EnToleranciaHasta(DocumentoParaAcceso documento, CondicionesDeAccesoDelCentro condiciones, DateOnly hoy)
     {
         if (VencimientoEfectivo(documento, condiciones.PeriodicidadEspecialMeses) is not { } vencimiento || vencimiento >= hoy)
+            return null;
+
+        if (hoy.DayNumber - vencimiento.DayNumber <= condiciones.ToleranciaMensualDias)
             return null;
 
         var valeHasta = SumarDias(vencimiento, condiciones.ToleranciaDias);
@@ -218,6 +230,11 @@ public static class ReglaBloqueoDeAcceso
             // Sin vencimiento, o que no ha vencido: vale sin necesidad de tolerancia.
             if (vencimiento is not { } v || v >= hoy)
                 return new ResultadoDeRequisito(SituacionDeRequisitoBloqueante.Cumplido, vencimiento, null);
+
+            // K-02 mantiene el cumplimiento del documento. Así no se descarta un bloqueo independiente
+            // por falta de acreditación en la plataforma, como sí ocurre con la concesión contextual.
+            if (hoy.DayNumber - v.DayNumber <= condiciones.ToleranciaMensualDias)
+                return new ResultadoDeRequisito(SituacionDeRequisitoBloqueante.Cumplido, v, null);
 
             if (mejorVencimiento is null || v > mejorVencimiento)
                 mejorVencimiento = v;

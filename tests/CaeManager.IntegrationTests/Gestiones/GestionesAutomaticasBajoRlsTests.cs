@@ -790,6 +790,9 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
     private sealed class OtraSesionAlBloquearElDocumento(DocumentoRepository interno, Func<Task>? antes = null, Func<Task>? despues = null)
         : IDocumentoRepository
     {
+        public Task<bool> HayEspecificoEnUsoAsync(Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken) =>
+            interno.HayEspecificoEnUsoAsync(tipoDocumentoId, trabajadorId, empresaId, cancellationToken);
+
         public int Bloqueos { get; private set; }
 
         public Task<Documento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>

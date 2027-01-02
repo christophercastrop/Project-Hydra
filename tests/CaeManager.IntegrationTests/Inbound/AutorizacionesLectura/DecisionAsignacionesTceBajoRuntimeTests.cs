@@ -121,10 +121,11 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             _deOtroTce = contrato.Id;
         }
 
-        Guid ana, luis, eva;
+        Guid empresaTec, ana, luis, eva;
         await using (var contexto = Contexto(_tec.Id))
         {
             var propia = new Empresa("Empresa contratista", "B10380194");
+            empresaTec = propia.Id;
             contexto.Empresas.Add(propia);
             var deTrabajador = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador,
                 sensibilidad: SensibilidadDocumental.DatosPersonales);
@@ -160,7 +161,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         // TEC, bajo el runtime: consiente, confirma a TCE y a OTRO_TCE, y asigna. Las asignaciones nacen sin confirmar.
         await using (var contexto = Contexto(_tec.Id, _adminTec))
         {
-            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_adminTec, "v1", DateTime.UtcNow));
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(
+                _adminTec, "v1", DateTime.UtcNow, empresaTec));
             contexto.ConfirmacionesTenantTce.AddRange(
                 ConfirmacionTenantTce.Confirmar(_tce.Id, _adminTec, DateTime.UtcNow),
                 ConfirmacionTenantTce.Confirmar(_otroTce.Id, _adminTec, DateTime.UtcNow));

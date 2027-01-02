@@ -270,6 +270,9 @@
   <data name="UmbralProximoEtiqueta" xml:space="preserve">
     <value>Avís de «Per vèncer» (dies)</value>
   </data>
+  <data name="ToleranciaMensualEtiqueta" xml:space="preserve">
+    <value>Dies de tolerància després del venciment dels documents mensuals</value>
+  </data>
   <data name="UmbralUrgenteEtiqueta" xml:space="preserve">
     <value>Avís urgent (dies)</value>
   </data>
@@ -724,4 +727,7 @@
   <data name="ConservacionCancelar" xml:space="preserve"><value>Cancel·la</value></data>
   <data name="ConservacionError" xml:space="preserve"><value>No s’ha pogut confirmar el termini. Consulta els valors actuals abans de tornar a desar.</value></data>
   <data name="ConservacionGuardado" xml:space="preserve"><value>Termini desat.</value></data>
+  <data name="ToleranciaMensualInvalida" xml:space="preserve">
+    <value>La tolerància mensual ha de ser superior a zero.</value>
+  </data>
 </root>

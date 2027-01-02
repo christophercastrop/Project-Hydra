@@ -200,6 +200,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         // evidencia guarda, es el del contrato de X; el del consentimiento solo queda en la traza de Y.
         await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
         {
+            // La siembra común solo contiene originales de Trabajador. Los escenarios con
+            // originales de Empresa otorgan su elección expresa en OriginalDeTipoAsync.
             var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow);
             contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
             contexto.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_lector.Id, _usuarioContratista, DateTime.UtcNow));
@@ -2072,6 +2074,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var medica = await InsertarMedicaAsync(ConclusionAptitud.Apto);
         var noMedica = await RegistrarAsync(_formacion, _tipoFormacionX);
 
+        await RevocarSinEleccionAsync();
         await MigrarEscrituraAsync(abrir: false);
         // Durante el relevo, el disparador de 04 se adelanta al CHECK. Comprobamos ambas
         // protecciones sobre la misma evidencia aceptada, antes y después de abrir la escritura.

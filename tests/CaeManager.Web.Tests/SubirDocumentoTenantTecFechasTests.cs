@@ -47,6 +47,23 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
         cut.FindAll(".sub-archivo [data-destino-general] ~ div input[type=file]").Should().NotBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Antes_de_subir_se_identifica_al_destinatario_exclusivo(bool soloCentro)
+    {
+        var pedido = Requerimiento(Guid.NewGuid()) with
+        {
+            DestinoPropuesto = new CaeManager.Domain.Documentos.DestinatarioDocumento(Guid.NewGuid(), soloCentro ? Guid.NewGuid() : null),
+            NombreDestinatario = "Organización Norte",
+        };
+        var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, pedido).Add(x => x.Visible, true));
+        cut.FindAll("[data-destino-general]").Should().BeEmpty();
+        var aviso = cut.Find("[data-destino-especifico]").TextContent;
+        aviso.Should().Contain("Organización Norte");
+        aviso.Contains(pedido.Centro, StringComparison.Ordinal).Should().Be(soloCentro);
+    }
+
     private IRenderedComponent<SubirDocumento> Abrir()
     {
         var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, Requerimiento(Guid.NewGuid())).Add(x => x.Visible, true));

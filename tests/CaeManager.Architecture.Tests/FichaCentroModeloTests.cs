@@ -66,6 +66,39 @@ public class FichaCentroModeloTests
         proyeccion!.GetTableName().Should().BeNull();
         destino.ToDebugString(MetadataDebugStringOptions.LongDefault)
             .Should().Be(migraciones.ModelSnapshot!.Model.ToDebugString(MetadataDebugStringOptions.LongDefault));
+        contexto.Database.HasPendingModelChanges().Should().BeFalse(
+            "el último Designer y el snapshot podrían coincidir entre sí y omitir un cambio de configuración de EF");
+    }
+
+    [Fact]
+    public void La_eleccion_de_Empresa_precede_al_plazo_mensual_y_ambos_conservan_la_via_de_alta()
+    {
+        var eleccion = new EligeEmpresaYAdmiteEspecificosInbound();
+        var mensual = new AnadeToleranciaMensualDias();
+        const string parametros = "CaeManager.Domain.Configuracion.ParametroSistema";
+        const string permiso = "CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental";
+        foreach (var turno in new Migration[] { eleccion, mensual })
+        {
+            turno.TargetModel.FindEntityType(typeof(Centro).FullName!)!.FindProperty(nameof(Centro.ViaAlta))
+                .Should().NotBeNull();
+            var empresa = turno.TargetModel.FindEntityType(permiso)!.FindProperty("EmpresaPropiaElegidaId")!;
+            empresa.IsNullable.Should().BeTrue();
+            empresa.GetColumnName().Should().Be("EmpresaId");
+        }
+        eleccion.TargetModel.FindEntityType(parametros)!.FindProperty("ToleranciaMensualDias").Should().BeNull();
+        var plazo = mensual.TargetModel.FindEntityType(parametros)!.FindProperty("ToleranciaMensualDias")!;
+        plazo.IsNullable.Should().BeFalse();
+        plazo.GetDefaultValue().Should().Be(7);
+        mensual.UpOperations.Select(o => o.GetType()).Should().Equal(typeof(AddColumnOperation), typeof(AddCheckConstraintOperation));
+        var alta = mensual.UpOperations.OfType<AddColumnOperation>().Should().ContainSingle().Which;
+        alta.Table.Should().Be("ParametrosSistema");
+        alta.Name.Should().Be(plazo.Name);
+        alta.DefaultValue.Should().Be(7);
+        alta.IsNullable.Should().BeFalse();
+        var limite = mensual.UpOperations.OfType<AddCheckConstraintOperation>().Should().ContainSingle().Which;
+        limite.Table.Should().Be(alta.Table);
+        limite.Name.Should().Be("CK_ParametrosSistema_ToleranciaMensualDias");
+        limite.Sql.Should().Be("\"ToleranciaMensualDias\" > 0");
     }
 
     [Fact]

@@ -166,8 +166,7 @@ public sealed record TenantPilotoOutbound(
     public int? UrgentesVencenALosDias { get; init; }
 
     /// <summary>
-    /// Situación del primer documento exigido de la Empresa propia que no es mensual (los mensuales solo pueden estar
-    /// «Próximo»); <c>null</c> = en regla, como todos los demás.
+    /// Situación del primer documento exigido de la Empresa propia que no es mensual. Un valor <c>null</c> = en regla, como todos los demás.
     /// </summary>
     public SituacionDocumentoPilotoOutbound? SituacionDocumentoDeEmpresa { get; init; }
 
@@ -370,7 +369,7 @@ public static class CatalogoPilotoOutbound
     /// <summary>El justificante mensual de la cuota del autónomo: el autónomo es su propia Empresa, y sus Centros se lo piden.</summary>
     public const string ReciboDeAutonomos = "Recibo de cuota de autónomos";
 
-    /// <summary>Los dos certificados mensuales de la Empresa: coherentes con su tipo solo pueden estar «Próximo», y tiñen de ámbar todo Centro que los exige.</summary>
+    /// <summary>Los dos certificados mensuales de la Empresa que algunos perfiles excluyen de la siembra.</summary>
     public static IReadOnlyList<string> CertificadosMensualesDeEmpresa { get; } =
         ["Certificado de estar al corriente con la Seguridad Social", "Informe de trabajadores en alta"];
 
@@ -385,7 +384,7 @@ public static class CatalogoPilotoOutbound
     /// <summary>
     /// A · Al día. Dos Centros de un Cliente empresarial: el primero, con sus Trabajadores en regla, es «Vigente»; en el
     /// segundo está lo que aún se mueve (próximos y pendientes de validar). Los dos certificados mensuales no se exigen en
-    /// sus Centros: un documento mensual coherente solo puede estar «Próximo» y los teñiría todos de ámbar.
+    /// sus Centros.
     /// </summary>
     public static TenantPilotoOutbound A { get; } = new("A", NombreTenantA, PerfilPilotoOutbound.AlDia, CarteraPilotoOutbound.GestorSegundo, 16,
     [
@@ -634,7 +633,7 @@ public static class CatalogoPilotoOutbound
     /// I · Escaparate al día: tres Clientes empresariales con cinco Centros, sesenta y cuatro Trabajadores propios y tres
     /// Subcontratas con los suyos, Vehículos y maquinaria, dos Proyectos, Visitas, un Centro con plataforma (con los
     /// documentos de Empresa también acreditados) y otro por correo. Nada vencido, nada que venza en treinta días y nada
-    /// que falte: los certificados mensuales no se exigen en sus Centros, porque uno coherente solo puede estar «Próximo»;
+    /// que falte: los certificados mensuales no se exigen en sus Centros;
     /// sin Subcontrata Supervisada, porque su verificación externa trae un «no válido».
     /// </summary>
     public static TenantPilotoOutbound I { get; } = new("I", NombreTenantI, PerfilPilotoOutbound.EscaparateAlDia, CarteraPilotoOutbound.GestoraPrimera, 64,

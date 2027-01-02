@@ -38,8 +38,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// <para>
 /// <b>Qué se revalida.</b> El tipo lo pide hoy algún nivel de la lectura inversa X-2 de ese contrato (que ya aplica D10:
 /// contrato Activo y vinculado y línea Inbound vigente del Tenant TCE); el sujeto es uno de los que la propia Query asigna a
-/// ese tipo en ese contrato (D8), así que las reglas de asignación, el Perfil y el «No aplica» no se copian aquí; y ninguno
-/// de los niveles que el requerimiento cubre para ese sujeto pide un documento específico. El tipo propio es el
+/// ese tipo en ese contrato (D8), así que las reglas de asignación, el Perfil y el «No aplica» no se copian aquí; y el destino
+/// coincide con el más restrictivo de todos sus niveles. El tipo propio es el
 /// tipo no archivado del catálogo con el ámbito del sujeto que <see cref="CriterioSubidaRequerimientoTec.ResolverTipoPropio"/>
 /// elige por el nombre; si no hay exactamente uno, falla, sin buscar por parecido. Aquí se escribe, así que el criterio es más estrecho que el de la Query, que para leer el estado
 /// cuenta también los tipos archivados y no mira el ámbito: un documento de un tipo archivado sigue cubriendo el
@@ -103,6 +103,8 @@ public record SubirDocumentoRequerimientoTecCommand(
     /// Sustituye a la observación del circuito, que puede ser anterior a la fila desde la que se abrió el formulario.
     /// </summary>
     public bool EsperabaAlta { get; init; }
+    /// <summary>Solo restringe. Un cambio de destinatario obliga a volver a abrir la fila.</summary>
+    public DestinatarioDocumento? DestinoVisto { get; init; }
     /// <summary>
     /// El nombre del tipo equivalente cuyo documento se actualiza. Nulo si se sube el tipo pedido, que nunca sustituye a un
     /// equivalente. Solo restringe: si ese tipo ya no es el que cubre el requerimiento, la subida se rechaza.
@@ -156,7 +158,7 @@ public static class SubirDocumentoRequerimientoTecErrores
 
     public static readonly Error RequisitoEspecifico = Error.Crear(
         "RequerimientoTec.RequisitoEspecifico",
-        "Este requisito pide un documento específico de la Empresa que lo solicita o de su Centro, y todavía no se puede subir desde aquí.");
+        "El destinatario del documento ha cambiado o no se puede comprobar. Vuelve a cargar la lista.");
 
     public static readonly Error SujetoNoAsignado = Error.Crear(
         "RequerimientoTec.SujetoNoAsignado",
@@ -373,11 +375,23 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         // X-2 aporta el contrato y el Centro de Trabajo en la misma instantánea que los niveles.
         // Nunca se deduce un destinatario para originales anteriores ni se acepta uno del formulario.
-        static bool Resolver(RequerimientoTecDto fila, out DestinatarioDocumento? destino) =>
-            CriterioSubidaRequerimientoTec.ResolverDestinatario(fila.Niveles.Select(n => n.AmbitoDocumento),
-                fila.TenantDeDestino, fila.CentroDelContratoId, out destino);
+        static bool Resolver(RequerimientoTecDto fila, out DestinatarioDocumento? destino)
+        {
+            if (!CriterioSubidaRequerimientoTec.ResolverDestinatario(fila.Niveles.Select(n => n.AmbitoDocumento),
+                    fila.TenantDeDestino, fila.CentroDelContratoId, out destino))
+                return false;
+            if (fila.OriginalParaCotejo is not null && fila.DestinoPropuesto is { } anterior)
+            {
+                if (anterior.TenantTceId != fila.TenantDeDestino
+                    || anterior.CentroId is { } centro && centro != fila.CentroDelContratoId
+                    || destino?.CentroId is not null && anterior.CentroId is null)
+                    return false;
+                destino = anterior;
+            }
+            return true;
+        }
         if (!Resolver(requerimiento, out var destino)
-            || (destino is not null && !CriterioSubidaRequerimientoTec.SubidaEspecificaDisponible))
+            || destino != request.DestinoVisto)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
 
         // D7: se revalida el catálogo propio con el mismo criterio que proyecta la lectura.
@@ -483,6 +497,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                 Alta(tipo.Valor, request) with
                 {
                     DestinoInbound = destino,
+                    GeneralConfirmado = destino is null,
                     DocumentoIdReservado = reservado,
                     DifierePublicacion = true,
                     RegistrarAlta = Registrar,

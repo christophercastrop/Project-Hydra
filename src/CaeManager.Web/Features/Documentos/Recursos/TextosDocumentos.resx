@@ -413,6 +413,12 @@
   <data name="GrupoRechazadoUno" xml:space="preserve"><value>1 rechazada</value></data>
   <data name="GrupoRechazados" xml:space="preserve"><value>{0} rechazadas</value></data>
   <data name="GrupoSinVigencia" xml:space="preserve"><value>{0} sin vigencia</value></data>
+  <data name="GrupoMensualUno" xml:space="preserve">
+    <value>1 en tolerancia</value>
+  </data>
+  <data name="GrupoMensualVarios" xml:space="preserve">
+    <value>{0} en tolerancia</value>
+  </data>
   <data name="GrupoVencidoUno" xml:space="preserve"><value>1 vencido</value></data>
   <data name="GrupoVencidos" xml:space="preserve"><value>{0} vencidos</value></data>
   <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 por vencer (urgente)</value></data>
@@ -841,5 +847,11 @@
   </data>
   <data name="ExtensionConfirmarFirma" xml:space="preserve">
     <value>{0} Actualiza la extensión y vuelve a pedir la copia para confirmarla.</value>
+  </data>
+  <data name="VencimientosEspecificos" xml:space="preserve">
+    <value>Documentos específicos vencidos o próximos a vencer ({0})</value>
+  </data>
+  <data name="PrimerosVencimientosEspecificos" xml:space="preserve">
+    <value>Se muestran los {0} primeros por fecha de vencimiento.</value>
   </data>
 </root>

@@ -7,4 +7,7 @@
   <data name="EnUso" xml:space="preserve"><value>Aquest document no es pot modificar perquè s'està fent servir en un requeriment. Per canviar les dates, la vigència o el fitxer, puja'n una versió nova.</value></data>
   <data name="EmisionFutura" xml:space="preserve"><value>La data d'emissió no pot ser futura.</value></data>
   <data name="VencimientoAnteriorALaEmision" xml:space="preserve"><value>La data de venciment ({0}) és anterior a la d'emissió ({1}). Corregeix les dates o torna a pujar el document amb les correctes. Si el document ja està desat, el seu venciment es corregeix a la fitxa del document.</value></data>
+  <data name="DestinoAmbiguo" xml:space="preserve"><value>Hi ha un document específic en ús. Confirma que aquest és general o aporta l'específic des de Requeriments.</value></data>
+  <data name="SoloParaCentro" xml:space="preserve"><value>Només per a {0} · Centre {1}</value></data>
+  <data name="SoloParaEmpresa" xml:space="preserve"><value>Només per a {0}</value></data>
 </root>

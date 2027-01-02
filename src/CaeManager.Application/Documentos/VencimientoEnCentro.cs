@@ -9,7 +9,7 @@ namespace CaeManager.Application.Documentos;
 ///
 /// <para>
 /// El plazo solo cuenta si el Centro incluye el Tipo y este no está archivado. Una renuncia y un Documento que no caduca no se
-/// adelantan. La tolerancia no interviene: solo decide el acceso (<see cref="VigenciaEnCentro"/> la distingue al pintar).
+/// adelantan. La tolerancia contextual no interviene: solo decide el acceso (<see cref="VigenciaEnCentro"/> la distingue al pintar).
 /// </para>
 /// </summary>
 public static class VencimientoEnCentro
@@ -30,13 +30,13 @@ public static class VencimientoEnCentro
     /// </summary>
     public static EstadoDocumento Estado(
         EstadoVigenciaDocumento estadoVigencia, DateOnly? fechaVencimiento, DateOnly fechaEmision, bool esRenuncia, int? plazoMeses,
-        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, int? toleranciaMensualDias = null)
     {
-        var propio = CalculadoraEstadoDocumento.Calcular(estadoVigencia, fechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias);
+        var propio = CalculadoraEstadoDocumento.Calcular(estadoVigencia, fechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias);
         if (Fecha(estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses) is not { } fecha || fecha == fechaVencimiento)
             return propio;
 
-        var enElCentro = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralAmbarDias, umbralRojoDias);
+        var enElCentro = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias);
         return estadoVigencia == EstadoVigenciaDocumento.SinConfirmar && enElCentro != EstadoDocumento.Vencido ? propio : enElCentro;
     }
 
@@ -46,9 +46,9 @@ public static class VencimientoEnCentro
     /// </summary>
     public static (EstadoDocumento Estado, DateOnly? Fecha) Situacion(
         EstadoVigenciaDocumento estadoVigencia, DateOnly? fechaVencimiento, DateOnly fechaEmision, bool esRenuncia, int? plazoMeses,
-        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, int? toleranciaMensualDias = null)
     {
-        var estado = Estado(estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses, hoy, umbralAmbarDias, umbralRojoDias);
+        var estado = Estado(estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses, hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias);
         return (estado, FechaQueSeEnsena(estado, estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses));
     }
 

@@ -104,7 +104,11 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             .ToList();
 
         return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora,
-            panorama.Autorizante, panorama.DatosEmpresaIncompletos);
+            panorama.Autorizante, panorama.DatosEmpresaIncompletos)
+        {
+            OpcionesAutorizantes = panorama.OpcionesAutorizantes,
+            EmpresaAutorizada = panorama.EmpresaAutorizada,
+        };
     }
 
     public async Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default)

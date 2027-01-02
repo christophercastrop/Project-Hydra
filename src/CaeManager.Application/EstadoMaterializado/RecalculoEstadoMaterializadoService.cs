@@ -326,9 +326,9 @@ public sealed class RecalculoEstadoMaterializadoService(
         // tomara sus cerrojos. Con una entrada anterior, un relleno del Tenant entero hecho entre medias con los umbrales
         // nuevos quedaría pisado por un estado calculado con los viejos, y su entrada de la cola ya estaría borrada.
         memoParametros?.Invalidar();
-        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken, memoParametros);
         DateOnly? Frontera(DocumentoLeido d) =>
-            FronteraEstadoDocumento.ProximoCambio(d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+            FronteraEstadoDocumento.ProximoCambio(d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(d.TipoDocumentoId));
 
         // Solo las entidades que existen (el filtro global quita las borradas): las pedidas que no, se quedan sin fila.
         var centros = centroIdsLista.Count == 0
@@ -430,7 +430,7 @@ public sealed class RecalculoEstadoMaterializadoService(
             var acceso = new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(d.EstadoVigencia, d.FechaVencimiento), d.FechaEmision);
             if (ReglaBloqueoDeAcceso.VencimientoEfectivo(acceso, requisito.Condiciones.PeriodicidadEspecialMeses) is { } enElCentro)
                 frontera = FronteraEstadoDocumento.Minima(frontera, FronteraEstadoDocumento.ProximoCambio(
-                    VigenciaDocumento.VenceEl(enElCentro), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias));
+                    VigenciaDocumento.VenceEl(enElCentro), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(d.TipoDocumentoId)));
             return FronteraEstadoDocumento.Minima(frontera, FronteraEstadoDocumento.PrimeraPosterior(
                 hoy, FronteraEstadoDocumento.DiaSiguiente(ReglaBloqueoDeAcceso.ValidoParaAccederHasta(acceso, requisito.Condiciones))));
         }
@@ -535,7 +535,7 @@ public sealed class RecalculoEstadoMaterializadoService(
 
             var estados = propios
                 .Select(d => (d.TipoDocumentoId, Estado: CalculadoraEstadoDocumento.Calcular(
-                    d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)))
+                    d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(d.TipoDocumentoId))))
                 .ToList();
             var tiposVencidosQueBloquean = deEste
                 .Where(i => i.Situacion == SituacionDeRequisitoBloqueante.Vencido)

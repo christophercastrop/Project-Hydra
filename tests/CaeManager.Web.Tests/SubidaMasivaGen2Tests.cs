@@ -158,12 +158,14 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await _mediador.ComandoCrearRecibido.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var segunda = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!);
         await cut.InvokeAsync(() => filas[1]!.GetType().GetProperty("TipoDocumentoId")!.SetValue(filas[1], automatico.ToString()));
+        await cut.InvokeAsync(() => filas[1]!.GetType().GetProperty("GeneralConfirmado")!.SetValue(filas[1], true));
         _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
         await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
 
         var enviado = _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Last();
         enviado.TrabajadorId.Should().Be(trabajador);
         enviado.TipoDocumentoId.Should().Be(conVencimientoManual);
+        enviado.GeneralConfirmado.Should().BeFalse("la confirmación posterior corresponde al otro tipo");
         enviado.FechaVencimientoManual.Should().Be(new DateOnly(2027, 3, 1));
         enviado.Propuesta.FechaVencimiento.Should().Be(new DateOnly(2027, 3, 1), "la propuesta es la del tipo que se confirmó");
         await DisposeComponentsAsync();

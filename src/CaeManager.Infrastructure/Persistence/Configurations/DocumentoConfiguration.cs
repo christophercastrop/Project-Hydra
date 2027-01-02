@@ -55,10 +55,6 @@ public class DocumentoConfiguration : IEntityTypeConfiguration<Documento>
                 "(\"DestinatarioTenantTceId\" IS NULL AND \"DestinatarioCentroTceId\" IS NULL) OR " +
                 "(\"DestinatarioTenantTceId\" IS NOT NULL AND \"DestinatarioTenantTceId\" <> \"TenantId\" AND " +
                 "num_nonnulls(\"TrabajadorId\", \"EmpresaId\") = 1)");
-            // Temporal: todo documento es general mientras la subida de específicos siga cerrada. La retira quien la abra.
-            t.HasCheckConstraint(
-                "CK_Documentos_TodosGenerales",
-                "\"DestinatarioTenantTceId\" IS NULL");
         });
         builder.HasKey(d => d.Id);
 

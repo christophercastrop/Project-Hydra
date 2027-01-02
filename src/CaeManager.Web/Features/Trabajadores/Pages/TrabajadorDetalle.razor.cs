@@ -131,7 +131,7 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
         _centros.GroupBy(c => EstadoDocumentoFicha360.Clave(c.PeorEstado)).ToDictionary(g => g.Key, g => g.Count());
 
     private IReadOnlyList<OpcionFranjaEstado> OpcionesCentros =>
-        new[] { EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.Urgente, EstadoDocumento.SinConfirmar, EstadoDocumento.Vigente }
+        new[] { EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.EnToleranciaMensual, EstadoDocumento.Urgente, EstadoDocumento.SinConfirmar, EstadoDocumento.Vigente }
             .Select(e => new OpcionFranjaEstado(EstadoDocumentoFicha360.Texto(e), EstadoDocumentoFicha360.Tono(e), EstadoDocumentoFicha360.Clave(e))).ToList();
 
     private void CambiarEstadoCentros(string? valor)
@@ -843,9 +843,11 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             }
 
             var otros = _documentos
-                .Where(d => !exigidos.Contains(d.TipoDocumentoId))
+                // Un específico no se agrupa con el general del mismo tipo que exige un Centro de Trabajo.
+                .Where(d => d.EsEspecifico || !exigidos.Contains(d.TipoDocumentoId))
                 .Select(d => new FilaDocumentacion(
-                    d.TipoDocumentoId, d.TipoDocumentoNombre, d.Estado, d.FechaVencimiento, null, Textos["AlcanceNingunCentro"], null, d.Id))
+                    d.TipoDocumentoId, d.NombreEnPantalla, d.Estado, d.FechaVencimiento, null,
+                    d.EsEspecifico ? string.Empty : Textos["AlcanceNingunCentro"], null, d.Id))
                 .ToList();
 
             return new GruposDocumentacion(Ordenadas(enTodos), Ordenadas(enAlgunos), Ordenadas(otros));

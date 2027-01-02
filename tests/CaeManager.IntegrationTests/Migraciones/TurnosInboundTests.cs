@@ -54,6 +54,53 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
         await VolverAsync(db, Lectura, anterior);
     }
 
+    [Fact]
+    public async Task La_apertura_conserva_los_consentimientos_anteriores_sin_deducir_Empresa_ni_ampliar_permisos()
+    {
+        await using var db = Contexto();
+        await PrepararAsync(db, "PreparaCertificadoPosteriorInbound");
+        await MigrarAsync(db, "EligeEmpresaYAdmiteEspecificosInbound");
+        await AislamientoAsync();
+        foreach (var lado in new[] { _a, _b })
+        {
+            await using var app = Contexto(lado, runtime: true);
+            var anterior = await app.ConsentimientosLecturaDocumental.SingleAsync();
+            anterior.EmpresaPropiaElegidaId.Should().BeNull();
+            anterior.EstaRevocado.Should().BeFalse();
+            (await app.Database.SqlQuery<bool>($"""
+                SELECT NOT has_column_privilege(current_user,'public."ConsentimientosLecturaDocumental"','EmpresaId','UPDATE')
+                   AND NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='public."Documentos"'::regclass
+                                    AND conname='CK_Documentos_TodosGenerales')
+                   AND EXISTS (SELECT FROM pg_constraint WHERE conrelid='public."Documentos"'::regclass
+                                AND conname='CK_Documentos_DestinatarioCoherente' AND convalidated) AS "Value"
+                """).SingleAsync()).Should().BeTrue();
+        }
+        await ExigirRechazoDelTurnoAsync(db, "PreparaCertificadoPosteriorInbound",
+            "La reversión perdería la elección de Empresa o cambiaría una autorización vigente");
+
+        foreach (var lado in new[] { _a, _b })
+        {
+            await using var app = Contexto(lado, runtime: true);
+            (await app.ConsentimientosLecturaDocumental.SingleAsync()).Revocar(lado.Usuario, DateTime.UtcNow);
+            await app.SaveChangesAsync();
+        }
+        await MigrarAsync(db, "PreparaCertificadoPosteriorInbound");
+        await AislamientoAsync();
+        await MigrarAsync(db, "EligeEmpresaYAdmiteEspecificosInbound");
+        foreach (var lado in new[] { _a, _b })
+        {
+            await using var app = Contexto(lado, runtime: true);
+            var conservado = await app.ConsentimientosLecturaDocumental.SingleAsync();
+            conservado.EstaRevocado.Should().BeTrue();
+            conservado.EmpresaPropiaElegidaId.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public Task La_eleccion_y_la_apertura_sin_datos_se_pueden_revertir_y_reaplicar() =>
+        ComprobarIdaYVueltaAsync("PreparaCertificadoPosteriorInbound", "EligeEmpresaYAdmiteEspecificosInbound",
+            "FK_Consentimientos_EmpresaPropia", "IX_Consentimientos_EmpresaPropia", "La Empresa propia elegida no está disponible.");
+
     private async Task PrepararAsync(CaeManagerDbContext db, string anterior)
     {
         await MigrarAsync(db, anterior);
@@ -96,7 +143,12 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
         var consentimiento = ConsentimientoLecturaDocumental.Otorgar(local.Usuario, "v1", DateTime.UtcNow);
         await using (var app = Contexto(local, runtime: true))
         {
-            app.ConsentimientosLecturaDocumental.Add(consentimiento);
+            // Esta siembra se ejecuta también antes de EP-6, cuando EmpresaId aún no existe.
+            await app.Database.ExecuteSqlAsync($"""
+                INSERT INTO public."ConsentimientosLecturaDocumental"
+                    ("Id","TenantId","OtorgadoPorUsuarioId","OtorgadoEnUtc","VersionTexto")
+                VALUES ({consentimiento.Id},{local.Id},{local.Usuario},{consentimiento.OtorgadoEnUtc},{consentimiento.VersionTexto})
+                """);
             app.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(otro.Id, local.Usuario, DateTime.UtcNow));
             app.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
                 otro.Id, otro.Contrato.Id, otro.Contrato.CentroId, local.Trabajador, local.Usuario, DateTime.UtcNow));
@@ -150,14 +202,14 @@ public sealed partial class TurnosInboundTests : IAsyncLifetime
     private static Task<string> CatalogoAsync(CaeManagerDbContext db) => db.Database.SqlQuery<string>($"""
         WITH tablas AS (
             SELECT * FROM pg_class WHERE relnamespace = 'public'::regnamespace
-              AND relname IN ('VeredictosInbound','Documentos','RequisitosPlantilla','AccesosLecturaInbound',
-                              'Centros','EvidenciasInbound','ParticipacionesContratoAcceso',
+              AND relname IN ('VeredictosInbound','Documentos','RequisitosPlantilla','AccesosLecturaInbound','ConsentimientosLecturaDocumental',
+                              'Centros','EvidenciasInbound','ParticipacionesContratoAcceso','ParametrosSistema',
                               'ContratosAcceso','RegistrosAcceso','AsignacionesTrabajadorContratoAcceso')
         ), partes(dato) AS (
             SELECT concat_ws('|', p.proowner, p.proacl, pg_get_functiondef(p.oid))
               FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
                AND (p.proname LIKE '%inbound%' OR p.proname IN (
-                   'app_documento_conserva_destinatario', 'app_proteger_suceso_preventivo_centro',
+                   'app_documento_conserva_destinatario', 'consentimiento_lectura_inmutable', 'app_proteger_suceso_preventivo_centro',
                    'app_proteger_presentes_paralizacion', 'app_comprobar_rectificacion_entrada'))
             UNION ALL SELECT concat_ws('|', t.relname, t.relrowsecurity, t.relforcerowsecurity,
                 ARRAY(SELECT x::text FROM unnest(t.relacl) x ORDER BY 1)) FROM tablas t

@@ -7,6 +7,8 @@ using CaeManager.Web.Features.Bandeja.Recursos;
 
 namespace CaeManager.Web.Features.Bandeja;
 
+using static TipoItemBandeja;
+
 /// <summary>
 /// Traduce TipoItemBandeja a color/etiqueta/texto de la acción primaria —
 /// mismo espíritu que EstadoDocumentoUi, un solo sitio de traducción.
@@ -20,26 +22,27 @@ public static class TipoItemBandejaUi
     /// </summary>
     public static TonoBadge Tono(ItemBandejaDto item) => item.Tipo switch
     {
-        TipoItemBandeja.SugerenciaVisitaUrgente => TonoBadge.Peligro,
-        TipoItemBandeja.Faltante => TonoBadge.Peligro,
-        TipoItemBandeja.Vencido => TonoBadge.Peligro,
+        SugerenciaVisitaUrgente => TonoBadge.Peligro,
+        Faltante => TonoBadge.Peligro,
+        Vencido => TonoBadge.Peligro,
         // Mismo tono que EstadoAcreditacion.Rechazada en PlataformaTab.razor.
-        TipoItemBandeja.PlataformaRechazada => TonoBadge.Peligro,
+        PlataformaRechazada => TonoBadge.Peligro,
         // La plataforma ya no la da por buena (P12): mismo rojo que Vencido.
-        TipoItemBandeja.PlataformaVencida => TonoBadge.Peligro,
-        TipoItemBandeja.RequisitoPendiente => TonoBadge.Peligro,
-        TipoItemBandeja.VisitaUrgente => TonoBadge.Advertencia,
-        TipoItemBandeja.Urgente => TonoBadge.Advertencia,
-        TipoItemBandeja.RevisionIa => TonoBadge.Advertencia,
-        TipoItemBandeja.DeteccionPendiente => TonoBadge.Advertencia,
+        PlataformaVencida => TonoBadge.Peligro,
+        RequisitoPendiente => TonoBadge.Peligro,
+        VisitaUrgente => TonoBadge.Advertencia,
+        EnToleranciaMensual => TonoBadge.Tolerancia,
+        Urgente => TonoBadge.Advertencia,
+        RevisionIa => TonoBadge.Advertencia,
+        DeteccionPendiente => TonoBadge.Advertencia,
         // Mismo tono que ya usa PlataformaTab.razor para EstadoAcreditacion.PendienteDeSubir.
-        TipoItemBandeja.PlataformaPendiente => TonoBadge.Advertencia,
+        PlataformaPendiente => TonoBadge.Advertencia,
         // Próximo/Seguimiento (solo Mi trabajo Gen2, Nivel 0 nunca los emite):
         // ninguno de los dos es una acción vencida ni bloqueante, son el
         // horizonte que el Gestor CAE vigila — mismo tono neutro que el resto
         // de estados informativos sin acción pendiente.
-        TipoItemBandeja.VencimientoProximo => TonoBadge.Neutro,
-        TipoItemBandeja.EnPlataformaSeguimiento => TonoBadge.Neutro,
+        VencimientoProximo => TonoBadge.Neutro,
+        EnPlataformaSeguimiento => TonoBadge.Neutro,
         _ => TonoBadge.Neutro
     };
 
@@ -52,51 +55,53 @@ public static class TipoItemBandejaUi
     /// </summary>
     public static (int Orden, string ClaveUno, string ClaveVarios) ClaseDeRecuento(TipoItemBandeja tipo) => tipo switch
     {
-        TipoItemBandeja.Vencido => (0, "RecuentoVencidoUno", "RecuentoVencidoVarios"),
-        TipoItemBandeja.Faltante => (1, "RecuentoFaltanteUno", "RecuentoFaltanteVarios"),
-        TipoItemBandeja.RequisitoPendiente => (2, "RecuentoBloqueoUno", "RecuentoBloqueoVarios"),
-        TipoItemBandeja.PlataformaVencida => (3, "RecuentoVencidoEnPlataformaUno", "RecuentoVencidoEnPlataformaVarios"),
-        TipoItemBandeja.PlataformaRechazada => (4, "RecuentoRechazadoUno", "RecuentoRechazadoVarios"),
-        TipoItemBandeja.SugerenciaVisitaUrgente or TipoItemBandeja.VisitaUrgente => (5, "RecuentoVisitaUno", "RecuentoVisitaVarios"),
-        TipoItemBandeja.Urgente or TipoItemBandeja.VencimientoProximo => (6, "RecuentoPorVencerUno", "RecuentoPorVencerVarios"),
-        _ => (7, "RecuentoPendienteUno", "RecuentoPendienteVarios")
+        Vencido => (0, "RecuentoVencidoUno", "RecuentoVencidoVarios"),
+        Faltante => (1, "RecuentoFaltanteUno", "RecuentoFaltanteVarios"),
+        RequisitoPendiente => (2, "RecuentoBloqueoUno", "RecuentoBloqueoVarios"),
+        PlataformaVencida => (3, "RecuentoVencidoEnPlataformaUno", "RecuentoVencidoEnPlataformaVarios"),
+        PlataformaRechazada => (4, "RecuentoRechazadoUno", "RecuentoRechazadoVarios"),
+        SugerenciaVisitaUrgente or VisitaUrgente => (5, "RecuentoVisitaUno", "RecuentoVisitaVarios"),
+        Urgente or VencimientoProximo => (6, "RecuentoPorVencerUno", "RecuentoPorVencerVarios"),
+        EnToleranciaMensual => (7, "RecuentoMensualUno", "RecuentoMensualVarios"),
+        _ => (8, "RecuentoPendienteUno", "RecuentoPendienteVarios")
     };
 
     /// <summary>Icono de la caja de 26 px de la fila de Mi trabajo (maqueta): uno por familia de tarea.</summary>
     public static string Icono(ItemBandejaDto item) => item.Tipo switch
     {
-        TipoItemBandeja.SugerenciaVisitaUrgente or TipoItemBandeja.VisitaUrgente => "visitas",
-        TipoItemBandeja.RevisionIa or TipoItemBandeja.DeteccionPendiente => "ia",
-        TipoItemBandeja.PlataformaPendiente or TipoItemBandeja.PlataformaRechazada or TipoItemBandeja.PlataformaVencida
-            or TipoItemBandeja.EnPlataformaSeguimiento => "plataforma",
-        TipoItemBandeja.Vencido or TipoItemBandeja.VencimientoProximo => "reloj",
-        TipoItemBandeja.Urgente => "advertencia",
+        SugerenciaVisitaUrgente or VisitaUrgente => "visitas",
+        RevisionIa or DeteccionPendiente => "ia",
+        PlataformaPendiente or PlataformaRechazada or PlataformaVencida
+            or EnPlataformaSeguimiento => "plataforma",
+        Vencido or EnToleranciaMensual or VencimientoProximo => "reloj",
+        Urgente => "advertencia",
         _ => "documentos"
     };
 
     public static string Texto(ItemBandejaDto item) => item.Tipo switch
     {
-        TipoItemBandeja.SugerenciaVisitaUrgente => "Visita sorpresa",
-        TipoItemBandeja.Faltante => "Pendiente",
-        TipoItemBandeja.Vencido => "Vencido",
+        SugerenciaVisitaUrgente => "Visita sorpresa",
+        Faltante => "Pendiente",
+        Vencido => "Vencido",
         // «Bloqueado» es un estado del Trabajador, no del Centro: la fila es un Trabajador sin acceso a ESE Centro.
-        TipoItemBandeja.RequisitoPendiente => item.TrabajadorId is null
+        RequisitoPendiente => item.TrabajadorId is null
             ? TextosMiTrabajo.Texto("TipoRequisitoDeEmpresa")
             : "Trabajador bloqueado",
-        TipoItemBandeja.VisitaUrgente => "Visita próxima",
-        TipoItemBandeja.Urgente => "Por vencer",
-        TipoItemBandeja.RevisionIa => "Revisión IA",
-        TipoItemBandeja.DeteccionPendiente => "Detección de personal",
+        VisitaUrgente => "Visita próxima",
+        EnToleranciaMensual => TextosMiTrabajo.Texto("TipoEnToleranciaMensual"),
+        Urgente => "Por vencer",
+        RevisionIa => "Revisión IA",
+        DeteccionPendiente => "Detección de personal",
         // No "Falta": la documentación existe y está al día en Talveg, solo
         // falta replicarla en la plataforma del cliente — un badge "Falta"
         // sugeriría (incorrectamente) que hay que reclamarla a alguien.
-        TipoItemBandeja.PlataformaPendiente => "Pendiente de envío",
+        PlataformaPendiente => "Pendiente de envío",
         // La plataforma ya evaluó el documento y lo devolvió: no es «falta»
         // ni «pendiente», es una respuesta negativa que hay que atender.
-        TipoItemBandeja.PlataformaRechazada => "Rechazada por plataforma",
-        TipoItemBandeja.VencimientoProximo => TextosMiTrabajo.Texto("TipoProximo"),
-        TipoItemBandeja.EnPlataformaSeguimiento => TextosMiTrabajo.Texto("TipoEnPlataforma"),
-        TipoItemBandeja.PlataformaVencida => TextosMiTrabajo.Texto("TipoVencidaEnPlataforma"),
+        PlataformaRechazada => "Rechazada por plataforma",
+        VencimientoProximo => TextosMiTrabajo.Texto("TipoProximo"),
+        EnPlataformaSeguimiento => TextosMiTrabajo.Texto("TipoEnPlataforma"),
+        PlataformaVencida => TextosMiTrabajo.Texto("TipoVencidaEnPlataforma"),
         _ => "—"
     };
 
@@ -108,17 +113,17 @@ public static class TipoItemBandejaUi
     /// </summary>
     public static string TextoAccion(ItemBandejaDto item) => item.Tipo switch
     {
-        TipoItemBandeja.Faltante => "Subir documento",
-        TipoItemBandeja.RevisionIa => "Revisar",
-        TipoItemBandeja.RequisitoPendiente => "Ver requisito",
-        TipoItemBandeja.SugerenciaVisitaUrgente => "Confirmar visita",
-        TipoItemBandeja.VisitaUrgente => "Ver visita",
-        TipoItemBandeja.DeteccionPendiente => "Revisar detección",
-        TipoItemBandeja.PlataformaPendiente => $"Subir a {item.ProveedorNombre}",
-        TipoItemBandeja.PlataformaRechazada => $"Corregir en {item.ProveedorNombre}",
-        TipoItemBandeja.VencimientoProximo => TextosMiTrabajo.Texto("AccionVerDocumento"),
-        TipoItemBandeja.EnPlataformaSeguimiento => TextosMiTrabajo.Formato("AccionVerEnPlataforma", item.ProveedorNombre ?? string.Empty),
-        TipoItemBandeja.PlataformaVencida => TextosMiTrabajo.Formato("AccionRenovarEnPlataforma", item.ProveedorNombre ?? string.Empty),
+        Faltante => "Subir documento",
+        RevisionIa => "Revisar",
+        RequisitoPendiente => "Ver requisito",
+        SugerenciaVisitaUrgente => "Confirmar visita",
+        VisitaUrgente => "Ver visita",
+        DeteccionPendiente => "Revisar detección",
+        PlataformaPendiente => $"Subir a {item.ProveedorNombre}",
+        PlataformaRechazada => $"Corregir en {item.ProveedorNombre}",
+        VencimientoProximo => TextosMiTrabajo.Texto("AccionVerDocumento"),
+        EnPlataformaSeguimiento => TextosMiTrabajo.Formato("AccionVerEnPlataforma", item.ProveedorNombre ?? string.Empty),
+        PlataformaVencida => TextosMiTrabajo.Formato("AccionRenovarEnPlataforma", item.ProveedorNombre ?? string.Empty),
         _ => "Gestionar"
     };
 
@@ -126,7 +131,7 @@ public static class TipoItemBandejaUi
     /// U-2 (plan de sesiones nocturnas 2026-09-02): Bandeja hoy "solo navega"
     /// (AccionesBandeja), a diferencia de Centro 360/Trabajador 360/Documentos,
     /// que sí ofrecen reclamar — este es el gate que decide cuándo tiene
-    /// sentido el botón "Reclamar" en un ítem. Solo Faltante/Vencido/Urgente
+    /// sentido el botón "Reclamar" en un ítem. Faltante, Vencido, Urgente y EnToleranciaMensual
     /// son documentos de Trabajador reclamables por email hoy (ver
     /// ObtenerLoteReclamacionQuery); el resto de tipos (RevisionIa,
     /// RequisitoPendiente, visitas, detecciones, PlataformaPendiente) no son
@@ -134,7 +139,7 @@ public static class TipoItemBandejaUi
     /// Si un Centro adelanta la fecha, la ventana se aplica a su plazo.
     /// </summary>
     public static bool EsReclamable(ItemBandejaDto item) =>
-        item.Tipo is TipoItemBandeja.Faltante or TipoItemBandeja.Vencido or TipoItemBandeja.Urgente
+        item.Tipo is Faltante or Vencido or Urgente or EnToleranciaMensual
         && item.TrabajadorId is not null
         && item.TipoDocumentoId is not null
         && (item.Adelanto is null || VentanaReclamacion.EsReclamable(item.Adelanto.Fecha, DiaDeNegocio.Hoy()));
@@ -190,5 +195,5 @@ public static class TipoItemBandejaUi
     /// </para>
     /// </summary>
     public static bool EsFechaCopiable(ItemBandejaDto item) =>
-        item.Tipo is not (TipoItemBandeja.VisitaUrgente or TipoItemBandeja.SugerenciaVisitaUrgente);
+        item.Tipo is not (VisitaUrgente or SugerenciaVisitaUrgente);
 }

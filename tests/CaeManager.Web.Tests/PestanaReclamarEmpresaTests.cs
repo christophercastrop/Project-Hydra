@@ -251,6 +251,27 @@ public class PestanaReclamarEmpresaTests : BunitContext
     }
 
     [Fact]
+    public void Los_mensuales_en_tolerancia_de_Empresa_y_Trabajador_se_filtran_como_vencidos_y_conservan_el_naranja()
+    {
+        var escenario = new Escenario();
+        var lotes = LotesDeMuestra().Select(lote => lote with
+        {
+            Documentos = lote.Documentos.Select(d => d.Estado == EstadoDocumento.Vencido
+                ? d with { Estado = EstadoDocumento.EnToleranciaMensual }
+                : d).ToList()
+        }).ToList();
+        escenario.Preventiva = _ => Task.FromResult(escenario.Dto(lotes));
+        var (cut, _) = Renderizar(escenario);
+
+        cut.WaitForAssertion(() => Texto(Chip(cut, "Vencido")).Should().Be("Vencido · 2"));
+        Texto(Chip(cut, "Por vencer")).Should().Be("Por vencer · 1");
+        Chip(cut, "Vencido").Click();
+        Desplegar(cut);
+        cut.Markup.Should().Contain("Certificado TGSS").And.Contain("Reconocimiento médico").And.NotContain("Formación PRL");
+        cut.FindAll(".badge-tolerancia").Select(Texto).Should().Contain("Vencido · en tolerancia");
+    }
+
+    [Fact]
     public void Elegir_Delegacion_vuelve_a_pedir_con_ese_filtro_y_Oficio_tambien()
     {
         var (cut, mediador) = Renderizar(new Escenario());
@@ -771,6 +792,24 @@ public class PestanaReclamarEmpresaTests : BunitContext
         cut.Markup.Should().Contain("Mostrando 4 de 4").And.NotContain("del peor estado al mejor");
         Texto(cut.Find(".lista-relaciones-encabezado")).Should().Contain("Nada se envía hasta que lo revises y confirmes en el cajón.");
         cut.Markup.Should().Contain("Solo se reclama lo que falta en TALVEG", "la nota final se conserva");
+    }
+
+    [Fact]
+    public void La_tolerancia_mensual_no_oculta_una_falta_roja_del_mismo_grupo()
+    {
+        var lotes = LotesDeMuestra();
+        var delegacion = lotes[1] with
+        {
+            Documentos = [lotes[1].Documentos.First() with { Estado = EstadoDocumento.EnToleranciaMensual }],
+            PendientesSinFecha = lotes[2].PendientesSinFecha
+        };
+        var escenario = new Escenario();
+        escenario.Preventiva = _ => Task.FromResult(escenario.Dto([delegacion]));
+        var (cut, _) = Renderizar(escenario);
+
+        cut.WaitForAssertion(() => Texto(FilaDeGrupo(cut, "Delegación Cataluña").QuerySelector(".fila-relacion-estado")!)
+            .Should().Be("Pendiente"));
+        Texto(Chip(cut, "Vencido")).Should().Be("Vencido · 1");
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public static class InventarioDisparadoresEstado
         [typeof(Empresa)] = "La Empresa (también Cliente empresarial y Subcontrata)",
         [typeof(TipoDocumento)] = "Tenant entero (cola)",
         [typeof(ToleranciaDocumentoClienteEmpresarial)] = "Tenant entero (cola)",
-        [typeof(ParametroSistema)] = "Tenant entero (cola), solo si cambian los umbrales ámbar o rojo",
+        [typeof(ParametroSistema)] = "Tenant entero (cola), solo si cambian los umbrales ámbar o rojo o la tolerancia mensual",
     };
 
     /// <summary>
@@ -58,6 +58,7 @@ public static class InventarioDisparadoresEstado
         if (entidad is ParametroSistema
             && entrada.State == EntityState.Modified
             && !entrada.Property(nameof(ParametroSistema.UmbralAmbarDias)).IsModified
+            && !entrada.Property(nameof(ParametroSistema.ToleranciaMensualDias)).IsModified
             && !entrada.Property(nameof(ParametroSistema.UmbralRojoDias)).IsModified)
             return false;
 

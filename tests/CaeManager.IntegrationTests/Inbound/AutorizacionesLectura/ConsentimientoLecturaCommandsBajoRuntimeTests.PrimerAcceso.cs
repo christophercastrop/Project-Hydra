@@ -38,7 +38,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
 
         await PrepararOtroTecAsync();
         (await VentanaAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(
-            new PrimerAccesoTecDto(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec(EmpresaOtroTec, "B10380236")));
+            new PrimerAccesoTecDto(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec(EmpresaOtroTec, "B10380236", _empresaOtroTec)));
         (await ContinuarAsync(_usuarioOtroTec)).EsExitoso.Should().BeTrue();
         (await ContinuarAsync(_usuarioOtroTec)).EsExitoso.Should().BeTrue("repetirla no es un error");
 
@@ -89,12 +89,12 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         await PrepararOtroTecAsync();
         (await VentanaAsync(_otroTec.Id, _usuarioOtroTec)).Should().NotBeNull("control: a quien no respondió sí se le ofrece");
         await SqlPropietarioAsync($"""
-            INSERT INTO public."ConsentimientosLecturaDocumental" ("Id", "TenantId", "OtorgadoPorUsuarioId", "OtorgadoEnUtc", "VersionTexto")
-            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_usuarioTec}', now(), 'AU-TEC 0.1'),
-                   ('{Guid.NewGuid()}', '{_otroTec.Id}', '{_usuarioOtroTec}', now(), 'AU-TEC 0.1')
+            INSERT INTO public."ConsentimientosLecturaDocumental" ("Id", "TenantId", "OtorgadoPorUsuarioId", "OtorgadoEnUtc", "VersionTexto", "EmpresaId")
+            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_usuarioTec}', now(), 'AU-TEC 0.1', '{_empresaTec}'),
+                   ('{Guid.NewGuid()}', '{_otroTec.Id}', '{_usuarioOtroTec}', now(), 'AU-TEC 0.1', NULL)
             """);
 
-        await LeeAsync("el permiso vale hasta que se quita, sea cual sea su versión");
+        await LeeAsync("con la Empresa propia elegida, la versión anterior del texto no impide la lectura");
         (await VentanaAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeNull("con un permiso vigente no se vuelve a pedir");
         (await ConsentimientosAsync(_tec.Id)).Where(c => !c.Revocado).Should().Equal(("AU-TEC 0.1", false));
     }
@@ -173,7 +173,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         new ContinuarSinAutorizarLecturaCommandHandler(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(),
                 new SinSesionPrivilegiada(), new ActorDelUsuario(u), new TenantActualAmbiental { TenantId = t }, Cuentas(c, t), c,
                 new TransaccionDeComando(c), c, new DisponibilidadAutorizacionUnica("Development", () => "true", () => null))
-            .Handle(new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec(EmpresaOtroTec, "B10380236")), default));
+            .Handle(new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec(EmpresaOtroTec, "B10380236", _empresaOtroTec)), default));
 
     private async Task<PrimerAccesoTecDto?> VentanaAsync(Guid tenant, Guid usuario)
     {

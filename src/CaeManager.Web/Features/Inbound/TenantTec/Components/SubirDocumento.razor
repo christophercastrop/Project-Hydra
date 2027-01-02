@@ -102,8 +102,15 @@
                 }
                 @if (r.AdmiteSubida)
                 {
-                    @* Mientras solo se admitan generales, el contrato de entrada no limita la lectura a ese Centro. *@
-                    <p role="note" data-destino-general>@Textos["SbDestinoGeneral", r.ClienteEmpresarial, r.Centro]</p>
+                    if (r.DestinoPropuesto is { } destino)
+                    {
+                        var claveDestino = destino.CentroId is null ? "SbDestinoEmpresa" : "SbDestinoCentro";
+                        <p role="note" data-destino-especifico>@Textos[claveDestino, r.NombreDestinatario ?? r.ClienteEmpresarial, r.Centro]</p>
+                    }
+                    else
+                    {
+                        <p role="note" data-destino-general>@Textos["SbDestinoGeneral", r.ClienteEmpresarial, r.Centro]</p>
+                    }
                 }
                 @if (ActualizaEquivalente)
                 {
@@ -379,13 +386,13 @@ else
     private string? _confirmacionUnion;
     private RespuestaSubidaTec? _respuesta;
     // El mismo requerimiento tiene dos formularios si lo cubre un equivalente: actualizar ese documento o subir el tipo pedido.
-    private (Guid Id, string? DocumentoQueCubre)? _requerimientoVisto;
+    private (Guid Id, string? DocumentoQueCubre, CaeManager.Domain.Documentos.DestinatarioDocumento? DestinoPropuesto)? _requerimientoVisto;
     // El original que se veía al abrir. Releer la lista con el formulario abierto no lo cambia: quien sube decidió sobre este.
     private OriginalParaCorreccionTec? _original;
     private bool _esperabaAlta;
     private bool _originalCapturado;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
-    private readonly Dictionary<(Guid Id, string? DocumentoQueCubre), RespuestaSubidaTec> _subidas = [];
+    private readonly Dictionary<(Guid Id, string? DocumentoQueCubre, CaeManager.Domain.Documentos.DestinatarioDocumento? DestinoPropuesto), RespuestaSubidaTec> _subidas = [];
     // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
     private bool _listaObsoleta;
     // Al retirarse la fila se vacía el formulario, pero el motivo sigue haciendo falta mientras se esté en ese requerimiento.
@@ -413,7 +420,7 @@ else
 
     private bool ActualizaEquivalente => Requerimiento?.DocumentoQueCubre is not null;
 
-    private static (Guid Id, string? DocumentoQueCubre)? ClaveDe(RequerimientoTec? r) => r is null ? null : (r.Id, r.DocumentoQueCubre);
+    private static (Guid Id, string? DocumentoQueCubre, CaeManager.Domain.Documentos.DestinatarioDocumento? DestinoPropuesto)? ClaveDe(RequerimientoTec? r) => r is null ? null : (r.Id, r.DocumentoQueCubre, r.DestinoPropuesto);
 
     private bool _seConvierte => _archivos.Count > 1 || (_archivos.Count == 1
         && !Path.GetExtension(_archivos[0].Archivo.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase));
@@ -647,7 +654,7 @@ else
         var version = _version;
         var id = Requerimiento.Id;
         var emisionEnviada = _emision;
-        var clave = (Id: id, Requerimiento.DocumentoQueCubre);
+        var clave = (Id: id, Requerimiento.DocumentoQueCubre, Requerimiento.DestinoPropuesto);
         _versionEnvio = version;
         _subiendo = true;
         _error = null;
@@ -659,7 +666,7 @@ else
                 ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
                 id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta,
-                confirmacionUnion, clave.DocumentoQueCubre));
+                confirmacionUnion, clave.DocumentoQueCubre) { DestinoVisto = clave.DestinoPropuesto });
 
             _listaObsoleta |= respuesta.ListaObsoleta;
             SinPermiso |= respuesta.SinPermiso;

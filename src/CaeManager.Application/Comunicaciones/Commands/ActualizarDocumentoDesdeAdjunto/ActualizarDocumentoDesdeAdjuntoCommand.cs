@@ -57,11 +57,11 @@ namespace CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesd
 /// aprobó tal como la vio (el lote), en vez de con un destino y un tipo elegidos en ese momento: si la propuesta ya es otra,
 /// es un conflicto antes de guardar nada.
 ///
-/// Con un específico en uso para ese sujeto y tipo se rechaza la asignación sin copiar el archivo.
-/// Si el destino solo tiene documentación general de ese tipo, se renueva; cuál, lo decide <see cref="DocumentoARenovar"/>. Con dos o más
+/// Con un específico en uso para ese sujeto y tipo, asignar al general exige confirmación expresa.
+/// Solo se renuevan generales. La elección se rige por <see cref="DocumentoARenovar"/>. Con dos o más
 /// vigentes no se elige en silencio: responde <see cref="ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes"/>
-/// sin guardar nada, y la persona dice cuál en <paramref name="DocumentoARenovarId"/>. Ese Id lo pone el cliente, así que solo
-/// vale si es un Documento operativo de ese mismo destino y tipo; si no lo es, es un conflicto. También lo es si ya no está como
+/// sin guardar nada, y la persona dice cuál en <paramref name="DocumentoARenovarId"/>. Ese Id llega de la interfaz y solo
+/// vale si es un Documento general operativo de ese mismo destino y tipo. También es un conflicto si ya no está como
 /// la persona lo vio (<paramref name="DocumentoARenovarVersion"/>; vacía, no se comprueba).
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
@@ -69,7 +69,10 @@ public record ActualizarDocumentoDesdeAdjuntoCommand(
     Guid AdjuntoId, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId,
     DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? Comentarios, bool NoCaduca = false,
     bool AplicaPropuestaFijada = false, Guid? DocumentoARenovarId = null, Guid DocumentoARenovarVersion = default)
-    : ICommand<Guid>;
+    : ICommand<Guid>
+{
+    public bool GeneralConfirmado { get; init; }
+}
 
 public class ActualizarDocumentoDesdeAdjuntoCommandValidator : AbstractValidator<ActualizarDocumentoDesdeAdjuntoCommand>
 {
@@ -141,10 +144,9 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
 
         // La búsqueda del Documento operativo se limita al destino ya autorizado y al tipo solicitado (§ 12.7).
         var candidatos = await DocumentoARenovar.CandidatosAsync(
-            documentosContext, request.TipoDocumentoId, request.TrabajadorId, request.EmpresaId, cancellationToken);
+            documentosContext, request.TipoDocumentoId, request.TrabajadorId, request.EmpresaId, request.GeneralConfirmado, cancellationToken);
         if (candidatos is null)
-            return Result.Fallo<Guid>(Error.Crear(CodigoConflicto,
-                "No se puede determinar para quién es el adjunto. No se ha guardado ningún documento."));
+            return Result.Fallo<Guid>(Error.Crear(CodigoConflicto, EdicionDocumento.AvisoDestinoAmbiguo));
 
         var hoy = DiaDeNegocio.Hoy();
         Guid? documentoExistenteId;
@@ -217,13 +219,13 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
                 ? await mediator.Send(new RenovarDocumentoCommand(
                     idExistente, request.FechaEmision, request.FechaVencimientoManual, archivoUrlDocumento, request.Comentarios,
                     NoCaduca: request.NoCaduca)
-                { DocumentoIdReservado = documentoReservadoId },
+                { DocumentoIdReservado = documentoReservadoId, AdjuntoSinDestinoConfirmado = !request.GeneralConfirmado },
                     cancellationToken)
                 : await mediator.Send(new CrearDocumentoCommand(
                     request.TrabajadorId, null, request.EmpresaId, null, null,
                     request.TipoDocumentoId, request.FechaEmision, request.FechaVencimientoManual, archivoUrlDocumento, request.Comentarios,
                     request.NoCaduca)
-                { DocumentoIdReservado = documentoReservadoId },
+                { DocumentoIdReservado = documentoReservadoId, GeneralConfirmado = request.GeneralConfirmado },
                     cancellationToken);
         }
         catch (OperationCanceledException)

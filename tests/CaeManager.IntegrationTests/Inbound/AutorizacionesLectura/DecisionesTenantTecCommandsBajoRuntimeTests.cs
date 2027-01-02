@@ -122,9 +122,11 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
+        Guid empresaTec;
         await using (var contexto = Contexto(_tec.Id))
         {
             var propia = new Empresa("Empresa contratista", "B10380194");
+            empresaTec = propia.Id;
             contexto.Empresas.Add(propia);
             var deTrabajador = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador,
                 sensibilidad: SensibilidadDocumental.DatosPersonales);
@@ -158,7 +160,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         // C1 por el Command; C3 queda abierta: los contratos esperan y el par no está decidido.
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Dar().Handle(new DarConsentimientoLecturaCommand(
-            TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Empresa contratista", "B10380194")), default)))
+            TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Empresa contratista", "B10380194", empresaTec)), default)))
             .EsExitoso.Should().BeTrue();
     }
 

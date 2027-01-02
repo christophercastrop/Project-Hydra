@@ -428,6 +428,10 @@
                                 ValorChanged="v => AlCambiarEmision(asignacion, v)" NoValidoChanged="v => AlCambiarEmisionNoValida(asignacion, v)"
                                 NoValido="@_emisionesNoValidas.Contains(asignacion)" />
 
+                    <label class="campo-checkbox">
+                        <input type="checkbox" data-general-confirmado @bind="asignacion.GeneralConfirmado" disabled="@(asignacion.Omitido)" />
+                        @CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")
+                    </label>
                     @if (division.Tipo(asignacion.TipoDocumentoId) is { VencimientoAutomatico: true })
                     {
                         <p class="texto-suave">@Textos["CaducidadAutomatica"]</p>

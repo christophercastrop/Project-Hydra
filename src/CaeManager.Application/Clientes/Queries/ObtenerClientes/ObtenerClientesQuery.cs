@@ -69,7 +69,7 @@ public record ObtenerClientesQuery(
 /// <param name="Centros">Centros propios de este Cliente (mockup "Lista Clientes TALVEG") — mismo alcance que ObtenerCentrosDeClienteQuery, aquí en recuento por lote.</param>
 /// <param name="EstadoDocumentalPeor">
 /// El peor estado entre todas las alertas atribuidas a este Cliente empresarial: las de vigencia
-/// (Vencido/Urgente/Próximo) de los Trabajadores cuya Asignación activa más reciente en un Centro visible
+/// (Vencido, En tolerancia mensual, Urgente o Próximo) de los Trabajadores cuya Asignación activa más reciente en un Centro visible
 /// corresponde a este Cliente empresarial (ver AlertaDto.ClienteId, IResolverClientePrincipalService), las que
 /// adelanta la periodicidad de uno de sus Centros (ObtenerAlertasQuery.UnaPorClienteEmpresarial)
 /// y las de documento faltante (Faltante) de los Trabajadores asignados a
@@ -133,6 +133,8 @@ public record ClienteListaDto(
 /// <summary>Alertas de un Cliente empresarial por estado; <see cref="PorVencer"/> junta Urgente y Próximo, como la pastilla.</summary>
 public sealed record RecuentoAlertasClienteDto(int Vencidos, int Pendientes, int PorVencer)
 {
+    public int EnToleranciaMensual { get; init; }
+
     public static readonly RecuentoAlertasClienteDto Vacio = new(0, 0, 0);
 
     public static RecuentoAlertasClienteDto De(IEnumerable<AlertaDto> alertas)
@@ -141,13 +143,16 @@ public sealed record RecuentoAlertasClienteDto(int Vencidos, int Pendientes, int
         return new(
             lista.Count(a => a.Estado == EstadoDocumento.Vencido),
             lista.Count(a => a.Estado == EstadoDocumento.Faltante),
-            lista.Count(a => a.Estado is EstadoDocumento.Urgente or EstadoDocumento.Proximo));
+            lista.Count(a => a.Estado is EstadoDocumento.Urgente or EstadoDocumento.Proximo))
+        {
+            EnToleranciaMensual = lista.Count(a => a.Estado == EstadoDocumento.EnToleranciaMensual)
+        };
     }
 }
 
 /// <summary>
 /// Una alerta documental atribuida a un Cliente empresarial, tal como la calcula <c>ObtenerAlertasQuery</c>: un
-/// documento de un Trabajador que está Vencido, Urgente o Próximo, o un Tipo de documento que le falta a un
+/// documento de un Trabajador que está Vencido, En tolerancia mensual, Urgente o Próximo, o un Tipo de documento que le falta a un
 /// Trabajador en un Centro de ese Cliente empresarial (<see cref="EstadoDocumento.Faltante"/>, sin documento).
 /// No es un documento propio del Cliente empresarial: esos no generan alerta.
 ///
@@ -386,6 +391,7 @@ public class ObtenerClientesQueryHandler(
         {
             [nameof(EstadoDocumento.Vencido)] = presentes.Count(p => p.Contains(EstadoDocumento.Vencido)),
             [nameof(EstadoDocumento.Faltante)] = presentes.Count(p => p.Contains(EstadoDocumento.Faltante)),
+            [nameof(EstadoDocumento.EnToleranciaMensual)] = presentes.Count(p => p.Contains(EstadoDocumento.EnToleranciaMensual)),
             [nameof(EstadoDocumento.Urgente)] = presentes.Count(p => p.Contains(EstadoDocumento.Urgente)),
             [nameof(EstadoDocumento.Proximo)] = presentes.Count(p => p.Contains(EstadoDocumento.Proximo)),
             [ObtenerClientesQuery.ClavePorVencer] = presentes.Count(p => p.Contains(EstadoDocumento.Urgente) || p.Contains(EstadoDocumento.Proximo)),
@@ -397,7 +403,7 @@ public class ObtenerClientesQueryHandler(
     /// <summary>
     /// Los Clientes empresariales de <paramref name="consulta"/> que pasan el filtro por Estado documental, como
     /// condición SQL. Un estado pregunta si HAY alguna alerta en él, no si el PEOR estado es exactamente ese — un
-    /// Cliente con Vencidos Y Urgentes a la vez (Vencido pesa más, ver <see cref="PrioridadEstado"/>) no puede
+    /// Cliente empresarial con Vencidos y Urgentes a la vez (ver <see cref="SeveridadEstadoDocumento.Rango"/>) no puede
     /// desaparecer de «Por vencer» solo porque además tenga algo peor. <see cref="EstadoDocumento.Vigente"/> es el
     /// centinela de «sin incidencias»: nunca es un valor real de <c>EstadosPresentes</c> (<c>ObtenerAlertasQuery</c>
     /// no emite alertas Vigente), así que pide «sin ninguna alerta abierta» sin un parámetro bool aparte. Con varios
@@ -440,7 +446,7 @@ public class ObtenerClientesQueryHandler(
 
     /// <summary>
     /// Las incidencias de una fila de la página: sus alertas, de la más grave a la menos (el mismo orden que
-    /// <see cref="PrioridadEstado"/> da a la pastilla), y dentro de un estado la que antes vence. El resto de
+    /// <see cref="SeveridadEstadoDocumento.Rango"/> da a la pastilla), y dentro de un estado la que antes vence. El resto de
     /// claves solo fijan el orden entre empates. No decide qué cuenta: son las alertas que ya agrupó
     /// <see cref="ObtenerEstadoDocumentalPorClienteAsync"/>, y la fila ya pasó el alcance de quien consulta.
     /// </summary>
@@ -453,7 +459,7 @@ public class ObtenerClientesQueryHandler(
         {
             IncidenciasTotales = alertas.Count,
             Incidencias = alertas
-                .OrderBy(a => PrioridadEstado(a.Estado))
+                .OrderBy(a => SeveridadEstadoDocumento.Rango(a.Estado))
                 .ThenBy(a => a.FechaVencimiento)
                 .ThenBy(a => a.TrabajadorNombre, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(a => a.TipoDocumentoNombre, StringComparer.CurrentCultureIgnoreCase)
@@ -470,7 +476,7 @@ public class ObtenerClientesQueryHandler(
 
     /// <summary>
     /// «Peor estado primero» (rediseño de listados, fase 1): ascendente es Vencido → Faltante →
-    /// Urgente → Próximo → sin incidencias (orden único fijado el 2026-10-03: Vencido antes que Faltante). OrderBy de LINQ es estable: dentro de un mismo estado se
+    /// En tolerancia mensual → Urgente → Próximo → sin incidencias. OrderBy de LINQ es estable: dentro de un mismo estado se
     /// conserva el orden de entrada (razón social, Id).
     /// </summary>
     private static List<ClienteListaDto> OrdenarPorEstado(List<ClienteListaDto> filas, bool descendente) =>
@@ -528,9 +534,7 @@ public class ObtenerClientesQueryHandler(
     /// vencidos" / "9 próximos" / "Al corriente") es el mismo agregado que ya
     /// alimenta "Requiere atención" en Inicio/Mi trabajo — reutiliza
     /// ObtenerAlertasQuery en vez de recorrer Centro→Asignación→Documento
-    /// desde cero, para no duplicar la lógica de umbrales/estados. Vencido
-    /// pesa más que Urgente, que pesa más que Próximo — el mismo orden que
-    /// ObtenerBandejaGestorQueryHandler ya usa para priorizar.
+    /// desde cero. El peor estado sigue el orden de <see cref="SeveridadEstadoDocumento.Rango"/>.
     ///
     /// Devuelve además las alertas de cada Cliente empresarial, del mismo agrupado: el desglose de la fila
     /// (<see cref="ConDesglose"/>) no puede contar otra cosa que la pastilla.
@@ -555,10 +559,10 @@ public class ObtenerClientesQueryHandler(
 
         var estados = grupos.ToDictionary(g => g.Key, g =>
         {
-            var peor = g.Min(a => PrioridadEstado(a.Estado));
-            var cantidad = g.Count(a => PrioridadEstado(a.Estado) == peor);
             var presentes = g.Select(a => a.Estado).ToHashSet();
-            return (EstadoDeLaPrioridad(peor), cantidad, presentes);
+            var peor = presentes.MinBy(SeveridadEstadoDocumento.Rango);
+            var cantidad = g.Count(a => a.Estado == peor);
+            return (peor, cantidad, presentes);
         });
 
         return (estados, grupos.ToDictionary(g => g.Key, g => g.ToList()));
@@ -566,23 +570,5 @@ public class ObtenerClientesQueryHandler(
 
     /// <summary>Sin alertas abiertas («Al corriente») pesa lo mismo que Vigente: va el último.</summary>
     private static int PrioridadDeLaFila(ClienteListaDto fila) =>
-        PrioridadEstado(fila.EstadoDocumentalPeor ?? EstadoDocumento.Vigente);
-
-    private static int PrioridadEstado(EstadoDocumento estado) => estado switch
-    {
-        EstadoDocumento.Vencido => 0,
-        EstadoDocumento.Faltante => 1,
-        EstadoDocumento.Urgente => 2,
-        EstadoDocumento.Proximo => 3,
-        _ => 4
-    };
-
-    private static EstadoDocumento EstadoDeLaPrioridad(int prioridad) => prioridad switch
-    {
-        0 => EstadoDocumento.Vencido,
-        1 => EstadoDocumento.Faltante,
-        2 => EstadoDocumento.Urgente,
-        3 => EstadoDocumento.Proximo,
-        _ => EstadoDocumento.Vigente
-    };
+        SeveridadEstadoDocumento.Rango(fila.EstadoDocumentalPeor ?? EstadoDocumento.Vigente);
 }

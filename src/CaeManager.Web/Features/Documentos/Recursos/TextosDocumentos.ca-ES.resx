@@ -413,6 +413,12 @@
   <data name="GrupoRechazadoUno" xml:space="preserve"><value>1 rebutjada</value></data>
   <data name="GrupoRechazados" xml:space="preserve"><value>{0} rebutjades</value></data>
   <data name="GrupoSinVigencia" xml:space="preserve"><value>{0} sense vigència</value></data>
+  <data name="GrupoMensualUno" xml:space="preserve">
+    <value>1 en tolerància</value>
+  </data>
+  <data name="GrupoMensualVarios" xml:space="preserve">
+    <value>{0} en tolerància</value>
+  </data>
   <data name="GrupoVencidoUno" xml:space="preserve"><value>1 vençut</value></data>
   <data name="GrupoVencidos" xml:space="preserve"><value>{0} vençuts</value></data>
   <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 per vèncer (urgent)</value></data>
@@ -841,5 +847,11 @@
   </data>
   <data name="ExtensionConfirmarFirma" xml:space="preserve">
     <value>{0} Actualitza l’extensió i torna a demanar la còpia per confirmar-la.</value>
+  </data>
+  <data name="VencimientosEspecificos" xml:space="preserve">
+    <value>Documents específics vençuts o a punt de vèncer ({0})</value>
+  </data>
+  <data name="PrimerosVencimientosEspecificos" xml:space="preserve">
+    <value>Es mostren els {0} primers per data de venciment.</value>
   </data>
 </root>

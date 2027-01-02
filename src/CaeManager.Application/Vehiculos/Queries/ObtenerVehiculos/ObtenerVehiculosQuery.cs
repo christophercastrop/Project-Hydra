@@ -103,12 +103,12 @@ public class ObtenerVehiculosQueryHandler(
 
         if (necesitaEstadoCompleto)
         {
-            var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+            var parametros = await configuracionContext.LeerVigenciaAsync(null, cancellationToken);
             var hoy = DiaDeNegocio.Hoy();
             var limiteRojo = hoy.AddDays(parametros.UmbralRojoDias);
             var limiteAmbar = hoy.AddDays(parametros.UmbralAmbarDias);
 
-            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar);
+            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar, parametros);
             var conClave =
                 from x in consulta
                 select new

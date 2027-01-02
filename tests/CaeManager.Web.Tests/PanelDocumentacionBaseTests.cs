@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Documentos.DocumentacionBase;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentacionBaseTrabajadores;
+using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Trabajadores.Components;
 using FluentAssertions;
 using MediatR;
@@ -41,6 +42,28 @@ public class PanelDocumentacionBaseTests : BunitContext
 
     private static DocumentacionBaseTrabajadorDto Dto(params EstadoIndicadorBase[] estados) =>
         new(Enum.GetValues<TipoDocumentoBase>().Zip(estados, (t, e) => new IndicadorDocumentacionBase(t, e, null, null)).ToList());
+
+    [Fact]
+    public void La_tolerancia_mensual_cuenta_como_al_dia_y_muestra_el_aviso_con_la_fecha_real()
+    {
+        var hoy = new DateOnly(2026, 12, 14);
+        DocumentoParaDocumentacionBase Documento(string nombre, int dias, int? plazo = null) =>
+            new(Guid.NewGuid(), nombre, EstadoVigenciaDocumento.VenceEnFecha, hoy.AddDays(dias),
+                hoy.AddMonths(-2), new DateTime(2026, 10, 14, 0, 0, 0, DateTimeKind.Utc), ToleranciaMensualDias: plazo);
+        var datos = DocumentacionBaseTrabajador.Calcular(
+            [
+                Documento("Reconocimiento médico", -7, 7), Documento("Formación PRL del puesto", 5),
+                Documento("Información de riesgos del puesto", 60), Documento("Entrega de EPI", 60)
+            ], hoy, 30, 15);
+
+        datos.AlDia.Should().BeTrue();
+        DocumentacionBaseTrabajador.CuentaComoIncidencia(EstadoDocumento.EnToleranciaMensual).Should().BeFalse();
+        var cut = Render<PanelDocumentacionBase>(p => p.Add(c => c.Datos, datos));
+        cut.Find(".panel-doc-base-cabecera .badge").TextContent.Trim().Should().Be("Vencido · en tolerancia");
+        var fila = cut.FindAll(".panel-doc-base-fila")[0];
+        fila.QuerySelector(".badge-tolerancia")!.TextContent.Trim().Should().Be("Vencido · en tolerancia");
+        fila.QuerySelector(".panel-doc-base-fecha")!.TextContent.Trim().Should().Be("07/12/2026");
+    }
 
     [Fact]
     public void Con_los_cuatro_correctos_dice_al_dia_y_lista_los_cuatro_documentos()

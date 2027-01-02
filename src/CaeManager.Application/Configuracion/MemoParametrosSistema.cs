@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Configuracion;
 using Microsoft.EntityFrameworkCore;
 
@@ -41,26 +42,83 @@ namespace CaeManager.Application.Configuracion;
 /// <see cref="ITenantActual"/> registrados (tests que componen solo Application), no memoiza: lee en cada llamada, como antes.
 /// </summary>
 public sealed class MemoParametrosSistema(
-    ICurrentUserService? currentUser = null, ITenantActual? tenantActual = null, TimeProvider? reloj = null)
-    : MemoPorContexto<ParametroSistema>(reloj)
+    ICurrentUserService? currentUser = null, ITenantActual? tenantActual = null, TimeProvider? reloj = null,
+    ITiposDocumentoQueryContext? tipos = null)
+    : MemoPorContexto<ParametrosVigencia>(reloj)
 {
     /// <summary>La fila del Tenant efectivo, memoizada si hay contexto que la identifique; si no, leída ahora.</summary>
-    public async Task<ParametroSistema> ObtenerAsync(IConfiguracionQueryContext contexto, CancellationToken cancellationToken)
+    public async Task<ParametroSistema> ObtenerAsync(IConfiguracionQueryContext contexto, CancellationToken cancellationToken) =>
+        (await ObtenerVigenciaAsync(contexto, tipos, cancellationToken)).Sistema;
+
+    internal async Task<ParametrosVigencia> ObtenerVigenciaAsync(
+        IConfiguracionQueryContext contexto, ITiposDocumentoQueryContext? catalogo, CancellationToken cancellationToken)
     {
+        catalogo ??= contexto as ITiposDocumentoQueryContext;
         if (currentUser is not null && tenantActual is not null
             && tenantActual.TenantId is { } tenantId
             && await ClaveContextoMemo.ResolverAsync(currentUser, tenantActual) is { } clave
             && clave.TenantEfectivo == tenantId)
             return await ObtenerOCalcularAsync(
-                clave, ct => contexto.ParametrosSistema.Where(p => p.TenantId == tenantId).SingleAsync(ct), cancellationToken);
+                clave, ct => ParametrosVigencia.LeerAsync(contexto.ParametrosSistema.Where(p => p.TenantId == tenantId), tipos ?? catalogo, ct),
+                cancellationToken);
 
-        return await contexto.ParametrosSistema.SingleAsync(cancellationToken);
+        return await ParametrosVigencia.LeerAsync(contexto.ParametrosSistema, tipos ?? catalogo, cancellationToken);
+    }
+}
+
+/// <summary>Los umbrales y los tipos de vigencia mensual del mismo Tenant propietario, leídos en una sola consulta.</summary>
+public sealed class ParametrosVigencia(ParametroSistema sistema, Guid[] mensuales)
+{
+    public ParametroSistema Sistema => sistema;
+    public int UmbralRojoDias => sistema.UmbralRojoDias;
+    public int UmbralAmbarDias => sistema.UmbralAmbarDias;
+    internal Guid[] Mensuales { get; } = mensuales;
+    private readonly HashSet<Guid> _tipos = [.. mensuales];
+
+    public int? Tolerancia(Guid tipoDocumentoId) => _tipos.Contains(tipoDocumentoId) ? sistema.ToleranciaMensualDias : null;
+
+    internal DateOnly InicioTolerancia(DateOnly hoy) =>
+        DateOnly.FromDayNumber(Math.Max(0, hoy.DayNumber - sistema.ToleranciaMensualDias));
+
+    internal static async Task<ParametrosVigencia> LeerAsync(
+        IQueryable<ParametroSistema> filas, ITiposDocumentoQueryContext? tipos, CancellationToken cancellationToken)
+    {
+        var parametros = filas.AsNoTracking();
+        if (tipos is null)
+            return new ParametrosVigencia(await parametros.SingleAsync(cancellationToken), []);
+
+        var catalogo = tipos.TiposDocumento.Where(t => t.VigenciaMeses == 1);
+        var datos = await parametros.Select(p => new
+        {
+            Sistema = p,
+            Mensuales = catalogo.Where(t => t.TenantId == p.TenantId).Select(t => t.Id).ToArray()
+        }).SingleAsync(cancellationToken);
+        return new ParametrosVigencia(datos.Sistema, datos.Mensuales);
     }
 }
 
 /// <summary>Punto único de lectura de <see cref="ParametroSistema"/> para quien recibe el memo como opcional.</summary>
 public static class LecturaParametrosSistema
 {
+    /// <summary>Para lecturas que ya proyectan los meses de vigencia de cada tipo documental.</summary>
+    internal static async Task<int> LeerToleranciaMensualAsync(
+        this ITiposDocumentoQueryContext tipos, bool hayMensuales, IConfiguracionQueryContext? configuracion,
+        CancellationToken cancellationToken, MemoParametrosSistema? memo = null)
+    {
+        if (!hayMensuales) return 0;
+        var contexto = configuracion ?? tipos as IConfiguracionQueryContext;
+        return contexto is null
+            ? ParametroSistema.ToleranciaMensualPorDefecto
+            : (await contexto.LeerParametrosSistemaAsync(memo, cancellationToken)).ToleranciaMensualDias;
+    }
+
+    public static Task<ParametrosVigencia> LeerVigenciaAsync(
+        this IConfiguracionQueryContext contexto, ITiposDocumentoQueryContext? tipos, CancellationToken cancellationToken,
+        MemoParametrosSistema? memo = null) =>
+        memo is null
+            ? ParametrosVigencia.LeerAsync(contexto.ParametrosSistema, tipos ?? contexto as ITiposDocumentoQueryContext, cancellationToken)
+            : memo.ObtenerVigenciaAsync(contexto, tipos, cancellationToken);
+
     /// <summary>
     /// Con <paramref name="memo"/>, la lectura memoizada del ámbito; sin él (handlers construidos a mano), la consulta de
     /// siempre. Devuelve una instancia sin seguimiento que puede compartirse entre llamadas: solo se lee.

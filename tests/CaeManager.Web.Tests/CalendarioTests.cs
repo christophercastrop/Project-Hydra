@@ -325,6 +325,22 @@ public class CalendarioTests : BunitContext
         BotonDelDia(cut, Dia11).QuerySelector(".badge")!.ClassList.Should().Contain("badge-advertencia");
     }
 
+    [Fact]
+    public void El_mensual_en_tolerancia_se_lee_en_naranja_salvo_que_haya_un_vencido_fuera_de_plazo()
+    {
+        var cut = Renderizar(vencimientos:
+        [
+            Vencimiento(Dia10, EstadoDocumento.EnToleranciaMensual),
+            Vencimiento(Dia11, EstadoDocumento.EnToleranciaMensual),
+            Vencimiento(Dia11, EstadoDocumento.Vencido)
+        ]);
+
+        var dia10 = BotonDelDia(cut, Dia10);
+        dia10.QuerySelector(".badge")!.ClassList.Should().Contain("badge-tolerancia");
+        dia10.GetAttribute("aria-label").Should().Contain("vencido · en tolerancia");
+        BotonDelDia(cut, Dia11).QuerySelector(".badge")!.ClassList.Should().Contain("badge-peligro");
+    }
+
     /// <summary>
     /// Solo es botón lo que abre algo: un día sin vencimientos ni visitas no
     /// abre el detalle, así que no puede ser una parada de tabulador muda.

@@ -222,15 +222,8 @@ public partial class Calendario : CaeManager.Web.Components.PaginaInteractiva
     private List<VisitaCalendarioDto> VisitasDelDia(DateOnly dia) =>
         _visitas.Where(v => dia >= v.FechaInicio && dia <= v.FechaFin).ToList();
 
-    private static EstadoDocumento? PeorEstado(IReadOnlyList<VencimientoCalendarioDto> vencimientosDelDia)
-    {
-        if (vencimientosDelDia.Count == 0) return null;
-
-        if (vencimientosDelDia.Any(v => v.Estado == EstadoDocumento.Vencido)) return EstadoDocumento.Vencido;
-        if (vencimientosDelDia.Any(v => v.Estado == EstadoDocumento.Urgente)) return EstadoDocumento.Urgente;
-        if (vencimientosDelDia.Any(v => v.Estado == EstadoDocumento.Proximo)) return EstadoDocumento.Proximo;
-        return EstadoDocumento.Vigente;
-    }
+    private static EstadoDocumento? PeorEstado(IReadOnlyList<VencimientoCalendarioDto> vencimientosDelDia) =>
+        vencimientosDelDia.MinBy(v => SeveridadEstadoDocumento.Rango(v.Estado))?.Estado;
 
     /// <summary>
     /// Nombre accesible del día: el color del recuento es su peor estado, y el

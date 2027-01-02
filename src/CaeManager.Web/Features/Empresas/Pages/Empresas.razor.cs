@@ -856,7 +856,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
     {
         EstadoDocumento.Vencido when vencidoSinBloqueo => " fila-tintada-aviso",
         EstadoDocumento.Faltante or EstadoDocumento.Vencido => " fila-tintada-peligro",
-        EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia => " fila-tintada-aviso",
+        EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => " fila-tintada-aviso",
         _ => string.Empty
     };
 

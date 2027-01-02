@@ -40,6 +40,7 @@ if [ "${3:-}" = posterior ]; then
 fi
 echo "previa $*" >> "$LOG"
 if [ "${FALLO_FRIO:-0}" = 1 ] && grep -q pg_dump "$LOG"; then exit 1; fi
+if [ -n "${HISTORIA_EN_FRIO:-}" ] && grep -q pg_dump "$LOG"; then echo "$HISTORIA_EN_FRIO" > "$ESTADO/historia"; fi
 printf '%b' "${RESPUESTA_PREVIA-APTO\\n}"
 echo 'DETALLE_CENTINELA' >&2
 exit "${ESTADO_PREVIA:-0}"
@@ -128,6 +129,13 @@ case "$1" in
         case "$*" in *"IS NOT TRUE"*) ;; *) [ -f "$ESTADO/siembra-con-duda" ] && n=$((n + 1)) ;; esac
         [[ "$*" == *'FILTER (WHERE c."EstaEliminado")'* ]] || exit 1
         if [ "$n" = 0 ]; then echo 0; else echo "$n:${ELIMINADOS_CON_DUDA:-0}"; fi ;;
+      *psql*"SELECT string_agg("*EFMigrationsHistory*)
+        [ "${BASE_FALLA:-0}" = 1 ] && exit 1
+        h="$(cat "$ESTADO/historia")" || exit 1
+        if [[ "$EF_DESTINO" == *",$h" ]]; then echo "$EF_DESTINO"
+        elif [[ "$EF_DESTINO" == *",$h,"* ]]; then echo "${EF_DESTINO%%,$h,*},$h"
+        else exit 1; fi
+        [ "${ERROR_TRAS_FILA:-0}" = 1 ] && exit 1 ;;
       *psql*EFMigrationsHistory*) [ "${BASE_FALLA:-0}" = 1 ] && exit 1
         h="$(cat "$ESTADO/historia" 2>/dev/null || echo f)"
         if [[ "$*" == *string_agg* && "${HISTORIA_DIVERGENTE:-0}" = 1 ]]; then
@@ -1267,6 +1275,99 @@ a8 "MIGRA=$ultima8"
 comprobar "el reintento de 8B conserva la copia anterior sin repetirla" "0 1 1 2" \
   "$codigo $(copias) $(grep -c pg_dump "$LOG") $(ups)"
 
+echo "desplegar: de 9B (también 9C) a 9D"
+primera9=20261230090000_EligeEmpresaYAdmiteEspecificosInbound
+ultima9=20261230100000_AnadeToleranciaMensualDias
+tanda9d="$tanda8b,$primera9,$ultima9"
+escenario_9() {
+  escenario_salto
+  echo "$tanda8b" > "$ESTADO/c/$AZUL/migraciones"
+  echo "$tanda8b" > "$ESTADO/c/caemanager-staging-app-azul/migraciones"
+  echo "$ultima8" > "$ESTADO/historia"
+  echo "${1:-true}" > "$ESTADO/c/$AZUL/en_marcha"
+}
+a9() { relevo "EF_DESTINO=$tanda9d" "$@" -- desplegar produccion "$B"; }
+escenario_9; a9 "MIGRA=$ultima9"
+comprobar "9B viva sale antes de migrar y solo se publica 9D" "0 false true to $VERDE:8080 1 1" \
+  "$codigo $(en_marcha "$AZUL") $(en_marcha "$VERDE") $(ranuras produccion) $(copias) $(ups)"
+comprobar "se quita el reinicio, se para, se lee la copia entera y se repite la previa antes de Compose" si \
+  "$(awk -v a="$AZUL" 'index($0,"update --restart=no " a) { r=NR } index($0,"stop -t 30 " a) { s=NR }
+      /pg_dump/ { d=NR } /pg_restore --list/ { i=NR } /file=\/dev\/null/ { l=NR }
+      /^previa produccion/ { p=NR; n++ } / up -d --wait/ { m=NR }
+      END { if (n==2 && r && r<s && s<d && d<i && i<l && l<p && p<m) print "si" }' "$LOG")"
+escenario_9; relevo "EF_DESTINO=$tanda9d" "MIGRA=$ultima9" -- desplegar staging "$B"
+comprobar "9D en staging solo para y copia su entorno" "0 false true 1 1" \
+  "$codigo $(en_marcha caemanager-staging-app-azul) $(en_marcha "$AZUL") $(copias) $(grep -c 'exec caemanager-staging-db .*pg_dump' "$LOG")"
+escenario_9 false; a9 "MIGRA=$ultima9"
+comprobar "parar a mano la 9B no evita la copia ni la previa en frío" "0 1 1 2 1" \
+  "$codigo $(copias) $(grep -c 'file=/dev/null' "$LOG") $(grep -c '^previa produccion' "$LOG") $(ups)"
+escenario_9 false; echo unless-stopped > "$ESTADO/c/$AZUL/politica"; a9 "MIGRA=$ultima9"
+comprobar "la 9B parada pierde el reinicio antes de copiar" "0 si 1" \
+  "$codigo $([ "$(linea "update --restart=no $AZUL")" -lt "$(linea pg_dump)" ] && echo si) $(copias)"
+escenario_9; a9 "STOP_FALLA=$AZUL" "KILL_FALLA=$AZUL"
+comprobar "sin parada comprobada no hay copia ni migración a 9D" "1 true 0 0" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+escenario_9; a9 CORTE_EN_COPIA=TERM
+comprobar "corte durante la copia de 9B, vuelve la anterior sin migrar" "1 true 0" "$codigo $(en_marcha "$AZUL") $(ups)"
+for viva in true false; do
+  for fallo in BASE_FALLA ERROR_TRAS_FILA COPIA_FALLA COPIA_VACIA INDICE_MALO LECTURA_FALLA; do
+    escenario_9 "$viva"; a9 "$fallo=1"
+    comprobar "9B en marcha=$viva, $fallo impide migrar" "1 $viva 0 0" \
+      "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+  done
+  escenario_9 "$viva"; a9 FALLO_FRIO=1
+  comprobar "9B en marcha=$viva, corte en la previa en frío" "1 $viva 1 0" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+done
+escenario_9; a9 "REAPARECE_EN_COPIA=$AZUL"
+comprobar "si reaparece 9B durante la copia no se aplica la 09" "1 1 0" "$codigo $(copias) $(ups)"
+escenario_9; a9 "HISTORIA_EN_FRIO=$primera9"
+comprobar "si cambia el historial durante la previa en frío no migra ni recupera la 9B" "1 1 0 false" \
+  "$codigo $(copias) $(ups) $(en_marcha "$AZUL")"
+escenario_9; a9 COMPOSE_FALLA=1
+comprobar "corte sin confirmar la 09, se recupera 9B" "1 true 1 1" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+a9 "MIGRA=$ultima9"
+comprobar "tras volver a servir 9B hay que copiar otra vez" "0 2 2 2" "$codigo $(copias) $(grep -c pg_dump "$LOG") $(ups)"
+for aplicada in "$primera9" "$ultima9"; do
+  escenario_9; a9 CORTE_EN_UP=TERM COMPOSE_FALLA=1 "MIGRA=$aplicada"
+  comprobar "corte tras $aplicada, nunca se reactiva 9B" "1 false 0 1 1" \
+    "$codigo $(en_marcha "$AZUL") $(grep -c 'docker start' "$LOG") $(copias) $(ups)"
+  a9 "MIGRA=$ultima9"
+  comprobar "reintento tras $aplicada, conserva la copia de 9B" "0 1 1 2" \
+    "$codigo $(copias) $(grep -c pg_dump "$LOG") $(ups)"
+  if [ "$aplicada" = "$primera9" ]; then
+    comprobar "antes de la 10 vuelve a leer la copia de 9B" 2 "$(grep -c 'file=/dev/null' "$LOG")"
+  fi
+done
+escenario_9 false; echo "$primera9" > "$ESTADO/historia"; a9
+comprobar "la 09 por sí sola no acredita una copia" "1 0 0" "$codigo $(copias) $(ups)"
+escenario_9 false; a9 COMPOSE_FALLA=1 "MIGRA=$primera9"
+comprobar "corte entre 09 y 10 con 9B ya parada" "1 1 1" "$codigo $(copias) $(ups)"
+a9 LECTURA_FALLA=1
+comprobar "si falla la relectura no se ejecuta la 10" "1 2 1" "$codigo $(grep -c 'file=/dev/null' "$LOG") $(ups)"
+echo otra >> "$DIR_COPIAS_RELEVO"/*/base.dump
+a9
+comprobar "una copia sustituida no permite continuar la 10" "1 1 1" "$codigo $(grep -c pg_dump "$LOG") $(ups)"
+escenario_9; a9 "MIGRA=$ultima9" ESTADO_POSTERIOR=1
+comprobar "fallo posterior a 9D, conserva la copia y ninguna versión sirve" "1 1 false false 0" \
+  "$codigo $(copias) $(en_marcha "$AZUL") $(en_marcha "$VERDE") $(grep -c '^RECARGA' "$LOG")"
+escenario_9; a9 "MIGRA=$ultima9" CORTE_EN_RECARGA=TERM
+comprobar "la señal al recargar deja publicada solo 9D" "1 1 false true to $VERDE:8080" \
+  "$codigo $(copias) $(en_marcha "$AZUL") $(en_marcha "$VERDE") $(ranuras produccion)"
+for anterior in "$inventario_7" "${tanda8b%,*}"; do
+  for viva in true false; do
+    escenario_9 "$viva"; echo "$anterior" > "$ESTADO/c/$AZUL/migraciones"; echo "${anterior##*,}" > "$ESTADO/historia"; a9
+    comprobar "sin salto directo desde ${anterior##*,}, en marcha=$viva" "1 $viva 0 0" \
+      "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+  done
+done
+for destino in "$tanda8b,$primera9" "$tanda8b,$ultima9" "$tanda8b,$ultima9,$primera9" "$tanda9d,20990101000000_Otra"; do
+  escenario_9 false; relevo "EF_DESTINO=$destino" -- desplegar produccion "$B"
+  comprobar "sin lectores tampoco se acepta un lote distinto de 09 y 10 en orden" "1 0 0" "$codigo $(copias) $(ups)"
+done
+escenario_9; echo "$tanda9d" > "$ESTADO/c/$AZUL/migraciones"; a9
+comprobar "la imagen 9D viva no acredita la 10 con la base en 9B" "1 0 0" "$codigo $(copias) $(ups)"
+echo "$ultima9" > "$ESTADO/historia"; a9
+comprobar "9D sobre 9D releva sin parada ni copia" "0 true 0 1" "$codigo $(en_marcha "$AZUL") $(copias) $(ups)"
+
 tanda8="$tanda8,20990101000000_RectificacionDePrueba"
 escenario_correo
 echo "$tanda7" > "$ESTADO/c/$AZUL/migraciones"
@@ -2108,7 +2209,7 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   esc_salto_copia() { COPIA_FALLA=1 esc_salto "$1"; }
   mutar "se migra sin copia" 's#^    if ! copiar_base "\$entorno" "\$sha"; then$#    if false; then#' esc_salto_copia comp_migra
   esc_salto_lectura() { LECTURA_FALLA=1 esc_salto "$1"; }
-  mutar "la copia no se lee entera" 's#^        \&\& docker exec -i .*--file=/dev/null.*$#        \\#' esc_salto_lectura comp_migra
+  mutar "la copia no se lee entera" 's#^        docker exec -i .*pg_restore .*--file=/dev/null.*$#        true#' esc_salto_lectura comp_migra
   esc_salto_vivo() { STOP_FALLA=$AZUL KILL_FALLA=$AZUL esc_salto "$1"; }
   mutar "se migra con la anterior viva" 's#^        if ! parar_con_tope "\$contenedor"; then$#        if false; then#; s#^    exigir_lectores_inbound "\$entorno" "\$sha" \&\& \[.*#    true || {#' esc_salto_vivo comp_migra
   esc_salto_nada_vivo() { escenario_salto; echo false > "$ESTADO/c/$AZUL/en_marcha"; COPIA_FALLA=1 EF_DESTINO="$ef05" bash "$1" desplegar produccion "$B" > /dev/null 2>&1; }
@@ -2142,6 +2243,14 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   mutar "la vuelta solo mira migraciones posteriores a la primera del salto" 's#historia_distinta "\$entorno" "\$servia"#salto_empezado "$entorno" 20261229020200_ReservaResumenVencimientos#' esc_7_migrada comp_vuelve
   mutar "sin el primer turno de 8B se permite parar la 6" \
     's# || "\$2" == \*",\$APERTURA_7,"?\*##' esc_8_incompleta comp_para
+  esc_9_sin_copia() {
+    local GUION="$1"
+    escenario_9 false
+    echo "$primera9" > "$ESTADO/historia"
+    a9 "MIGRA=$ultima9"
+  }
+  mutar "la 09 permite migrar sin acreditar la copia de 9B" \
+    's#^    if .* ! comprobar_copia_9d .*; then$#    if false; then#' esc_9_sin_copia comp_migra
 fi
 
 if [ "$fallos" -gt 0 ]; then

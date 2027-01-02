@@ -20,6 +20,30 @@ public class ReglaBloqueoDeAccesoTests
     private static DocumentoParaAcceso VenceHaceDias(int diasDesdeQueVencio, DateOnly? emision = null) =>
         new(VigenciaDocumento.VenceEl(Hoy.AddDays(-diasDesdeQueVencio)), emision ?? Hoy.AddYears(-1));
 
+    [Fact]
+    public void La_tolerancia_mensual_cubre_el_vencimiento_pero_no_una_acreditacion_pendiente()
+    {
+        var condiciones = Cond() with { ToleranciaMensualDias = 7 };
+        var ultimoDia = ReglaBloqueoDeAcceso.Evaluar([VenceHaceDias(7)], condiciones, Hoy);
+
+        ultimoDia.Situacion.Should().Be(SituacionDeRequisitoBloqueante.Cumplido);
+        var pendiente = ReglaBloqueoDeAcceso.AplicarPendienteEnPlataforma(ultimoDia, EstadoAcreditacion.PendienteDeSubir);
+        pendiente.Should().NotBeNull();
+        pendiente!.Value.Situacion.Should().Be(SituacionDeRequisitoBloqueante.PendienteDeSubirAPlataforma);
+        ReglaBloqueoDeAcceso.Evaluar([VenceHaceDias(8)], condiciones, Hoy).Situacion
+            .Should().Be(SituacionDeRequisitoBloqueante.Vencido);
+    }
+
+    [Fact]
+    public void La_tolerancia_del_Centro_no_se_suma_a_la_mensual()
+    {
+        var condiciones = Cond(toleranciaDias: 10) with { ToleranciaMensualDias = 7 };
+        var documento = VenceHaceDias(8);
+        var acceso = ReglaBloqueoDeAcceso.Evaluar([documento], condiciones, Hoy);
+        acceso.EnToleranciaHasta.Should().Be(Hoy.AddDays(2));
+        ReglaBloqueoDeAcceso.ValidoParaAcceder(documento, condiciones, Hoy.AddDays(3)).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("Vencido ayer", -1, false)]
     [InlineData("Vencido hace un ano", -365, false)]

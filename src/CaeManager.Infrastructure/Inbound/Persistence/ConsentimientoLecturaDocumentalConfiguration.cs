@@ -1,3 +1,4 @@
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -28,6 +29,11 @@ public class ConsentimientoLecturaDocumentalConfiguration : IEntityTypeConfigura
         // Principal de la FK compuesta de AccesosLecturaInbound (B-09a2): la traza y el consentimiento que la ampara son
         // siempre del mismo Tenant TEC.
         builder.HasAlternateKey(c => new { c.TenantId, c.Id });
+        builder.Property(c => c.EmpresaPropiaElegidaId).HasColumnName("EmpresaId");
+        builder.HasOne<Empresa>().WithMany().HasForeignKey(c => new { c.TenantId, c.EmpresaPropiaElegidaId })
+            .HasPrincipalKey(e => new { e.TenantId, e.Id }).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_Consentimientos_EmpresaPropia");
+        builder.HasIndex(c => new { c.TenantId, c.EmpresaPropiaElegidaId }).HasDatabaseName("IX_Consentimientos_EmpresaPropia");
         builder.Property(c => c.VersionTexto).HasMaxLength(ConsentimientoLecturaDocumental.LongitudMaximaVersionTexto);
 
         // Un solo consentimiento sin revocar por Tenant TEC: cierra la carrera entre dos altas simultáneas. Revocar libera el

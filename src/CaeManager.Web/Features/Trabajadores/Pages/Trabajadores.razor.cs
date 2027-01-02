@@ -1979,7 +1979,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         {
             EstadoDocumento.Vencido when item.VencidoSinBloqueo => " fila-tintada-aviso",
             EstadoDocumento.Faltante or EstadoDocumento.Vencido => " fila-tintada-peligro",
-            EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia => " fila-tintada-aviso",
+            EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => " fila-tintada-aviso",
             _ => string.Empty
         };
         return "tarjeta-fila-acordeon" + (item.Id == _idEnfocado ? " fila-enfocada" : string.Empty) + tinte;

@@ -183,7 +183,7 @@
                                 @foreach (var documento in porVencer)
                                 {
                                     var pideGestionar = EstadoDocumentoFicha360.PideGestionar(documento.Estado);
-                                    <FilaRelacion @key="documento.Id" Nombre="@documento.TipoDocumentoNombre" Href="@EstadoDocumentoFicha360.RutaFicha360(documento.Id)" Tono="@EstadoDocumentoFicha360.TonoFila(documento.Estado)">
+                                    <FilaRelacion @key="documento.Id" Nombre="@documento.NombreEnPantalla" Href="@EstadoDocumentoFicha360.RutaFicha360(documento.Id)" Tono="@EstadoDocumentoFicha360.TonoFila(documento.Estado)">
                                         <Detalle>@(" ")@Textos["VenceEl", TextoVence(documento.FechaVencimiento, documento.Estado)]</Detalle>
                                         <Estado><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" Tamano="TamanoBadge.Pequeno">@EstadoDocumentoUi.Texto(documento.Estado)</Badge></Estado>
                                         <Acciones>
@@ -210,7 +210,7 @@
                             <ListaRelaciones EnTarjeta="true" Etiqueta="@Textos["SeparadorSinConfirmar"]">
                                 @foreach (var documento in sinConfirmarOperacion)
                                 {
-                                    <FilaRelacion @key="documento.Id" Nombre="@documento.TipoDocumentoNombre" Href="@EstadoDocumentoFicha360.RutaFicha360(documento.Id)">
+                                    <FilaRelacion @key="documento.Id" Nombre="@documento.NombreEnPantalla" Href="@EstadoDocumentoFicha360.RutaFicha360(documento.Id)">
                                         <Detalle>@(" ")@Textos["DocBaseSubSinConfirmar"]</Detalle>
                                         <Estado><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" Tamano="TamanoBadge.Pequeno">@EstadoDocumentoUi.Texto(documento.Estado)</Badge></Estado>
                                         <Acciones>
@@ -774,7 +774,7 @@
         {
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="accion-fila-enlace"
                    aria-label="@EstadoDocumentoFicha360.TextoVerAccesible(documento.TipoDocumentoNombre)"
-                   OnClick="() => AbrirVisorDocumento((documento.Id, documento.TipoDocumentoNombre))">@EstadoDocumentoFicha360.TextoVer</Boton>
+                   OnClick="() => AbrirVisorDocumento((documento.Id, documento.NombreEnPantalla))">@EstadoDocumentoFicha360.TextoVer</Boton>
         }
     };
 

@@ -886,15 +886,15 @@ public class PilotoOutboundTests(PilotoOutboundFixture fixture, ITestOutputHelpe
     private static readonly string[] CertificadosMensuales = ["Certificado de estar al corriente con la Seguridad Social", "Informe de trabajadores en alta"];
 
     /// <summary>
-    /// Lo que la comprobación previa lista de una Empresa propia en regla: cada fila con
-    /// su documento, «Próximo» los dos certificados mensuales —un documento mensual
-    /// coherente con su tipo no puede estar a más de 31 días de vencer— y Vigente lo demás.
+    /// Los dos certificados mensuales se distinguen por su tipo y siguen vigentes sin preaviso.
     /// </summary>
     private static void ExigirDocumentosDeEmpresaEnRegla(IReadOnlyList<DocumentoVisitaItemDto> documentos)
     {
         documentos.Should().OnlyContain(x => x.DocumentoId != null);
-        documentos.Where(x => x.Estado == EstadoDocumento.Proximo).Select(x => x.TipoDocumentoNombre).Should().BeEquivalentTo(CertificadosMensuales);
-        documentos.Where(x => x.Estado != EstadoDocumento.Proximo).Should().NotBeEmpty().And.OnlyContain(x => x.Estado == EstadoDocumento.Vigente);
+        var mensuales = documentos.Where(x => CertificadosMensuales.Contains(x.TipoDocumentoNombre)).ToList();
+        mensuales.Select(x => x.TipoDocumentoNombre).Should().BeEquivalentTo(CertificadosMensuales);
+        documentos.Except(mensuales).Should().NotBeEmpty();
+        documentos.Should().OnlyContain(x => x.Estado == EstadoDocumento.Vigente);
     }
 
     /// <summary>
@@ -952,7 +952,7 @@ public class PilotoOutboundTests(PilotoOutboundFixture fixture, ITestOutputHelpe
             filas.Where(f => deFechaManualNombrados.Contains(f.Tipo.Nombre) && f.EstadoVigencia != EstadoVigenciaDocumento.VenceEnFecha)
                 .Select(f => f.Tipo.Nombre).Should().BeEmpty($"{tenant.Clave}: Hacienda y el seguro llevan su fecha, anotada a mano");
             mensuales.Select(f => f.FechaVencimiento!.Value.DayNumber - d.DayNumber).Where(dias => dias is < 16 or > 21).Should().BeEmpty(
-                $"{tenant.Clave}: un mensual está «Próximo», y nunca «Urgente», de D−9 a D");
+                $"{tenant.Clave}: se conserva la ventana de fechas de la siembra mensual");
             trimestrales.Select(f => f.FechaVencimiento!.Value.DayNumber - d.DayNumber).Where(dias => dias <= 30).Should().BeEmpty(
                 $"{tenant.Clave}: un trimestral recién emitido sigue Vigente el día de la demostración");
 
@@ -1247,11 +1247,7 @@ public class PilotoOutboundSensibilidadTests(ITestOutputHelper salida)
         var a = CatalogoPilotoOutbound.A;
         var idA = await arnes.TenantIdAsync(a.Nombre);
 
-        // 1 bis. Por qué A no lleva el certificado de la Seguridad Social ni el ITA de su Empresa propia, medido. Un documento
-        // mensual de la Empresa —emitido nueve días antes de hoy, como el más reciente que la siembra daría— vence antes de 30
-        // días, «Próximo», y la causa de Empresa tiñe TODOS los Centros de esa Empresa, aunque el
-        // Centro no exija el tipo (AgregarCausasDeEmpresaAsync no mira los requisitos del Centro). Con estos dos documentos A
-        // dejaría de tener ningún Centro «Vigente» (el primero pasa a «Próximo»); se retiran (borrado lógico) y se comprueba que A vuelve a su estado.
+        // K-02. Incorporar los dos certificados mensuales aún vigentes conserva los estados de ambos Centros.
         var vigentesDeAAntes = informe.De(a).Centros.Count(c => c.Estado == EstadoCentro.Vigente);
         vigentesDeAAntes.Should().BeGreaterThan(0, "control: A tiene Centros «Vigente» antes de tocar nada");
         var certificados = new[] { "Certificado de estar al corriente con la Seguridad Social", "Informe de trabajadores en alta" };
@@ -1275,9 +1271,10 @@ public class PilotoOutboundSensibilidadTests(ITestOutputHelper salida)
         });
         var conLosCertificados = (await arnes.MedirAsync(configuracion)).De(a);
         salida.WriteLine("MEDIDO A con los dos certificados mensuales: " + PilotoOutboundTextos.CentrosPorEstado(conLosCertificados));
-        conLosCertificados.Centros.Count(c => c.Estado == EstadoCentro.Vigente).Should().Be(
-            0, "MEDIDO: un documento mensual de la Empresa propia —«Próximo» por su propio tipo— deja a todos sus Centros sin «Vigente»");
-        conLosCertificados.Centros.Select(c => c.Estado).Should().BeEquivalentTo([EstadoCentro.Proximo, EstadoCentro.Pendiente], "MEDIDO: el Centro que era «Vigente» pasa a «Próximo» y el que ya esperaba una acreditación sigue «Pendiente»");
+        conLosCertificados.Centros.Should().NotContain(c => c.Estado == EstadoCentro.Proximo,
+            "un tipo mensual no da preaviso a los Centros de Trabajo");
+        conLosCertificados.Centros.Select(c => c.Estado).Should().BeEquivalentTo([EstadoCentro.Vigente, EstadoCentro.Pendiente],
+            "el primer Centro sigue vigente y el segundo sigue esperando una acreditación");
         await arnes.EnTenantAsync(idA, async (db, _) =>
         {
             foreach (var id in sembradosParaElDiagnostico)

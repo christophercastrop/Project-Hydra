@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 
-/// <summary>Originales generales del Tenant TEC que corresponden al sujeto y tipo. No acredita su entrega a un Centro.</summary>
+/// <summary>Originales del Tenant TEC para el mismo sujeto, tipo y destinatario. No acredita su entrega a un Centro.</summary>
 [AreaDelEncargo("AutorizacionesLectura")]
 public sealed record ObtenerHistorialDocumentalTecQuery(Guid ContratoAccesoId, Guid RequerimientoId)
     : IRequest<IReadOnlyList<VersionDocumentalTecDto>>;
@@ -38,7 +38,10 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
             return [];
 
         // La descarga vuelve a pasar por ObtenerDocumentoPorIdQuery. No exponer claves, comentarios ni enlaces.
+        var tenantDestino = origen.Destino?.TenantTceId;
+        var centroDestino = origen.Destino?.CentroId;
         var consulta = SustitucionesInbound.Versiones(documentos)
+            .Where(d => d.DestinatarioTenantTceId == tenantDestino && d.DestinatarioCentroTceId == centroDestino)
             .Where(d => !d.EsRenuncia && d.TenantId == propietario && origen.Tipos.Contains(d.TipoDocumentoId)
                 && d.TrabajadorId == origen.Trabajador && d.EmpresaId == origen.Empresa)
             .OrderByDescending(d => d.CreadoEnUtc).ThenByDescending(d => d.Id)
@@ -46,12 +49,12 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
                 d.SustituidoEnUtc, d.ArchivoUrl != null));
         var versiones = await consulta.ToListAsync(ct);
         if (versiones.Count == 0 || await ResolverAsync() is not { } despues
-            || despues.Trabajador != origen.Trabajador || despues.Empresa != origen.Empresa || !despues.Tipos.SequenceEqual(origen.Tipos))
+            || despues.Destino != origen.Destino || despues.Trabajador != origen.Trabajador || despues.Empresa != origen.Empresa || !despues.Tipos.SequenceEqual(origen.Tipos))
             return [];
         var actuales = await consulta.ToListAsync(ct);
         return versiones.SequenceEqual(actuales) && await PermitidoAsync() ? actuales : [];
 
-        async Task<(List<Guid> Tipos, Guid? Trabajador, Guid? Empresa)?> ResolverAsync()
+        async Task<(List<Guid> Tipos, Guid? Trabajador, Guid? Empresa, DestinatarioDocumento? Destino)?> ResolverAsync()
         {
             invalidador.Invalidar();
             if (!await PermitidoAsync())
@@ -82,7 +85,7 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
                 : empresa is { } propia && await alcance.EmpresaVisibleAsync(propia, ct);
             if (!visible || !await PermitidoAsync())
                 return null;
-            return (delRequerimiento, trabajador, empresa);
+            return (delRequerimiento, trabajador, empresa, fila.DestinoPropuesto);
         }
 
         async Task<bool> PermitidoAsync() => tenant.TenantId == propietario && await usuario.ObtenerUsuarioActualIdAsync() == actor

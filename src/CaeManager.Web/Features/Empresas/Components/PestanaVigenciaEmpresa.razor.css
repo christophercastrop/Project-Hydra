@@ -294,6 +294,13 @@ a.vigencia-celda:hover {
     border-color: color-mix(in srgb, var(--color-success-700) 22%, transparent);
 }
 
+.vigencia-celda[data-estado="tolerancia"],
+.vigencia-muestra[data-estado="tolerancia"] {
+    background: var(--color-tolerancia-50);
+    color: var(--color-tolerancia-700);
+    border-color: color-mix(in srgb, var(--color-tolerancia-700) 22%, transparent);
+}
+
 .vigencia-celda[data-estado="por-vencer"],
 .vigencia-muestra[data-estado="por-vencer"] {
     background: var(--color-warning-50);

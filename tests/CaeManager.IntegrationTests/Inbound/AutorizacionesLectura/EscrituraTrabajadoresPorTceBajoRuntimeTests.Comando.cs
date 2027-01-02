@@ -267,12 +267,29 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
         // antes de usar el lector actual, que exige la columna Retirada.
         await using var propietario = Contexto(_tce.Id);
         var migrador = propietario.GetService<IMigrator>();
+        // El Down de EP-6 no admite permisos vigentes. Se conserva cada revocación
+        // y se repone el permiso en cada Tenant propietario al recuperar el esquema.
+        var cuentas = new[] { (_tec.Id, _adminTec), (_otroTec.Id, _adminOtroTec) };
+        foreach (var (tenant, usuario) in cuentas)
+        {
+            await using var origen = Contexto(tenant, usuario);
+            var anterior = await origen.ConsentimientosLecturaDocumental.SingleAsync();
+            anterior.EmpresaPropiaElegidaId.Should().BeNull();
+            anterior.Revocar(usuario, DateTime.UtcNow);
+            await origen.SaveChangesAsync();
+        }
         await migrador.MigrateAsync("20261229020500_LeeEquivalenciasPorNivel");
         var atras = "BEGIN;\n" + EscrituraTrabajadoresPorTce.Quita + EscrituraTrabajadoresPorTce.Desprotege + "COMMIT;";
         await EjecutarAsync(atras);
         (await ContarAsync("pg_proc WHERE proname = 'app_inbound_tce_alta_trabajador'")).Should().Be(0, "control: la vuelta atrás las quitó");
         await EjecutarAsync("BEGIN;\n" + EscrituraTrabajadoresPorTce.Protege + EscrituraTrabajadoresPorTce.Crea + "COMMIT;");
         await migrador.MigrateAsync();
+        foreach (var (tenant, usuario) in cuentas)
+        {
+            await using var origen = Contexto(tenant, usuario);
+            origen.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", DateTime.UtcNow));
+            await origen.SaveChangesAsync();
+        }
 
         var id = Guid.CreateVersion7();
         (await AltaAsync(_a, id, Datos(DniLibre), [Destino(_a)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado);

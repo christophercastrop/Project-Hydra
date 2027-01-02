@@ -17,7 +17,10 @@ namespace CaeManager.Application.Comunicaciones.Commands.AsignarAdjuntosLote;
 /// </summary>
 public record AdjuntoAAsignar(
     Guid AdjuntoId, Guid? TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId,
-    DateOnly FechaEmision, DateOnly? FechaVencimientoManual, bool NoCaduca);
+    DateOnly FechaEmision, DateOnly? FechaVencimientoManual, bool NoCaduca)
+{
+    public bool GeneralConfirmado { get; init; }
+}
 
 public enum EstadoAsignacionAdjunto
 {
@@ -135,7 +138,8 @@ public class AsignarAdjuntosLoteCommandHandler(
 
             var asignado = await mediator.Send(new ActualizarDocumentoDesdeAdjuntoCommand(
                 item.AdjuntoId, item.TipoDocumentoId!.Value, item.TrabajadorId, item.EmpresaId,
-                item.FechaEmision, item.FechaVencimientoManual, null, item.NoCaduca, AplicaPropuestaFijada: true), cancellationToken);
+                item.FechaEmision, item.FechaVencimientoManual, null, item.NoCaduca, AplicaPropuestaFijada: true)
+            { GeneralConfirmado = item.GeneralConfirmado }, cancellationToken);
 
             if (asignado.EsExitoso)
                 return new ResultadoAsignacionAdjunto(item.AdjuntoId, EstadoAsignacionAdjunto.Asignado, asignado.Valor, null);

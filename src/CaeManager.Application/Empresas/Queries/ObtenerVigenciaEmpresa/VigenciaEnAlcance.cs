@@ -13,7 +13,7 @@ namespace CaeManager.Application.Empresas.Queries.ObtenerVigenciaEmpresa;
 /// <item>En otro caso, el vencimiento efectivo de <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/> (la misma regla que decide el
 /// acceso, para que la vista y el bloqueo no diverjan): si el Centro define una periodicidad especial, la fecha que llegue antes entre
 /// la del documento y emisión + esos meses; si no, vale la del documento; «no caduca» nunca vence. Con varios Centros en el alcance manda
-/// el vencimiento más temprano. Vencida si ya pasó, «por vencer» dentro del umbral de Parámetros del sistema.</item>
+/// el vencimiento más temprano. Los tipos mensuales solo avisan tras vencer, durante el plazo de Parámetros del sistema.</item>
 /// </list>
 /// </summary>
 public static class VigenciaEnAlcance
@@ -53,6 +53,19 @@ public static class VigenciaEnAlcance
                 : new(EstadoCeldaVigencia.Vigente, null, true);
 
         var fecha = vencimientos.Min();
+        if (columna.ToleranciaMensualDias is { } plazo)
+        {
+            var mensual = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralPorVencerDias, 0, plazo);
+            if (vigenciaDelDocumento.Estado == EstadoVigenciaDocumento.SinConfirmar && mensual != EstadoDocumento.Vencido)
+                return new(EstadoCeldaVigencia.SinConfirmar, null, true);
+            return new(mensual switch
+            {
+                EstadoDocumento.Vencido => EstadoCeldaVigencia.Vencido,
+                EstadoDocumento.EnToleranciaMensual => EstadoCeldaVigencia.EnToleranciaMensual,
+                _ => EstadoCeldaVigencia.Vigente
+            }, fecha, true);
+        }
+
         var dias = fecha.DayNumber - hoy.DayNumber;
         var estado = dias < 0 ? EstadoCeldaVigencia.Vencido
             : dias <= umbralPorVencerDias ? EstadoCeldaVigencia.PorVencer

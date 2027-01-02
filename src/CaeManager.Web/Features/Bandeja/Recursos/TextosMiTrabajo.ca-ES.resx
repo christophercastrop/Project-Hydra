@@ -467,6 +467,18 @@
   <data name="RecuentoVisitaVarios" xml:space="preserve">
     <value>visites</value>
   </data>
+  <data name="FiltroToleranciaMensual" xml:space="preserve">
+    <value>En tolerància mensual</value>
+  </data>
+  <data name="TipoEnToleranciaMensual" xml:space="preserve">
+    <value>Vençut · en tolerància</value>
+  </data>
+  <data name="RecuentoMensualUno" xml:space="preserve">
+    <value>en tolerància</value>
+  </data>
+  <data name="RecuentoMensualVarios" xml:space="preserve">
+    <value>en tolerància</value>
+  </data>
   <data name="RecuentoPorVencerUno" xml:space="preserve">
     <value>per vèncer</value>
   </data>
@@ -529,4 +541,10 @@
   </data>
   <data name="ReclamacionIdiomaCatalan" xml:space="preserve"><value>El correu s’enviarà en català.</value></data>
   <data name="ReclamacionIdiomaEspanol" xml:space="preserve"><value>El correu s’enviarà en castellà.</value></data>
+  <data name="DocumentoMensualUno" xml:space="preserve">
+    <value>document mensual en tolerància</value>
+  </data>
+  <data name="DocumentoMensualVarios" xml:space="preserve">
+    <value>documents mensuals en tolerància</value>
+  </data>
 </root>

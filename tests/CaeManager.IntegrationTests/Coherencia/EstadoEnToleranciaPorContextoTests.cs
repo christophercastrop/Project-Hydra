@@ -106,6 +106,38 @@ public class EstadoEnToleranciaPorContextoTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_mensual_cumple_en_ambas_vistas_hasta_agotar_el_plazo_configurado()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        await using (var contexto = CrearContexto())
+        {
+            var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoId);
+            tipo.Actualizar(tipo.Nombre, 1, true, 1, RequisitoDocumental.Si, NaturalezaJuridica.RequisitoCliente,
+                null, null, null, null, null);
+            await contexto.SaveChangesAsync();
+        }
+
+        var (centro, trabajador, cumplimiento) = await MedirAsync();
+        centro.Estado.Should().Be(EstadoDocumento.EnToleranciaMensual);
+        trabajador.Estado.Should().Be(centro.Estado);
+        cumplimiento.AlDia.Should().Be(1);
+        cumplimiento.Requeridos.Should().Be(1);
+
+        await using (var contexto = CrearContexto())
+        {
+            var parametros = await contexto.ParametrosSistema.SingleAsync();
+            parametros.ToleranciaMensualDias.Should().Be(7);
+            parametros.Actualizar(30, 15, DiasVencido - 1);
+            await contexto.SaveChangesAsync();
+        }
+
+        var agotado = await MedirAsync();
+        agotado.EnCentro360.Estado.Should().Be(EstadoDocumento.Vencido);
+        agotado.EnTrabajador360.Estado.Should().Be(EstadoDocumento.Vencido);
+        agotado.Cumplimiento.AlDia.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Sin_tolerancia_el_vencido_se_ve_vencido_en_las_dos_vistas()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);

@@ -740,6 +740,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     [
         new(TextosVigenciaDocumento.Texto("FranjaVencidos"), TonoBadge.Peligro, nameof(EstadoDocumento.Vencido)),
         new(TextosVigenciaDocumento.Texto("FranjaPendientes"), TonoBadge.Peligro, nameof(EstadoDocumento.Faltante)),
+        new(EstadoDocumentoUi.Texto(EstadoDocumento.EnToleranciaMensual), TonoBadge.Tolerancia, nameof(EstadoDocumento.EnToleranciaMensual)),
         new(EstadoDocumentoUi.PorVencer, TonoBadge.Advertencia, nameof(EstadoDocumento.Urgente), nameof(EstadoDocumento.Proximo)),
         new(EstadoDocumentoUi.SinIncidencias, TonoBadge.Exito, EstadoDocumentalFiltro.AlCorriente)
     ];
@@ -790,20 +791,23 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     /// </summary>
     private string MotivoEstadoDocumental(ClienteListaDto cliente)
     {
-        var (vencidos, pendientes, porVencer) = cliente.Recuento is { Vencidos: 0, Pendientes: 0, PorVencer: 0 }
+        var (vencidos, pendientes, enTolerancia, porVencer) = cliente.Recuento == RecuentoAlertasClienteDto.Vacio
             ? cliente.EstadoDocumentalPeor switch
             {
-                EstadoDocumento.Vencido => (cliente.EstadoDocumentalCantidad, 0, 0),
-                EstadoDocumento.Faltante => (0, cliente.EstadoDocumentalCantidad, 0),
-                _ => (0, 0, cliente.EstadoDocumentalCantidad)
+                EstadoDocumento.Vencido => (cliente.EstadoDocumentalCantidad, 0, 0, 0),
+                EstadoDocumento.Faltante => (0, cliente.EstadoDocumentalCantidad, 0, 0),
+                EstadoDocumento.EnToleranciaMensual => (0, 0, cliente.EstadoDocumentalCantidad, 0),
+                _ => (0, 0, 0, cliente.EstadoDocumentalCantidad)
             }
-            : (cliente.Recuento.Vencidos, cliente.Recuento.Pendientes, cliente.Recuento.PorVencer);
+            : (cliente.Recuento.Vencidos, cliente.Recuento.Pendientes, cliente.Recuento.EnToleranciaMensual, cliente.Recuento.PorVencer);
 
-        var partes = new List<string>(3);
+        var partes = new List<string>(4);
         if (vencidos > 0)
             partes.Add(vencidos == 1 ? Textos["MotivoUnVencido"].Value : Textos["MotivoVencidos", vencidos].Value);
         if (pendientes > 0)
             partes.Add(pendientes == 1 ? Textos["MotivoUnPendiente"].Value : Textos["MotivoPendientes", pendientes].Value);
+        if (enTolerancia > 0)
+            partes.Add(Textos["MotivoEnToleranciaMensual", enTolerancia].Value);
         if (porVencer > 0)
             partes.Add(porVencer == 1 ? Textos["MotivoUnPorVencer"].Value : Textos["MotivoPorVencer", porVencer].Value);
         return string.Join(Textos["SeparadorMotivo"].Value, partes);
@@ -1324,7 +1328,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
         var tinte = item.EstadoDocumentalPeor switch
         {
             EstadoDocumento.Faltante or EstadoDocumento.Vencido => "fila-tintada-peligro",
-            EstadoDocumento.Urgente or EstadoDocumento.Proximo => "fila-tintada-aviso",
+            EstadoDocumento.EnToleranciaMensual or EstadoDocumento.Urgente or EstadoDocumento.Proximo => "fila-tintada-aviso",
             _ => null
         };
         var foco = item.Id == _idEnfocado ? "fila-enfocada" : null;

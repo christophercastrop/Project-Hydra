@@ -82,7 +82,8 @@ public class BuscarGlobalQueryHandler(
     ITrabajadoresQueryContext trabajadoresContext,
     IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext,
     IVehiculosQueryContext vehiculosContext, IProyectosQueryContext proyectosContext,
-    IAlcanceDatosService alcanceDatos, ISender sender, IPoliticaNotaInterna politicaNotaInterna) : IRequestHandler<BuscarGlobalQuery, ResultadoBusquedaGlobalDto>
+    IAlcanceDatosService alcanceDatos, ISender sender, IPoliticaNotaInterna politicaNotaInterna,
+    NombresDestinatariosDocumento? nombresDestinatarios = null) : IRequestHandler<BuscarGlobalQuery, ResultadoBusquedaGlobalDto>
 {
     private const int LimitePorCategoria = 5;
 
@@ -338,7 +339,7 @@ public class BuscarGlobalQueryHandler(
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
-            select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = trabajador.Nombre + " " + trabajador.Apellidos };
+            select new { documento.Id, documento.DestinatarioTenantTceId, documento.DestinatarioCentroTceId, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = trabajador.Nombre + " " + trabajador.Apellidos };
 
         var deCliente =
             from documento in documentosLegibles
@@ -350,7 +351,7 @@ public class BuscarGlobalQueryHandler(
             join cliente in empresasContext.Empresas on documento.ClienteId!.Value equals cliente.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
-            select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = cliente.RazonSocial };
+            select new { documento.Id, documento.DestinatarioTenantTceId, documento.DestinatarioCentroTceId, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = cliente.RazonSocial };
 
         var deEmpresa =
             from documento in documentosLegibles
@@ -359,7 +360,7 @@ public class BuscarGlobalQueryHandler(
             join empresa in empresasContext.Empresas on documento.EmpresaId!.Value equals empresa.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
-            select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = empresa.RazonSocial };
+            select new { documento.Id, documento.DestinatarioTenantTceId, documento.DestinatarioCentroTceId, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = empresa.RazonSocial };
 
         var deVehiculo =
             from documento in documentosLegibles
@@ -368,7 +369,7 @@ public class BuscarGlobalQueryHandler(
             join vehiculo in vehiculosContext.Vehiculos on documento.VehiculoId!.Value equals vehiculo.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
-            select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = vehiculo.Nombre + " (" + vehiculo.NumeroPlaca + ")" };
+            select new { documento.Id, documento.DestinatarioTenantTceId, documento.DestinatarioCentroTceId, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = vehiculo.Nombre + " (" + vehiculo.NumeroPlaca + ")" };
 
         var deProyecto =
             from documento in documentosLegibles
@@ -377,7 +378,7 @@ public class BuscarGlobalQueryHandler(
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(proyecto.ClienteId)
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
-            select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = proyecto.Nombre };
+            select new { documento.Id, documento.DestinatarioTenantTceId, documento.DestinatarioCentroTceId, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = proyecto.Nombre };
 
         var union = deTrabajador.Concat(deCliente).Concat(deEmpresa).Concat(deVehiculo).Concat(deProyecto);
 
@@ -389,8 +390,11 @@ public class BuscarGlobalQueryHandler(
         // Sin ficha propia: abre el listado de Documentos filtrado por el
         // propietario, que es lo que de verdad distingue una fila de otra
         // cuando varias comparten el mismo Tipo de Documento.
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(
+            nombresDestinatarios, filas.Any(f => f.DestinatarioTenantTceId.HasValue), cancellationToken);
         return filas
-            .Select(f => new ItemBusquedaDto(f.Id, f.TipoNombre, f.PropietarioNombre, $"/documentos?q={Uri.EscapeDataString(f.PropietarioNombre)}"))
+            .Select(f => new ItemBusquedaDto(f.Id, f.TipoNombre + rotulos.Sufijo(f.DestinatarioTenantTceId, f.DestinatarioCentroTceId),
+                f.PropietarioNombre, $"/documentos?q={Uri.EscapeDataString(f.PropietarioNombre)}"))
             .ToList();
     }
 }

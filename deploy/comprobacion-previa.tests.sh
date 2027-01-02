@@ -21,7 +21,27 @@ export ID_IMAGEN="sha256:$(printf '%064d' 1)"
 echo 'SELECT 12345;' > "$tmp/bootstrap/comprobacion-previa.sql"
 export INVENTARIO
 INVENTARIO="$(bash "$aqui/listar-migraciones-ef.sh" "$aqui/..")"
-[ "$(head -1 "$tmp/previa/corte-cuatro.sql")" = "-- ultima-migracion ${INVENTARIO##*,}" ]
+[ "$(head -1 "$tmp/previa/corte-cuatro.sql")" = "-- ultima-migracion ${INVENTARIO##*,}" ] || {
+    echo "La cabecera de corte-cuatro.sql debe identificar la última migración de EF: ${INVENTARIO##*,}." >&2
+    exit 1
+}
+# Actualizar solo la cabecera tampoco basta. El destino es el inventario
+# completo de la imagen, sin recortarlo en la última migración conocida.
+(
+    source "$tmp/relevo-app.sh"
+    anterior=20261230080000_PreparaCertificadoPosteriorInbound
+    origen="${INVENTARIO%%,$anterior,*},$anterior"
+    inventario_inbound() { printf ',%s,' "$origen"; }
+    if ! primera="$(salto_con_parada anterior ",$INVENTARIO,")" ||
+        [ "$primera" != 20261230090000_EligeEmpresaYAdmiteEspecificosInbound ]; then
+        echo "Falta declarar el salto desde $anterior hasta ${INVENTARIO##*,} en relevo-app.sh." >&2
+        exit 1
+    fi
+    if salto_con_parada anterior ",$INVENTARIO,20990101000000_SinDeclarar," >/dev/null; then
+        echo "Una migración sin declarar ha heredado la parada del salto anterior." >&2
+        exit 1
+    fi
+)
 cat > "$tmp/bin/docker" <<'DOBLE'
 #!/bin/bash
 set -eu

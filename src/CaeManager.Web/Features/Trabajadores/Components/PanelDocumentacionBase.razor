@@ -14,6 +14,7 @@
     documentación base: hoy ninguna pantalla los usa (siguen probados en PanelDocumentacionBaseTests).
 *@
 @using CaeManager.Application.Documentos.DocumentacionBase
+@using CaeManager.Domain.Documentos
 @using CaeManager.Application.Documentos.Queries.ObtenerDocumentacionBaseTrabajadores
 @using CaeManager.Web.Components.DesignSystem
 @using MediatR
@@ -76,7 +77,7 @@
                             <span class="panel-doc-base-sub">@TextoDetalle(indicador)</span>
                         </span>
                         <span class="panel-doc-base-fecha" title="@Textos["ColumnaVence"]">
-                            @if (indicador.FechaVencimiento is { } vence && indicador.Estado is EstadoIndicadorBase.Vigente or EstadoIndicadorBase.ProximoAVencer or EstadoIndicadorBase.Vencido)
+                            @if (indicador.FechaVencimiento is { } vence && indicador.Estado is EstadoIndicadorBase.Vigente or EstadoIndicadorBase.ProximoAVencer or EstadoIndicadorBase.Vencido or EstadoIndicadorBase.EnToleranciaMensual)
                             {
                                 @vence.ToString("dd/MM/yyyy")
                             }
@@ -90,7 +91,7 @@
                             var verId = OnVerDocumento.HasDelegate && indicador.DocumentoId is { } candidatoVer
                                         && (DocumentosConArchivo is null || DocumentosConArchivo.Contains(candidatoVer))
                                 ? indicador.DocumentoId : null;
-                            var pideTrabajo = indicador.Estado is EstadoIndicadorBase.Vencido or EstadoIndicadorBase.SinConfirmar or EstadoIndicadorBase.ProximoAVencer;
+                            var pideTrabajo = indicador.Estado is EstadoIndicadorBase.Vencido or EstadoIndicadorBase.SinConfirmar or EstadoIndicadorBase.ProximoAVencer or EstadoIndicadorBase.EnToleranciaMensual;
                             Guid? gestionaDocumentoId = OnCorregirDocumento.HasDelegate && pideTrabajo ? indicador.DocumentoId : null;
                             var gestionaFaltante = gestionaDocumentoId is null && OnSubirFaltante.HasDelegate && indicador.Estado == EstadoIndicadorBase.Falta;
                         }
@@ -225,6 +226,7 @@
         EstadoIndicadorBase.Vigente => Textos["DocBaseEstadoVigente"],
         EstadoIndicadorBase.ProximoAVencer => Textos["DocBaseEstadoProximoAVencer"],
         EstadoIndicadorBase.Vencido => Textos["DocBaseEstadoVencido"],
+        EstadoIndicadorBase.EnToleranciaMensual => EstadoDocumentoUi.Texto(EstadoDocumento.EnToleranciaMensual),
         EstadoIndicadorBase.SinConfirmar => Textos["DocBaseEstadoSinConfirmar"],
         _ => Textos["DocBaseEstadoFalta"]
     };
@@ -237,26 +239,28 @@
         EstadoIndicadorBase.Vigente when indicador.FechaVencimiento is not null => Textos["DocBaseSubVigente"],
         EstadoIndicadorBase.Vigente => Textos["DocBaseSubVigenteSinFecha"],
         EstadoIndicadorBase.ProximoAVencer => Textos["DocBaseSubProximoAVencer"],
-        EstadoIndicadorBase.Vencido => Textos["DocBaseSubVencido"],
+        EstadoIndicadorBase.Vencido or EstadoIndicadorBase.EnToleranciaMensual => Textos["DocBaseSubVencido"],
         EstadoIndicadorBase.SinConfirmar => Textos["DocBaseSubSinConfirmar"],
         EstadoIndicadorBase.Falta => Textos["DocBaseSubFalta"],
         _ => string.Empty
     };
 
-    // Orden de la maqueta (de peor a mejor): Vencido, Pendiente (falta), Por vencer, Vigencia sin confirmar, Vigente.
+    // Los avisos de tolerancia mensual se presentan después de lo vencido y lo pendiente.
     private static IndicadorDocumentacionBase? Peor(DocumentacionBaseTrabajadorDto datos) =>
         datos.Indicadores.OrderBy(i => i.Estado switch
         {
             EstadoIndicadorBase.Vencido => 0,
             EstadoIndicadorBase.Falta => 1,
-            EstadoIndicadorBase.ProximoAVencer => 2,
-            EstadoIndicadorBase.SinConfirmar => 3,
-            _ => 4
+            EstadoIndicadorBase.EnToleranciaMensual => 2,
+            EstadoIndicadorBase.ProximoAVencer => 3,
+            EstadoIndicadorBase.SinConfirmar => 4,
+            _ => 5
         }).FirstOrDefault();
 
     private static TonoBadge TonoDe(EstadoIndicadorBase estado) => estado switch
     {
         EstadoIndicadorBase.Vigente => TonoBadge.Exito,
+        EstadoIndicadorBase.EnToleranciaMensual => TonoBadge.Tolerancia,
         EstadoIndicadorBase.ProximoAVencer => TonoBadge.Advertencia,
         EstadoIndicadorBase.SinConfirmar => TonoBadge.Advertencia,
         _ => TonoBadge.Peligro
@@ -265,6 +269,7 @@
     private static string Clase(EstadoIndicadorBase estado) => estado switch
     {
         EstadoIndicadorBase.Vigente => "ok",
+        EstadoIndicadorBase.EnToleranciaMensual => "tolerancia",
         EstadoIndicadorBase.ProximoAVencer or EstadoIndicadorBase.SinConfirmar => "aviso",
         _ => "mal"
     };

@@ -94,7 +94,8 @@ public class ListarDocumentosParaUnirQueryHandler(
     IProyectosQueryContext proyectosContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    ISesionPrivilegiadaActual sesionPrivilegiadaActual)
+    ISesionPrivilegiadaActual sesionPrivilegiadaActual,
+    NombresDestinatariosDocumento? nombresDestinatarios = null)
     : IRequestHandler<ListarDocumentosParaUnirQuery, Result<DocumentosParaUnirDto>>
 {
     public async Task<Result<DocumentosParaUnirDto>> Handle(
@@ -130,11 +131,13 @@ public class ListarDocumentosParaUnirQueryHandler(
         var orden = elegidos.Select((id, posicion) => (id, posicion)).ToDictionary(x => x.id, x => x.posicion);
         var candidatos = (await DocumentosUnibles.De(documentosContext, request.EmpresaGestionadaId, trabajadorIds)
                 .Where(d => elegidos.Contains(d.Id))
-                .Select(d => new { d.Id, d.TipoDocumentoId, d.TrabajadorId, d.FechaEmision, d.FechaVencimiento })
+                .Select(d => new { d.Id, d.TipoDocumentoId, d.TrabajadorId, d.FechaEmision, d.FechaVencimiento, d.DestinatarioTenantTceId, d.DestinatarioCentroTceId })
                 .ToListAsync(cancellationToken))
             .OrderBy(d => orden[d.Id])
             .ToList();
 
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(
+            nombresDestinatarios, candidatos.Any(d => d.DestinatarioTenantTceId.HasValue), cancellationToken);
         var tipoIds = candidatos.Select(d => d.TipoDocumentoId).Distinct().ToList();
         var tipos = await tiposContext.TiposDocumento
             .Where(t => tipoIds.Contains(t.Id))
@@ -151,7 +154,7 @@ public class ListarDocumentosParaUnirQueryHandler(
         IReadOnlyList<DocumentoParaUnirDto> lista = candidatos
             .Select(d => new DocumentoParaUnirDto(
                 d.Id,
-                tipos.GetValueOrDefault(d.TipoDocumentoId, "Documento"),
+                tipos.GetValueOrDefault(d.TipoDocumentoId, "Documento") + rotulos.Sufijo(d.DestinatarioTenantTceId, d.DestinatarioCentroTceId),
                 d.TrabajadorId is { } trabajadorId ? titulares.GetValueOrDefault(trabajadorId) : null,
                 d.FechaEmision, d.FechaVencimiento))
             .ToList();

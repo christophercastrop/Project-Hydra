@@ -1442,6 +1442,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
 
     [Theory]
     [InlineData(TipoItemBandeja.Vencido, SeveridadMiTrabajo.Actuacion, TipoTareaMiTrabajo.Vencidos)]
+    [InlineData(TipoItemBandeja.EnToleranciaMensual, SeveridadMiTrabajo.Actuacion, TipoTareaMiTrabajo.Vencidos)]
     [InlineData(TipoItemBandeja.PlataformaVencida, SeveridadMiTrabajo.Actuacion, TipoTareaMiTrabajo.Vencidos)]
     [InlineData(TipoItemBandeja.Faltante, SeveridadMiTrabajo.Actuacion, TipoTareaMiTrabajo.Faltantes)]
     [InlineData(TipoItemBandeja.SugerenciaVisitaUrgente, SeveridadMiTrabajo.Actuacion, TipoTareaMiTrabajo.Visitas)]

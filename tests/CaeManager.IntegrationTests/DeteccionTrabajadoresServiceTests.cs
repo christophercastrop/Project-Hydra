@@ -73,6 +73,25 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
 
     [Fact]
+    public async Task Un_listado_especifico_solo_propone_altas_aunque_no_incluya_a_nadie_de_la_plantilla()
+    {
+        var (empresa, _, _) = await PrepararEmpresaConPlantillaAsync(("Persona", "Ausente", "77189989B"));
+        var documento = Documento.DeEmpresa(empresa.Id, IdTipoDocumentoIta, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca,
+            "parcial.pdf", destinatario: new DestinatarioDocumento(Guid.NewGuid(), Guid.NewGuid()));
+        _dbContext.Documentos.Add(documento);
+        await _dbContext.SaveChangesAsync();
+
+        var trabajo = await IniciarDeteccionAsync(documento.Id);
+        var servicio = CrearServicioQueExtrae(new TrabajadorExtraidoDto("Nuevo", "Trabajador", "99999999R"));
+        (await servicio.ProcesarDocumentoAsync(documento.Id)).Should().BeNull();
+        trabajo.MarcarCompletado();
+        await _dbContext.SaveChangesAsync();
+
+        var propuestas = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
+        propuestas.Should().ContainSingle().Which.Tipo.Should().Be(TipoDeteccion.Nuevo);
+    }
+
+    [Fact]
     public async Task Detecta_altas_y_bajas_y_avisa_al_gestor_del_cliente()
     {
         var gestorId = Guid.NewGuid();

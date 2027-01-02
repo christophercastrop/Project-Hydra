@@ -1,4 +1,4 @@
--- ultima-migracion 20261230080000_PreparaCertificadoPosteriorInbound
+-- ultima-migracion 20261230100000_AnadeToleranciaMensualDias
 -- Tras avanzar parcialmente solo cuentan las condiciones todavía pendientes.
 -- Los recuentos se escriben en stderr de psql, dentro del registro privado.
 \if :antes_fechas

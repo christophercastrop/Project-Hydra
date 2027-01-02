@@ -23,6 +23,7 @@ public record VencimientoAdelantado(DateOnly? FechaDelDocumento, IReadOnlyList<C
 
     /// <summary>El Documento es de Empresa y no de Trabajador, para quien los cuenta aparte.</summary>
     public bool EsDeEmpresa { get; init; }
+    public Guid TipoDocumentoId { get; init; }
 
     /// <summary>La vigencia y la emisión con las que se calculó, para que una reclamación note si el Documento se corrige después.</summary>
     public EstadoVigenciaDocumento EstadoDeVigencia { get; init; }
@@ -137,6 +138,7 @@ public static class VencimientosEnCentros
                     .OrderBy(c => c.Fecha).ThenBy(c => c.CentroNombre, StringComparer.Ordinal).ThenBy(c => c.CentroId)
                     .ToList())
             {
+                TipoDocumentoId = g.First().Par.TipoDocumentoId,
                 EsDeEmpresa = g.First().Par.TrabajadorId is null,
                 EstadoDeVigencia = g.First().Par.EstadoVigencia,
                 FechaDeEmision = g.First().Par.FechaEmision
@@ -153,8 +155,11 @@ public static class VencimientosEnCentros
         if (fechaDelDocumento is { } propia && propia >= desde && propia <= hasta)
             yield return (propia, null);
 
-        foreach (var dia in (adelanto?.Centros ?? []).Where(c => c.Fecha >= desde && c.Fecha <= hasta).GroupBy(c => c.Fecha))
-            yield return (dia.Key, new VencimientoAdelantado(fechaDelDocumento, dia.ToList()));
+        if (adelanto is null)
+            yield break;
+
+        foreach (var dia in adelanto.Centros.Where(c => c.Fecha >= desde && c.Fecha <= hasta).GroupBy(c => c.Fecha))
+            yield return (dia.Key, adelanto with { FechaDelDocumento = fechaDelDocumento, Centros = dia.ToList() });
     }
 
     /// <summary>
@@ -219,6 +224,7 @@ public static class VencimientosEnCentros
         select new ParDocumentoCentro
         {
             DocumentoId = d.Id,
+            TipoDocumentoId = d.TipoDocumentoId,
             TrabajadorId = d.TrabajadorId,
             EmpresaId = d.EmpresaId,
             CentroId = tc.CentroId,
@@ -231,6 +237,7 @@ public static class VencimientosEnCentros
     private sealed class ParDocumentoCentro
     {
         public Guid DocumentoId { get; init; }
+        public Guid TipoDocumentoId { get; init; }
         public Guid? TrabajadorId { get; init; }
         public Guid? EmpresaId { get; init; }
         public Guid CentroId { get; init; }

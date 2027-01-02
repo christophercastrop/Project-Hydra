@@ -78,7 +78,7 @@ public partial class VehiculoDetalle : CaeManager.Web.Components.PaginaInteracti
         .GroupBy(d => EstadoDocumentoFicha360.Clave(d.Estado)).ToDictionary(g => g.Key, g => g.Count());
 
     private static IReadOnlyList<OpcionFranjaEstado> OpcionesDocumentos =>
-        new[] { EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia,
+        new[] { EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.EnToleranciaMensual,
                 EstadoDocumento.Urgente, EstadoDocumento.SinConfirmar, EstadoDocumento.Vigente }
         .Select(e => new OpcionFranjaEstado(EstadoDocumentoFicha360.Texto(e), EstadoDocumentoFicha360.Tono(e), EstadoDocumentoFicha360.Clave(e))).ToList();
 

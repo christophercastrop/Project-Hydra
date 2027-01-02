@@ -57,7 +57,7 @@ public class EscaparatePilotoOutboundTests
             t.Receta.Ausentes.Should().Be(0, $"a {t.Clave} no le falta ningún documento");
             t.Receta.SinConfirmar.Should().Be(0);
             t.TiposDeEmpresaNoExigidos.Should().BeEquivalentTo(CatalogoPilotoOutbound.CertificadosMensualesDeEmpresa,
-                "un certificado mensual coherente solo puede estar «Próximo»: se excluye en sus Centros, como en A");
+                "el escenario conserva las mismas exclusiones del catálogo que A");
         }
 
         I.TrabajadoresSembrados.Should().BeInRange(60, 90, "el grande tiene entre sesenta y noventa Trabajadores");

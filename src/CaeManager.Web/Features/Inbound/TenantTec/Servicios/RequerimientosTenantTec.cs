@@ -1,3 +1,4 @@
+using CaeManager.Domain.Documentos;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 
@@ -133,6 +134,8 @@ public sealed record RequerimientoTec(
     string? TambienVale = null,
     RequerimientoTec? SubidaTipoPedido = null)
 {
+    public DestinatarioDocumento? DestinoPropuesto { get; init; }
+    public string? NombreDestinatario { get; init; }
     public string TipoQueSeSube => DocumentoQueCubre ?? Nombre;
 
     /// <summary>El documento de identidad del Trabajador, ya enmascarado (cuatro últimos caracteres); vacío en la Empresa.</summary>
@@ -217,7 +220,10 @@ public sealed record SolicitudSubidaTec(
     OriginalParaCorreccionTec? Original = null,
     bool EsperabaAlta = false,
     string? ConfirmacionUnion = null,
-    string? DocumentoQueCubre = null);
+    string? DocumentoQueCubre = null)
+{
+    public DestinatarioDocumento? DestinoVisto { get; init; }
+}
 
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo

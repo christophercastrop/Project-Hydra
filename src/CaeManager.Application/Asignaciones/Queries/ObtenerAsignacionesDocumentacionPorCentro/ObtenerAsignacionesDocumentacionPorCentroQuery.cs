@@ -255,7 +255,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
             .Select(d => new { d.Id, TrabajadorId = d.TrabajadorId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
             .ToListAsync(cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         // «En tolerancia» es un estado de contexto: la tolerancia que rige en ESTE Centro (la suya, o la de su Cliente
@@ -294,7 +294,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
         // solo baja el cumplimiento el de un tipo que el Centro marca «bloquea el acceso», en ESE Centro.
         var pendientesQueBajanElPorcentaje = (await PendientesEnPlataformaDeCentros.CargarAsync(
                 centrosContext, documentosContext, tiposDocumentoContext, trabajadoresContext, asignacionesContext.Asignaciones,
-                centrosConRequisitos, hoy, cancellationToken))
+                centrosConRequisitos, hoy, cancellationToken, vigencia: parametros))
             .Where(p => p.TrabajadorId is not null && p.BloqueaAcceso)
             .Select(p => (p.CentroId, TrabajadorId: p.TrabajadorId!.Value, p.TipoDocumentoId))
             .ToHashSet();
@@ -328,7 +328,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                         : null;
                     var (estado, vence) = VencimientoEnCentro.Situacion(
                         documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo,
-                        hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                        hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
                     // Solo se omite lo confirmado como que no caduca; un documento
                     // sin vigencia confirmada sí se lista, porque no está en regla.
                     if (estado == EstadoDocumento.SinCaducidad) continue;
@@ -341,8 +341,8 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                         && ventanaVisitaFechaFin is { } finVisita
                         && VencimientoEnCentro.Estado(
                                 documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo,
-                                finVisita, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
-                            is not (EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad);
+                                finVisita, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId))
+                            is not (EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad or EstadoDocumento.EnToleranciaMensual);
 
                     var condiciones = VigenciaEnCentro.Condiciones(
                         filaDelCentro,
@@ -379,7 +379,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                             ? VencimientoEnCentro.Estado(
                                 preferido.EstadoVigencia, preferido.FechaVencimiento, preferido.FechaEmision, preferido.EsRenuncia,
                                 VencimientoEnCentro.PlazoMeses(filasDelCentro.GetValueOrDefault((tipo.Id, centroId)), tipo.Archivado),
-                                hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                                hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(tipo.Id))
                             : EstadoDocumento.Faltante,
                         pendientesQueBajanElPorcentaje.Contains((centroId, asignacion.TrabajadorId, tipo.Id)),
                         preferido is { EsRenuncia: true })),

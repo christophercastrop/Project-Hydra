@@ -270,6 +270,9 @@
   <data name="UmbralProximoEtiqueta" xml:space="preserve">
     <value>Aviso de «Por vencer» (días)</value>
   </data>
+  <data name="ToleranciaMensualEtiqueta" xml:space="preserve">
+    <value>Días de tolerancia tras vencer los documentos mensuales</value>
+  </data>
   <data name="UmbralUrgenteEtiqueta" xml:space="preserve">
     <value>Aviso urgente (días)</value>
   </data>
@@ -724,4 +727,7 @@
   <data name="ConservacionCancelar" xml:space="preserve"><value>Cancelar</value></data>
   <data name="ConservacionError" xml:space="preserve"><value>No se ha podido confirmar el plazo. Consulta los valores actuales antes de volver a guardar.</value></data>
   <data name="ConservacionGuardado" xml:space="preserve"><value>Plazo guardado.</value></data>
+  <data name="ToleranciaMensualInvalida" xml:space="preserve">
+    <value>La tolerancia mensual debe ser mayor que cero.</value>
+  </data>
 </root>

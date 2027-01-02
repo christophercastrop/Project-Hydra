@@ -83,13 +83,31 @@ public partial class ObtenerRequerimientosTecQueryTests
     [Fact]
     public async Task Con_el_Centro_de_baja_el_historial_conserva_los_tipos_que_ya_lo_admitian()
     {
-        PedirEnCentroEliminado();
-        _requisitos.Add(Requisito(_formacion.Nombre, ambito: "EspecificoCentro") with { CentroEliminado = true });
-        _requisitos.Add(Requisito("Tipo que no está en el catálogo") with { CentroEliminado = true });
+        var general = PedirEnCentroEliminado();
+        var especifico = Requisito(_formacion.Nombre, ambito: "EspecificoCentro") with { CentroEliminado = true };
+        var ausente = Requisito("Tipo que no está en el catálogo") with { CentroEliminado = true };
+        _requisitos.AddRange([especifico, ausente]);
 
         var filas = await Leer(conVeredictos: false);
 
         filas.Should().HaveCount(3).And.OnlyContain(f => f.CentroEliminado && !f.AdmiteSubida);
-        filas.Select(f => f.HistorialSinSubida).Should().Equal(true, false, false);
+        var porTipo = filas.ToDictionary(f => f.TipoDocumentoId);
+        porTipo[general.TipoDocumentoId].HistorialSinSubida.Should().BeTrue();
+        porTipo[general.TipoDocumentoId].DestinoPropuesto.Should().BeNull();
+        porTipo[especifico.TipoDocumentoId].HistorialSinSubida.Should().BeTrue();
+        porTipo[especifico.TipoDocumentoId].DestinoPropuesto.Should().Be(new DestinatarioDocumento(_tenantTce, _centro));
+        porTipo[ausente.TipoDocumentoId].HistorialSinSubida.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Con_el_Centro_de_baja_un_ambito_desconocido_no_abre_el_historial_general()
+    {
+        var requisito = PedirEnCentroEliminado();
+        _requisitos[0] = requisito with { AmbitoDocumento = "Desconocido" };
+
+        var fila = (await Leer(conVeredictos: false)).Should().ContainSingle().Which;
+
+        fila.AdmiteSubida.Should().BeFalse();
+        fila.HistorialSinSubida.Should().BeFalse();
     }
 }

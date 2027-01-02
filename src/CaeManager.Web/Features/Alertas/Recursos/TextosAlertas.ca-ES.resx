@@ -180,6 +180,9 @@
   <data name="SeveridadFaltanteDescripcion" xml:space="preserve">
     <value>Es demana en un centre al qual està assignat —perquè aquell centre ho té configurat o, si el centre no diu res, perquè el tipus de document es demana sempre— i no hi ha cap document d'aquest tipus.</value>
   </data>
+  <data name="SeveridadMensualDescripcion" xml:space="preserve">
+    <value>Aquests documents mensuals continuen comptant per al compliment. Cal renovar-los.</value>
+  </data>
   <data name="SeveridadUrgenteDescripcion" xml:space="preserve">
     <value>Venç dins del llindar curt d'avís.</value>
   </data>

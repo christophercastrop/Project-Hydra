@@ -104,6 +104,35 @@ public class ObtenerClientesOrdenPorEstadoDocumentalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_tolerancia_mensual_conserva_su_estado_en_la_fila_el_desglose_y_el_filtro()
+    {
+        var (mensual, sinAlertas, urgente, vencido) = await SembrarCuatroAsync();
+        _alertas.Add(Alerta(mensual, EstadoDocumento.EnToleranciaMensual));
+        _alertas.Add(Alerta(vencido, EstadoDocumento.EnToleranciaMensual));
+
+        var ordenados = await EjecutarAsync(pagina: 1, tamano: 20);
+        ordenados.Elementos.Select(c => c.Id).Should().Equal(vencido, mensual, urgente, sinAlertas);
+
+        var filtrados = await _servicios.GetRequiredService<IMediator>().Send(new ObtenerClientesQuery(
+            Busqueda: null, SoloCriticos: null, EstadosDocumentales: [EstadoDocumento.EnToleranciaMensual],
+            ConRecuentosPorEstado: true, ConDesgloseDocumental: true));
+
+        filtrados.TotalElementos.Should().Be(2);
+        var recuentos = filtrados.RecuentosPorEstado!;
+        recuentos[nameof(EstadoDocumento.EnToleranciaMensual)].Should().Be(2);
+        recuentos[nameof(EstadoDocumento.Vigente)].Should().Be(1);
+        recuentos[ObtenerClientesQuery.ClavePorVencer].Should().Be(2);
+        var unica = filtrados.Elementos.Single(c => c.Id == mensual);
+        unica.EstadoDocumentalPeor.Should().Be(EstadoDocumento.EnToleranciaMensual);
+        unica.EstadoDocumentalCantidad.Should().Be(1);
+        unica.Recuento.PorVencer.Should().Be(0);
+        var mixta = filtrados.Elementos.Single(c => c.Id == vencido);
+        mixta.EstadoDocumentalPeor.Should().Be(EstadoDocumento.Vencido);
+        mixta.Incidencias.Select(i => i.Estado).Should().Equal(
+            EstadoDocumento.Vencido, EstadoDocumento.EnToleranciaMensual, EstadoDocumento.Urgente);
+    }
+
+    [Fact]
     public async Task Descendente_invierte_la_prioridad_y_deja_el_peor_al_final()
     {
         var (alCorrienteA, alCorrienteB, urgente, vencido) = await SembrarCuatroAsync();

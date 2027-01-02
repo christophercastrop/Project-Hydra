@@ -32,7 +32,7 @@ public partial class MotivoBloqueoTrabajador
 
     /// <summary>Estados que se enseñan como «además»: no bloquean, pero el Gestor CAE los va a tener que atender.</summary>
     public static bool EsPendienteQueNoBloquea(EstadoDocumento estado) =>
-        estado is EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia or EstadoDocumento.SinConfirmar;
+        estado is EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual or EstadoDocumento.SinConfirmar;
 
     /// <summary>
     /// Lo que el flujo de reclamación acepta pedir de un documento que ya existe: el que vence dentro de la ventana
@@ -68,7 +68,7 @@ public partial class MotivoBloqueoTrabajador
     private string DescribirOtro(DocumentoRequeridoDto documento) => documento.Estado switch
     {
         EstadoDocumento.SinConfirmar => Textos["MotivoBloqueoSinConfirmar", documento.TipoDocumentoNombre].Value,
-        EstadoDocumento.EnTolerancia =>
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual =>
             $"{documento.TipoDocumentoNombre} — {EstadoDocumentoUi.Texto(documento.Estado, documento.EnToleranciaHasta)}",
         _ when documento.FechaVencimiento is { } caduca =>
             Textos["MotivoBloqueoCaduca", documento.TipoDocumentoNombre, caduca.ToString("dd/MM/yyyy")].Value,

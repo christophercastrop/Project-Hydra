@@ -5,7 +5,10 @@ namespace CaeManager.Application.Documentos;
 
 public record ResumenDocumentoLegible(
     Guid Id, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId,
-    DateOnly? FechaVencimiento, EstadoVigenciaDocumento EstadoVigencia);
+    DateOnly? FechaVencimiento, EstadoVigenciaDocumento EstadoVigencia)
+{
+    internal string? Destino { get; init; }
+}
 
 /// <summary>Lee en lote los Documentos que el usuario actual puede abrir en su ficha.</summary>
 public interface ILectorDocumentosLegibles
@@ -18,7 +21,8 @@ public interface ILectorDocumentosLegibles
 
 internal sealed class LectorDocumentosLegibles(
     IDocumentosQueryContext documentosContext,
-    Func<IReadOnlyCollection<Guid>, CancellationToken, Task<HashSet<Guid>>> filtrarDocumentosLegibles)
+    Func<IReadOnlyCollection<Guid>, CancellationToken, Task<HashSet<Guid>>> filtrarDocumentosLegibles,
+    NombresDestinatariosDocumento? nombresDestinatarios = null)
     : ILectorDocumentosLegibles
 {
     public async Task<IReadOnlyList<ResumenDocumentoLegible>> CargarAsync(
@@ -37,10 +41,26 @@ internal sealed class LectorDocumentosLegibles(
         var legibles = await filtrarDocumentosLegibles(documentoIds.Union(idsDeTitulares).ToList(), cancellationToken);
         if (legibles.Count == 0) return [];
 
-        return await documentosContext.Documentos
+        var documentos = await documentosContext.Documentos
             .Where(d => legibles.Contains(d.Id))
-            .Select(d => new ResumenDocumentoLegible(
-                d.Id, d.TipoDocumentoId, d.TrabajadorId, d.EmpresaId, d.FechaVencimiento, d.EstadoVigencia))
+            .Select(d => new
+            {
+                d.Id,
+                d.TipoDocumentoId,
+                d.TrabajadorId,
+                d.EmpresaId,
+                d.FechaVencimiento,
+                d.EstadoVigencia,
+                d.DestinatarioTenantTceId,
+                d.DestinatarioCentroTceId
+            })
             .ToListAsync(cancellationToken);
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(
+            nombresDestinatarios, documentos.Any(d => d.DestinatarioTenantTceId.HasValue), cancellationToken);
+        return documentos.Select(d => new ResumenDocumentoLegible(
+            d.Id, d.TipoDocumentoId, d.TrabajadorId, d.EmpresaId, d.FechaVencimiento, d.EstadoVigencia)
+        {
+            Destino = rotulos.Sufijo(d.DestinatarioTenantTceId, d.DestinatarioCentroTceId)
+        }).ToList();
     }
 }

@@ -12,6 +12,18 @@
   <data name="AuLoVerasSiempre" xml:space="preserve">
     <value>Ho veuràs sempre a «Qui llegeix els meus documents»</value>
   </data>
+  <data name="AuDocumentosEmpresa" xml:space="preserve">
+    <value>De quina empresa vols compartir els documents?</value>
+  </data>
+  <data name="AuElegirEmpresa" xml:space="preserve">
+    <value>Tria una empresa</value>
+  </data>
+  <data name="QlEmpresaAutorizada" xml:space="preserve">
+    <value>Comparteixes els documents de {0} · {1}. Per canviar d’empresa, revoca l’autorització i torna a autoritzar.</value>
+  </data>
+  <data name="QlSinEmpresaAutorizada" xml:space="preserve">
+    <value>Aquesta autorització no comparteix documents d’empresa.</value>
+  </data>
   <data name="AuMotivoCasilla" xml:space="preserve">
     <value>Marca la casella per poder autoritzar.</value>
   </data>
@@ -229,10 +241,10 @@
     <value>Aquest Centre ja no està actiu: no has de lliurar res més. El que vas lliurar continua aquí per consultar-ho.</value>
   </data>
   <data name="DetDocumentoDelCentro" xml:space="preserve">
-    <value>Aquest Centre demana un document propi i encara no es pot pujar des d’aquí. Pregunta al teu Client com lliurar-lo.</value>
+    <value>Aquest requeriment està bloquejat. Consulta amb el Client com lliurar el document específic per a aquest Centre.</value>
   </data>
   <data name="DetDocumentoDelCliente" xml:space="preserve">
-    <value>El teu Client demana un document propi i encara no es pot pujar des d’aquí. Pregunta-li com lliurar-lo.</value>
+    <value>Aquest requeriment està bloquejat. Consulta amb el Client com lliurar el document específic per a la seva Empresa.</value>
   </data>
   <data name="DetVariosVigentes" xml:space="preserve">
     <value>Des d’aquí no pots pujar cap altre document: en tens {0} de vigents d’aquest tipus. A Documents, deixa només el que vulguis lliurar.</value>
@@ -406,7 +418,7 @@
     <value>Els documents s&apos;aporten com a «Pendent de validar»: cada Client els valida amb els seus propis criteris.</value>
   </data>
   <data name="QlCobertura" xml:space="preserve">
-    <value>Els documents de la teva Empresa s&apos;aporten a cada Client que els demani; els d&apos;un Treballador, només quan l&apos;assignes a un contracte i a un Centre.</value>
+    <value>Cada Client pot rebre els documents que demani de l’empresa que triïs. Els d’un Treballador només es comparteixen quan l’assignes a un contracte i a un Centre.</value>
   </data>
   <data name="QlColAccion" xml:space="preserve">
     <value>Acció</value>
@@ -496,7 +508,7 @@
     <value>L’autorització única encara no està disponible.</value>
   </data>
   <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
-    <value>No podem identificar una única empresa amb raó social i CIF. Revisa les dades de la teva empresa abans d’autoritzar.</value>
+    <value>No podem identificar cap empresa amb raó social i CIF. Revisa les dades de la teva empresa abans d’autoritzar.</value>
   </data>
   <data name="QlConcesionRechazada" xml:space="preserve">
     <value>No s’ha desat l’autorització. Torna a carregar la pàgina abans de tornar-ho a provar.</value>
@@ -932,6 +944,12 @@
   </data>
   <data name="SbNoQuedan" xml:space="preserve">
     <value>No et queden més requeriments pendents de pujar.</value>
+  </data>
+  <data name="SbDestinoEmpresa" xml:space="preserve">
+    <value>Document específic per a {0}. Només el podrà llegir aquesta organització als centres on el demani.</value>
+  </data>
+  <data name="SbDestinoCentro" xml:space="preserve">
+    <value>Document específic per a {0}, només al centre {1}.</value>
   </data>
   <data name="SbDestinoGeneral" xml:space="preserve">
     <value>Puges un document general per a la sol·licitud de {0} a {1}. També el podran llegir altres clients autoritzats que el demanin.</value>
@@ -1732,5 +1750,8 @@
   </data>
   <data name="SbTipoCambiado" xml:space="preserve">
     <value>El catàleg ja no permet identificar un únic tipus de document vàlid per a «{0}». Torna a carregar la llista per revisar-ne el motiu.</value>
+  </data>
+  <data name="SbDestinoCambiado" xml:space="preserve">
+    <value>El destinatari del document ha canviat o no es pot comprovar. Torna a carregar la llista.</value>
   </data>
 </root>

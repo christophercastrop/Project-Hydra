@@ -12,7 +12,10 @@ namespace CaeManager.Application.HerramientasPdf;
 /// <summary>Un tramo revisado por una persona: páginas, titular, tipo y fechas son los que quedaron a la vista.</summary>
 public record TramoACrear(
     int PaginaInicial, int PaginaFinal, ClaseTitular Clase, Guid TitularId, Guid TipoDocumentoId,
-    DateOnly FechaEmision, DateOnly? FechaVencimientoManual, bool NoCaduca);
+    DateOnly FechaEmision, DateOnly? FechaVencimientoManual, bool NoCaduca)
+{
+    public bool GeneralConfirmado { get; init; }
+}
 
 public enum EstadoTramoCreado
 {
@@ -386,7 +389,8 @@ public class CrearDocumentosDesdeDivisionCommandHandler(
 
         return new CrearDocumentoCommand(
             trabajadorId, null, empresaId, vehiculoId, null, tramo.TipoDocumentoId, tramo.FechaEmision,
-            tramo.FechaVencimientoManual, archivoUrl, Comentario(tramo), tramo.NoCaduca);
+            tramo.FechaVencimientoManual, archivoUrl, Comentario(tramo), tramo.NoCaduca)
+        { GeneralConfirmado = tramo.GeneralConfirmado };
     }
 
     // Sin el nombre del PDF: lo pone el usuario, puede llevar datos personales y un Documento de Empresa se lee con más alcance.

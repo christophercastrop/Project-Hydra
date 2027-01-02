@@ -33,7 +33,7 @@ internal sealed class EntregaDocumentalTec
 
         // Las dos causas que «Quién lee mis documentos» arregla: falta el consentimiento único o se revocó a ese Tenant TCE.
         // Autorizar exige cuenta administradora propia y, sin consentimiento vigente, que se pueda conceder.
-        if (panorama.TieneCuentaPropiaAdministradora && (panorama.Consentimiento is not null || panorama.Autorizante is not null))
+        if (panorama.TieneCuentaPropiaAdministradora && (panorama.Consentimiento is not null || panorama.PuedeConceder))
         {
             _seResuelvenEnQuienLee.UnionWith(panorama.TenantsTce
                 .Where(d => d.Estado is EstadoLecturaTenantTce.SinConsentimiento or EstadoLecturaTenantTce.RevocadaPorTi)

@@ -132,18 +132,21 @@ public record KpisDashboardDto(
     /// <summary>En cartera parcial el listado ejecutivo solo puede usar estos pares ya filtrados.</summary>
     internal IReadOnlyDictionary<Guid, FraccionCumplimiento>? ExigiblesPorCentro { get; init; }
 
+    public int DocumentosEnToleranciaMensual { get; init; }
+    public int DocumentosEmpresaEnToleranciaMensual { get; init; }
     public int ParesExigidosSinDocumento { get; init; }
 
     /// <summary>Desglose de los documentos recibidos, incluidos los voluntarios y el histórico.</summary>
     public FraccionCumplimiento Recibidos => CumplimientoDocumental.Evaluar(
         [
+            (EstadoDocumento.EnToleranciaMensual, DocumentosEnToleranciaMensual),
             (EstadoDocumento.Vigente, DocumentosVigentes), (EstadoDocumento.Proximo, DocumentosProximos),
             (EstadoDocumento.Urgente, DocumentosUrgentes), (EstadoDocumento.Vencido, DocumentosVencidos),
             (EstadoDocumento.SinConfirmar, DocumentosSinConfirmar), (EstadoDocumento.SinCaducidad, DocumentosSinCaducidad)
         ]);
 
     /// <summary>Documentos de Trabajador medidos por estado, histórico incluido. No es el denominador de la tasa.</summary>
-    public int DocumentosDeTrabajador => DocumentosVigentes + DocumentosProximos + DocumentosUrgentes
+    public int DocumentosDeTrabajador => DocumentosEnToleranciaMensual + DocumentosVigentes + DocumentosProximos + DocumentosUrgentes
         + DocumentosVencidos + DocumentosSinConfirmar + DocumentosSinCaducidad;
 }
 
@@ -318,7 +321,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
                 .CountAsync(id => voluntariosBloqueados.Contains(id), cancellationToken);
         var trabajadoresBloqueados = idsBloqueados.Count - inactivosBloqueados;
 
-        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken, memoParametros);
 
         var hoyParaVisitas = DiaDeNegocio.Hoy();
         var visitasQuery = visitasContext.Visitas.TagWith(EtiquetaRecuentoVisitas)
@@ -327,7 +330,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
 
         // Programadas y urgentes en una sola sentencia, sobre las mismas Visitas activas del alcance. Urgentes, con el mismo
         // criterio SQL que ObtenerVisitasQuery(SoloUrgentes=true) (Fase F) — ver el comentario de CalculadoraUrgenciaVisita.
-        var limiteAvisoVisita = hoyParaVisitas.AddDays(parametros.HorasAvisoVisita / 24);
+        var limiteAvisoVisita = hoyParaVisitas.AddDays(parametros.Sistema.HorasAvisoVisita / 24);
         var recuentoVisitas = await RecuentoDeVisitas(visitasQuery, limiteAvisoVisita).FirstOrDefaultAsync(cancellationToken);
         var visitasProgramadas = recuentoVisitas?.Programadas ?? 0;
         var visitasUrgentes = recuentoVisitas?.Urgentes ?? 0;
@@ -340,8 +343,8 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         var documentosQuery = DocumentosConAlertaDeVigencia.DeTrabajador(
             documentosContext, trabajadoresContext, tiposDocumentoContext, proyectosContext, trabajadorIdsVisibles, hoy);
 
-        // Agregado en PostgreSQL: una fila por par distinto (EstadoVigencia,
-        // FechaVencimiento) con su recuento, no una por Documento — el volumen
+        // Por cada sujeto, estado y fecha, PostgreSQL separa solo las dos reglas
+        // de vigencia (mensual y ordinaria), sin multiplicar por tipo. El volumen
         // ya no crece con el histórico documental del Tenant (P1-D1,
         // ConsultasKpiAcotadasBajoRlsTests). El estado de cada par lo sigue
         // decidiendo CalculadoraEstadoDocumento, así que la clasificación es la
@@ -349,16 +352,17 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         // Los dos recuentos viajan en la misma sentencia. Se conserva la selección propia de cada uno.
         var deEmpresa = DocumentosConAlertaDeVigencia.DeEmpresa(
             documentosContext, empresasContext, tiposDocumentoContext, empresaIdsVisibles);
+        var mensuales = parametros.Mensuales;
         var vigencias = await documentosQuery
-            .Select(d => new { DeEmpresa = false, d.EstadoVigencia, d.FechaVencimiento })
-            .Concat(deEmpresa.Select(d => new { DeEmpresa = true, d.EstadoVigencia, d.FechaVencimiento }))
-            .GroupBy(d => new { d.DeEmpresa, d.EstadoVigencia, d.FechaVencimiento })
-            .Select(g => new { g.Key.DeEmpresa, g.Key.EstadoVigencia, g.Key.FechaVencimiento, Cantidad = g.Count() })
+            .Select(d => new { DeEmpresa = false, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento })
+            .Concat(deEmpresa.Select(d => new { DeEmpresa = true, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento }))
+            .GroupBy(d => new { d.DeEmpresa, Mensual = mensuales.Contains(d.TipoDocumentoId), d.EstadoVigencia, d.FechaVencimiento })
+            .Select(g => new { g.Key.DeEmpresa, g.Key.Mensual, g.Key.EstadoVigencia, g.Key.FechaVencimiento, Cantidad = g.Count() })
             .ToListAsync(cancellationToken);
 
         var documentosPorEstado = vigencias.Where(v => !v.DeEmpresa)
             .GroupBy(v => CalculadoraEstadoDocumento.Calcular(
-                v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
+                v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, v.Mensual ? parametros.Sistema.ToleranciaMensualDias : null))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
 
         // Antes de mover nada por Centro: /documentos filtra por la fecha propia del Documento.
@@ -371,15 +375,15 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             DocumentosConAlertaDeVigencia.DeEmpresaConCualquierVigencia(
                 documentosContext, empresasContext, tiposDocumentoContext, empresaIdsVisibles),
             tiposDocumentoContext, asignacionesContext, centrosContext, trabajadoresContext, centroIdsVisibles,
-            desde: null, hasta: DocumentosConAlertaDeVigencia.FechaLimite(hoy, parametros), cancellationToken);
+            desde: null, hasta: DocumentosConAlertaDeVigencia.FechaLimite(hoy, parametros.Sistema), cancellationToken);
 
-        EstadoDocumento EstadoCon(DateOnly fecha) => CalculadoraEstadoDocumento.Calcular(
-            VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+        EstadoDocumento EstadoCon(DateOnly fecha, Guid tipoId) => CalculadoraEstadoDocumento.Calcular(
+            VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(tipoId));
 
         var sinConfirmarEnUnCentro = new Dictionary<EstadoDocumento, int>();
         foreach (var adelanto in adelantados.Values.Where(a => !a.EsDeEmpresa))
         {
-            var enElCentro = EstadoCon(adelanto.Fecha);
+            var enElCentro = EstadoCon(adelanto.Fecha, adelanto.TipoDocumentoId);
             if (adelanto.FechaDelDocumento is null && enElCentro != EstadoDocumento.Vencido)
             {
                 // La fecha de un Centro no confirma la vigencia: si contara como al día, la tasa subiría al acercarse el vencimiento.
@@ -387,10 +391,11 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
                 continue;
             }
 
-            Sumar(documentosPorEstado, adelanto.FechaDelDocumento is { } propia ? EstadoCon(propia) : EstadoDocumento.SinConfirmar, -1);
+            Sumar(documentosPorEstado, adelanto.FechaDelDocumento is { } propia ? EstadoCon(propia, adelanto.TipoDocumentoId) : EstadoDocumento.SinConfirmar, -1);
             Sumar(documentosPorEstado, enElCentro, 1);
         }
 
+        var enTolerancia = documentosPorEstado.GetValueOrDefault(EstadoDocumento.EnToleranciaMensual);
         var vigentes = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Vigente);
         var proximos = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Proximo);
         var urgentes = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Urgente);
@@ -399,26 +404,26 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         var sinCaducidad = documentosPorEstado.GetValueOrDefault(EstadoDocumento.SinCaducidad);
 
         // El aviso de falta de documentos de Trabajador solo cuenta los pares de ese colectivo.
-        var paresExigidosSinDocumento = vigentes + proximos + urgentes + vencidos + sinConfirmar + sinCaducidad == 0
+        var paresExigidosSinDocumento = enTolerancia + vigentes + proximos + urgentes + vencidos + sinConfirmar + sinCaducidad == 0
             && !sinCarteraAsignada ? medicion.ParesTrabajador : 0;
 
         var vencimientosEmpresa = vigencias.Where(v => v.DeEmpresa);
         var empresaPorEstado = vencimientosEmpresa
             .GroupBy(v => CalculadoraEstadoDocumento.Calcular(
-                VigenciaDocumento.VenceEl(v.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
+                VigenciaDocumento.VenceEl(v.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, v.Mensual ? parametros.Sistema.ToleranciaMensualDias : null))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
         var vencidosPorFechaPropia = trabajadorVencidosPorFechaPropia + empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vencido);
         foreach (var adelanto in adelantados.Values.Where(a => a.EsDeEmpresa))
         {
             // Sin fecha propia no estaba en ningún recuento de Empresa: solo entra.
             if (adelanto.FechaDelDocumento is { } propia)
-                Sumar(empresaPorEstado, EstadoCon(propia), -1);
-            Sumar(empresaPorEstado, EstadoCon(adelanto.Fecha), 1);
+                Sumar(empresaPorEstado, EstadoCon(propia, adelanto.TipoDocumentoId), -1);
+            Sumar(empresaPorEstado, EstadoCon(adelanto.Fecha, adelanto.TipoDocumentoId), 1);
         }
 
         // Próximo no es un pendiente: es el umbral «todavía no urgente» que la cola deja fuera a propósito
         // (ObtenerBandejaGestorQuery), y con él Inicio decía «Hay pendientes» bajo «Nada pendiente ahora mismo».
-        var empresasConAlertas = empresaPorEstado.Any(e => e.Value > 0 && e.Key is (EstadoDocumento.Vencido or EstadoDocumento.Urgente));
+        var empresasConAlertas = empresaPorEstado.Any(e => e.Value > 0 && e.Key is (EstadoDocumento.Vencido or EstadoDocumento.Urgente or EstadoDocumento.EnToleranciaMensual));
 
         return new KpisDashboardDto(
             TrabajadoresActivos: trabajadoresActivos,
@@ -438,7 +443,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             DocumentosSinCaducidad: sinCaducidad,
             TrabajadoresBloqueados: trabajadoresBloqueados,
             CumplimientoExigido: exigido,
-            TienePendientesDocumentales: empresasConAlertas
+            TienePendientesDocumentales: empresasConAlertas || enTolerancia > 0
                 || estadosCentro.Any(e => e is not (EstadoCentro.Vigente or EstadoCentro.Proximo or EstadoCentro.SinGestionCae)),
             DocumentosEmpresaVencidos: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vencido),
             DocumentosEmpresaUrgentes: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Urgente),
@@ -451,6 +456,8 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         {
             ExigiblesDeInicio = request.IncluirExigiblesDeInicio && !sinCarteraAsignada ? exigido : null,
             ExigiblesPorCentro = sinCarteraAsignada ? null : porCentro,
+            DocumentosEnToleranciaMensual = enTolerancia,
+            DocumentosEmpresaEnToleranciaMensual = empresaPorEstado.GetValueOrDefault(EstadoDocumento.EnToleranciaMensual),
             ParesExigidosSinDocumento = paresExigidosSinDocumento
         };
     }

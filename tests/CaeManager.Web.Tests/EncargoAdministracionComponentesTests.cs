@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Configuracion.Commands.ActualizarConfiguracionOperativa;
+using CaeManager.Application.Configuracion.Commands.ActualizarParametroSistema;
 using CaeManager.Application.Configuracion.Commands.ActualizarPresupuestoIa;
 using CaeManager.Application.Configuracion.Queries;
 using CaeManager.Application.Tenants.Commands.RegistrarEncargoAdministracion;
@@ -367,7 +368,37 @@ public class EncargoAdministracionComponentesTests : BunitContext
         Render<AvisoAdministraPorEncargo>().FindAll("[data-testid=aviso-por-encargo]").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task El_plazo_mensual_se_guarda_con_los_umbrales_sin_tocar_el_presupuesto_de_IA(bool porEncargo, bool pleno)
+    {
+        ComoUsuario(porEncargo: porEncargo, pleno: pleno);
+        var cut = Render<ParametrosSistemaPanel>();
+        var plazo = cut.WaitForElement("input[type=number][name=ToleranciaMensualDias]");
+        plazo.GetAttribute("value").Should().Be("7");
+        plazo.Input("12");
+        await plazo.BlurAsync(new());
+        await cut.FindAll("button").First().ClickAsync(new());
+
+        _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarParametroSistemaCommand>()
+            .Which.ToleranciaMensualDias.Should().Be(12);
+    }
+
     // ------------------------------------------------ presupuesto de IA reservado
+
+    private static void ComprobarCamposNumericos(IRenderedComponent<ParametrosSistemaPanel> cut, bool conPresupuesto)
+    {
+        // El plazo mensual pertenece a los umbrales. Una sustitución de campo conserva el total y debe fallar.
+        string[] comunes = ["UmbralAmbarDias", "UmbralRojoDias", "ToleranciaMensualDias", "HorasJornadaMensualGestor", "SegundosInactividadPausa"];
+        string[] esperados = conPresupuesto ? [.. comunes, "PresupuestoMensualIaUsd"] : comunes;
+        cut.FindAll("input[type=number]").Select(i => i.GetAttribute("name")).Should().Equal(esperados);
+        if (conPresupuesto)
+            cut.FindAll("[name=PresupuestoMensualIaUsd]").Should().ContainSingle();
+        else
+            cut.FindAll("[name=PresupuestoMensualIaUsd]").Should().BeEmpty();
+    }
 
     [Fact]
     public void A_quien_administra_por_encargo_no_se_le_ofrece_fijar_el_presupuesto_de_IA()
@@ -378,19 +409,21 @@ public class EncargoAdministracionComponentesTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-testid=presupuesto-ia-reservado]").TextContent.Should()
             .Contain("no forma parte del Encargo de administración"));
-        cut.FindAll("input[type=number]").Should().HaveCount(4, "umbrales, horas y segundos siguen; el presupuesto no");
+        ComprobarCamposNumericos(cut, conPresupuesto: false);
         cut.FindAll("button").Should().HaveCount(2, "quedan los dos «Guardar» de lo que el encargo sí abre");
     }
 
     [Fact]
-    public void Con_encargo_pleno_si_se_le_ofrece_fijar_el_presupuesto_de_IA()
+    public async Task Con_encargo_pleno_si_se_le_ofrece_fijar_el_presupuesto_de_IA()
     {
         ComoUsuario(porEncargo: true, pleno: true);
 
         var cut = Render<ParametrosSistemaPanel>();
 
-        cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5, "con encargo pleno nada se reserva"));
+        cut.WaitForAssertion(() => ComprobarCamposNumericos(cut, conPresupuesto: true));
         cut.FindAll("[data-testid=presupuesto-ia-reservado]").Should().BeEmpty();
+        await cut.FindAll("button").Last().ClickAsync(new());
+        _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarPresupuestoIaCommand>();
     }
 
     [Fact]
@@ -400,7 +433,7 @@ public class EncargoAdministracionComponentesTests : BunitContext
 
         var cut = Render<ParametrosSistemaPanel>();
 
-        cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5, "control positivo: con el presupuesto"));
+        cut.WaitForAssertion(() => ComprobarCamposNumericos(cut, conPresupuesto: true));
         cut.FindAll("[data-testid=presupuesto-ia-reservado]").Should().BeEmpty();
         await cut.FindAll("button").Last().ClickAsync(new());
         _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarPresupuestoIaCommand>();
@@ -420,11 +453,12 @@ public class EncargoAdministracionComponentesTests : BunitContext
             ComoUsuario(porEncargo: false);
             _mediator.Presupuesto = 100.5m;
             var cut = Render<ParametrosSistemaPanel>();
-            cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5));
+            cut.WaitForAssertion(() => ComprobarCamposNumericos(cut, conPresupuesto: true));
 
-            cut.FindAll("input[type=number]")[4].GetAttribute("value").Should().Be("100.50");
-            cut.FindAll("input[type=number]")[4].Input("250.75");
-            await cut.FindAll("input[type=number]")[4].BlurAsync(new());
+            var presupuesto = cut.Find("input[name=PresupuestoMensualIaUsd]");
+            presupuesto.GetAttribute("value").Should().Be("100.50");
+            presupuesto.Input("250.75");
+            await presupuesto.BlurAsync(new());
             await cut.FindAll("button").Last().ClickAsync(new());
 
             _mediator.Comandos.Should().ContainSingle()
@@ -444,7 +478,7 @@ public class EncargoAdministracionComponentesTests : BunitContext
         ComoUsuario(porEncargo: false);
         _mediator.RechazoDelPresupuesto = rechazo;
         var cut = Render<ParametrosSistemaPanel>();
-        cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5));
+        cut.WaitForAssertion(() => ComprobarCamposNumericos(cut, conPresupuesto: true));
 
         await cut.FindAll("button").Last().ClickAsync(new());
 
@@ -522,6 +556,7 @@ public class EncargoAdministracionComponentesTests : BunitContext
                     throw new FluentValidation.ValidationException(
                         [new FluentValidation.Results.ValidationFailure("PresupuestoMensualIaUsd", RechazoDelPresupuesto)]);
                 case ActualizarPresupuestoIaCommand:
+                case ActualizarParametroSistemaCommand:
                 case ActualizarConfiguracionOperativaCommand:
                     Comandos.Add(request);
                     respuesta = Result.Exito();

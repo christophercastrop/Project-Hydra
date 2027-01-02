@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using CaeManager.Application.Configuracion;
 using CaeManager.Domain.Documentos;
 
 namespace CaeManager.Application.Documentos;
@@ -168,7 +169,7 @@ public static class EstadoDocumentalFiltro
     }
 
     /// <summary>La <see cref="ClaveOrden"/> de lo que no es un estado de propietario (sin documentos, Faltante, En tolerancia).</summary>
-    private const int ClaveSinEstadoDePropietario = 6;
+    private const int ClaveSinEstadoDePropietario = 7;
 
     /// <summary>
     /// Clave de orden: primero lo que más urge. Lo malo conocido va antes que
@@ -179,31 +180,35 @@ public static class EstadoDocumentalFiltro
     public static int ClaveOrden(EstadoDocumento? estado) => estado switch
     {
         EstadoDocumento.Vencido => 0,
-        EstadoDocumento.Urgente => 1,
-        EstadoDocumento.Proximo => 2,
-        EstadoDocumento.SinConfirmar => 3,
-        EstadoDocumento.Vigente => 4,
-        EstadoDocumento.SinCaducidad => 5,
-        _ => 6
+        EstadoDocumento.EnToleranciaMensual => 1,
+        EstadoDocumento.Urgente => 2,
+        EstadoDocumento.Proximo => 3,
+        EstadoDocumento.SinConfirmar => 4,
+        EstadoDocumento.Vigente => 5,
+        EstadoDocumento.SinCaducidad => ClaveSinCaducidad,
+        _ => ClaveSinEstadoDePropietario
     };
 
     /// <summary>
-    /// La <see cref="ClaveOrden"/> de UN documento, traducible a SQL. El peor estado de un propietario es el MÍNIMO de esta clave
-    /// entre sus documentos operativos (<c>null</c> sin ninguno: cuenta como <see cref="EstadoDocumento.SinCaducidad"/>), así que un
-    /// listado lo pide con una sola subconsulta por fila. Da lo mismo que <c>CalculoEstadoDocumentalService.PeorEstado</c> sobre
-    /// el MIN de las fechas y «hay algo sin confirmar», porque la clave crece con la fecha y ordena igual los estados.
-    /// Pedir esos dos agregados por separado y compararlos en un CASE repetía la subconsulta en cada rama.
+    /// Clave por documento para el MIN en SQL. Una fecha mensual anterior puede seguir en tolerancia
+    /// cuando una posterior de otro tipo ya está vencida.
     /// </summary>
-    public static Expression<Func<Documento, int>> ClaveDeDocumento(DateOnly hoy, DateOnly limiteRojo, DateOnly limiteAmbar) =>
-        d => d.FechaVencimiento != null && d.FechaVencimiento < hoy ? 0
-            : d.FechaVencimiento != null && d.FechaVencimiento <= limiteRojo ? 1
-            : d.FechaVencimiento != null && d.FechaVencimiento <= limiteAmbar ? 2
-            : d.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-            : d.FechaVencimiento != null ? 4
+    public static Expression<Func<Documento, int>> ClaveDeDocumento(
+        DateOnly hoy, DateOnly limiteRojo, DateOnly limiteAmbar, ParametrosVigencia? parametros = null)
+    {
+        var mensuales = parametros?.Mensuales ?? [];
+        var inicio = parametros?.InicioTolerancia(hoy) ?? hoy;
+        return d => d.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? ClaveSinCaducidad
+            : d.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 4
+            : mensuales.Contains(d.TipoDocumentoId) ? (d.FechaVencimiento < inicio ? 0 : d.FechaVencimiento < hoy ? 1 : 5)
+            : d.FechaVencimiento < hoy ? 0
+            : d.FechaVencimiento <= limiteRojo ? 2
+            : d.FechaVencimiento <= limiteAmbar ? 3
             : 5;
+    }
 
     /// <summary>La clave de un propietario sin ningún documento operativo: la de <see cref="EstadoDocumento.SinCaducidad"/>.</summary>
-    public const int ClaveSinCaducidad = 5;
+    public const int ClaveSinCaducidad = 6;
 
     /// <summary>Lo que <see cref="ClaveOrdenConFaltantes"/> suma a <see cref="ClaveOrden"/> en los estados que no son el rojo.</summary>
     public const int DesplazamientoConFaltantes = 2;
@@ -212,10 +217,11 @@ public static class EstadoDocumentalFiltro
     public static EstadoDocumento EstadoDeClave(int? clave) => clave switch
     {
         0 => EstadoDocumento.Vencido,
-        1 => EstadoDocumento.Urgente,
-        2 => EstadoDocumento.Proximo,
-        3 => EstadoDocumento.SinConfirmar,
-        4 => EstadoDocumento.Vigente,
+        1 => EstadoDocumento.EnToleranciaMensual,
+        2 => EstadoDocumento.Urgente,
+        3 => EstadoDocumento.Proximo,
+        4 => EstadoDocumento.SinConfirmar,
+        5 => EstadoDocumento.Vigente,
         ClaveSinCaducidad or null => EstadoDocumento.SinCaducidad,
         _ => throw new ArgumentOutOfRangeException(nameof(clave), clave, "No es la clave de un estado de propietario.")
     };

@@ -374,6 +374,7 @@ public sealed class ReversionCorreccionTests : IAsyncLifetime
         var migrador = propietario.GetService<IMigrator>();
         var todas = propietario.Database.GetMigrations().ToList();
         var posicion = todas.FindIndex(m => m.EndsWith("_AnadeCorreccionEvidenciasInbound", StringComparison.Ordinal));
+        await _escenario.RevocarSinEleccionAsync();
         await migrador.MigrateAsync(todas[posicion]);
         var revertir = () => migrador.MigrateAsync(todas[posicion - 1]);
 

@@ -225,7 +225,8 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
             .OrderBy(a => a.Confirmada ? 0 : a.Rechazada ? 2 : 1).ThenBy(a => a.Nombre).ThenBy(a => a.Apellidos)
             .ToList();
 
-        // EP-6, como ObtenerRequerimientosTecQuery: la Empresa propia solo cuenta si es la única no eliminada del Tenant TEC.
+        // Solo para rotular al Tenant TEC al asignar Trabajadores. La elección documental del consentimiento
+        // no determina quién emplea a los Trabajadores ni limita las asignaciones.
         var propias = await empresasContext.Empresas
             .Where(e => e.EsPropia && !e.EstaEliminado)
             .Select(e => e.RazonSocial)

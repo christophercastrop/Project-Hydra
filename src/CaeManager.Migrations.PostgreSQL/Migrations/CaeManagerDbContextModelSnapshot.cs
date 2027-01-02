@@ -2972,6 +2972,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ToleranciaMensualDias")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(7);
+
                     b.Property<int>("UmbralAmbarDias")
                         .HasColumnType("integer");
 
@@ -2988,6 +2993,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_ParametrosSistema_AniosRetencionDocumentos", "\"AniosRetencionDocumentos\" BETWEEN 1 AND 5");
 
                             t.HasCheckConstraint("CK_ParametrosSistema_GeneracionPoliticaExtension", "\"GeneracionPoliticaExtension\" >= 0");
+
+                            t.HasCheckConstraint("CK_ParametrosSistema_ToleranciaMensualDias", "\"ToleranciaMensualDias\" > 0");
                         });
 
                     b.HasData(
@@ -3007,6 +3014,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             MinutosInactividadSesion = 30,
                             SegundosInactividadPausa = 120,
                             TenantId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            ToleranciaMensualDias = 7,
                             UmbralAmbarDias = 30,
                             UmbralRojoDias = 15
                         });
@@ -4033,8 +4041,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_Documentos_PropietarioXor", "num_nonnulls(\"TrabajadorId\", \"ClienteId\", \"EmpresaId\", \"VehiculoId\", \"ProyectoId\") = 1");
 
                             t.HasCheckConstraint("CK_Documentos_SustitucionCoherente", "num_nonnulls(\"SustituidoPorDocumentoId\", \"SustituidoEnUtc\", \"MotivoSustitucion\") IN (0, 3) AND (\"MotivoSustitucion\" IS NULL OR \"MotivoSustitucion\" IN (1, 2, 3))");
-
-                            t.HasCheckConstraint("CK_Documentos_TodosGenerales", "\"DestinatarioTenantTceId\" IS NULL");
                         });
                 });
 
@@ -9620,6 +9626,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("EmpresaPropiaElegidaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("EmpresaId");
+
                     b.Property<DateTime>("OtorgadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9646,6 +9656,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_ConsentimientosLectura_UnoSinRevocarPorTenant")
                         .HasFilter("\"RevocadoEnUtc\" IS NULL");
+
+                    b.HasIndex("TenantId", "EmpresaPropiaElegidaId")
+                        .HasDatabaseName("IX_Consentimientos_EmpresaPropia");
 
                     b.ToTable("ConsentimientosLecturaDocumental", null, t =>
                         {
@@ -18147,6 +18160,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EmpresaPropiaElegidaId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_Consentimientos_EmpresaPropia");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.PropuestaSubcontratacionTec", b =>

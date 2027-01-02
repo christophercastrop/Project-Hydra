@@ -149,9 +149,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await ComprobarAptitudAsync(EstadoAptitudInbound.NoApto);
         await ComprobarLecturaAsync(true);
 
-        // Solo la base desechable de la prueba simula la fase de subida específica de CA-17.
-        await using (var propietario = Contexto(_contratista.Id))
-            await LecturaInboundBajoRuntimeTests.AdmitirEspecificosEnPruebaAsync(propietario);
         await using var origen = Contexto(_contratista.Id, _usuarioContratista);
         var tipo = await origen.Documentos.Where(d => d.Id == _aptitudMarcada).Select(d => d.TipoDocumentoId).SingleAsync();
         Documento Para(Guid tenant, Guid centro) => Documento.DeTrabajador(_ana, tipo, _hoy, VigenciaDocumento.NoCaduca,

@@ -18,6 +18,9 @@
   <data name="SinConfirmar" xml:space="preserve">
     <value>Sense confirmar</value>
   </data>
+  <data name="EnToleranciaMensual" xml:space="preserve">
+    <value>Vençut · en tolerància</value>
+  </data>
   <data name="EnTolerancia" xml:space="preserve">
     <value>En tolerància</value>
   </data>
@@ -158,5 +161,8 @@
   </data>
   <data name="FechaCaducidadSiLaIndica" xml:space="preserve">
     <value>Data de caducitat (si el document la indica)</value>
+  </data>
+  <data name="GeneralConfirmado" xml:space="preserve">
+    <value>Confirmo que aquest document és general i es pot compartir amb tots els destinataris autoritzats.</value>
   </data>
 </root>

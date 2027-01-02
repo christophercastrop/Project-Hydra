@@ -183,7 +183,7 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
                 .GroupBy(d => d.TrabajadorId)
                 .ToDictionary(g => g.Key, g => g.Select(d => (d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia)).ToList());
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
 
         var resultado = new List<TrabajadorDocumentacionSubcontrataDto>();
 
@@ -202,7 +202,7 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
             foreach (var documento in documentosDelTrabajador)
             {
                 var estado = CalculadoraEstadoDocumento.Calcular(
-                    documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                    documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
                 // La renuncia efectiva identifica la copia que gestionar y deja pendiente el requisito.
                 if (documento.EsRenuncia && preferidosPorTipo[documento.TipoDocumentoId].Id == documento.Id)
                     estado = EstadoDocumento.Faltante;
@@ -228,7 +228,7 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
             var cumplimiento = CumplimientoDocumental.Evaluar(tiposPropios.Select(tipoId =>
                 preferidosPorTipo.TryGetValue(tipoId, out var preferido)
                     ? (CalculadoraEstadoDocumento.Calcular(
-                        preferido.EstadoVigencia, preferido.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), preferido.EsRenuncia)
+                        preferido.EstadoVigencia, preferido.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(preferido.TipoDocumentoId)), preferido.EsRenuncia)
                     : (EstadoDocumento.Faltante, false)));
 
             resultado.Add(new TrabajadorDocumentacionSubcontrataDto(

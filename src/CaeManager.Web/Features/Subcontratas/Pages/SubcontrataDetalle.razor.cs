@@ -708,7 +708,7 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
         return documento.Estado switch
         {
             EstadoDocumento.Faltante => Textos["MotivoPendiente", documento.TipoDocumentoNombre],
-            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia when fecha is not null => Textos["MotivoVencioEl", documento.TipoDocumentoNombre, fecha],
+            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual when fecha is not null => Textos["MotivoVencioEl", documento.TipoDocumentoNombre, fecha],
             EstadoDocumento.Urgente or EstadoDocumento.Proximo when fecha is not null => Textos["MotivoCaducaEl", documento.TipoDocumentoNombre, fecha],
             EstadoDocumento.SinConfirmar => Textos["MotivoSinConfirmar", documento.TipoDocumentoNombre],
             _ => Textos["MotivoGenerico", documento.TipoDocumentoNombre, EstadoDocumentoFicha360.Texto(documento.Estado)]

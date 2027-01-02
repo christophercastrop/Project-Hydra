@@ -18,6 +18,7 @@ public class CoherenciaDeLaSeveridadDelEstadoTests
         EstadoDocumento.Vencido,
         EstadoDocumento.Faltante,
         EstadoDocumento.EnTolerancia,
+        EstadoDocumento.EnToleranciaMensual,
         EstadoDocumento.Urgente,
         EstadoDocumento.Proximo,
         EstadoDocumento.SinConfirmar,

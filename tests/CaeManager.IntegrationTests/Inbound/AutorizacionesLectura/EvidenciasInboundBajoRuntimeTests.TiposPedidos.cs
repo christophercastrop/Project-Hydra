@@ -116,6 +116,11 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var tipo = new TipoDocumento(nombre, null, false, 9, ambito, sensibilidad: SensibilidadDocumental.DatosPersonales);
         tec.TiposDocumento.Add(tipo);
         await tec.SaveChangesAsync();
+        if (ambito == AmbitoAplicacion.Empresa)
+        {
+            await RevocarSinEleccionAsync();
+            await OtorgarDeNuevoAsync((await tec.Empresas.SingleAsync(e => e.EsPropia)).Id);
+        }
         var original = ambito == AmbitoAplicacion.Empresa
             ? Documento.DeEmpresa((await tec.Empresas.SingleAsync(e => e.EsPropia)).Id, tipo.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, referencia)
             : Documento.DeTrabajador(_ana, tipo.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, referencia);

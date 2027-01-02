@@ -60,11 +60,14 @@
             <p class="det-sub">@Textos["QlAvisoValidar"]</p>
             @if (_panorama.TieneCuentaPropiaAdministradora && autorizacion.Concedida && autorizacion.ConsentimientoId is { } id)
             {
+                <p>@(_panorama.EmpresaAutorizada is { } elegida
+                    ? Textos["QlEmpresaAutorizada", elegida.RazonSocial, elegida.Cif ?? string.Empty]
+                    : Textos["QlSinEmpresaAutorizada"])</p>
                 <Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirRevocacionUnica(id)">@Textos["QlRevocarAutorizacion"]</Boton>
             }
             else if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
             {
-                if (_panorama.Autorizante is not null)
+                if (_panorama.PuedeConceder)
                 {
                     <Boton Variante="VarianteBoton.Primario" Deshabilitado="Aviso.EnvioEnCurso" OnClick="AbrirAutorizacion">@Textos["Autorizar"]</Boton>
                 }
@@ -175,7 +178,7 @@
 
 @if (_dialogoAutorizacion is { } dialogo && _panorama is not null)
 {
-    <AutorizacionUnicaDialogo Texto="@dialogo.Texto" Empresa="dialogo.Empresa" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
+    <AutorizacionUnicaDialogo Texto="@dialogo.Texto" Empresa="dialogo.Empresa" Opciones="dialogo.Opciones" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
                               Clientes="@_panorama.Clientes.Where(LeeraAlAutorizar).ToList()" Enviando="_enviando"
                               OnAutorizar="ConcederAsync" />
 }
@@ -305,7 +308,7 @@
     private bool _errorCarga;
     private bool _enviando;
     private string? _errorAccion;
-    private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec Empresa)? _dialogoAutorizacion;
+    private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec? Empresa, IReadOnlyList<EmpresaAutorizanteTec> Opciones)? _dialogoAutorizacion;
     private string? _confirmacion;
     private string? _confirmacionRetirada;
     private LecturaClienteTec? _lecturaPendiente;
@@ -396,8 +399,9 @@
                 return;
             _panorama = panorama;
             // También si es otra: lo que se confirmaría nombra a la de antes.
-            if (_panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: { } autorizante }
-                || _dialogoAutorizacion?.Empresa != autorizante)
+            if (_panorama is not { TieneCuentaPropiaAdministradora: true, PuedeConceder: true }
+                || _dialogoAutorizacion is not { } abierto || abierto.Empresa != _panorama.Autorizante
+                || !abierto.Opciones.SequenceEqual(_panorama.OpcionesAutorizantes))
             {
                 _dialogoAutorizacion = null;
             }
@@ -593,13 +597,14 @@
             return;
 
         _errorAccion = null;
-        if (_panorama?.Autorizante is { } empresa)
-            _dialogoAutorizacion = (TextoAutorizacionUnica.Vigente, empresa);
+        if (_panorama is { PuedeConceder: true })
+            _dialogoAutorizacion = (TextoAutorizacionUnica.Vigente, _panorama.Autorizante, _panorama.OpcionesAutorizantes);
     }
 
-    private async Task ConcederAsync()
+    private async Task ConcederAsync(EmpresaAutorizanteTec empresa)
     {
-        if (_enviando || _dialogoAutorizacion is not { } dialogo || _panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: not null })
+        if (_enviando || _dialogoAutorizacion is not { } dialogo || _panorama is not { TieneCuentaPropiaAdministradora: true, PuedeConceder: true }
+            || (empresa != dialogo.Empresa && !dialogo.Opciones.Contains(empresa)))
             return;
 
         _enviando = true;
@@ -609,7 +614,7 @@
             RespuestaAccionTec? respuesta;
             try
             {
-                respuesta = await QuienLee.ConcederAutorizacionUnicaAsync(dialogo.Texto.Version, dialogo.Empresa);
+                respuesta = await QuienLee.ConcederAutorizacionUnicaAsync(dialogo.Texto.Version, empresa);
             }
             catch (Exception)
             {

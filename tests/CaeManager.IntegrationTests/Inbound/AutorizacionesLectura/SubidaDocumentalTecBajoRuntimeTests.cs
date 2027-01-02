@@ -26,6 +26,7 @@ using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -1278,8 +1279,89 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (despues.Id, despues.DocumentoOrigenId, despues.Estado).Should().Be((evidencia.Id, originalId, evidencia.Estado));
     }
 
+    [Fact]
+    public async Task La_comprobacion_del_general_espera_al_especifico_que_aun_no_se_ha_confirmado()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var general = Runtime(Tec);
+        await using var transaccion = await general.Database.BeginTransactionAsync();
+        var tipo = await general.TiposDocumento.Where(t => t.Nombre == fila.TipoDocumentoNombre).Select(t => t.Id).SingleAsync();
+        await using var especifico = Runtime(Tec);
+        var bloqueo = new BloqueoAsignacionTrabajadorContratoEnBase(especifico);
+        Task<bool>? comprobacion = null;
+        var resultado = await bloqueo.EjecutarConLecturaReservadaAsync(async ct =>
+        {
+            await bloqueo.SerializarOriginalAsync(fila.SujetoId, tipo, ct);
+            especifico.Documentos.Add(Documento.DeTrabajador(fila.SujetoId, tipo, Hoy, VigenciaDocumento.NoCaduca,
+                $"{Tec.Id:N}/especifico.pdf", destinatario: new DestinatarioDocumento(Tce.Id)));
+            await especifico.SaveChangesAsync(ct);
+            comprobacion = new DocumentoRepository(general).HayEspecificoEnUsoAsync(tipo, fila.SujetoId, null, ct);
+            await EsperarUnaSesionBloqueadaAsync("la comprobación espera al original", soloConsultivo: true);
+            return Result.Exito();
+        });
+        resultado.EsExitoso.Should().BeTrue();
+        (await comprobacion!.WaitAsync(TimeSpan.FromSeconds(60))).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro)]
+    public async Task El_alta_y_la_renovacion_conservan_el_destinatario_sin_sustituir_otro_original(AmbitoDocumentoRequisito pedido)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", pedido: pedido);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var db = Runtime(Tec);
+        var centro = await db.AsignacionesTrabajadorContratoAcceso.Select(a => a.CentroId).SingleAsync();
+        var destino = new DestinatarioDocumento(Tce.Id, pedido == AmbitoDocumentoRequisito.EspecificoCentro ? centro : null);
+        fila.DestinoPropuesto.Should().Be(destino);
+
+        var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == fila.TipoDocumentoNombre);
+        var general = Documento.DeTrabajador(fila.SujetoId, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/general.pdf");
+        var ajeno = Documento.DeTrabajador(fila.SujetoId, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/otro.pdf",
+            destinatario: new DestinatarioDocumento(Tce.Id, Guid.NewGuid()));
+        db.Documentos.AddRange(general, ajeno);
+        await db.SaveChangesAsync();
+
+        await using var proveedor = Aplicacion(Tec);
+        await using (var obsoleta = proveedor.CreateAsyncScope())
+            (await SubirAsync(obsoleta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Error);
+        for (var entrega = 0; entrega < 2; entrega++)
+        {
+            await using var ambito = proveedor.CreateAsyncScope();
+            var respuesta = await SubirAsync(ambito.ServiceProvider, fila.Id, destino: destino);
+            respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
+        }
+
+        var originales = await db.Documentos.AsNoTracking().ToListAsync();
+        originales.Should().HaveCount(4);
+        originales.Where(d => d.Id == general.Id || d.Id == ajeno.Id).Should().HaveCount(2)
+            .And.OnlyContain(d => d.SustituidoEnUtc == null);
+        var propios = originales.Where(d => d.Destinatario == destino).ToArray();
+        propios.Should().HaveCount(2);
+        propios.Single(d => d.SustituidoEnUtc != null).SustituidoPorDocumentoId.Should().Be(propios.Single(d => d.SustituidoEnUtc == null).Id);
+        await ComprobarHistorialAsync();
+
+        // La baja impide nuevas subidas, pero no cambia el destinatario de las versiones entregadas.
+        using (AmbitoTenantExplicito.Establecer(Tce.Id))
+        await using (var tce = Runtime(Tce))
+            (await tce.Centros.Where(c => c.Id == centro)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.EstaEliminado, true).SetProperty(x => x.EliminadoEnUtc, DateTime.UtcNow))).Should().Be(1);
+
+        await ComprobarHistorialAsync();
+
+        async Task ComprobarHistorialAsync()
+        {
+            await using var consulta = proveedor.CreateAsyncScope();
+            var historial = await consulta.ServiceProvider.GetRequiredService<ISender>()
+                .Send(new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id));
+            historial.Select(v => v.DocumentoId).Should().BeEquivalentTo(propios.Select(d => d.Id));
+        }
+    }
+
     private async Task<RequerimientoTecDto> PrepararAsync(
-        Sesion tce, Sesion tec, string zona, string nombre, bool salud = false, bool deEmpresa = false)
+        Sesion tce, Sesion tec, string zona, string nombre, bool salud = false, bool deEmpresa = false,
+        AmbitoDocumentoRequisito pedido = AmbitoDocumentoRequisito.GeneralTec)
     {
         TipoDocumento Seguro() => new("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
             sensibilidad: SensibilidadDocumental.SinDatosPersonales);
@@ -1293,7 +1375,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             var plantilla = PlantillaRequisitos.ParaCentro(acceso.Contrato.CentroId);
             plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
                 OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
-                "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+                "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], pedido));
             if (deEmpresa)
             {
                 var seguro = Seguro();
@@ -1315,7 +1397,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
                 tipoTec.EstablecerSoloConclusionAptitud(true);
             origen.TiposDocumento.Add(tipoTec);
             origen.ParametrosSistema.Add(new ParametroSistema(30, 7));
-            origen.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(tec.Usuario, "v1", DateTime.UtcNow));
+            origen.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(tec.Usuario, "v1", DateTime.UtcNow, await origen.Empresas.Where(e => e.EsPropia && !e.EstaEliminado).Select(e => e.Id).SingleAsync()));
             origen.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tce.Id, tec.Usuario, DateTime.UtcNow));
             await origen.SaveChangesAsync();
         }
@@ -1338,7 +1420,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     /// Sube como un circuito que ha abierto la lista. Si la prueba no la abrió antes, se abre aquí: el comando nunca acepta
     /// una subida sin lo que observó quien sube.
     /// </summary>
-    private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento, CancellationToken ct = default)
+    private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento, CancellationToken ct = default,
+        DestinatarioDocumento? destino = null)
     {
         if (servicios.GetRequiredService<ReferenciasCorreccionTec>().Buscar(requerimiento) is null)
             await servicios.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), ct);
@@ -1350,7 +1433,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(servicios);
         return await subida.SubirAsync(new(requerimiento,
             [new ArchivoSubidaTec("formacion.pdf", bytes.Length, _ => new MemoryStream(bytes))],
-            Hoy, Hoy.AddYears(1), null), ct);
+            Hoy, Hoy.AddYears(1), null)
+        { DestinoVisto = destino }, ct);
     }
 
     private ServiceProvider Aplicacion(Sesion sesion, Action<IServiceCollection>? configurar = null)

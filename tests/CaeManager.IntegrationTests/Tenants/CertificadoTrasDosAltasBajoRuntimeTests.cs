@@ -145,7 +145,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
 
     private Task<Result> AutorizarEnElPrimerAccesoAsync(
         TenantPropietarioCreado tec, string cif) =>
-        ComoAdministradorAsync(tec, (servicios, db, usuario) => new DarConsentimientoLecturaCommandHandler(
+        ComoAdministradorAsync(tec, async (servicios, db, usuario) => await new DarConsentimientoLecturaCommandHandler(
                 new ConsentimientoLecturaRepository(db), usuario, TimeProvider.System, db, new AutorizacionInbound(usuario),
                 new SesionPrivilegiadaActual(db, _seleccion, _sesion),
                 new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(tec.PrimerAdministradorUsuarioId)), db,
@@ -154,7 +154,8 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
                 new TransaccionDeComando(db), db,
                 // Como en staging: Production con la opción y el identificador de su Compose.
                 new DisponibilidadAutorizacionUnica("Production", () => "true", () => DisponibilidadAutorizacionUnica.DespliegueStaging))
-            .Handle(new(TextoAutorizacionUnica.Vigente.Version, new("Frío Sur SL", cif), DesdePrimerAcceso: true), CancellationToken.None));
+            .Handle(new(TextoAutorizacionUnica.Vigente.Version, new("Frío Sur SL", cif,
+                await db.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync()), DesdePrimerAcceso: true), CancellationToken.None));
 
     private Task<ContenidoArchivoInboundDto?> LeerAsync(
         TenantPropietarioCreado tce, ContratoAcceso contrato, Guid documento,

@@ -82,6 +82,77 @@ public class DocumentosEspecificosTests
         pagina.TotalElementos.Should().Be(LoQueVe(rolCliente).Length);
         pagina.RecuentosPorEstado!.Values.Sum().Should().Be(LoQueVe(rolCliente).Length, "un recuento también los revelaría");
         pagina.Elementos.Should().OnlyContain(d => d.EsEspecifico == (d.Id != _general.Id));
+        pagina.Elementos.Should().OnlyContain(d => d.EsEspecifico == (d.DestinoEspecifico != null));
+        pagina.Elementos.Single(d => d.Id == _general.Id).NombreEnPantalla.Should().Be(_tipo.Nombre);
+    }
+
+    [Fact]
+    public void El_rotulo_separa_centros_homonimos_y_no_atribuye_el_nombre_a_otro_Tenant()
+    {
+        var centro = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        NombreDestinatario Contrato(Guid id) => new(_tce.TenantTceId, "Empresa Norte", id, "Planta");
+        var rotulos = new RotulosDestinatarios([Contrato(centro), Contrato(otro)]);
+        rotulos.Sufijo(null, null).Should().BeNull();
+        rotulos.Sufijo(_tce.TenantTceId, null).Should().Contain("Empresa Norte").And.NotContain("Planta");
+        var primero = rotulos.Sufijo(_tce.TenantTceId, centro);
+        primero.Should().Contain("Empresa Norte").And.Contain("Planta")
+            .And.NotBe(rotulos.Sufijo(_tce.TenantTceId, otro));
+        rotulos.Sufijo(Guid.NewGuid(), centro).Should().NotContain("Planta").And.NotContain("Empresa Norte");
+        RotulosDestinatarios.SinNombres.Sufijo(_tce.TenantTceId, centro).Should()
+            .NotContain("Empresa Norte").And.NotContain("Planta").And.NotContain(centro.ToString());
+    }
+
+    [Fact]
+    public async Task El_filtro_mensual_conserva_el_destinatario_y_el_aviso_al_ordenar_por_severidad()
+    {
+        var mensual = new TipoDocumento("Mensual", 1, true, 2, AmbitoAplicacion.Trabajador);
+        _tipos.ListaTiposDocumento.Add(mensual);
+        var documento = Documento.DeTrabajador(_ana.Id, mensual.Id, Hoy.AddDays(-32),
+            VigenciaDocumento.VenceEl(Hoy.AddDays(-1)), "mensual.pdf", destinatario: _tce);
+        _documentos.ListaDocumentos.Add(documento);
+        var consulta = new ObtenerDocumentosQueryHandler(
+            _configuracion, _documentos, _empresas, _proyectos, _tipos, _trabajadores, new SinVehiculos(),
+            Alcance(false), _centros, new ProveedoresPlataformaCaeQueryContextFalso());
+        var peticion = new ObtenerDocumentosQuery(null, null, null, EstadoDocumento.EnToleranciaMensual,
+            OrdenarPor: ObtenerDocumentosQuery.OrdenPorSeveridad, ConRecuentosPorEstado: true)
+        {
+            ConAvisosDeEspecificos = true
+        };
+
+        var pagina = (PaginaDeDocumentos)await consulta.Handle(peticion, default);
+        var fila = pagina.Elementos.Should().ContainSingle().Which;
+        fila.Id.Should().Be(documento.Id);
+        fila.Estado.Should().Be(EstadoDocumento.EnToleranciaMensual);
+        fila.EsEspecifico.Should().BeTrue();
+        fila.DestinoEspecifico.Should().Contain("#");
+        pagina.AvisosEspecificos.Should().ContainSingle().Which.Id.Should().Be(documento.Id);
+    }
+
+    [Theory, InlineData(false, false, 2), InlineData(true, false, 0), InlineData(false, true, 0)]
+    public async Task El_aviso_propio_solo_cuenta_especificos_visibles_hasta_el_umbral_ambar(
+        bool rolCliente, bool soloGenerales, int total)
+    {
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _ana.Id, _tipo.Id, Hoy, VigenciaDocumento.VenceEl(Hoy.AddDays(31)), "futuro.pdf",
+            destinatario: new(_tce.TenantTceId, Guid.NewGuid())));
+        var consulta = new ObtenerDocumentosQueryHandler(
+            _configuracion, _documentos, _empresas, _proyectos, _tipos, _trabajadores, new SinVehiculos(),
+            Alcance(rolCliente), _centros, new ProveedoresPlataformaCaeQueryContextFalso());
+        var peticion = new ObtenerDocumentosQuery(null, null, null, SoloGenerales: soloGenerales)
+        {
+            ConAvisosDeEspecificos = true
+        };
+        var pagina = (PaginaDeDocumentos)await consulta.Handle(peticion, default);
+        pagina.TotalAvisosEspecificos.Should().Be(total);
+        pagina.AvisosEspecificos.Should().HaveCount(total);
+        if (total != 0)
+        {
+            pagina.AvisosEspecificos.Select(a => a.Id).Should().BeEquivalentTo([_deAna.Id, _deLaEmpresa.Id]);
+            pagina.AvisosEspecificos.Should().OnlyContain(a => a.Fecha == Hoy.AddDays(5) && a.Documento.Contains("#"));
+        }
+        var sinAviso = (PaginaDeDocumentos)await consulta.Handle(peticion with { ConAvisosDeEspecificos = false }, default);
+        sinAviso.AvisosEspecificos.Should().BeEmpty();
     }
 
     /// <summary>La API pública responde a un tercero, y su contrato no dice para quién se hizo cada uno.</summary>
@@ -111,6 +182,7 @@ public class DocumentosEspecificosTests
             .Handle(new BuscarGlobalQuery("entrega de epi"), default);
 
         resultado.Documentos.Select(d => d.Id).Should().BeEquivalentTo(LoQueVe(rolCliente));
+        resultado.Documentos.Should().OnlyContain(d => d.Titulo.Contains("#") == (d.Id != _general.Id));
     }
 
     [Theory, InlineData(true), InlineData(false)]
@@ -139,6 +211,7 @@ public class DocumentosEspecificosTests
             .CargarAsync([], [_ana.Id], [_empresa.Id], default);
 
         leidos.Select(d => d.Id).Should().BeEquivalentTo(LoQueVe(rolCliente));
+        leidos.Should().OnlyContain(d => (d.Destino != null) == (d.Id != _general.Id));
     }
 
     [Fact]

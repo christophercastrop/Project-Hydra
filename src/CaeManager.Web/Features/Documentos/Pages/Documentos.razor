@@ -98,6 +98,26 @@
         }
         else
         {
+            if (!_cargando && !_errorCarga && !_sinEmpresaSeleccionada && !_resolviendoEmpresa && _avisosEspecificos.Count > 0)
+            {
+                <details class="aviso-vencimientos-especificos">
+                    <summary>@Textos["VencimientosEspecificos", _totalAvisosEspecificos]</summary>
+                    @if (_totalAvisosEspecificos > _avisosEspecificos.Count)
+                    {
+                        <p>@Textos["PrimerosVencimientosEspecificos", _avisosEspecificos.Count]</p>
+                    }
+                    <ul>
+                        @foreach (var aviso in _avisosEspecificos)
+                        {
+                            <li @key="aviso.Id">
+                                <button type="button" class="enlace-nombre-fila" @onclick="() => AbrirPanelAsync(aviso.Id)">
+                                    @aviso.Fecha.ToString("dd/MM/yyyy") · @aviso.Propietario · @aviso.Documento
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
             <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="BuscarAsync" PlaceholderBuscador="@Textos["ListaFiltrarPlaceholder"]"
                           HayFiltrosActivos="HayFiltrosActivos"
                           OnLimpiarTodo="LimpiarFiltrosAsync"
@@ -310,14 +330,14 @@
                                         <tr @key="clavesFilas.De((documento.Id, false))" class="@ObtenerClaseFila(documento)">
                                             @if (_seleccionMultiple)
                                             {
-                                                <td class="documentos-celda-seleccion"><input type="checkbox" aria-label="@Textos["SeleccionarDocumento", documento.TipoDocumentoNombre, documento.PropietarioNombre, documento.FechaEmision.ToString("dd/MM/yyyy")]" checked="@_seleccionados.Contains(documento.Id)" @onchange="e => AlternarSeleccion(documento.Id, (bool)e.Value!)" /></td>
+                                                <td class="documentos-celda-seleccion"><input type="checkbox" aria-label="@Textos["SeleccionarDocumento", documento.NombreEnPantalla, documento.PropietarioNombre, documento.FechaEmision.ToString("dd/MM/yyyy")]" checked="@_seleccionados.Contains(documento.Id)" @onchange="e => AlternarSeleccion(documento.Id, (bool)e.Value!)" /></td>
                                             }
                                             @if (MostrarDestinos)
                                             {
                                                 <td class="documentos-celda-expandir">
                                                     @if (documento.DestinosEnCentros?.Count > 0)
                                                     {
-                                                        <button type="button" class="documentos-expandir" aria-label="@Textos[_documentosAbiertos.Contains(documento.Id) ? "DocumentoContraer" : "DocumentoExpandir", documento.TipoDocumentoNombre]" aria-expanded="@(_documentosAbiertos.Contains(documento.Id) ? "true" : "false")" @onclick="() => AlternarDocumento(documento.Id)" @onclick:stopPropagation="true"><Icono Nombre="chevron" Tamano="TamanoIcono.Pequeno" /></button>
+                                                        <button type="button" class="documentos-expandir" aria-label="@Textos[_documentosAbiertos.Contains(documento.Id) ? "DocumentoContraer" : "DocumentoExpandir", documento.NombreEnPantalla]" aria-expanded="@(_documentosAbiertos.Contains(documento.Id) ? "true" : "false")" @onclick="() => AlternarDocumento(documento.Id)" @onclick:stopPropagation="true"><Icono Nombre="chevron" Tamano="TamanoIcono.Pequeno" /></button>
                                                     }
                                                 </td>
                                             }
@@ -347,7 +367,7 @@
                                                             <a class="documentos-hijo-centro" href="@($"/centros/{destino.CentroId}")">@destino.CentroNombre</a>
                                                             <EstadoFila Tono="EstadoDocumentoUi.Tono(destino.Estado)" Texto="@EstadoDocumentoUi.Texto(destino.Estado)" Correcto="EstadoDocumentoUi.EsCorrecto(destino.Estado)" Motivo="@MotivoDestino(destino, documento)" />
                                                             <span class="documentos-hijo-contexto">@destino.ClienteNombre · @destino.PlataformaNombre</span>
-                                                            <SoloConEscritura><Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="@($"documentos-accion-rapida {(EstadoDocumentoUi.EsCorrecto(destino.Estado) ? "documentos-accion-correcta" : null)}")" aria-label="@Textos["GestionarAria", documento.TipoDocumentoNombre, destino.CentroNombre]" OnClick="() => _drawerGestion.AbrirEditarAsync(documento.Id)">@Textos["Gestionar"]</Boton></SoloConEscritura>
+                                                            <SoloConEscritura><Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="@($"documentos-accion-rapida {(EstadoDocumentoUi.EsCorrecto(destino.Estado) ? "documentos-accion-correcta" : null)}")" aria-label="@Textos["GestionarAria", documento.NombreEnPantalla, destino.CentroNombre]" OnClick="() => _drawerGestion.AbrirEditarAsync(documento.Id)">@Textos["Gestionar"]</Boton></SoloConEscritura>
                                                         </div>
                                                     }
                                                 </div>
@@ -403,7 +423,7 @@
 @if (_acreditacionAGestionar is { } gestion)
 {
     <PanelGestionarAcreditacion @bind-Visible="_panelAcreditacionVisible"
-                                DocumentoNombre="@gestion.Documento.TipoDocumentoNombre" PropietarioNombre="@gestion.Documento.PropietarioNombre"
+                                DocumentoNombre="@gestion.Documento.NombreEnPantalla" PropietarioNombre="@gestion.Documento.PropietarioNombre"
                                 EsDeEmpresa="@(gestion.Documento.Ambito == AmbitoAplicacion.Empresa)" PropietarioId="@(gestion.Documento.PropietarioId ?? Guid.Empty)"
                                 EstadoTalveg="gestion.Documento.Estado" FechaVencimiento="gestion.Documento.FechaVencimiento"
                                 Acreditaciones="@gestion.Acreditaciones" OnGuardado="RecargarAsync" />
@@ -513,7 +533,7 @@
 @code {
     private RenderFragment<DocumentoListaDto> CeldaDocumento => context => @<text>
                                 <span class="documentos-propietario">
-                                    <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida" @onclick="() => AbrirPanelAsync(context.Id)"><TextoResaltado Texto="@context.TipoDocumentoNombre" Termino="@_busqueda" /></button>
+                                    <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida" @onclick="() => AbrirPanelAsync(context.Id)"><TextoResaltado Texto="@context.NombreEnPantalla" Termino="@_busqueda" /></button>
                                     <span class="documentos-ambito">@EtiquetaAmbitoListado(context.Ambito)</span>
                                 </span>
                             
@@ -592,7 +612,7 @@
                                        «Abrir en pestaña nueva» sigue dentro del propio visor. *@
                                     @* «Ver» es la acción secundaria de la fila, de enlace como en las fichas 360; «Gestionar» es la principal. *@
                                     <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="accion-fila-enlace documentos-accion-ver"
-                                           aria-label="@Textos["VerPdfAria", context.TipoDocumentoNombre, context.PropietarioNombre]"
+                                           aria-label="@Textos["VerPdfAria", context.NombreEnPantalla, context.PropietarioNombre]"
                                            OnClick="() => AbrirVisor(context)">@Textos["ListaVer"]</Boton>
                                 }
                                 else
@@ -624,7 +644,7 @@
                                         <SoloConEscritura>
                                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
                                                    class="@($"documentos-accion-rapida {(EstadoDocumentoUi.EsCorrecto(context.Estado) ? "documentos-accion-correcta" : null)}")"
-                                                   aria-label="@Textos["GestionarAria", context.TipoDocumentoNombre, context.PropietarioNombre]"
+                                                   aria-label="@Textos["GestionarAria", context.NombreEnPantalla, context.PropietarioNombre]"
                                                    OnClick="() => _drawerGestion.AbrirEditarAsync(context.Id)">
                                                 @Textos["Gestionar"]
                                             </Boton>
@@ -698,7 +718,7 @@
     private RenderFragment<DocumentoListaDto> CeldaPropietarioSolo => context => @<text>
                                     <span class="documentos-propietario">
                                         @* D-54: una línea cortada con «…» y el nombre entero en el tooltip. *@
-                                        <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida documentos-propietario-nombre" title="@context.PropietarioNombre" @onclick="() => AbrirPanelAsync(context.Id)"><TextoResaltado Texto="@context.PropietarioNombre" Termino="@_busqueda" /></button>
+                                        <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida documentos-propietario-nombre" title="@(context.PropietarioNombre + context.DestinoEspecifico)" @onclick="() => AbrirPanelAsync(context.Id)"><TextoResaltado Texto="@context.PropietarioNombre" Termino="@_busqueda" />@context.DestinoEspecifico</button>
                                     </span>
     </text>;
 

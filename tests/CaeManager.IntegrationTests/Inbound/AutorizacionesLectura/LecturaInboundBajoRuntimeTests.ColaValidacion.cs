@@ -191,7 +191,8 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         await db.SaveChangesAsync();
 
         await using var tec = Contexto(_otroLector.Id, _usuarioOtroLector);
-        var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioOtroLector, "v1", DateTime.UtcNow);
+        var propia = await tec.Empresas.SingleAsync(e => e.EsPropia);
+        var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioOtroLector, "v1", DateTime.UtcNow, propia.Id);
         tec.ConsentimientosLecturaDocumental.Add(consentimiento);
         tec.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_lector.Id, _usuarioOtroLector, DateTime.UtcNow));
         await tec.SaveChangesAsync();
@@ -204,7 +205,6 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         (await tec.AccesosLecturaInbound.SingleAsync()).ContratoAccesoId.Should().Be(segundo.Id,
             "el listado autorizado sin originales también deja una traza");
 
-        var propia = await tec.Empresas.SingleAsync(e => e.EsPropia);
         var tipo = await tec.TiposDocumento.SingleAsync(t => t.Nombre == PedidosDelCentroDePrueba.Seguro.Nombre);
         var original = Documento.DeEmpresa(propia.Id, tipo.Id, _hoy, VigenciaDocumento.NoCaduca, "z/empresa.pdf");
         tec.Documentos.Add(original);

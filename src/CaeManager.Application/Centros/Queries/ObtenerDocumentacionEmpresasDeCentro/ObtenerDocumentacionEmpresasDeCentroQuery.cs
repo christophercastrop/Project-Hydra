@@ -73,7 +73,7 @@ public class ObtenerDocumentacionEmpresasDeCentroQueryHandler(
         var efectivos = DocumentoEfectivo.UnoPorClave<Documento, (Guid, Guid)>(docs,
             d => (d.EmpresaId!.Value, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento,
             d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
-        var parametros = await configuracion.ParametrosSistema.SingleAsync(ct);
+        var parametros = await configuracion.LeerVigenciaAsync(null, ct);
         var contratistas = await ContratistasDeSubcontratasEnCentro.CargarAsync(request.CentroId,
             empleadoras.Where(e => e.DesdeRelacionSubcontrata).Select(e => e.Id).ToList(), centros, asignaciones, trabajadores, empresas, alcance, ct);
         var resultado = new List<DocumentacionEmpresaCentroDto>();
@@ -87,7 +87,7 @@ public class ObtenerDocumentacionEmpresasDeCentroQueryHandler(
                 var plazo = requisito.Archivado ? null : requisito.PeriodicidadEspecialMeses;
                 var vigencia = doc is null ? EstadoDocumento.Faltante : VencimientoEnCentro.Estado(
                     doc.EstadoVigencia, doc.FechaVencimiento, doc.FechaEmision, doc.EsRenuncia, plazo, hoy,
-                    parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                    parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(requisito.TipoDocumentoId));
                 var contextual = doc is null ? (Estado: vigencia, EnToleranciaHasta: (DateOnly?)null) : VigenciaEnCentro.Aplicar(vigencia, doc.EstadoVigencia,
                     doc.FechaVencimiento, doc.FechaEmision, new CondicionesDeAccesoDelCentro(plazo,
                         ReglaBloqueoDeAcceso.ResolverToleranciaDias(requisito.ToleranciaDias, requisito.ToleranciaHeredadaDias)), hoy);

@@ -70,6 +70,35 @@ public partial class DocumentosGen2Tests
         cut.WaitForAssertion(() => Services.GetRequiredService<NavigationManager>().Uri.Should().Contain("agrupar=tipo"));
     }
 
+    [Theory]
+    [InlineData("tipo")]
+    [InlineData("plataforma")]
+    public void Al_agrupar_se_distinguen_los_originales_del_mismo_tipo_y_propietario(string grupo)
+    {
+        var general = DocumentoDeFila() with { TipoDocumentoId = Guid.NewGuid(), Estado = EstadoDocumento.Vencido };
+        const string destino = " · Solo para Norte";
+        var especifico = general with { Id = Guid.NewGuid(), EsEspecifico = true, DestinoEspecifico = destino };
+        var mediador = ConDocumentos(general, especifico);
+        if (grupo == "plataforma")
+        {
+            mediador = ConVinculos().Mediador;
+            mediador.Documentos = _ =>
+            [
+                EnPlataforma(general, NalandaId, Guid.NewGuid(), EstadoAcreditacion.Aceptada, "Cliente Norte"),
+                EnPlataforma(especifico, NalandaId, Guid.NewGuid(), EstadoAcreditacion.Aceptada, "Cliente Norte")
+            ];
+        }
+        var (cut, _) = Renderizar(mediador, url: $"documentos?agrupar={grupo}");
+
+        cut.WaitForAssertion(() =>
+        {
+            var filas = cut.FindAll("tbody .documentos-propietario-nombre");
+            filas.Select(f => f.TextContent.Trim()).Should().Contain(general.PropietarioNombre)
+                .And.Contain(general.PropietarioNombre + destino);
+            filas.Select(f => f.GetAttribute("title")).Should().Contain(general.PropietarioNombre + destino);
+        });
+    }
+
     [Fact]
     public void Llegar_con_agrupar_tipo_en_la_url_agrupa_por_tipo()
     {

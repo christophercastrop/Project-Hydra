@@ -812,6 +812,10 @@
                     <input type="checkbox" checked="@_noCaducaDocumentoFormulario" @onchange="e => _noCaducaDocumentoFormulario = e.Value is bool m && m" />
                     @TextosVigenciaDocumento.Texto("NoCaduca")
                 </label>
+                <label class="campo-checkbox">
+                    <input type="checkbox" data-general-confirmado @bind="GeneralConfirmado" />
+                    @CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")
+                </label>
                 <CampoTextarea Etiqueta="Comentarios" Valor="@_comentariosDocumentoFormulario" ValorChanged="v => _comentariosDocumentoFormulario = v" Filas="2" />
             </div>
         </ChildContent>

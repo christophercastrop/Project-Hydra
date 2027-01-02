@@ -186,7 +186,7 @@ public class ObtenerAlertasQueryHandler(
                 .ToListAsync(cancellationToken);
         }
 
-        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken, memoParametros);
         var hoy = DiaDeNegocio.Hoy();
 
         // Un documento con vencimiento más allá del umbral ámbar es SIEMPRE
@@ -196,7 +196,7 @@ public class ObtenerAlertasQueryHandler(
         // universo que puede alertar (Vencido no tiene límite inferior: un
         // documento caducado hace años debe seguir alertando, por eso el
         // filtro es solo por arriba).
-        var fechaLimiteAlerta = DocumentosConAlertaDeVigencia.FechaLimite(hoy, parametros);
+        var fechaLimiteAlerta = DocumentosConAlertaDeVigencia.FechaLimite(hoy, parametros.Sistema);
 
         // Un voluntario inactivo, sin evento vigente ni futuro, no se borra; pero sus vencimientos no avisan.
         var voluntariosInactivos = ActividadVoluntarios.VoluntariosInactivosIds(trabajadoresContext.Trabajadores, proyectosContext, hoy);
@@ -237,8 +237,8 @@ public class ObtenerAlertasQueryHandler(
             })
             .ToListAsync(cancellationToken);
 
-        EstadoDocumento EstadoEn(DateOnly fecha) => CalculadoraEstadoDocumento.Calcular(
-            VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+        EstadoDocumento EstadoEn(DateOnly fecha, Guid tipoId) => CalculadoraEstadoDocumento.Calcular(
+            VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(tipoId));
 
         var alertasVigenciaSinCliente = vigenciaFilas
             .Select(f =>
@@ -247,9 +247,9 @@ public class ObtenerAlertasQueryHandler(
                 var fecha = FechaQueManda(f.FechaVencimiento, adelanto);
                 return new AlertaDto(
                     f.DocumentoId, f.TrabajadorId, f.TrabajadorNombre, f.TipoDocumentoId, f.TipoDocumentoNombre,
-                    fecha, EstadoEn(fecha), f.ArchivoUrl, CentroNombre: null, EmpresaId: f.EmpresaId, Adelanto: adelanto);
+                    fecha, EstadoEn(fecha, f.TipoDocumentoId), f.ArchivoUrl, CentroNombre: null, EmpresaId: f.EmpresaId, Adelanto: adelanto);
             })
-            .Where(a => a.Estado is EstadoDocumento.Proximo or EstadoDocumento.Urgente or EstadoDocumento.Vencido)
+            .Where(a => a.Estado is EstadoDocumento.Proximo or EstadoDocumento.Urgente or EstadoDocumento.Vencido or EstadoDocumento.EnToleranciaMensual)
             .ToList();
 
         var clientePrincipalPorTrabajador = await resolverClientePrincipal.ResolverPorTrabajadorAsync(
@@ -288,12 +288,12 @@ public class ObtenerAlertasQueryHandler(
 
             var alertas = adelanto.Centros.GroupBy(c => c.ClienteEmpresarialId).Where(g => nombresDeCliente.ContainsKey(g.Key)).Select(delCliente =>
             {
-                var suyo = new VencimientoAdelantado(adelanto.FechaDelDocumento, delCliente.ToList());
-                return AlDelCentroQueAdelanta(a with { FechaVencimiento = suyo.Fecha, Estado = EstadoEn(suyo.Fecha), Adelanto = suyo });
+                var suyo = adelanto with { Centros = delCliente.ToList() };
+                return AlDelCentroQueAdelanta(a with { FechaVencimiento = suyo.Fecha, Estado = EstadoEn(suyo.Fecha, a.TipoDocumentoId), Adelanto = suyo });
             }).ToList();
             if (adelanto.FechaDelDocumento is { } propia && propia <= fechaLimiteAlerta)
             {
-                var porSuFecha = AlPrincipal(a with { FechaVencimiento = propia, Estado = EstadoEn(propia), Adelanto = null });
+                var porSuFecha = AlPrincipal(a with { FechaVencimiento = propia, Estado = EstadoEn(propia, a.TipoDocumentoId), Adelanto = null });
                 if (alertas.All(x => x.ClienteId != porSuFecha.ClienteId))
                     alertas.Add(porSuFecha);
             }
@@ -333,7 +333,7 @@ public class ObtenerAlertasQueryHandler(
             var adelanto = adelantados.GetValueOrDefault(d.Id);
             var fecha = FechaQueManda(d.FechaVencimiento, adelanto);
             return new AlertaDto(
-                d.Id, null, string.Empty, d.TipoId, d.Nombre, fecha, EstadoEn(fecha),
+                d.Id, null, string.Empty, d.TipoId, d.Nombre, fecha, EstadoEn(fecha, d.TipoId),
                 d.ArchivoUrl, CentroNombre: null, EmpresaId: d.EmpresaId, EmpresaNombre: d.RazonSocial, Adelanto: adelanto);
         });
 
@@ -343,6 +343,7 @@ public class ObtenerAlertasQueryHandler(
         var combinadas = alertasVigencia
             .Concat(alertasFaltantes)
             .Concat(alertasEmpresa)
+            .Where(a => a.Estado != EstadoDocumento.Vigente)
             .Where(a => idsDeClientesEmpresariales is null
                 || (a.ClienteId is { } clienteEmpresarialId && idsDeClientesEmpresariales.Contains(clienteEmpresarialId)))
             .OrderBy(a => SeveridadEstadoDocumento.Rango(a.Estado))

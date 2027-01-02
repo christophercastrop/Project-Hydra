@@ -228,16 +228,43 @@ public partial class ConsentimientoLecturaHandlersTests
             .Handle(new ObtenerQuienLeeQuery(), default);
         cerrada!.Autorizante.Should().BeNull();
         cerrada.DatosEmpresaIncompletos.Should().BeFalse("sin publicación nunca se ofrecen datos para autorizar");
-        _repositorio.Propias.Add(new EmpresaAutorizanteTec("Sin CIF", null));
+        _repositorio.Propias.Add(new EmpresaAutorizanteTec("Sin CIF", null, Guid.NewGuid()));
         var sinCif = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
         sinCif!.Autorizante.Should().BeNull();
         sinCif.DatosEmpresaIncompletos.Should().BeTrue();
         _repositorio.Propias.Clear();
         _repositorio.Propias.Add(new EmpresaAutorizanteTec("Primera", "B10380186"));
-        _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194"));
+        _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194", Guid.NewGuid()));
         var dosEmpresas = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
         dosEmpresas!.Autorizante.Should().BeNull();
         dosEmpresas.DatosEmpresaIncompletos.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Varias_Empresas_propias_exigen_elegir_y_revalidar_la_identidad_completa()
+    {
+        var otra = new EmpresaAutorizanteTec("Segunda", "B10380194", Guid.NewGuid());
+        _repositorio.Propias.Add(otra);
+        var admin = Admin();
+        var consulta = Quien(admin, new AutorizacionInboundQuePermite(), publicacion: Habilitada);
+        var panorama = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        panorama!.Autorizante.Should().BeNull();
+        panorama.OpcionesAutorizantes.Should().HaveCount(2);
+        panorama.DatosEmpresaIncompletos.Should().BeFalse();
+        var seleccion = panorama.OpcionesAutorizantes.Single(e => e.EmpresaId == otra.EmpresaId);
+        var solicitud = Solicitud() with { AutorizanteMostrada = seleccion };
+        foreach (var falsa in new[] { otra, seleccion with { EmpresaId = EmpresaPropia.EmpresaId }, seleccion with { EmpresaId = Guid.Empty } })
+        {
+            var rechazo = await Dar(admin).Handle(solicitud with { AutorizanteMostrada = falsa }, default);
+            rechazo.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
+        }
+        _repositorio.Consentimientos.Should().BeEmpty();
+
+        (await Dar(admin).Handle(solicitud, default)).EsExitoso.Should().BeTrue();
+        _repositorio.Consentimientos.Should().ContainSingle().Which.EmpresaPropiaElegidaId.Should().Be(otra.EmpresaId);
+        var concedida = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        concedida!.EmpresaAutorizada.Should().Be(otra);
+        concedida.PuedeConceder.Should().BeFalse();
     }
 
     [Fact]
@@ -259,6 +286,7 @@ public partial class ConsentimientoLecturaHandlersTests
     }
 
     [Theory]
+    [InlineData("identificador")]
     [InlineData("razón social")]
     [InlineData("CIF")]
     [InlineData("ninguna")]
@@ -275,11 +303,12 @@ public partial class ConsentimientoLecturaHandlersTests
         var solicitud = new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version, panorama.Autorizante!);
         switch (cambio)
         {
+            case "identificador": _repositorio.Propias[0] = EmpresaPropia with { EmpresaId = Guid.NewGuid() }; break;
             case "razón social": _repositorio.Propias[0] = EmpresaPropia with { RazonSocial = "Otra razón social" }; break;
             case "CIF": _repositorio.Propias[0] = EmpresaPropia with { Cif = "B10380194" }; break;
             case "ninguna": _repositorio.Propias.Clear(); break;
-            case "dos": _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194")); break;
-            case "dos, una sin CIF": _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", null)); break;
+            case "dos": _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194", Guid.NewGuid())); break;
+            case "dos, una sin CIF": _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", null, Guid.NewGuid())); break;
         }
 
         var resultado = await Dar(admin).Handle(solicitud, default);
@@ -295,7 +324,7 @@ public partial class ConsentimientoLecturaHandlersTests
     public async Task Una_llamada_directa_con_datos_incompletos_no_concede_aunque_coincidan(string razonSocial, string? cif)
     {
         // Mutante: comparar los datos sin exigir razón social y CIF completos.
-        var empresa = new EmpresaAutorizanteTec(razonSocial, cif);
+        var empresa = new EmpresaAutorizanteTec(razonSocial, cif, EmpresaPropia.EmpresaId);
         _repositorio.Propias[0] = empresa;
         var solicitud = new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version, empresa);
         var resultado = await Dar(Admin()).Handle(solicitud, default);
@@ -1206,7 +1235,7 @@ public partial class ConsentimientoLecturaHandlersTests
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
     private static readonly DisponibilidadAutorizacionUnica Habilitada = new("Development", () => "true", () => null);
-    private static readonly EmpresaAutorizanteTec EmpresaPropia = new("Empresa propia", "B10380186");
+    private static readonly EmpresaAutorizanteTec EmpresaPropia = new("Empresa propia", "B10380186", Guid.NewGuid());
     private static DarConsentimientoLecturaCommand Solicitud() => new(TextoAutorizacionUnica.Vigente.Version, EmpresaPropia);
 
     private DarConsentimientoLecturaCommandHandler Dar(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>

@@ -1235,7 +1235,7 @@ public static class PilotoOutboundSeeder
 
         /// <summary>
         /// Un documento, con su PDF, de cada tipo que se exige por defecto a una Empresa, para la Empresa propia, en regla
-        /// (<see cref="FechasPilotoOutbound.EnRegla"/>): Vigente, salvo los dos certificados mensuales, que están «Próximo».
+        /// (<see cref="FechasPilotoOutbound.EnRegla"/>): Vigente, incluidos los certificados mensuales.
         /// Sin plantilla no hay RLC, RNT ni ITA: el autónomo no los tiene y lleva en su lugar el recibo de su cuota (mensual,
         /// «Próximo»). El perfil de obras suma el certificado de inscripción en el REA.
         /// </summary>
@@ -1245,8 +1245,6 @@ public static class PilotoOutboundSeeder
             var conPdfPesado = tenant.Perfil == PerfilPilotoOutbound.Multicliente ? new[] { TipoDeEmpresaConPdfPesado } : [];
             var tiposDeEmpresa = TiposExigidos(AmbitoAplicacion.Empresa)
                 .Where(t => !(tenant.EmpresaSinPlantilla && CatalogoPilotoOutbound.TiposDeEmpresaDePlantilla.Contains(t.Nombre)))
-                // Un documento mensual solo puede estar «Próximo» (vence al mes) y tiñe de ámbar todos los Centros de la Empresa
-                // —las causas de Empresa no distinguen los Centros que lo exigen—: el perfil que quiere Centros «Vigente» no lo siembra.
                 .Where(t => !tenant.TiposDeEmpresaNoExigidos.Contains(t.Nombre)).ToList();
             // Tipos del catálogo que no se exigen por defecto y que cada perfil lleva: el REA de quien pisa obras, el recibo del autónomo.
             if (tenant.Perfil == PerfilPilotoOutbound.ObrasYMaquinaria)
@@ -2043,7 +2041,7 @@ public static class PilotoOutboundSeeder
             _ => throw new InvalidOperationException($"{tenant.Clave}: un documento de Empresa no se siembra «{situacion}».")
         };
 
-        /// <summary>Si un documento de este tipo puede estar vencido o por vencer a propósito: caduca y no es mensual (un mensual solo puede estar «Próximo»).</summary>
+        /// <summary>Si un documento de este tipo puede estar vencido o por vencer a propósito: caduca y no es mensual (un mensual no tiene preaviso).</summary>
         private static bool AdmiteSituacionDeEmpresa(TipoDocumento tipo) =>
             !CatalogoPilotoOutbound.TiposQueNoCaducan.Contains(tipo.Nombre)
             && !(tipo.AplicaVencimientoAutomatico && tipo.VigenciaMeses is <= 1);

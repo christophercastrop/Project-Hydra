@@ -18,7 +18,8 @@ public record ParametroSistemaDto(
     bool MedicionTiempoActiva,
     int SegundosInactividadPausa,
     bool ExcluirFueraDeJornadaEnMetricas,
-    decimal? PresupuestoMensualIaUsd);
+    decimal? PresupuestoMensualIaUsd,
+    int ToleranciaMensualDias = Domain.Configuracion.ParametroSistema.ToleranciaMensualPorDefecto);
 
 public class ObtenerParametroSistemaQueryHandler(IConfiguracionQueryContext dbContext)
     : IRequestHandler<ObtenerParametroSistemaQuery, ParametroSistemaDto>
@@ -35,6 +36,7 @@ public class ObtenerParametroSistemaQueryHandler(IConfiguracionQueryContext dbCo
             parametros.MedicionTiempoActiva,
             parametros.SegundosInactividadPausa,
             parametros.ExcluirFueraDeJornadaEnMetricas,
-            parametros.PresupuestoMensualIaUsd);
+            parametros.PresupuestoMensualIaUsd,
+            parametros.ToleranciaMensualDias);
     }
 }

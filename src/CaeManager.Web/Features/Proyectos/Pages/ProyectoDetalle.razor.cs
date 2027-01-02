@@ -187,11 +187,11 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
     private bool SinAsignarAlCentro(TecnicoProyectoDto tecnico) =>
         tecnico.EstaActivo && _estadoEnCentro.TryGetValue(tecnico.TrabajadorId, out var centro) && centro is null;
 
-    /// <summary>Tinte de la fila de una Empresa o un Vehículo según el peor estado de sus documentos (mismos tonos que los técnicos).</summary>
+    /// <summary>Tinte de la fila de una Empresa, un Vehículo o un técnico según el peor estado de sus documentos.</summary>
     private static TonoFila? TonoDeEstadoDocumental(EstadoDocumento? estado) => estado switch
     {
         EstadoDocumento.Faltante or EstadoDocumento.Vencido => TonoFila.Peligro,
-        EstadoDocumento.EnTolerancia or EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.SinConfirmar => TonoFila.Advertencia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual or EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.SinConfirmar => TonoFila.Advertencia,
         _ => null,
     };
 
@@ -208,12 +208,7 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
     {
         if (!tecnico.EstaActivo) return null;
         if (SinAsignarAlCentro(tecnico)) return TonoFila.Advertencia;
-        return EstadoEnCentroDe(tecnico)?.PeorEstado switch
-        {
-            EstadoDocumento.Faltante or EstadoDocumento.Vencido => TonoFila.Peligro,
-            EstadoDocumento.EnTolerancia or EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.SinConfirmar => TonoFila.Advertencia,
-            _ => null,
-        };
+        return TonoDeEstadoDocumental(EstadoEnCentroDe(tecnico)?.PeorEstado);
     }
 
     /// <summary>

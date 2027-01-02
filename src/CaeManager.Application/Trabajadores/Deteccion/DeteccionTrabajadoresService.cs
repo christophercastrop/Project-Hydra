@@ -21,7 +21,9 @@ namespace CaeManager.Application.Trabajadores.Deteccion;
 /// separada, y no aparece en documentos de Seguridad Social de la Empresa
 /// contratista), y registra una DeteccionTrabajador pendiente por cada
 /// discrepancia: alguien en el documento sin alta (Nuevo), o alguien de
-/// alta que ya no aparece (Ausente). Solo corre si el Tenant propietario
+/// alta que ya no aparece (Ausente, solo en listados generales).
+/// Un listado específico de un Tenant TCE o de un Centro de Trabajo solo permite proponer altas.
+/// Solo corre si el Tenant propietario
 /// tiene una instrucción documentada vigente de tratamiento con IA (Nivel 0,
 /// DEC-33/REC-035, ver <see cref="IInstruccionTratamientoIaService"/>), si
 /// el TipoDocumento tiene la lectura IA activa a Nivel 1 (Administrador) y,
@@ -50,9 +52,8 @@ namespace CaeManager.Application.Trabajadores.Deteccion;
 /// un tercero pudo preparar y de una lectura que pudo fallar, así que antes
 /// de decidir un alta o una baja se deduplica, se acota su tamaño (ver
 /// <c>MaximoTrabajadoresPorDocumento</c>), se exige dígito de control válido
-/// para proponer altas y —sobre todo— se descarta como fallo de lectura el
-/// caso en que ninguno de los trabajadores de alta aparece en el documento,
-/// que antes producía la baja simultánea de la plantilla entera.
+/// para proponer altas y se descarta como fallo de lectura un listado general
+/// que no reconoce a ningún Trabajador de la plantilla activa.
 /// </summary>
 public class DeteccionTrabajadoresService(
     IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext,
@@ -180,7 +181,11 @@ public class DeteccionTrabajadoresService(
         // El criterio es la intersección vacía, no un porcentaje: no hace
         // falta elegir un umbral arbitrario para separar la rotación real
         // (donde los que siguen de alta sí aparecen) del fallo de lectura.
-        if (trabajadoresActivos.Count > 0 && !trabajadoresActivos.Any(t => dnisExtraidos.Contains(NormalizarDni(t.Dni))))
+        // El listado específico puede cubrir solo a quienes entran en un Centro de Trabajo.
+        // Si todos son nuevos tampoco cabe inferir bajas en el resto de la plantilla.
+        var esGeneral = documento.Destinatario is null;
+        if (trabajadoresActivos.Count > 0 && (esGeneral || extraidos.Count == 0)
+            && !trabajadoresActivos.Any(t => dnisExtraidos.Contains(NormalizarDni(t.Dni))))
         {
             throw new InvalidOperationException(
                 $"La lectura IA del Documento {documentoId} no reconoció a ninguno de los {trabajadoresActivos.Count} " +
@@ -199,7 +204,9 @@ public class DeteccionTrabajadoresService(
             .Where(e => trabajadoresActivos.All(t => NormalizarDni(t.Dni) != NormalizarDni(e.Dni)))
             .ToList();
 
-        var ausentes = trabajadoresActivos.Where(t => !dnisExtraidos.Contains(NormalizarDni(t.Dni))).ToList();
+        List<Trabajador> ausentes = esGeneral
+            ? trabajadoresActivos.Where(t => !dnisExtraidos.Contains(NormalizarDni(t.Dni))).ToList()
+            : [];
 
         // Leído y comparado sin diferencias: es un análisis hecho, no un descarte.
         if (nuevos.Count == 0 && ausentes.Count == 0)

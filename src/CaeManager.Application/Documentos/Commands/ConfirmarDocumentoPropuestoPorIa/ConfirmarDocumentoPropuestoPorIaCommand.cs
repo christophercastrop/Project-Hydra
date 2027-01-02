@@ -51,7 +51,10 @@ public record PropuestaIaDocumento(
 public record ConfirmarDocumentoPropuestoPorIaCommand(
     Guid TrabajadorId, Guid TipoDocumentoId, DateOnly FechaEmision, DateOnly? FechaVencimientoManual,
     string ArchivoUrl, PropuestaIaDocumento Propuesta, bool NoCaduca = false)
-    : ICommand<Guid>;
+    : ICommand<Guid>
+{
+    public bool GeneralConfirmado { get; init; }
+}
 
 public class ConfirmarDocumentoPropuestoPorIaCommandValidator : AbstractValidator<ConfirmarDocumentoPropuestoPorIaCommand>
 {
@@ -83,7 +86,8 @@ public class ConfirmarDocumentoPropuestoPorIaCommandHandler(IMediator mediator, 
         return await mediator.Send(new CrearDocumentoCommand(
             request.TrabajadorId, null, null, null, null,
             request.TipoDocumentoId, request.FechaEmision, request.FechaVencimientoManual,
-            request.ArchivoUrl, DescribirOrigen(request), request.NoCaduca), cancellationToken);
+            request.ArchivoUrl, DescribirOrigen(request), request.NoCaduca)
+        { GeneralConfirmado = request.GeneralConfirmado }, cancellationToken);
     }
 
     /// <summary>

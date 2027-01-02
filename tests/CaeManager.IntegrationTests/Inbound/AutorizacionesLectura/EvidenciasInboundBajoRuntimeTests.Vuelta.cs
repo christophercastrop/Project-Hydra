@@ -30,6 +30,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             var antes = await evidencias.ToListAsync();
             var pendientes = await EnCorreccionAsync();
 
+            await RevocarSinEleccionAsync();
             await MigrarEscrituraAsync(abrir: false);
             (await evidencias.ToListAsync()).Should().Equal(antes);
             (await EnCorreccionAsync()).Should().BeEquivalentTo(pendientes);
@@ -37,6 +38,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
             await MigrarEscrituraAsync(abrir: true);
             await contexto.GetService<IMigrator>().MigrateAsync();
+            await OtorgarDeNuevoAsync();
             (await contexto.Database.GetAppliedMigrationsAsync()).Should().Equal(historial);
             (await evidencias.ToListAsync()).Should().Equal(antes);
             (await EnCorreccionAsync()).Should().BeEquivalentTo(pendientes);

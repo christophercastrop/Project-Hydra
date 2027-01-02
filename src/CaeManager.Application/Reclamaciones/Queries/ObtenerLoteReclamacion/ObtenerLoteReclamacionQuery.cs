@@ -132,9 +132,9 @@ public record DocumentoReclamableDto(
     /// El estado a <paramref name="plazo"/>. Un documento sin fecha propia sigue «Sin confirmar» hasta que el plazo del Centro
     /// está por vencer: nadie ha confirmado que valga, así que no se da por «Vigente» y la reclamación por acceso lo pide.
     /// </summary>
-    internal static EstadoDocumento EstadoAl(DateOnly plazo, DateOnly? fechaPropia, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+    internal static EstadoDocumento EstadoAl(DateOnly plazo, DateOnly? fechaPropia, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, int? toleranciaMensualDias = null)
     {
-        var estado = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(plazo), hoy, umbralAmbarDias, umbralRojoDias);
+        var estado = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(plazo), hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias);
         return fechaPropia is null && estado == EstadoDocumento.Vigente ? EstadoDocumento.SinConfirmar : estado;
     }
 
@@ -165,7 +165,7 @@ public class ObtenerLoteReclamacionQueryHandler(
         var asignacionesReclamables = await AsignacionesReclamables.DeAsync(
             asignacionesContext.Asignaciones, centrosContext.Centros, alcanceDatos, cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
         var trabajadores = request.Seleccion?.Acotar(trabajadoresContext.Trabajadores) ?? trabajadoresContext.Trabajadores;
         var centros = request.Seleccion?.Acotar(centrosContext.Centros) ?? centrosContext.Centros;
@@ -256,7 +256,7 @@ public class ObtenerLoteReclamacionQueryHandler(
                         return new DocumentoReclamableDto(
                             f.DocumentoId, f.TrabajadorId, f.TrabajadorNombre, f.TipoDocumentoId, f.TipoDocumentoNombre, fecha,
                             DocumentoReclamableDto.EstadoAl(
-                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), x.Centro);
+                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(f.TipoDocumentoId)), x.Centro);
                     })
                     .OrderBy(d => d.FechaVencimiento)
                     .ToList()))

@@ -418,6 +418,34 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_runtime_no_puede_cambiar_la_eleccion_ni_consentir_por_una_contraparte_o_una_Empresa_ajena()
+    {
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var contraparte = Empresa.CrearComoContraparte("Empresa contraparte", "B10380236");
+        tec.Empresas.Add(contraparte);
+        await tec.SaveChangesAsync();
+        var cambio = await FallaComoTecAsync(
+            """UPDATE public."ConsentimientosLecturaDocumental" SET "EmpresaId" = @empresa WHERE "Id" = @id""",
+            new NpgsqlParameter("empresa", contraparte.Id), new NpgsqlParameter("id", _consentimiento));
+        cambio.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+
+        (await tec.ConsentimientosLecturaDocumental.SingleAsync()).Revocar(_usuarioTec, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        await using var tce = Contexto(_tce.Id, _usuarioTce);
+        var ajena = await tce.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync();
+        foreach (var id in new[] { contraparte.Id, ajena })
+        {
+            var rechazo = await FallaComoTecAsync("""
+                INSERT INTO public."ConsentimientosLecturaDocumental"
+                    ("Id","TenantId","OtorgadoPorUsuarioId","OtorgadoEnUtc","VersionTexto","EmpresaId")
+                VALUES (gen_random_uuid(), @tec, @usuario, now(), 'v1', @empresa)
+                """, new NpgsqlParameter("tec", _tec.Id), new NpgsqlParameter("usuario", _usuarioTec), new NpgsqlParameter("empresa", id));
+            rechazo.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            rechazo.MessageText.Should().Contain("Empresa propia");
+        }
+    }
+
+    [Fact]
     public async Task Ninguna_fila_nace_con_su_transicion_hecha()
     {
         // Sin el disparador, las tres altas pasarían: los CHECK de pares y de orden se cumplen y los índices únicos filtrados

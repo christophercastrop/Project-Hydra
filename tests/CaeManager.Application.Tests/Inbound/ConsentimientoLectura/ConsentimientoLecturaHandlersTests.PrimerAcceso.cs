@@ -83,7 +83,7 @@ public partial class ConsentimientoLecturaHandlersTests
     [InlineData("AU-TEC 0.2", "Empresa propia", "B10380194")]
     public async Task Continuar_exige_el_texto_y_la_Empresa_que_se_mostraron(string version, string razonSocial, string cif)
     {
-        var comando = new ContinuarSinAutorizarLecturaCommand(version, new EmpresaAutorizanteTec(razonSocial, cif));
+        var comando = new ContinuarSinAutorizarLecturaCommand(version, new EmpresaAutorizanteTec(razonSocial, cif, EmpresaPropia.EmpresaId));
         (await Continuar(Admin()).Handle(comando, default)).Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
         _repositorio.Continuaciones.Should().BeEmpty();
     }
@@ -285,7 +285,7 @@ public partial class ConsentimientoLecturaHandlersTests
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
-    public async Task No_se_ofrece_sin_una_unica_Empresa_propia_identificada(int propias)
+    public async Task No_se_ofrece_sin_Empresa_propia_o_con_identificador_ambiguo(int propias)
     {
         _repositorio.Propias.Clear();
         for (var i = 0; i < propias; i++)
@@ -299,6 +299,18 @@ public partial class ConsentimientoLecturaHandlersTests
         (await PrimerAcceso(Admin(), new DisponibilidadAutorizacionUnica("Production", () => "true", () => "produccion"))
             .Handle(new(), default)).Should().BeNull();
         _cuentas.Consultas.Should().Be(0, "corre en cada navegación de cualquier cuenta");
+    }
+
+    [Fact]
+    public async Task Si_solo_una_de_dos_esta_identificada_tambien_se_exige_elegirla_en_el_primer_acceso()
+    {
+        _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", null, Guid.NewGuid()));
+        var oferta = await PrimerAcceso(Admin(), Habilitada).Handle(new(), default);
+        oferta!.Autorizante.Should().BeNull();
+        var elegida = oferta.OpcionesAutorizantes.Should().ContainSingle().Which;
+        elegida.Should().Be(EmpresaPropia with { RequiereEleccion = true });
+        (await Continuar(Admin()).Handle(Continuacion() with { AutorizanteMostrada = elegida }, default)).EsExitoso.Should().BeTrue();
+        _repositorio.Consentimientos.Should().BeEmpty();
     }
 
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────

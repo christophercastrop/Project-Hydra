@@ -62,6 +62,16 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
         _almacen.Guardados.Should().BeEmpty();
     }
     [Fact]
+    public async Task La_confirmacion_de_general_no_se_propaga_a_los_demas_tramos()
+    {
+        var resultado = await Handler().Handle(Comando(
+            Tramo(1, 2, ClaseTitular.EmpresaGestionada, _empresaId) with { GeneralConfirmado = true },
+            Tramo(3, 3, ClaseTitular.Subcontrata, _subcontrataId)), default);
+        resultado.EsExitoso.Should().BeTrue();
+        _mediator.Altas.Select(a => a.GeneralConfirmado).Should().Equal(true, false);
+    }
+
+    [Fact]
     public async Task Cada_tramo_pasa_por_el_alta_normal_con_su_propietario_y_su_archivo()
     {
         var resultado = await Handler().Handle(Comando(

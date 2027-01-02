@@ -30,7 +30,8 @@ public enum EstadoIndicadorBase
     ProximoAVencer = 2,
     Vencido = 3,
     Falta = 4,
-    SinConfirmar = 5
+    SinConfirmar = 5,
+    EnToleranciaMensual = 6
 }
 
 public record IndicadorDocumentacionBase(
@@ -49,7 +50,7 @@ public record DocumentacionBaseTrabajadorDto(IReadOnlyList<IndicadorDocumentacio
     /// el resumen (<see cref="TieneVigenciaSinConfirmar"/>).
     /// </summary>
     public bool AlDia => Indicadores.All(i => i.Estado is EstadoIndicadorBase.Vigente
-        or EstadoIndicadorBase.ProximoAVencer or EstadoIndicadorBase.SinConfirmar);
+        or EstadoIndicadorBase.ProximoAVencer or EstadoIndicadorBase.SinConfirmar or EstadoIndicadorBase.EnToleranciaMensual);
 
     /// <summary>Algún indicador tiene la vigencia sin confirmar: el panel lo avisa aunque esté al día.</summary>
     public bool TieneVigenciaSinConfirmar => Indicadores.Any(i => i.Estado == EstadoIndicadorBase.SinConfirmar);
@@ -62,7 +63,8 @@ public record DocumentoParaDocumentacionBase(
     DateOnly? FechaVencimiento,
     DateOnly FechaEmision,
     DateTime CreadoEnUtc,
-    bool EsRenuncia = false);
+    bool EsRenuncia = false,
+    int? ToleranciaMensualDias = null);
 
 public static class DocumentacionBaseTrabajador
 {
@@ -97,7 +99,7 @@ public static class DocumentacionBaseTrabajador
         var indicadores = Enum.GetValues<TipoDocumentoBase>()
             .Select(tipo => porTipo.TryGetValue(tipo, out var d) && !d.EsRenuncia
                 ? new IndicadorDocumentacionBase(tipo, Traducir(
-                    CalculadoraEstadoDocumento.Calcular(d.EstadoVigencia, d.FechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias)), d.Id, d.FechaVencimiento)
+                    CalculadoraEstadoDocumento.Calcular(d.EstadoVigencia, d.FechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias, d.ToleranciaMensualDias)), d.Id, d.FechaVencimiento)
                 : new IndicadorDocumentacionBase(tipo, EstadoIndicadorBase.Falta, null, null))
             .ToList();
 
@@ -111,11 +113,12 @@ public static class DocumentacionBaseTrabajador
     /// incidencia; Faltante, Vencido, Urgente y Próximo siguen siéndolo.
     /// </summary>
     public static bool CuentaComoIncidencia(EstadoDocumento estado) =>
-        Traducir(estado) is not (EstadoIndicadorBase.Vigente or EstadoIndicadorBase.SinConfirmar);
+        Traducir(estado) is not (EstadoIndicadorBase.Vigente or EstadoIndicadorBase.SinConfirmar or EstadoIndicadorBase.EnToleranciaMensual);
 
     public static EstadoIndicadorBase Traducir(EstadoDocumento estado) => estado switch
     {
         EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad => EstadoIndicadorBase.Vigente,
+        EstadoDocumento.EnToleranciaMensual => EstadoIndicadorBase.EnToleranciaMensual,
         EstadoDocumento.Proximo or EstadoDocumento.Urgente => EstadoIndicadorBase.ProximoAVencer,
         // «En tolerancia» es un vencido que en ese Centro aún vale: sigue siendo una incidencia (no se promete vigencia).
         EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia => EstadoIndicadorBase.Vencido,

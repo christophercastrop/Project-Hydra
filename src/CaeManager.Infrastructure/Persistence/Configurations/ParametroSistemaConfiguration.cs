@@ -19,6 +19,8 @@ public class ParametroSistemaConfiguration : IEntityTypeConfiguration<ParametroS
                 "CK_ParametrosSistema_AniosRetencionDocumentos", "\"AniosRetencionDocumentos\" BETWEEN 1 AND 5");
             t.HasCheckConstraint(
                 "CK_ParametrosSistema_GeneracionPoliticaExtension", "\"GeneracionPoliticaExtension\" >= 0");
+            t.HasCheckConstraint(
+                "CK_ParametrosSistema_ToleranciaMensualDias", "\"ToleranciaMensualDias\" > 0");
         });
         builder.HasKey(p => p.Id);
 
@@ -28,6 +30,8 @@ public class ParametroSistemaConfiguration : IEntityTypeConfiguration<ParametroS
         // mismo tenant (auditoría Módulo 8).
         builder.HasIndex(p => p.TenantId).IsUnique();
 
+        builder.Property(p => p.ToleranciaMensualDias)
+            .HasDefaultValue(ParametroSistema.ToleranciaMensualPorDefecto);
         builder.Property(p => p.MinutosInactividadSesion)
             .HasDefaultValue(ParametroSistema.MinutosInactividadSesionPorDefecto);
         builder.Property(p => p.AniosRetencionDocumentos)
@@ -43,6 +47,7 @@ public class ParametroSistemaConfiguration : IEntityTypeConfiguration<ParametroS
         builder.HasData(new
         {
             Id = ParametroSistemaSeedData.IdUnico,
+            ToleranciaMensualDias = ParametroSistema.ToleranciaMensualPorDefecto,
             UmbralAmbarDias = ParametroSistemaSeedData.UmbralAmbarDias,
             UmbralRojoDias = ParametroSistemaSeedData.UmbralRojoDias,
             HorasAvisoVisita = ParametroSistemaSeedData.HorasAvisoVisita,

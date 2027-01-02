@@ -1466,8 +1466,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => BotonAmbito(cut, opcion).GetAttribute("aria-pressed").Should().Be("true"));
         cut.Markup.Should().NotContain("Elige para quién vale el documento.");
         var general = ambito == AmbitoDocumentoRequisito.GeneralTec;
-        var (pieza, aviso) = general ? ("ambito-falta-tipo", "Si no lo tiene, no podrá subirlo") : ("ambito-sin-subida", "no puede subir este documento");
-        cut.FindAll("[data-pieza='ambito-sin-subida']").Should().HaveCount(general ? 0 : 1);
+        var (pieza, aviso) = general ? ("ambito-falta-tipo", "Si no lo tiene, no podrá subirlo") : ("ambito-especifico", "debe aportar un documento específico");
+        cut.FindAll("[data-pieza='ambito-especifico']").Should().HaveCount(general ? 0 : 1);
         if (general)
             cut.Find("[data-pieza='ambito-documento']").TextContent.Should().Contain("Sirve también para sus otros Clientes").And.NotContain("leer");
         cut.Find($"[data-pieza='{pieza}']").TextContent.Should().Contain(aviso).And.Contain("no se podrá entrar");
@@ -1513,7 +1513,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => BotonesAmbito(cut).Should().BeEmpty());
         cut.Find("[data-pieza='ambito-documento']").TextContent.Should().Contain("General");
-        cut.FindAll("[data-pieza='ambito-sin-subida']").Should().BeEmpty();
+        cut.FindAll("[data-pieza='ambito-especifico']").Should().BeEmpty();
         if (eligiendoSinBuscar)
         {
             cut.Find("button[aria-label^='Crear el requisito propio']").Click();
@@ -1546,7 +1546,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Find($"tr[data-requisito='{ReqLegalId}']").TextContent.Should().NotContain("Documento:");
         BotonAmbito(cut, opcion).GetAttribute("aria-pressed").Should().Be("true");
         BotonesAmbito(cut).Should().Equal("General", opcion);
-        cut.FindAll("[data-pieza='ambito-sin-subida']").Should().ContainSingle();
+        cut.FindAll("[data-pieza='ambito-especifico']").Should().ContainSingle();
         cut.FindAll("[data-pieza='ambito-sin-vuelta']").Should().BeEmpty();
         if (cambiar)
         {
@@ -1607,11 +1607,11 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo']").Click();
         cut.WaitForAssertion(() => Estados(cut, "e-ent").Should().HaveCount(3));
         BotonAmbito(cut, opcion).Click();
-        cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-sin-subida'], [data-pieza='ambito-falta-tipo']").Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-especifico'], [data-pieza='ambito-falta-tipo']").Should().ContainSingle());
 
         cut.FindAll("[aria-labelledby='e-ent'] button")[2].Click();
 
-        cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-sin-subida'], [data-pieza='ambito-falta-tipo']").Should().BeEmpty());
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-especifico'], [data-pieza='ambito-falta-tipo']").Should().BeEmpty());
         BotonAmbito(cut, opcion).GetAttribute("aria-pressed").Should().Be("true");
         cut.Find("[data-pieza='ambito-documento']").TextContent.Should().NotContain("subir").And.NotContain("entrar");
     }

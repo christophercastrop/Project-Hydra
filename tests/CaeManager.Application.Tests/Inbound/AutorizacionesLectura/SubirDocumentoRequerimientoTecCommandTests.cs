@@ -333,6 +333,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         return subida with
         {
             Corregir = fila.OriginalParaCotejo,
+            DestinoVisto = fila.DestinoPropuesto,
             EsperabaAlta = fila.OriginalParaCotejo is null && fila.DocumentosVigentes == 0
         };
     }
@@ -2416,9 +2417,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
-    public async Task Con_dos_Empresas_propias_la_Empresa_no_es_sujeto()
+    public async Task Con_dos_Empresas_propias_sin_eleccion_la_Empresa_no_es_sujeto()
     {
-        // EP-6: la Empresa propia solo es sujeto si es la única Empresa propia no eliminada del Tenant TEC.
+        // EP-6: con varias Empresas propias la elección debe constar en el consentimiento.
         var requisito = Requisito("Seguro de responsabilidad civil", entidad: "Empresa");
         _empresas.ListaEmpresas.Add(new Empresa("Montajes Moncayo Norte S.L."));
         Asignar(_asignado);
@@ -2473,6 +2474,51 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Codigo);
         mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("GeneralTec")]
+    [InlineData("EspecificoTce")]
+    public async Task Sustituir_un_original_de_Centro_que_cubre_un_pedido_mas_amplio_no_cambia_el_destino(string pedido)
+    {
+        var requisito = Requisito(_formacion.Nombre, ambito: pedido);
+        Asignar(_asignado);
+        var destino = new DestinatarioDocumento(_tenantTce, _centro);
+        var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca,
+            "original.pdf", destinatario: destino);
+        _documentos.ListaDocumentos.Add(anterior);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        subida.DestinoVisto.Should().Be(destino);
+        var historial = await mediador.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false));
+        historial.Single().DestinoPropuesto.Should().Be(destino);
+        (await handler.Handle(subida with { DestinoVisto = null }, default)).EsFallido.Should().BeTrue();
+        mediador.Enviados.Should().BeEmpty();
+        (await handler.Handle(subida, default)).EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>()
+            .Which.Id.Should().Be(anterior.Id);
+    }
+
+    [Theory]
+    [InlineData("EspecificoTce", false)]
+    [InlineData("EspecificoCentro", true)]
+    public async Task La_subida_conserva_el_destino_mas_restrictivo_y_rechaza_cambios(string ambito, bool porCentro)
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito with { RequisitoId = Guid.NewGuid(), AmbitoDocumento = ambito, CapaPlantilla = "PorRiesgo" });
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        var esperado = new DestinatarioDocumento(_tenantTce, porCentro ? _centro : null);
+        subida.DestinoVisto.Should().Be(esperado);
+
+        var ajeno = subida with { DestinoVisto = new DestinatarioDocumento(Guid.NewGuid()) };
+        (await handler.Handle(ajeno, default)).Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico.Codigo);
+        mediador.Enviados.Should().BeEmpty();
+        (await handler.Handle(subida, default)).EsExitoso.Should().BeTrue();
+        var alta = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>().Subject;
+        alta.DestinoInbound.Should().Be(esperado);
+        alta.GeneralConfirmado.Should().BeFalse();
     }
 
     [Theory]

@@ -21,6 +21,18 @@ public class ConfirmarDocumentoPropuestoPorIaCommandHandlerTests
     private static readonly DateOnly Emision = new(2026, 3, 1);
 
     [Fact]
+    public async Task Confirmar_los_campos_de_la_IA_no_confirma_el_destino_general()
+    {
+        var mediador = MediadorQueCreaDocumento(out _);
+        var handler = new ConfirmarDocumentoPropuestoPorIaCommandHandler(mediador, ActorPersona());
+        var pedido = Comando(new PropuestaIaDocumento(Trabajador, Tipo, Emision, null, 96));
+
+        await handler.Handle(pedido, default);
+        await handler.Handle(pedido with { GeneralConfirmado = true }, default);
+        mediador.Enviados.OfType<CrearDocumentoCommand>().Select(c => c.GeneralConfirmado).Should().Equal(false, true);
+    }
+
+    [Fact]
     public async Task Una_persona_que_confirma_crea_el_Documento_con_las_fechas_confirmadas()
     {
         var mediador = MediadorQueCreaDocumento(out var documentoId);

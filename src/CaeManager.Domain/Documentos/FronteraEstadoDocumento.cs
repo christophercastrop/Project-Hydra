@@ -5,8 +5,9 @@ namespace CaeManager.Domain.Documentos;
 /// materializado en <c>ProximoCambioEl</c> para que la pasada de medianoche toque solo lo que cambia ese día.
 ///
 /// <para>
-/// Es la misma regla que <see cref="CalculadoraEstadoDocumento.Calcular(VigenciaDocumento, DateOnly, int, int)"/>, leída al
-/// revés: el estado depende de <c>FechaVencimiento − hoy</c> comparado con los umbrales, así que solo puede cambiar el día
+/// Es la misma regla que <see cref="CalculadoraEstadoDocumento.Calcular(VigenciaDocumento, DateOnly, int, int, int?)"/>, leída al
+/// revés. En los mensuales cambia al día siguiente del vencimiento y al agotarse la tolerancia. Para los demás,
+/// el estado depende de <c>FechaVencimiento − hoy</c> comparado con los umbrales, así que solo puede cambiar el día
 /// en que entra en el umbral ámbar (<c>FV − UmbralAmbarDias</c>), en el rojo (<c>FV − UmbralRojoDias</c>) o en que vence
 /// (<c>FV + 1</c>). El día de negocio es el de Madrid (<see cref="Common.DiaDeNegocio"/>): un documento nunca cambia a
 /// mitad del día (decisión del 2026-10-24).
@@ -25,19 +26,23 @@ public static class FronteraEstadoDocumento
     /// Primer día posterior a <paramref name="hoy"/> en que el estado de <paramref name="vigencia"/> puede cambiar por la
     /// fecha; <c>null</c> si nunca (no caduca, o sin confirmar: esos solo cambian cuando alguien edita el documento).
     /// </summary>
-    public static DateOnly? ProximoCambio(VigenciaDocumento vigencia, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias) =>
+    public static DateOnly? ProximoCambio(VigenciaDocumento vigencia, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        int? toleranciaMensualDias = null) =>
         vigencia.Estado == EstadoVigenciaDocumento.NoCaduca || vigencia.FechaVencimiento is not { } fechaVencimiento
             ? null
-            : PrimeraPosterior(
-                hoy,
-                Desplazar(fechaVencimiento, -umbralAmbarDias),
-                Desplazar(fechaVencimiento, -umbralRojoDias),
-                DiaSiguiente(fechaVencimiento));
+            : toleranciaMensualDias is { } dias
+                ? PrimeraPosterior(hoy, DiaSiguiente(fechaVencimiento), DiaSiguiente(Desplazar(fechaVencimiento, dias)))
+                : PrimeraPosterior(
+                    hoy,
+                    Desplazar(fechaVencimiento, -umbralAmbarDias),
+                    Desplazar(fechaVencimiento, -umbralRojoDias),
+                    DiaSiguiente(fechaVencimiento));
 
-    /// <inheritdoc cref="ProximoCambio(VigenciaDocumento, DateOnly, int, int)"/>
+    /// <inheritdoc cref="ProximoCambio(VigenciaDocumento, DateOnly, int, int, int?)"/>
     public static DateOnly? ProximoCambio(
-        EstadoVigenciaDocumento estadoVigencia, DateOnly? fechaVencimiento, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias) =>
-        ProximoCambio(VigenciaDocumento.Rehidratar(estadoVigencia, fechaVencimiento), hoy, umbralAmbarDias, umbralRojoDias);
+        EstadoVigenciaDocumento estadoVigencia, DateOnly? fechaVencimiento, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        int? toleranciaMensualDias = null) =>
+        ProximoCambio(VigenciaDocumento.Rehidratar(estadoVigencia, fechaVencimiento), hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias);
 
     /// <summary>La fecha más temprana de las candidatas que sea posterior a <paramref name="hoy"/>; <c>null</c> si ninguna.</summary>
     public static DateOnly? PrimeraPosterior(DateOnly hoy, params DateOnly?[] candidatas)

@@ -132,6 +132,18 @@ public sealed class EstadoDivisionPdfTests
     }
 
     [Fact]
+    public void La_confirmacion_de_general_se_aplica_solo_al_tramo_y_tipo_elegidos()
+    {
+        var estado = Estado();
+        var tramo = estado.Asignacion(new RangoPaginas(3, 3));
+        tramo.FechaEmision = Emision;
+        tramo.GeneralConfirmado = true;
+        estado.TramosACrear().Should().ContainSingle().Which.GeneralConfirmado.Should().BeTrue();
+        tramo.TipoDocumentoId = AptitudId;
+        estado.TramosACrear().Should().ContainSingle().Which.GeneralConfirmado.Should().BeFalse();
+    }
+
+    [Fact]
     public void Solo_llega_al_alta_lo_completo_y_no_omitido()
     {
         var estado = Estado();

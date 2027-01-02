@@ -65,6 +65,8 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
     private Guid _contrato;
     private Guid _deEmpresa;
+    private Guid _empresaTec;
+    private Guid _empresaOtroTec;
 
     public async Task InitializeAsync()
     {
@@ -108,6 +110,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             _deEmpresa = documento.Id;
+            _empresaTec = propia.Id;
         }
 
         // TEC, bajo el runtime: confirma a TCE (dominio; el Command es la PR 2) y consiente por el Command.
@@ -211,7 +214,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
         {
             var panorama = await Quien(contexto, Usuario(_tec.Id, _usuarioTec), _tec.Id).Handle(new ObtenerQuienLeeQuery(), default);
-            panorama!.Autorizante.Should().Be(new EmpresaAutorizanteTec("Empresa contratista", "B10380194"));
+            panorama!.Autorizante.Should().Be(new EmpresaAutorizanteTec("Empresa contratista", "B10380194", _empresaTec));
         }
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(Solicitud(), default)))
@@ -221,6 +224,42 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Restablecer(c, u, t).Handle(restablecer, default)))
             .EsExitoso.Should().BeTrue();
         await LeeAsync("con el consentimiento nuevo y la revocación restablecida");
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_Empresa_se_revoca_la_anterior_y_solo_se_lee_la_elegida_por_el_Tenant_propietario()
+    {
+        await SembrarPropiaDelOtroTecAsync();
+        var segunda = new Empresa("Segunda", "B10380236");
+        await using (var siembra = Contexto(_tec.Id))
+        {
+            siembra.Empresas.Add(segunda);
+            await siembra.SaveChangesAsync();
+        }
+        await LeeAsync("la primera elección sigue vigente aunque aparezca otra Empresa propia");
+
+        var revocar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(revocar, default))).EsExitoso.Should().BeTrue();
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        var consulta = Quien(contexto, Usuario(_tec.Id, _usuarioTec), _tec.Id);
+        var panorama = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        panorama!.Autorizante.Should().BeNull();
+        panorama.OpcionesAutorizantes.Should().HaveCount(2);
+        var elegida = panorama.OpcionesAutorizantes.Single(e => e.EmpresaId == segunda.Id);
+        var falsa = elegida with { EmpresaId = _empresaOtroTec };
+        var solicitud = Solicitud() with { AutorizanteMostrada = falsa };
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(solicitud, default)))
+            .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
+
+        var correcta = solicitud with { AutorizanteMostrada = elegida };
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(correcta, default))).EsExitoso.Should().BeTrue();
+        var trasCambio = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        trasCambio!.EmpresaAutorizada!.EmpresaId.Should().Be(segunda.Id);
+        await using var contextoTce = Contexto(_tce.Id, _usuarioTce);
+        var lector = new LectorDocumentosInboundEnBase(contextoTce);
+        (await lector.AutorizacionDelContratoAsync(_contrato))!.IncluyeDocumentosEmpresa.Should().BeTrue();
+        (await lector.DocumentosAutorizadosAsync(_contrato)).Should().BeEmpty("la segunda Empresa aún no tiene documentos");
+        (await lector.ArchivoAutorizadoAsync(_contrato, _deEmpresa)).Should().BeNull("revocar retira el acceso a la primera");
     }
 
     [Fact]
@@ -250,9 +289,10 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     public async Task Con_solo_una_Empresa_contraparte_no_hay_autorizante_ni_se_puede_conceder()
     {
         // Mutante: usar la única Empresa del Tenant TEC cuando no hay ninguna propia.
+        var contraparte = Empresa.CrearComoContraparte("Empresa contraparte", "B10380236");
         await using (var siembra = Contexto(_otroTec.Id))
         {
-            siembra.Empresas.Add(Empresa.CrearComoContraparte("Empresa contraparte", "B10380236"));
+            siembra.Empresas.Add(contraparte);
             await siembra.SaveChangesAsync();
         }
 
@@ -262,7 +302,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         panorama!.Autorizante.Should().BeNull();
         panorama.DatosEmpresaIncompletos.Should().BeTrue();
         var solicitud = new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version,
-            new EmpresaAutorizanteTec("Empresa contraparte", "B10380236"));
+            new EmpresaAutorizanteTec("Empresa contraparte", "B10380236", contraparte.Id));
         var resultado = await Dar(contexto, usuario, _otroTec.Id).Handle(solicitud, default);
         resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
         (await contexto.ConsentimientosLecturaDocumental.AnyAsync()).Should().BeFalse();
@@ -503,16 +543,18 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         }
     }
 
-    private static DarConsentimientoLecturaCommand Solicitud() =>
-        new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Empresa contratista", "B10380194"));
+    private DarConsentimientoLecturaCommand Solicitud() =>
+        new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Empresa contratista", "B10380194", _empresaTec));
 
-    private static DarConsentimientoLecturaCommand SolicitudOtraEmpresa() =>
-        new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Otra Empresa contratista", "B10380236"));
+    private DarConsentimientoLecturaCommand SolicitudOtraEmpresa() =>
+        new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Otra Empresa contratista", "B10380236", _empresaOtroTec));
 
     private async Task SembrarPropiaDelOtroTecAsync()
     {
         await using var contexto = Contexto(_otroTec.Id);
-        contexto.Empresas.Add(new Empresa("Otra Empresa contratista", "B10380236"));
+        var propia = new Empresa("Otra Empresa contratista", "B10380236");
+        contexto.Empresas.Add(propia);
+        _empresaOtroTec = propia.Id;
         await contexto.SaveChangesAsync();
     }
 

@@ -1,7 +1,7 @@
 namespace CaeManager.Domain.Documentos;
 
 /// <summary>
-/// Estado de vigencia de un Documento. Nunca se persiste: se calcula siempre
+/// Estado de vigencia de un Documento. Se calcula y se materializa
 /// a partir de la vigencia explícita del Documento (<see cref="VigenciaDocumento"/>)
 /// y los umbrales configurables de
 /// ParametroSistema (ver CalculadoraEstadoDocumento y Project-Hydra-Negocio/tecnico/DATABASE.md).
@@ -66,5 +66,11 @@ public enum EstadoDocumento
     /// (<see cref="SeveridadEstadoDocumento"/>). No entra en el porcentaje de cumplimiento en este incremento: que un vencido
     /// dentro de la tolerancia cuente como al día es el incremento 2 del porcentaje (<see cref="CumplimientoDocumental.EsConforme(ParDocumentalExigido, ContextoCumplimiento)"/>).
     /// </summary>
-    EnTolerancia = 7
+    EnTolerancia = 7,
+
+    /// <summary>
+    /// Venció un documento de tipo mensual. Cuenta como cumplido durante los días configurados y avisa al Gestor CAE.
+    /// El 8 corresponde a NoAplica en la representación materializada de los requisitos.
+    /// </summary>
+    EnToleranciaMensual = 9
 }

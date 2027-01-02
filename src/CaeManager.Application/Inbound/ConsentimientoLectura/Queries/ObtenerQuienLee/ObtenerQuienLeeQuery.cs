@@ -103,12 +103,15 @@ public sealed record RegistroAperturasDto(
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
 /// <param name="TieneCuentaPropiaAdministradora">Cuenta activa con rol Administrador del propio Tenant TEC (B9-2).</param>
-/// <param name="Autorizante">Identificación para el texto, solo si se puede ofrecer la concesión.</param>
-/// <param name="DatosEmpresaIncompletos">La concesión está abierta para la cuenta, pero falta identificar una única Empresa propia.</param>
+/// <param name="Autorizante">Empresa propia única para el texto. Si hay varias, se ofrecen las opciones sin preseleccionar ninguna.</param>
+/// <param name="DatosEmpresaIncompletos">La concesión está abierta para la cuenta, pero falta identificar alguna Empresa propia.</param>
 public sealed record QuienLeeDto(
     ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce, bool TieneCuentaPropiaAdministradora,
     EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false)
 {
+    public IReadOnlyList<EmpresaAutorizanteTec> OpcionesAutorizantes { get; init; } = [];
+    public bool PuedeConceder => Autorizante is not null || OpcionesAutorizantes.Count > 0;
+    public EmpresaAutorizanteTec? EmpresaAutorizada { get; init; }
     public RegistroAperturasDto? Registro { get; init; }
 }
 
@@ -155,7 +158,7 @@ public class ObtenerQuienLeeQueryHandler(
 
         var consultaConsentimiento = contexto.ConsentimientosLecturaDocumental
             .Where(c => c.RevocadoEnUtc == null)
-            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId });
+            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId, c.EmpresaPropiaElegidaId });
         var consentimiento = request.SoloEntrega ? await consultaConsentimiento.FirstOrDefaultAsync(cancellationToken) : null;
         if (request.SoloEntrega && request.Registro is null && consentimiento is null)
             return new QuienLeeDto(null, [], false);
@@ -270,14 +273,24 @@ public class ObtenerQuienLeeQueryHandler(
             .ToList();
 
         var concesionAbierta = tieneCuentaPropiaAdministradora && consentimiento is null && publicacion?.Disponible == true;
-        var autorizante = concesionAbierta
-            ? await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken)
-            : null;
+        EmpresaAutorizanteTec? autorizante = null;
+        IReadOnlyList<EmpresaAutorizanteTec> opciones = [];
+        if (concesionAbierta)
+            (autorizante, opciones) = await EmpresaAutorizanteTec.ConsultarAsync(contexto, cancellationToken);
+
+        EmpresaAutorizanteTec? autorizada = null;
+        if (tieneCuentaPropiaAdministradora && consentimiento?.EmpresaPropiaElegidaId is { } elegida)
+        {
+            var propias = await contexto.EmpresasAutorizantes.ToListAsync(cancellationToken);
+            autorizada = propias.SingleOrDefault(e => e.EmpresaId == elegida);
+        }
 
         return new QuienLeeDto(
             consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
-            tenantsTce, tieneCuentaPropiaAdministradora, autorizante, DatosEmpresaIncompletos: concesionAbierta && autorizante is null)
+            tenantsTce, tieneCuentaPropiaAdministradora, autorizante, DatosEmpresaIncompletos: concesionAbierta && autorizante is null && opciones.Count == 0)
         {
+            OpcionesAutorizantes = opciones,
+            EmpresaAutorizada = autorizada,
             Registro = registro,
         };
     }

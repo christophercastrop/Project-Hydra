@@ -27,6 +27,9 @@ public class ConsentimientoLecturaDocumental : EntidadConTenant
     /// <summary>La versión del texto del consentimiento que se aceptó. Sin contenido legal.</summary>
     public string VersionTexto { get; private set; } = string.Empty;
 
+    /// <summary>Empresa propia elegida por el Tenant propietario. Sin elección nunca se entregan Documentos de Empresa.</summary>
+    public Guid? EmpresaPropiaElegidaId { get; private set; }
+
     /// <summary>Quien lo revocó. Se escribe una sola vez, junto con <see cref="RevocadoEnUtc"/>.</summary>
     public Guid? RevocadoPorUsuarioId { get; private set; }
 
@@ -43,8 +46,10 @@ public class ConsentimientoLecturaDocumental : EntidadConTenant
     /// Da el consentimiento. Quién puede darlo (el Administrador del Tenant TEC, B9-2) y que no haya otro sin revocar lo
     /// decide Application; la base repite lo segundo con <c>IX_ConsentimientosLectura_UnoSinRevocarPorTenant</c>.
     /// </summary>
-    public static ConsentimientoLecturaDocumental Otorgar(Guid otorgadoPorUsuarioId, string versionTexto, DateTime ahoraUtc)
+    public static ConsentimientoLecturaDocumental Otorgar(Guid otorgadoPorUsuarioId, string versionTexto, DateTime ahoraUtc, Guid? empresaId = null)
     {
+        if (empresaId == Guid.Empty)
+            throw new ArgumentException("La Empresa propia elegida debe tener identificador.", nameof(empresaId));
         if (otorgadoPorUsuarioId == Guid.Empty)
             throw new ArgumentException("El consentimiento debe tener quien lo da.", nameof(otorgadoPorUsuarioId));
         if (string.IsNullOrWhiteSpace(versionTexto))
@@ -61,6 +66,7 @@ public class ConsentimientoLecturaDocumental : EntidadConTenant
             OtorgadoPorUsuarioId = otorgadoPorUsuarioId,
             OtorgadoEnUtc = ahoraUtc,
             VersionTexto = versionTexto,
+            EmpresaPropiaElegidaId = empresaId,
         };
     }
 

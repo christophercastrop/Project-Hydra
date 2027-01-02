@@ -9,6 +9,20 @@ public class ConsentimientoLecturaTests
     private static readonly DateTime Ahora = new(2026, 11, 30, 9, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public void La_eleccion_pertenece_al_consentimiento_y_sobrevive_en_el_historial()
+    {
+        var usuario = Guid.NewGuid();
+        var empresa = Guid.NewGuid();
+        var consentimiento = ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", Ahora, empresa);
+        consentimiento.Revocar(usuario, Ahora);
+
+        consentimiento.EmpresaPropiaElegidaId.Should().Be(empresa);
+        ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", Ahora).EmpresaPropiaElegidaId.Should().BeNull();
+        FluentActions.Invoking(() => ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", Ahora, Guid.Empty))
+            .Should().Throw<ArgumentException>().WithParameterName("empresaId");
+    }
+
+    [Fact]
     public void Otorgar_conserva_quien_cuando_y_la_version_del_texto_y_nace_sin_revocar()
     {
         var usuario = Guid.NewGuid();

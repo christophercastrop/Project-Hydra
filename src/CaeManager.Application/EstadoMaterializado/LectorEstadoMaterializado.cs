@@ -89,6 +89,8 @@ public sealed record IdsPorEstadoLeido(
     List<Guid> Vencido, List<Guid> VencidoSinBloqueo, List<Guid> Faltante, List<Guid> Urgente, List<Guid> Proximo,
     List<Guid> SinConfirmar, List<Guid> Vigente)
 {
+    public List<Guid> EnToleranciaMensual { get; } = [];
+
     /// <summary>La misma partición que hacía la unión con <c>EstadosEntidad</c> en SQL.</summary>
     internal static IdsPorEstadoLeido De(IEnumerable<(Guid Id, short Estado, int Vencidos, int VencidosSinBloqueo)> filas)
     {
@@ -100,6 +102,7 @@ public sealed record IdsPorEstadoLeido(
                 EstadoDocumento.Vencido when vencidos > 0 && vencidos == vencidosSinBloqueo => resultado.VencidoSinBloqueo,
                 EstadoDocumento.Vencido => resultado.Vencido,
                 EstadoDocumento.Faltante => resultado.Faltante,
+                EstadoDocumento.EnToleranciaMensual => resultado.EnToleranciaMensual,
                 EstadoDocumento.Urgente => resultado.Urgente,
                 EstadoDocumento.Proximo => resultado.Proximo,
                 EstadoDocumento.SinConfirmar => resultado.SinConfirmar,

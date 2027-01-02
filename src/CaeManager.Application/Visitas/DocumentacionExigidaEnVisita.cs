@@ -22,7 +22,7 @@ public sealed record CentroDeLaVisita(Guid Id, Guid EmpresaId, bool RequiereGest
 public sealed class DocumentacionExigidaEnVisita
 {
     private sealed record TipoLeido(
-        Guid Id, string Nombre, AmbitoAplicacion AmbitoAplicacion, bool CuentaParaCumplimiento, TiposContratacion TiposContratacionDeSerie, bool Archivado);
+        Guid Id, string Nombre, AmbitoAplicacion AmbitoAplicacion, bool CuentaParaCumplimiento, TiposContratacion TiposContratacionDeSerie, bool Archivado, bool Mensual);
 
     private sealed record DocumentoLeido(
         Guid Id, Guid PropietarioId, Guid TipoDocumentoId, EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento,
@@ -32,7 +32,7 @@ public sealed class DocumentacionExigidaEnVisita
     /// Resolución completa (<see cref="ResolucionTipoDocumentoCentro"/>): gobierna solo si se genera el «Faltante» cuando no hay
     /// Documento. Los Tipos que se muestran, incluidos los que ya tienen Documento, son más (<see cref="EnAlcanceDelCentro"/>).
     /// </param>
-    private sealed record TipoAplicable(Guid Id, string Nombre, bool Requerido, int? PeriodicidadEspecialMeses, bool Archivado);
+    private sealed record TipoAplicable(Guid Id, string Nombre, bool Requerido, int? PeriodicidadEspecialMeses, bool Archivado, int? ToleranciaMensualDias);
 
     private readonly IReadOnlyList<TipoLeido> _tipos;
     private readonly IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), bool> _incluidos;
@@ -58,7 +58,7 @@ public sealed class DocumentacionExigidaEnVisita
     {
         var tipos = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa || t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-            .Select(t => new TipoLeido(t.Id, t.Nombre, t.AmbitoAplicacion, t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie, t.Archivado))
+            .Select(t => new TipoLeido(t.Id, t.Nombre, t.AmbitoAplicacion, t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie, t.Archivado, t.VigenciaMeses == 1))
             .ToListAsync(cancellationToken);
 
         // Proyectadas, no como entidades: el contexto vive lo que el circuito, y una fila que ya rastreara volvería con los
@@ -143,7 +143,7 @@ public sealed class DocumentacionExigidaEnVisita
                     ? ResolucionTipoDocumentoCentro.Aplica(_incluidos, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, delTrabajador)
                     : ResolucionTipoDocumentoCentro.Aplica(_incluidos, t.Id, centro.Id, t.CuentaParaCumplimiento)),
                 _periodicidades.GetValueOrDefault((t.Id, centro.Id)),
-                t.Archivado))
+                t.Archivado, t.Mensual ? _parametros.ToleranciaMensualDias : null))
             .ToDictionary(t => t.Id);
     }
 
@@ -159,7 +159,7 @@ public sealed class DocumentacionExigidaEnVisita
         {
             var vigencia = VigenciaDocumento.Rehidratar(d.EstadoVigencia, d.FechaVencimiento);
             if (ReglaBloqueoDeAcceso.VencimientoEfectivo(new DocumentoParaAcceso(vigencia, d.FechaEmision), tipo.PeriodicidadEspecialMeses) is { } vence)
-                return (Cobertura: vence >= fechaFin ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.VenceAntes, Vence: (DateOnly?)vence);
+                return (Cobertura: fechaFin.DayNumber - vence.DayNumber <= (tipo.ToleranciaMensualDias ?? 0) ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.VenceAntes, Vence: (DateOnly?)vence);
             return (vigencia.Estado == EstadoVigenciaDocumento.NoCaduca ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.SinConfirmar, null);
         }).ToList();
 
@@ -193,7 +193,8 @@ public sealed class DocumentacionExigidaEnVisita
         foreach (var documento in documentos)
         {
             var estado = CalculadoraEstadoDocumento.Calcular(
-                documento.EstadoVigencia, documento.FechaVencimiento, _hoy, _parametros.UmbralAmbarDias, _parametros.UmbralRojoDias);
+                documento.EstadoVigencia, documento.FechaVencimiento, _hoy, _parametros.UmbralAmbarDias, _parametros.UmbralRojoDias,
+                tipos[documento.TipoDocumentoId].ToleranciaMensualDias);
             // Una renuncia en un Tipo exigido que ningún otro Documento cubre cuenta como requisito sin cubrir.
             if (documento.EsRenuncia && tipos[documento.TipoDocumentoId].Requerido && !tipoIdsConDocumento.Contains(documento.TipoDocumentoId))
                 estado = EstadoDocumento.Faltante;

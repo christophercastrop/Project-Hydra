@@ -678,6 +678,7 @@ public static class PilotoOutboundAutoverificacion
                     ReferenciaExigida: FraccionCumplimiento.Sumar(referencia.Values),
                     PorcentajeDocumentosSubidos: CumplimientoDocumental.Evaluar(
                     [
+                        (EstadoDocumento.EnToleranciaMensual, kpis.DocumentosEnToleranciaMensual),
                         (EstadoDocumento.Vigente, kpis.DocumentosVigentes), (EstadoDocumento.Proximo, kpis.DocumentosProximos),
                         (EstadoDocumento.Urgente, kpis.DocumentosUrgentes), (EstadoDocumento.Vencido, kpis.DocumentosVencidos),
                         (EstadoDocumento.SinConfirmar, kpis.DocumentosSinConfirmar), (EstadoDocumento.SinCaducidad, kpis.DocumentosSinCaducidad)

@@ -394,6 +394,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>La fecha de emisión del documento tiene un texto que no es una fecha entera: Actualizar queda bloqueado.</summary>
     private bool _emisionDocumentoNoValida;
+    private (Guid, (string, string, string, string))? _destinoGeneralConfirmado;
+    private bool GeneralConfirmado
+    {
+        get => _destinoGeneralConfirmado == (_adjuntoParaActualizarDocumentoId, DestinoActualizarDocumento());
+        set => _destinoGeneralConfirmado = value ? (_adjuntoParaActualizarDocumentoId, DestinoActualizarDocumento()) : null;
+    }
+
     private bool _noCaducaDocumentoFormulario;
     private string _comentariosDocumentoFormulario = string.Empty;
     private int _confianzaDeteccionDocumento;
@@ -1454,6 +1461,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private void VaciarFormulariosDeLaConversacion()
     {
         _adjuntoParaActualizarDocumentoId = Guid.Empty;
+        _destinoGeneralConfirmado = null;
         _errorActualizarDocumento = null;
         _tipoDocumentoIdFormulario = string.Empty;
         _trabajadorDocumentoIdFormulario = string.Empty;
@@ -3860,7 +3868,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             return await Mediator.Send(
-                new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjuntoId, tipoDocumentoId, trabajadorId, empresaId), _ciclo.Token);
+                new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjuntoId, tipoDocumentoId, trabajadorId, empresaId)
+                { GeneralConfirmado = GeneralConfirmado }, _ciclo.Token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -3960,7 +3969,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 adjuntoId, tipoDocumentoId, trabajadorId, empresaId, fechaEmision, fechaVencimientoManual,
                 string.IsNullOrWhiteSpace(_comentariosDocumentoFormulario) ? null : _comentariosDocumentoFormulario,
                 _noCaducaDocumentoFormulario, DocumentoARenovarId: documentoARenovarId,
-                DocumentoARenovarVersion: _documentosARenovar.FirstOrDefault(d => d.Id == documentoARenovarId)?.Version ?? default), _ciclo.Token);
+                DocumentoARenovarVersion: _documentosARenovar.FirstOrDefault(d => d.Id == documentoARenovarId)?.Version ?? default)
+            { GeneralConfirmado = GeneralConfirmado }, _ciclo.Token);
 
             if (resultado.EsFallido)
             {
@@ -4362,7 +4372,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     [
         _tipoDocumentoIdFormulario, _propietarioDocumentoFormulario, _trabajadorDocumentoIdFormulario,
         _empresaDocumentoIdFormulario, _fechaEmisionDocumentoFormulario, _fechaVencimientoDocumentoFormulario,
-        _noCaducaDocumentoFormulario, _comentariosDocumentoFormulario, _documentoARenovarIdFormulario,
+        _noCaducaDocumentoFormulario, GeneralConfirmado, _comentariosDocumentoFormulario, _documentoARenovarIdFormulario,
     ];
 
     private object?[] ValoresRedactar() => [_conexionRedactarId, _redactarDestinatarios, _redactarAsunto, _redactarCuerpo];

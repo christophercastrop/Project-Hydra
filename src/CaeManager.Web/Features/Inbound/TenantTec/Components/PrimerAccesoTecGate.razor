@@ -56,7 +56,7 @@ else if (_pendiente is { } pendiente && PuedeVerse)
 {
     var claves = new ClavesDeHermanos();
     <AutorizacionUnicaDialogo @key="claves.De((_contexto, pendiente.VersionTexto))"
-                              Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
+                              Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Opciones="pendiente.OpcionesAutorizantes" Enviando="_enviando"
                               MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
                               OnAutorizar="AutorizarAsync" OnContinuarSinAutorizar="ContinuarAsync" />
 }
@@ -272,11 +272,11 @@ else if (_pendiente is { } pendiente && PuedeVerse)
         _error = null;
     }
 
-    private Task AutorizarAsync() => ResponderAsync(
-        p => new DarConsentimientoLecturaCommand(p.VersionTexto, p.Autorizante, DesdePrimerAcceso: true), "AuPrimerAccesoGuardada");
+    private Task AutorizarAsync(EmpresaAutorizanteTec empresa) => ResponderAsync(
+        p => new DarConsentimientoLecturaCommand(p.VersionTexto, empresa, DesdePrimerAcceso: true), "AuPrimerAccesoGuardada");
 
-    private Task ContinuarAsync() => ResponderAsync(
-        p => new ContinuarSinAutorizarLecturaCommand(p.VersionTexto, p.Autorizante), "AuPrimerAccesoSinAutorizar");
+    private Task ContinuarAsync(EmpresaAutorizanteTec empresa) => ResponderAsync(
+        p => new ContinuarSinAutorizarLecturaCommand(p.VersionTexto, empresa), "AuPrimerAccesoSinAutorizar");
 
     private async Task ResponderAsync(Func<PrimerAccesoTecDto, IRequest<Result>> comando, string claveHecho)
     {

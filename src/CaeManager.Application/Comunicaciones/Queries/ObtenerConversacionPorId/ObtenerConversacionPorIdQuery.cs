@@ -506,7 +506,7 @@ public class ObtenerConversacionPorIdQueryHandler(
                 : null;
 
         DocumentoCitadoDetalleDto ComoCita(ResumenDocumentoLegible documento, NivelConfianzaDocumentoCitado nivel) =>
-            new(documento.Id, nombresTipoDocumento.GetValueOrDefault(documento.TipoDocumentoId, "Documento"),
+            new(documento.Id, nombresTipoDocumento.GetValueOrDefault(documento.TipoDocumentoId, "Documento") + documento.Destino,
                 NombrePropietario(documento), documento.FechaVencimiento, nivel);
 
         var resultado = confirmados.Select(d => ComoCita(d, NivelConfianzaDocumentoCitado.Confirmado)).ToList();
@@ -525,7 +525,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         resultado.AddRange(delPropietario.Select(d => ComoCita(d, NivelConfianzaDocumentoCitado.DelPropietario)));
 
         var actualizaciones = confirmados.ToDictionary(d => d.Id, d =>
-            $"Se ha actualizado el documento {nombresTipoDocumento.GetValueOrDefault(d.TipoDocumentoId, "sin tipo")} de "
+            $"Se ha actualizado el documento {nombresTipoDocumento.GetValueOrDefault(d.TipoDocumentoId, "sin tipo")}{d.Destino} de "
             + (NombrePropietario(d) ?? (d.TrabajadorId is null ? "una empresa" : "un trabajador")) + ".");
         return (resultado, actualizaciones);
     }

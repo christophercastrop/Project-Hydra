@@ -279,6 +279,7 @@ public partial class ClientesListaGen2Tests : BunitContext
             {
                 [nameof(EstadoDocumento.Vencido)] = presentes.Count(p => p.Contains(EstadoDocumento.Vencido)),
                 [nameof(EstadoDocumento.Faltante)] = presentes.Count(p => p.Contains(EstadoDocumento.Faltante)),
+                [nameof(EstadoDocumento.EnToleranciaMensual)] = presentes.Count(p => p.Contains(EstadoDocumento.EnToleranciaMensual)),
                 [nameof(EstadoDocumento.Urgente)] = presentes.Count(p => p.Contains(EstadoDocumento.Urgente)),
                 [nameof(EstadoDocumento.Proximo)] = presentes.Count(p => p.Contains(EstadoDocumento.Proximo)),
                 [ObtenerClientesQuery.ClavePorVencer] = presentes.Count(p => p.Contains(EstadoDocumento.Urgente) || p.Contains(EstadoDocumento.Proximo)),
@@ -287,14 +288,8 @@ public partial class ClientesListaGen2Tests : BunitContext
         }
 
         /// <summary>Orden de gravedad del handler (decisión del 2026-10-03): Vencido antes que Faltante.</summary>
-        private static int Prioridad(ClienteListaDto c) => (c.EstadoDocumentalPeor ?? EstadoDocumento.Vigente) switch
-        {
-            EstadoDocumento.Vencido => 0,
-            EstadoDocumento.Faltante => 1,
-            EstadoDocumento.Urgente => 2,
-            EstadoDocumento.Proximo => 3,
-            _ => 4
-        };
+        private static int Prioridad(ClienteListaDto c) =>
+            SeveridadEstadoDocumento.Rango(c.EstadoDocumentalPeor ?? EstadoDocumento.Vigente);
 
         private HashSet<EstadoDocumento> Presentes(ClienteListaDto c) =>
             EstadosPresentes.TryGetValue(c.Id, out var presentes)
@@ -674,8 +669,37 @@ public partial class ClientesListaGen2Tests : BunitContext
 
         cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Select(b => b.GetAttribute("aria-label"))
             .Should().Equal("Criticidad", "Filtros guardados");
-        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Pendientes", "Por vencer", "Sin incidencias");
+        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Pendientes", "Vencido · en tolerancia", "Por vencer", "Sin incidencias");
         cut.MarcadosEnFranja().Should().Equal(["Todos"], "sin filtro de estado, el marcado es «Todos»");
+    }
+
+    [Fact]
+    public async Task La_alerta_mensual_tiene_motivo_y_filtro_propios_sin_contar_como_por_vencer()
+    {
+        const string nombre = "Alfa Montajes S.L.";
+        const string rotulo = "Vencido · en tolerancia";
+        var mensual = ConIncidencias(Cliente(nombre, peor: EstadoDocumento.EnToleranciaMensual, cantidad: 1), null,
+            AlertaDeDocumento("Certificado", "Nora Vidal", EstadoDocumento.EnToleranciaMensual, -1)) with
+        {
+            Recuento = RecuentoAlertasClienteDto.De(
+            [
+                new(null, Guid.NewGuid(), "Nora Vidal", Guid.NewGuid(), "Certificado", null,
+                    EstadoDocumento.EnToleranciaMensual, null, null)
+            ])
+        };
+        var mediador = new MediatorFalso { Almacen = { mensual, Cliente("Beta Obras S.L.") } };
+        var cut = Renderizar(mediador);
+
+        cut.WaitForAssertion(() => cut.BotonDeFranja(rotulo).RecuentoDeFranja().Should().Be(1));
+        cut.BotonDeFranja("Por vencer").RecuentoDeFranja().Should().Be(0);
+        cut.BotonDeFranja("Sin incidencias").RecuentoDeFranja().Should().Be(1);
+        var celda = CeldaDeEstado(cut, nombre);
+        celda.QuerySelector(".badge")!.TextContent.Trim().Should().Be(rotulo);
+        celda.QuerySelector(".motivo-incidencias-cliente")!.TextContent.Trim().Should().Be("1 en tolerancia");
+
+        await AlternarEnLaFranja(cut, rotulo);
+        UltimaConsulta(mediador).EstadosDocumentales.Should().Equal(EstadoDocumento.EnToleranciaMensual);
+        cut.WaitForAssertion(() => NombresDeLasFilas(cut).Should().Equal([nombre]));
     }
 
     /// <summary>

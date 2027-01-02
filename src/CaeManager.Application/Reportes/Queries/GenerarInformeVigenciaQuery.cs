@@ -63,7 +63,7 @@ public class GenerarInformeVigenciaQueryHandler(
         if (request.ClienteId is { } clientePedido && !await alcanceDatos.ClienteVisibleAsync(clientePedido, cancellationToken))
             return null;
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         // El alcance por cliente/centro se resuelve por asignación activa —
@@ -100,6 +100,7 @@ public class GenerarInformeVigenciaQueryHandler(
             from subcontrata in subcontratasCoincidentes.DefaultIfEmpty()
             select new
             {
+                documento.TipoDocumentoId,
                 documento.Id,
                 documento.TrabajadorId,
                 TrabajadorNombre = trabajador.Nombre + " " + trabajador.Apellidos,
@@ -117,16 +118,11 @@ public class GenerarInformeVigenciaQueryHandler(
         var conEstado = filas
             .Select(f => new FilaReporteDocumentoDto(
                 f.Id, f.TrabajadorNombre, f.RazonSocial, f.TipoDocumentoNombre, f.FechaVencimiento,
-                CalculadoraEstadoDocumento.Calcular(f.EstadoVigencia, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)))
+                CalculadoraEstadoDocumento.Calcular(f.EstadoVigencia, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(f.TipoDocumentoId))))
             .Where(f => request.IncluirVigentes || f.Estado is EstadoDocumento.Vencido or EstadoDocumento.Urgente)
-            .OrderBy(f => f.Estado switch
-            {
-                EstadoDocumento.Vencido => 0,
-                EstadoDocumento.Urgente => 1,
-                EstadoDocumento.Proximo => 2,
-                EstadoDocumento.SinConfirmar => 3,
-                _ => 4
-            })
+            // Vigente y SinCaducidad siguen empatados y se ordenan por fecha.
+            .OrderBy(f => SeveridadEstadoDocumento.Rango(
+                f.Estado == EstadoDocumento.SinCaducidad ? EstadoDocumento.Vigente : f.Estado))
             .ThenBy(f => f.FechaVencimiento)
             .ToList();
 

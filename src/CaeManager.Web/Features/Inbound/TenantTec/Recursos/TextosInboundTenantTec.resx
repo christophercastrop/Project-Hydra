@@ -12,6 +12,18 @@
   <data name="AuLoVerasSiempre" xml:space="preserve">
     <value>Lo verás siempre en «Quién lee mis documentos»</value>
   </data>
+  <data name="AuDocumentosEmpresa" xml:space="preserve">
+    <value>¿De qué empresa quieres compartir los documentos?</value>
+  </data>
+  <data name="AuElegirEmpresa" xml:space="preserve">
+    <value>Elige una empresa</value>
+  </data>
+  <data name="QlEmpresaAutorizada" xml:space="preserve">
+    <value>Compartes los documentos de {0} · {1}. Para cambiar de empresa, revoca la autorización y vuelve a autorizar.</value>
+  </data>
+  <data name="QlSinEmpresaAutorizada" xml:space="preserve">
+    <value>Esta autorización no comparte documentos de empresa.</value>
+  </data>
   <data name="AuMotivoCasilla" xml:space="preserve">
     <value>Marca la casilla para poder autorizar.</value>
   </data>
@@ -229,10 +241,10 @@
     <value>Este Centro ya no está activo: no tienes que entregar nada más. Lo que entregaste sigue aquí para consultarlo.</value>
   </data>
   <data name="DetDocumentoDelCentro" xml:space="preserve">
-    <value>Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.</value>
+    <value>Este requerimiento está bloqueado. Consulta con el Cliente cómo entregar el documento específico para este Centro.</value>
   </data>
   <data name="DetDocumentoDelCliente" xml:space="preserve">
-    <value>Tu Cliente pide un documento propio y todavía no se puede subir desde aquí. Pregúntale cómo entregarlo.</value>
+    <value>Este requerimiento está bloqueado. Consulta con el Cliente cómo entregar el documento específico para su Empresa.</value>
   </data>
   <data name="DetVariosVigentes" xml:space="preserve">
     <value>Desde aquí no puedes subir otro documento: tienes {0} vigentes de este tipo. En Documentos, deja solo el que quieras entregar.</value>
@@ -406,7 +418,7 @@
     <value>Los documentos se aportan como «Pendiente de validar»: cada Cliente los valida con sus propios criterios.</value>
   </data>
   <data name="QlCobertura" xml:space="preserve">
-    <value>Tus documentos de la Empresa se aportan a cada Cliente que los pida; los de un Trabajador, solo cuando lo asignas a un contrato y a un Centro.</value>
+    <value>Cada Cliente puede recibir los documentos que pida de la empresa que elijas. Los de un Trabajador solo se comparten cuando lo asignas a un contrato y a un Centro.</value>
   </data>
   <data name="QlColAccion" xml:space="preserve">
     <value>Acción</value>
@@ -496,7 +508,7 @@
     <value>La autorización única todavía no está disponible.</value>
   </data>
   <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
-    <value>No podemos identificar una única empresa con razón social y CIF. Revisa los datos de tu empresa antes de autorizar.</value>
+    <value>No podemos identificar ninguna empresa con razón social y CIF. Revisa los datos de tu empresa antes de autorizar.</value>
   </data>
   <data name="QlConcesionRechazada" xml:space="preserve">
     <value>No se ha guardado la autorización. Recarga la página antes de volver a intentarlo.</value>
@@ -932,6 +944,12 @@
   </data>
   <data name="SbNoQuedan" xml:space="preserve">
     <value>No te quedan más requerimientos pendientes de subir.</value>
+  </data>
+  <data name="SbDestinoEmpresa" xml:space="preserve">
+    <value>Documento específico para {0}. Solo podrá leerlo esa organización en los centros donde lo solicite.</value>
+  </data>
+  <data name="SbDestinoCentro" xml:space="preserve">
+    <value>Documento específico para {0}, solo en el centro {1}.</value>
   </data>
   <data name="SbDestinoGeneral" xml:space="preserve">
     <value>Subes un documento general para la solicitud de {0} en {1}. También podrán leerlo otros Clientes autorizados que lo pidan.</value>
@@ -1732,5 +1750,8 @@
   </data>
   <data name="SbTipoCambiado" xml:space="preserve">
     <value>El catálogo ya no permite identificar un único tipo de documento válido para «{0}». Vuelve a cargar la lista para revisar el motivo.</value>
+  </data>
+  <data name="SbDestinoCambiado" xml:space="preserve">
+    <value>El destinatario del documento ha cambiado o no se puede comprobar. Vuelve a cargar la lista.</value>
   </data>
 </root>

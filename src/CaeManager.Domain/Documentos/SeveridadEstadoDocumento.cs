@@ -29,12 +29,13 @@ public static class SeveridadEstadoDocumento
         EstadoDocumento.Vencido => 0,
         EstadoDocumento.Faltante => 1,
         EstadoDocumento.EnTolerancia => 2,
-        EstadoDocumento.Urgente => 3,
-        EstadoDocumento.Proximo => 4,
-        EstadoDocumento.SinConfirmar => 5,
-        EstadoDocumento.Vigente => 6,
-        EstadoDocumento.SinCaducidad => 7,
-        _ => 8
+        EstadoDocumento.EnToleranciaMensual => 3,
+        EstadoDocumento.Urgente => 4,
+        EstadoDocumento.Proximo => 5,
+        EstadoDocumento.SinConfirmar => 6,
+        EstadoDocumento.Vigente => 7,
+        EstadoDocumento.SinCaducidad => 8,
+        _ => 9
     };
 
     /// <summary>

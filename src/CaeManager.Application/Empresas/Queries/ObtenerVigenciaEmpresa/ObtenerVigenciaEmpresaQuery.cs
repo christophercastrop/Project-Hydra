@@ -39,7 +39,8 @@ public enum EstadoCeldaVigencia
     PorVencer = 2,
     Vencido = 3,
     Falta = 4,
-    SinConfirmar = 5
+    SinConfirmar = 5,
+    EnToleranciaMensual = 6
 }
 
 public enum GrupoColumnaVigencia
@@ -68,9 +69,11 @@ public record VigenciaCentroDto(Guid CentroId, string Nombre, string ClienteNomb
 /// El tipo vence solo (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): un documento que se guarde ahora no dura más que
 /// <paramref name="VigenciaMesesDelTipo"/>. Si no, esos meses son orientativos y una fecha escrita a mano puede durar más.
 /// </param>
+/// <param name="ToleranciaMensualDias">Solo para un tipo mensual. Se cuenta desde el vencimiento efectivo.</param>
 public record VigenciaColumnaDto(
     Guid TipoDocumentoId, string Nombre, TipoDocumentoBase? Basico, GrupoColumnaVigencia Grupo,
-    int? VigenciaMesesDelTipo, IReadOnlyList<VigenciaExigenciaCentroDto> ExigidoPor, bool FijaVigenciaDesdeLaEmision = false);
+    int? VigenciaMesesDelTipo, IReadOnlyList<VigenciaExigenciaCentroDto> ExigidoPor, bool FijaVigenciaDesdeLaEmision = false,
+    int? ToleranciaMensualDias = null);
 
 /// <param name="PeriodicidadEspecialMeses">La periodicidad que el Centro IMPONE; <c>null</c> si no la define. Es un tope: solo puede adelantar la fecha del documento.</param>
 public record VigenciaExigenciaCentroDto(Guid CentroId, int? PeriodicidadEspecialMeses);
@@ -101,7 +104,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
         if (!await alcanceDatos.EmpresaVisibleAsync(request.EmpresaId, cancellationToken))
             return VigenciaEmpresaDto.Vacia();
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         var trabajadoresQuery = trabajadoresContext.Trabajadores
@@ -238,7 +241,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
                             : null;
                         return new VigenciaExigenciaCentroDto(centroId, periodicidad);
                     })],
-                    c.Tipo.AplicaVencimientoAutomatico && c.Tipo.VigenciaMeses.HasValue)
+                    c.Tipo.AplicaVencimientoAutomatico && c.Tipo.VigenciaMeses.HasValue, parametros.Tolerancia(c.Tipo.Id))
             })
             .OrderBy(c => c.Dto.Grupo)
             .ThenBy(c => c.Dto.Grupo == GrupoColumnaVigencia.Basicos ? OrdenBasico(c.Dto.Basico) : 0)
@@ -259,7 +262,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
                             : new VigenciaCeldaDto(EstadoCeldaVigencia.NoAplica, null, null, null, exigidaPor);
 
                     var estado = CalculadoraEstadoDocumento.Calcular(
-                        documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                        documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
                     return new VigenciaCeldaDto(Traducir(estado), documento.Id, documento.FechaVencimiento, documento.FechaEmision, exigidaPor);
                 }).ToList();
 
@@ -286,6 +289,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
     private static EstadoCeldaVigencia Traducir(EstadoDocumento estado) => estado switch
     {
         EstadoDocumento.Proximo or EstadoDocumento.Urgente => EstadoCeldaVigencia.PorVencer,
+        EstadoDocumento.EnToleranciaMensual => EstadoCeldaVigencia.EnToleranciaMensual,
         EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia => EstadoCeldaVigencia.Vencido,
         EstadoDocumento.SinConfirmar => EstadoCeldaVigencia.SinConfirmar,
         EstadoDocumento.Faltante => EstadoCeldaVigencia.Falta,
