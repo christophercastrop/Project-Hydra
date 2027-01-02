@@ -70,6 +70,7 @@ internal static class AltasDeCentro
         var cierres = historialAltas is null ? new CierresDeAltas()
             : new CierresDeAltas(await historialAltas.LeerAsync(primero,
                 candidatos.Select(c => c.ClienteEmpresarialId).ToHashSet(), ct));
+        var inicioSolicitado = inicio;
         if (restaurados.Count != 0)
         {
             // Si el cierre está pendiente o reabierto, reconstruir también esos meses en la misma lectura.
@@ -114,6 +115,16 @@ internal static class AltasDeCentro
             var acto = ActividadDeCentros.Extraer(fila);
             if (acto.Tipo != "Ignorar")
                 actos.Add(acto);
+        }
+        // Al ampliar la ventana también hay que recuperar los cobros de los meses reabiertos
+        // anteriores. Una restauración con auditoría se sigue valorando por sus actos reales.
+        if (inicio < inicioSolicitado && historialAltas is not null)
+        {
+            var cobros = await historialAltas.LeerCobrosReabiertosAsync(CorteDeMesDeNegocio.MesDe(inicio),
+                CorteDeMesDeNegocio.MesDe(inicioSolicitado.AddTicks(-1)),
+                candidatos.Select(c => c.ClienteEmpresarialId).ToHashSet(), ct);
+            var auditadas = actos.Where(a => a.Tipo == "Restauracion").Select(a => (a.Id, a.FechaUtc)).ToHashSet();
+            actos.AddRange(RestauracionesSinAuditoria(cobros, candidatos, auditadas));
         }
         await CompletarReferenciasAsync(auditoria, tenantId, inicio, actos, ct);
         await CompletarEnviosAsync(auditoria, tenantId, hasta, actos, ct);

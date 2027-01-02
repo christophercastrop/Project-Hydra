@@ -646,6 +646,25 @@ public partial class EvaluadorAptitudInboundTests
         (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
+    [Theory]
+    [InlineData(0, EstadoAptitudInbound.Apto)]
+    [InlineData(1, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(15, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(16, EstadoAptitudInbound.NoApto)]
+    public async Task La_fecha_del_documento_acorta_los_doce_meses_y_fija_el_ultimo_dia_de_tolerancia(
+        int diasTranscurridos, EstadoAptitudInbound estado)
+    {
+        var persona = Guid.NewGuid();
+        var vence = new DateOnly(2026, 11, 17).AddDays(-diasTranscurridos);
+        Dar(persona, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), venc: vence);
+        Dar(persona, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(persona)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(estado);
+        fila.FechaVencimiento.Should().Be(vence);
+    }
+
     // B-15b: capas de Actividad y de riesgos del contrato, país de la Empresa contratista y ajustes por contrato. Pilar tiene
     // acreditado todo lo del Centro; cada prueba añade una capa o un ajuste.
 
