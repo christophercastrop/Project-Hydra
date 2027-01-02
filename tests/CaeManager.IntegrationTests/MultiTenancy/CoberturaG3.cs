@@ -68,8 +68,8 @@ internal static class CoberturaG3
 
         // Al retirar entradas se reduce el límite y se fija la nueva huella del registro completo.
         // Sustituir una excepción por otra con el mismo número de entradas también debe fallar.
-        huellas.Count.Should().BeLessThanOrEqualTo(627);
-        Huella(texto).Should().Be("59343B37B750B7AF2803B8792860ADE0542096F452C1A52B51C846A88727C151",
+        huellas.Count.Should().BeLessThanOrEqualTo(624);
+        Huella(texto).Should().Be("C50F9DFB2CE1040588122C1C0329ED70BD169D37C2F87584417C8E6A733BF049",
             "el registro solo admite retiradas revisadas");
         return huellas;
     }

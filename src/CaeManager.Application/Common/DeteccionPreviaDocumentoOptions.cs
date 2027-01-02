@@ -1,7 +1,7 @@
 namespace CaeManager.Application.Common;
 
 /// <summary>
-/// Kill switch de <see cref="Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQuery"/>
+/// Kill switch de <see cref="Documentos.Commands.DetectarCamposDocumento.DetectarCamposDocumentoCommand"/>
 /// (hallazgo P0-4 de Project-Hydra-Negocio/MATURITY_REVIEW.md). Esa detección envía
 /// el PDF completo a un proveedor de IA externo (Anthropic)
 /// **antes** de que el usuario elija el tipo de documento — así que un

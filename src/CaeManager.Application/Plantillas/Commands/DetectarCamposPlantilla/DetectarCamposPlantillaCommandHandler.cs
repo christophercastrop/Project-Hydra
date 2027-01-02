@@ -9,16 +9,17 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
-namespace CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+namespace CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
 
-public class DetectarCamposPlantillaQueryHandler(
+public class DetectarCamposPlantillaCommandHandler(
     IExtractorCamposAcroFormService extractorAcroForm,
     IDocumentAIRouterService router,
     IPlantillasQueryContext plantillasContext,
     IOptions<DeteccionPreviaDocumentoOptions> opciones,
     IInstruccionTratamientoIaService instruccionTratamientoIa,
-    ITenantActual tenantActual)
-    : IRequestHandler<DetectarCamposPlantillaQuery, Result<IReadOnlyList<PlantillaElementoCandidatoDto>>>
+    ITenantActual tenantActual,
+    IAlcanceDatosService alcanceDatos)
+    : IRequestHandler<DetectarCamposPlantillaCommand, Result<IReadOnlyList<PlantillaElementoCandidatoDto>>>
 {
     private const string TipoEsperadoPlantilla = "formulario/plantilla PRL-CAE en blanco entregado por un centro (aún no hay datos de ningún trabajador)";
 
@@ -35,8 +36,16 @@ public class DetectarCamposPlantillaQueryHandler(
     private const int ConfianzaCoincidenciaParcial = 60;
 
     public async Task<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>> Handle(
-        DetectarCamposPlantillaQuery request, CancellationToken cancellationToken)
+        DetectarCamposPlantillaCommand request, CancellationToken cancellationToken)
     {
+        var version = await plantillasContext.PlantillasDocumentoVersion
+            .FirstOrDefaultAsync(v => v.Id == request.PlantillaDocumentoVersionId, cancellationToken);
+        var plantilla = version is null ? null : await plantillasContext.PlantillasDocumento
+            .FirstOrDefaultAsync(p => p.Id == version.PlantillaDocumentoId, cancellationToken);
+        if (plantilla is null || !await alcanceDatos.PlantillaDentroDeAlcanceAsync(plantilla, cancellationToken))
+            return Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(
+                Error.Crear("Plantilla.VersionNoEncontrada", "No encontramos esta versión de plantilla."));
+
         var conocimiento = await CargarConocimientoAsync(cancellationToken);
 
         return request.Formato switch
@@ -89,19 +98,19 @@ public class DetectarCamposPlantillaQueryHandler(
     }
 
     /// <summary>
-    /// Sin AcroForm no hay posición real que leer del PDF — el gestor la
+    /// Sin AcroForm no hay posición real que leer del PDF. El Gestor CAE la
     /// ajusta a mano en el editor visual (ADR-010 § 2.3); aquí solo se
     /// propone una columna por defecto, apilada, para no dejar los
     /// candidatos superpuestos en (0,0).
     /// </summary>
     private async Task<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>> DetectarPorTextoAsync(
-        DetectarCamposPlantillaQuery request, IReadOnlyDictionary<string, FuenteDatoPlantilla> conocimiento, CancellationToken cancellationToken)
+        DetectarCamposPlantillaCommand request, IReadOnlyDictionary<string, FuenteDatoPlantilla> conocimiento, CancellationToken cancellationToken)
     {
         // Nivel 0 (DEC-33, REC-035), por delante del kill-switch de abajo — mismo
-        // orden que DetectarCamposDocumentoQuery. Solo esta rama lo necesita: la de
+        // orden que DetectarCamposDocumentoCommand. Solo esta rama lo necesita: la de
         // AcroForm lee los campos del propio PDF en local y no habla con ningún
         // proveedor. Que la plantilla venga en blanco no exime — quien decide si el
-        // PDF que sube el gestor lleva datos de alguien es el contenido real del
+        // PDF que sube el Gestor CAE lleva datos de alguien es el contenido real del
         // archivo, no el formato que el flujo espera, y el DPA que cubre ese envío
         // es el mismo que el del resto de consumidores. Devolver la lista vacía deja
         // el alta de la plantilla intacta, solo sin candidatos propuestos (mismo
@@ -109,7 +118,7 @@ public class DetectarCamposPlantillaQueryHandler(
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return Result.Exito<IReadOnlyList<PlantillaElementoCandidatoDto>>([]);
 
-        // Mismo kill switch que DetectarCamposDocumentoQuery (DeteccionPreviaDocumentoOptions):
+        // Mismo kill switch que DetectarCamposDocumentoCommand (DeteccionPreviaDocumentoOptions):
         // esta rama también envía el PDF completo a un proveedor de IA
         // externo. Aquí es una plantilla en blanco, no un documento de un
         // trabajador concreto, pero el DPA que cubre ese envío es el mismo —

@@ -622,7 +622,7 @@ public class Trabajador : EntidadBase
 
     /// <summary>
     /// Alta de un solo clic desde la sugerencia de identidad por IA al subir
-    /// un Documento (ver DetectarCamposDocumentoQuery): el DNI del documento
+    /// un Documento (ver DetectarCamposDocumentoCommand): el DNI del documento
     /// coincidió con este Trabajador pero el nombre detectado no, así que el
     /// Gestor confirma que es la firma/alias con la que aparece en ese
     /// documento — no reemplaza Nombre/Apellidos, que siguen siendo los

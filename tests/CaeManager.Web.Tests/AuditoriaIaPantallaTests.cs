@@ -134,10 +134,10 @@ public class AuditoriaIaPantallaTests : BunitContext
     /// cambia y deja de reconocerse, este test falla.
     /// </summary>
     [Theory]
-    [InlineData(typeof(CaeManager.Application.Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQueryHandler), "TipoEsperadoDesconocido")]
-    [InlineData(typeof(CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler), "TipoEsperadoDesconocido")]
+    [InlineData(typeof(CaeManager.Application.Documentos.Commands.DetectarCamposDocumento.DetectarCamposDocumentoCommandHandler), "TipoEsperadoDesconocido")]
+    [InlineData(typeof(CaeManager.Application.Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler), "TipoEsperadoDesconocido")]
     [InlineData(typeof(CaeManager.Application.Comunicaciones.LecturaVega.LecturaVegaAdjuntosEntrantesService), "TipoEsperadoSinPresuponer")]
-    [InlineData(typeof(CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla.DetectarCamposPlantillaQueryHandler), "TipoEsperadoPlantilla")]
+    [InlineData(typeof(CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla.DetectarCamposPlantillaCommandHandler), "TipoEsperadoPlantilla")]
     public void El_tipo_esperado_con_la_instruccion_interna_se_muestra_como_sin_tipo_indicado(Type propietario, string constante)
     {
         var instruccion = (string)propietario

@@ -1,19 +1,14 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
-using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
-using MediatR;
 
-namespace CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+namespace CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
 
 /// <summary>
-/// Se dispara al subir el PDF original de una <see cref="PlantillaDocumentoVersion"/>
-/// nueva (<see cref="OrigenPlantilla.Externa"/>), antes de que exista ningún
-/// <see cref="PlantillaElemento"/> — propone candidatos para que el editor
-/// visual (ADR-010 § 2.3, futuro PR) los pinte sobre la página rasterizada y
-/// el gestor los mueva/acepte/descarte. No persiste nada: la confirmación es
-/// un Command aparte, igual que <c>DetectarCamposDocumentoQuery</c> con
-/// <c>AplicarDeteccion</c> (ADR-010 § 2.4, "la IA propone, el humano confirma").
+/// Propone campos al abrir un borrador sin elementos. Requiere autorización de escritura
+/// porque el router documental guarda la auditoría de IA y puede guardar la extracción en caché.
+/// El editor guarda los candidatos en el borrador mediante otro comando. La confirmación
+/// corresponde al Gestor CAE (ADR-010 § 2.4).
 ///
 /// La rama <see cref="FormatoOrigenPlantilla.PdfVisual"/> es consumidora de IA y lleva
 /// gate de Nivel 0 (DEC-33, REC-035): sin instrucción de tratamiento vigente del Tenant
@@ -21,8 +16,8 @@ namespace CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
 /// <see cref="FormatoOrigenPlantilla.PdfConCampos"/> no lo lleva porque no usa IA.
 /// </summary>
 [AreaDelEncargo("Plantillas")]
-public record DetectarCamposPlantillaQuery(byte[] Contenido, FormatoOrigenPlantilla Formato)
-    : IRequest<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>>
+public record DetectarCamposPlantillaCommand(Guid PlantillaDocumentoVersionId, byte[] Contenido, FormatoOrigenPlantilla Formato)
+    : ICommand<IReadOnlyList<PlantillaElementoCandidatoDto>>
 {
     /// <summary>La devuelve el editor salvo si se transfiere al proceso de detección pendiente.</summary>
     public ReservaMemoriaDocumentos? ReservaEntrada { get; init; }
@@ -30,8 +25,7 @@ public record DetectarCamposPlantillaQuery(byte[] Contenido, FormatoOrigenPlanti
 
 /// <summary>
 /// Candidato transitorio — misma forma que el constructor de
-/// <see cref="PlantillaElemento"/> menos <c>PlantillaDocumentoVersionId</c>
-/// (todavía no existe ninguna versión guardada en este punto del flujo).
+/// <see cref="PlantillaElemento"/> menos <c>PlantillaDocumentoVersionId</c>.
 /// </summary>
 public record PlantillaElementoCandidatoDto(
     TipoElementoPlantilla Tipo,

@@ -9,6 +9,9 @@ using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentros;
 using CaeManager.Application.Centros.Commands.MarcarCanalGestionPrincipal;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
+using CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
 using CaeManager.Application.Plataforma.Commands.AbrirSesionPrivilegiada;
 using CaeManager.Application.Contactos.Commands.EliminarContactoAgenda;
 using CaeManager.Application.Contactos.Commands.FijarNotaContactoAgenda;
@@ -195,6 +198,30 @@ public class AutorizacionEscrituraBehaviorTests
 
     /// <summary><c>null</c> si el behavior llama al siguiente paso; si no, el código del error con el que deniega.</summary>
     private static Task<string?> PasaConRol(object comando, string? rol) => PasaConRol(comando.GetType(), rol, comando);
+
+    [Theory]
+    [InlineData("Consulta")]
+    [InlineData("Cliente")]
+    public async Task La_deteccion_de_campos_de_plantilla_exige_escritura_antes_de_invocar_el_handler(string rol)
+    {
+        (await PasaConRol(typeof(DetectarCamposPlantillaCommand), rol)).Should().Be("Autorizacion.SoloLectura");
+        (await PasaConRol(typeof(DetectarCamposPlantillaCommand), "GestorCae")).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Administrador", null)]
+    [InlineData("DireccionCae", null)]
+    [InlineData("CoordinadorCae", null)]
+    [InlineData("GestorCae", null)]
+    [InlineData("Consulta", "Autorizacion.SoloLectura")]
+    [InlineData("Cliente", "Autorizacion.SoloLectura")]
+    [InlineData("ControlAcceso", "Autorizacion.SoloLectura")]
+    [InlineData(null, "Autorizacion.SoloLectura")]
+    public async Task La_deteccion_documental_exige_escritura_tanto_en_subida_como_en_adjunto(string? rol, string? rechazo)
+    {
+        (await PasaConRol(typeof(DetectarCamposDocumentoCommand), rol)).Should().Be(rechazo);
+        (await PasaConRol(typeof(DetectarActualizacionDocumentoDesdeAdjuntoCommand), rol)).Should().Be(rechazo);
+    }
 
     private static Task<string?> PasaConRol(Type tipo, string? rol, object? comando = null)
     {

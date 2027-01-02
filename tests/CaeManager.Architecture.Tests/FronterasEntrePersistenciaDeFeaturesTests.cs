@@ -391,9 +391,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.RellenoMacroRespuesta", "IVisitasQueryContext"),
         ("Comunicaciones.AsignarClienteConversacionCommandHandler", "IEmpresaRepository"),
         ("Comunicaciones.CrearMacroCommandHandler", "IEmpresaRepository"),
-        ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "IEmpresasQueryContext"),
-        ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITiposDocumentoQueryContext"),
-        ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITrabajadoresQueryContext"),
+        ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler", "IEmpresasQueryContext"),
+        ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler", "ITiposDocumentoQueryContext"),
+        ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler", "ITrabajadoresQueryContext"),
         ("Comunicaciones.EditarMacroCommandHandler", "IEmpresaRepository"),
         // Los Documentos vigentes entre los que se elige cuál renueva el adjunto: la misma lectura que el alta, solo para enseñarlos.
         ("Comunicaciones.ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler", "IDocumentosQueryContext"),
@@ -599,8 +599,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Documentos.CrearDocumentoCommandHandler", "ITrabajadoresQueryContext"),
         ("Documentos.CrearDocumentoCommandHandler", "ITrabajoAnalisisDocumentoRepository"),
         ("Documentos.CrearDocumentoCommandHandler", "IVehiculosQueryContext"),
-        ("Documentos.DetectarCamposDocumentoQueryHandler", "ITiposDocumentoQueryContext"),
-        ("Documentos.DetectarCamposDocumentoQueryHandler", "ITrabajadoresQueryContext"),
+        ("Documentos.DetectarCamposDocumentoCommandHandler", "ITiposDocumentoQueryContext"),
+        ("Documentos.DetectarCamposDocumentoCommandHandler", "ITrabajadoresQueryContext"),
         ("Documentos.EliminarDocumentoCommandHandler", "IProyectosQueryContext"),
         ("Documentos.EliminarDocumentosCommandHandler", "IProyectosQueryContext"),
         // Asignación de Cartera al restaurar: DocumentoVisibleAsync resuelve el Cliente empresarial

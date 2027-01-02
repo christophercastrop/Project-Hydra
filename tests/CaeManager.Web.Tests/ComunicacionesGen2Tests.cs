@@ -21,7 +21,7 @@ using CaeManager.Application.Comunicaciones.Commands.CambiarEstadoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
-using CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
+using CaeManager.Application.Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerDocumentosARenovarDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPrioridad;
@@ -2449,7 +2449,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         {
             ObtenerEmpresasParaSelectorQuery consulta when consulta.ClienteId == ClienteRefrielectric.Id => empresasDelAnterior.Task,
             ObtenerEmpresasParaSelectorQuery => Task.FromResult<object?>(new List<EmpresaSelectorDto> { new(Guid.NewGuid(), "Montajes Ebro S.L.") }),
-            DetectarActualizacionDocumentoDesdeAdjuntoQuery => Task.FromResult<object?>(Result.Exito(new DeteccionActualizacionDocumentoDto(
+            DetectarActualizacionDocumentoDesdeAdjuntoCommand => Task.FromResult<object?>(Result.Exito(new DeteccionActualizacionDocumentoDto(
                 AdjuntoId, null, null, CaeManager.Domain.Documentos.AmbitoAplicacion.Empresa, null, null, null, null, null, null, 80))),
             _ => null,
         };
@@ -2934,7 +2934,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         escenario.Interceptar = peticion => peticion switch
         {
             ObtenerEmpresasParaSelectorQuery => Ya(new List<EmpresaSelectorDto> { new(Guid.NewGuid(), "Instalaciones Norte S.L.") }),
-            DetectarActualizacionDocumentoDesdeAdjuntoQuery => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
+            DetectarActualizacionDocumentoDesdeAdjuntoCommand => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
                 AdjuntoId, null, null, CaeManager.Domain.Documentos.AmbitoAplicacion.Empresa, null, null, null, null, null, null, 80))),
             _ => null,
         };
@@ -3339,7 +3339,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         escenario.Interceptar = peticion => peticion switch
         {
             ObtenerEmpresasParaSelectorQuery => Ya(new List<EmpresaSelectorDto> { new(empresaId, "Instalaciones Norte S.L.") }),
-            DetectarActualizacionDocumentoDesdeAdjuntoQuery => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
+            DetectarActualizacionDocumentoDesdeAdjuntoCommand => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
                 AdjuntoId, tipoId, null, CaeManager.Domain.Documentos.AmbitoAplicacion.Empresa, null, null, empresaId, null, null, null, 80))),
             _ => null,
         };
@@ -3822,7 +3822,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
     private static Task<object?>? InterceptarDocumento(object peticion) => peticion switch
     {
         ObtenerEmpresasParaSelectorQuery => Ya(new List<EmpresaSelectorDto> { new(Guid.NewGuid(), "Instalaciones Norte S.L.") }),
-        DetectarActualizacionDocumentoDesdeAdjuntoQuery => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
+        DetectarActualizacionDocumentoDesdeAdjuntoCommand => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
             AdjuntoId, null, null, CaeManager.Domain.Documentos.AmbitoAplicacion.Empresa, null, null, null, null, null, null, 80))),
         _ => null,
     };
@@ -4347,7 +4347,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         {
             ObtenerEmpresasParaSelectorQuery { ClienteId: not null } => Ya(new List<EmpresaSelectorDto> { relacionada }),
             ObtenerEmpresasParaSelectorQuery => Task.FromException<object?>(new InvalidOperationException("Sin conexión.")),
-            DetectarActualizacionDocumentoDesdeAdjuntoQuery => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
+            DetectarActualizacionDocumentoDesdeAdjuntoCommand => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
                 AdjuntoId, null, null, CaeManager.Domain.Documentos.AmbitoAplicacion.Empresa, null, null, detectada, null, null, null, 80))),
             _ => InterceptarDocumento(p),
         };
@@ -4361,7 +4361,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             detectadaEnLaLista ? relacionada.Id.ToString() : string.Empty, "no se aplica sobre una Empresa que no se ve");
 
         CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada);
-        mediador.Enviados.OfType<DetectarActualizacionDocumentoDesdeAdjuntoQuery>().Should().ContainSingle("la detección no depende de la cartera");
+        mediador.Enviados.OfType<DetectarActualizacionDocumentoDesdeAdjuntoCommand>().Should().ContainSingle("la detección no depende de la cartera");
         CampoPrivado<string?>(cut, "_errorActualizarDocumento").Should().BeNull();
     }
 
@@ -5507,7 +5507,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
                 ObtenerEmpresasParaSelectorQuery => Task.FromResult<object?>(new List<EmpresaSelectorDto>()),
                 CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesdeAdjunto.ActualizarDocumentoDesdeAdjuntoCommand =>
                     Task.FromResult<object?>(Result.Exito(Guid.NewGuid())),
-                DetectarActualizacionDocumentoDesdeAdjuntoQuery => Task.FromResult<object?>(Result.Exito(new DeteccionActualizacionDocumentoDto(
+                DetectarActualizacionDocumentoDesdeAdjuntoCommand => Task.FromResult<object?>(Result.Exito(new DeteccionActualizacionDocumentoDto(
                     AdjuntoId, null, null, null, null, null, null, null,
                     laDeteccionLeeLaFechaDeEmision ? new DateOnly(2026, 9, 1) : null, null, 80))),
                 _ => null,

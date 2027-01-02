@@ -23,7 +23,7 @@ using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Comunicaciones.Eventos;
-using CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
+using CaeManager.Application.Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto;
 using CaeManager.Application.Gestiones.Commands.CrearGestionesParaTrabajador;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerActividadBuzones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerCompanerosGestorCae;
@@ -3716,7 +3716,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 _empresasSelector = [.. empresas.UnionBy(cartera, e => e.Id)];
             }
 
-            var deteccion = await Mediator.Send(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjuntoId), _ciclo.Token);
+            var deteccion = await Mediator.Send(new DetectarActualizacionDocumentoDesdeAdjuntoCommand(adjuntoId), _ciclo.Token);
             if (deteccion.EsFallido)
             {
                 if (Vigente()) _errorActualizarDocumento = deteccion.Error.Mensaje;

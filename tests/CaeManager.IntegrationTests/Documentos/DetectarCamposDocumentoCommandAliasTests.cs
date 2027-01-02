@@ -1,6 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
-using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Plataforma;
@@ -19,13 +19,13 @@ namespace CaeManager.IntegrationTests.Documentos;
 
 /// <summary>
 /// Pieza 6 del backlog de gestión EPI: la identidad siempre se confirma por
-/// DNI (ver DetectarCamposDocumentoQuery), pero si el nombre que trae el
+/// DNI (ver DetectarCamposDocumentoCommand), pero si el nombre que trae el
 /// documento no coincide ni con el Nombre+Apellidos oficiales ni con el
 /// Alias ya guardado, se sugiere darlo de alta como Alias — un clic del
 /// Gestor en vez de tener que ir a Trabajadores a mano. Contra Postgres real
 /// porque DetectarTrabajadorAsync usa ToListAsync sobre el DbContext.
 /// </summary>
-public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
+public class DetectarCamposDocumentoCommandAliasTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
@@ -45,7 +45,7 @@ public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
         var handler = CrearHandler();
 
         var resultado = await handler.Handle(
-            new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
+            new DetectarCamposDocumentoCommand([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.TrabajadorId.Should().Be(trabajadorId);
@@ -59,7 +59,7 @@ public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
         var handler = CrearHandler();
 
         var resultado = await handler.Handle(
-            new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
+            new DetectarCamposDocumentoCommand([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.AliasSugerido.Should().BeNull();
@@ -72,7 +72,7 @@ public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
         var handler = CrearHandler();
 
         var resultado = await handler.Handle(
-            new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
+            new DetectarCamposDocumentoCommand([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.AliasSugerido.Should().BeNull();
@@ -92,7 +92,7 @@ public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
         return trabajador.Id;
     }
 
-    private DetectarCamposDocumentoQueryHandler CrearHandler()
+    private DetectarCamposDocumentoCommandHandler CrearHandler()
     {
         var contexto = CrearContexto();
 
@@ -104,7 +104,7 @@ public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
         var extraccion = new ExtraccionEstructuradaDto(TipoDetectado: null, campos, ConfianzaGeneral: 90, NotasValidacion: null);
         var router = new RouterFalso(Result.Exito(extraccion));
 
-        return new DetectarCamposDocumentoQueryHandler(
+        return new DetectarCamposDocumentoCommandHandler(
             router, contexto, contexto, Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
             new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new SinSesionPrivilegiada(),
             new AlcanceDatosServiceFalso());

@@ -7,7 +7,7 @@ using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
-using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+using CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
 using CaeManager.Application.Tests;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -50,7 +50,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         cut.FindAll("#configurar-plantilla-sustituir").Should().ContainSingle();
         cut.FindAll(".editor-plantilla-layout").Should().BeEmpty("sin páginas no hay nada que editar ni que generar");
         BotonOpcional(cut, "Reintentar").Should().BeNull("abrirlo otra vez daría lo mismo");
-        mediador.Veces<DetectarCamposPlantillaQuery>().Should().Be(0);
+        mediador.Veces<DetectarCamposPlantillaCommand>().Should().Be(0);
         _presupuesto.Reservado.Should().Be(0);
     }
 
@@ -147,18 +147,24 @@ public partial class ConfigurarPlantillaEditorGen2Tests
     {
         var fin = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var router = new DeteccionPendiente(fin.Task);
-        var handler = new DetectarCamposPlantillaQueryHandler(router, router, new PlantillasQueryContextFalso(),
-            Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }), router, router);
-        async Task<object> Detectar(DetectarCamposPlantillaQuery consulta) => await handler.Handle(consulta, CancellationToken.None);
+        var contexto = new PlantillasQueryContextFalso();
+        var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Ficha", AmbitoAplicacion.Trabajador, FormatoOrigenPlantilla.PdfVisual, Guid.NewGuid());
+        var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
+        contexto.ListaPlantillasDocumento.Add(plantilla);
+        contexto.ListaPlantillasDocumentoVersion.Add(version);
+        var handler = new DetectarCamposPlantillaCommandHandler(router, router, contexto,
+            Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }), router, router, new AlcanceDatosServiceFalso());
+        async Task<object> Detectar(DetectarCamposPlantillaCommand comando) => await handler.Handle(comando, CancellationToken.None);
         var mediador = new MediatorFalso
         {
-            Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador,
-                formato: FormatoOrigenPlantilla.PdfVisual, elementos: [])),
-            Retener = p => p is DetectarCamposPlantillaQuery consulta ? Detectar(consulta) : null
+            Version = Result.Exito(Detalle(version.Id, estado: EstadoConfiguracionPlantilla.Borrador,
+                formato: FormatoOrigenPlantilla.PdfVisual, elementos: []) with
+            { PlantillaDocumentoId = plantilla.Id }),
+            Retener = p => p is DetectarCamposPlantillaCommand comando ? Detectar(comando) : null
         };
         try
         {
-            var cut = Renderizar(mediador);
+            var cut = Renderizar(mediador, version.Id);
             cut.WaitForAssertion(() => cut.FindAll(".editor-plantilla-layout").Should().ContainSingle());
             router.Bytes.Should().BePositive();
             await cut.Instance.DisposeAsync();

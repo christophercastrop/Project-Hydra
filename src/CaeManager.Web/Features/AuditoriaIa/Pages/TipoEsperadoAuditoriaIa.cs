@@ -13,9 +13,9 @@ internal static class TipoEsperadoAuditoriaIa
     // instrucciones internas (hoy solo lo fija el test por reflexión de AuditoriaIaPantallaTests).
     /// <summary>
     /// Las cuatro instrucciones internas vigentes: tres piden al proveedor que infiera el tipo «libremente»
-    /// (<c>DetectarCamposDocumentoQueryHandler</c>, <c>DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler</c> y
+    /// (<c>DetectarCamposDocumentoCommandHandler</c>, <c>DetectarActualizacionDocumentoDesdeAdjuntoCommandHandler</c> y
     /// <c>LecturaVegaAdjuntosEntrantesService</c>) y la cuarta describe un formulario en blanco
-    /// (<c>DetectarCamposPlantillaQueryHandler</c>). Un nombre del catálogo de tipos de documento no lleva esas
+    /// (<c>DetectarCamposPlantillaCommandHandler</c>). Un nombre del catálogo de tipos de documento no lleva esas
     /// expresiones. El test lee las cuatro constantes por reflexión y falla si una cambia y deja de reconocerse.
     /// </summary>
     private static readonly string[] Marcadores = ["libremente", "formulario/plantilla"];

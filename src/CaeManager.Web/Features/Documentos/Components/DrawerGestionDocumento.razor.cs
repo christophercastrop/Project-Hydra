@@ -8,7 +8,7 @@ using SubidaNoApuntadaException = CaeManager.Application.Common.Archivos.SubidaN
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
-using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Documentos.DocumentacionBase;
@@ -253,7 +253,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// en plataformas externas) se incluye en el texto buscable para que
     /// escribirlo también lo encuentre — la identidad real para el
     /// pre-relleno automático siempre se verifica por DNI, nunca por este
-    /// texto (ver DetectarCamposDocumentoQuery).
+    /// texto (ver DetectarCamposDocumentoCommand).
     /// </summary>
     private IReadOnlyList<OpcionBuscable> OpcionesTrabajadores => EtiquetasSelectorTrabajador.Construir(_trabajadoresDisponibles, aliasSiempre: true, empleadorSiempre: true)
         .Select(e => new OpcionBuscable(e.Id.ToString(), e.Texto))
@@ -1169,7 +1169,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         try
         {
             var resultado = await Mediator.Send(
-                new DetectarCamposDocumentoQuery(contenidoPdf, "documento.pdf", AmbitoAplicacion.Trabajador));
+                new DetectarCamposDocumentoCommand(contenidoPdf, "documento.pdf", AmbitoAplicacion.Trabajador));
 
             // Lo detectado en un archivo no rellena el formulario de otro Documento.
             if (apertura != _apertura)

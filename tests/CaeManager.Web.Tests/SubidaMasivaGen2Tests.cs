@@ -7,7 +7,7 @@ using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
 using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
-using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
@@ -395,7 +395,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         await SubirLoteAsync(cut, foto);
 
-        var consulta = _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>()
+        var consulta = _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>()
             .Should().ContainSingle().Which;
         consulta.Contenido.AsSpan().StartsWith("%PDF-"u8).Should().BeTrue();
         Path.GetExtension(consulta.NombreArchivo).Should().Be(".pdf");
@@ -525,7 +525,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         await ProcesarAsync(cut, "propuesta.pdf");
 
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().ContainSingle(
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().ContainSingle(
             "control: la detección se ejecutó y devolvió una propuesta completa");
         _mediador.Recibidas.Select(r => r.Peticion).Should().NotContain(
             p => p is ConfirmarDocumentoPropuestoPorIaCommand || p is CrearDocumentoCommand,
@@ -1011,7 +1011,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         var filaValida = cut.FindAll(".item-subida-masiva").Single(f => f.QuerySelector(".item-subida-masiva-nombre")!.TextContent == "valido.pdf");
         filaValida.TextContent.Should().Contain("Pendiente de confirmar", "el archivo válido del mismo lote se procesa igual");
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().ContainSingle(
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().ContainSingle(
             "solo el válido llega a la detección; el grande no se lee");
         cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("1 con error").And.Contain("1 por confirmar");
         await DisposeComponentsAsync();
@@ -1225,7 +1225,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         cut.Find(".pista-lote-subida-masiva").TextContent.Should().Contain("Lote terminado");
         cut.FindAll(".item-subida-masiva-badges").Should().OnlyContain(b => b.TextContent.Contains("Pendiente de confirmar"));
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().HaveCount(3);
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().HaveCount(3);
         _mediador.Recibidas.Select(r => r.Peticion).Should().NotContain(p => p is ConfirmarDocumentoPropuestoPorIaCommand);
         await DisposeComponentsAsync();
     }
@@ -1344,7 +1344,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             .And.Contain("No se ha guardado ningún archivo de este lote. Suelta menos archivos cada vez.");
         cut.FindAll(".item-subida-masiva").Should().BeEmpty("ninguno de los 61 llega a la lista");
         _almacenamiento.Guardados.Should().Be(0);
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty();
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().BeEmpty();
         await DisposeComponentsAsync();
     }
 
@@ -1387,7 +1387,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             .Be("No cabe en esta subida: confirma o descarta los archivos pendientes y vuelve a soltarlo.");
         excede.Aperturas.Should().Be(0, "el excedente se rechaza antes de abrir su flujo");
         cabe.Aperturas.Should().Be(1, "control: el que cabe sí se lee");
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().ContainSingle();
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().ContainSingle();
         await DisposeComponentsAsync();
     }
 
@@ -1415,7 +1415,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         cut.WaitForAssertion(() => FilaDe(cut, "sin-hueco.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should()
             .Be("No cabe en esta subida: confirma o descarta los archivos pendientes y vuelve a soltarlo."), TimeSpan.FromSeconds(10));
 
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty("no se cargó para leerlo");
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().BeEmpty("no se cargó para leerlo");
         almacen.Reservado.Should().Be(0, "su temporal se borró y la cuota de la pantalla volvió");
         _presupuestoMemoria.EnEspera.Should().Be(0, "la espera vencida sale de la cola");
         _presupuestoMemoria.Reservado.Should().Be(LimitesArchivoSubido.TamanoMaximoBytes, "solo queda la reserva que lo bloqueaba");
@@ -1462,7 +1462,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         {
             cut.WaitForAssertion(() => FilaDe(cut, "foto.png").QuerySelector(".item-subida-masiva-error")!.TextContent.Should()
                 .Be("No cabe en esta subida: confirma o descarta los archivos pendientes y vuelve a soltarlo."), TimeSpan.FromSeconds(10));
-            _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty("no se convirtió ni llegó a la IA");
+            _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().BeEmpty("no se convirtió ni llegó a la IA");
         }
 
         cut.WaitForAssertion(() => _presupuestoMemoria.Reservado.Should().Be(bytesOcupados, "ninguna de las dos reservas se pierde"), TimeSpan.FromSeconds(10));
@@ -1479,7 +1479,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         cut.WaitForAssertion(() => FilaDe(cut, "cortado.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should()
             .Contain("le faltan páginas").And.Contain("Vuelve a exportarlo"), TimeSpan.FromSeconds(10));
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty();
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().BeEmpty();
         await DisposeComponentsAsync();
     }
 
@@ -1719,7 +1719,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
 
         await SubirLoteAsync(cut, new ArchivoContado("dos-procesos.pdf", CrearPdf()));
-        cut.WaitForAssertion(() => _mediador.Recibidas.Should().Contain(r => r.Peticion is DetectarCamposDocumentoQuery), TimeSpan.FromSeconds(10));
+        cut.WaitForAssertion(() => _mediador.Recibidas.Should().Contain(r => r.Peticion is DetectarCamposDocumentoCommand), TimeSpan.FromSeconds(10));
 
         miniatura.SetResult(true);
         SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromMilliseconds(500)).Should().BeFalse("el de la detección sigue con el PDF");
@@ -1867,9 +1867,9 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             {
                 ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Trabajadores,
                 ObtenerTiposDocumentoQuery => Tipos,
-                DetectarCamposDocumentoQuery when FalloDeteccion is { } fallo => Result.Fallo<DeteccionCamposDocumentoDto>(fallo),
-                DetectarCamposDocumentoQuery when ExcepcionAlDetectar is not null => throw ExcepcionAlDetectar,
-                DetectarCamposDocumentoQuery => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
+                DetectarCamposDocumentoCommand when FalloDeteccion is { } fallo => Result.Fallo<DeteccionCamposDocumentoDto>(fallo),
+                DetectarCamposDocumentoCommand when ExcepcionAlDetectar is not null => throw ExcepcionAlDetectar,
+                DetectarCamposDocumentoCommand => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
                 ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar),
                 ConfirmarDocumentoPropuestoPorIaCommand when CrearPendiente is not null => EsperarCreacion<TResponse>(),
                 ConfirmarDocumentoPropuestoPorIaCommand => CrearResultado ?? Result.Exito(Guid.NewGuid()),
@@ -1904,7 +1904,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await SubirLoteAsync(cut, new ArchivoContado("foto.png", bytes, "image/png"));
 
         _almacenamiento.Analizado.Should().Equal(bytes);
-        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty();
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoCommand>().Should().BeEmpty();
         _almacenamiento.Guardados.Should().Be(0);
     }
 

@@ -34,8 +34,8 @@ public class PdfSharpClasificadorDocumentoService(
     /// tamaño — MaximoPaginasEscaneadasPorDocumento actúa mucho después,
     /// sobre páginas ya clasificadas), y el contenido llega sin filtrar
     /// desde una subida de portal, un adjunto de WhatsApp o un adjunto de
-    /// correo entrante (DetectarCamposDocumentoQuery,
-    /// DetectarActualizacionDocumentoDesdeAdjuntoQuery, los dos
+    /// correo entrante (DetectarCamposDocumentoCommand,
+    /// DetectarActualizacionDocumentoDesdeAdjuntoCommand, los dos
     /// IngestaWebhook*HostedService). Sin este tope, PdfReader.Open pagaba
     /// el coste de parsear el árbol de páginas completo (217-380 ms sobre
     /// 20 000 páginas, medido REC-176/REC-186 — los cuatro

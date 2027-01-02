@@ -1,7 +1,7 @@
 namespace CaeManager.Application.Common;
 
 /// <summary>
-/// Kill switch de <see cref="Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoQuery"/>
+/// Kill switch de <see cref="Comunicaciones.Commands.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoCommand"/>
 /// — decisión explícita del usuario, 2026-08-08. Envía el adjunto completo
 /// de un mensaje de WhatsApp/correo (contenido externo, sin vetar por nadie
 /// del equipo) a un proveedor de IA externo (Anthropic),

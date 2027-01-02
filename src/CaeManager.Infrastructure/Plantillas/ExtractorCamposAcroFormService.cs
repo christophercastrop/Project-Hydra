@@ -25,7 +25,7 @@ public class ExtractorCamposAcroFormService
     /// ConfigurarPlantilla.razor.cs (InputFile, hasta 10 MB — un tope de
     /// bytes que un árbol de páginas compacto no toca, ver el mismo
     /// razonamiento en ConversorArchivosPdf) y luego releído del blob
-    /// original en cada Extraer posterior (DetectarCamposPlantillaQuery,
+    /// original en cada Extraer posterior (DetectarCamposPlantillaCommand,
     /// ConfirmarPlantillaDocumentoVersionCommand). No es contenido generado
     /// por TALVEG: "plantilla administrada por un Administrador" describe
     /// quién configura el formulario, no de dónde vienen estos bytes en

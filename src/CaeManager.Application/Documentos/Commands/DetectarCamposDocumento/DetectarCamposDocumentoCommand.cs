@@ -11,7 +11,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
-namespace CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+namespace CaeManager.Application.Documentos.Commands.DetectarCamposDocumento;
 
 /// <summary>
 /// Se dispara al subir el archivo en el formulario de alta de Documento,
@@ -22,10 +22,12 @@ namespace CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 /// genérica y se interpreta "tipoDetectado" libremente. Solo sugiere — el
 /// usuario conserva ambos campos editables y puede corregir la sugerencia
 /// antes de guardar (ver Issue #19, ninguna lectura IA corrige nada sola).
+/// La detección requiere escritura porque el router guarda la auditoría y puede guardar
+/// la extracción en caché. Crear o renovar el Documento exige otra acción explícita.
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record DetectarCamposDocumentoQuery(byte[] Contenido, string NombreArchivo, AmbitoAplicacion Ambito)
-    : IRequest<Result<DeteccionCamposDocumentoDto>>;
+public record DetectarCamposDocumentoCommand(byte[] Contenido, string NombreArchivo, AmbitoAplicacion Ambito)
+    : ICommand<DeteccionCamposDocumentoDto>;
 
 /// <summary>
 /// <see cref="FechaEmisionLeida"/> es lo que el proveedor leyó DEL ARCHIVO: null
@@ -42,7 +44,7 @@ public record DeteccionCamposDocumentoDto(
     Guid? TipoDocumentoId, Guid? TrabajadorId, int ConfianzaGeneral, string? AliasSugerido = null,
     DateOnly? FechaEmisionLeida = null, DateOnly? FechaVencimientoPropuesta = null, int PaginasSinLeer = 0);
 
-public class DetectarCamposDocumentoQueryHandler(
+public class DetectarCamposDocumentoCommandHandler(
     IDocumentAIRouterService router,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     ITrabajadoresQueryContext trabajadoresContext,
@@ -51,7 +53,7 @@ public class DetectarCamposDocumentoQueryHandler(
     ITenantActual tenantActual,
     ISesionPrivilegiadaActual sesionPrivilegiadaActual,
     IAlcanceDatosService alcanceDatos)
-    : IRequestHandler<DetectarCamposDocumentoQuery, Result<DeteccionCamposDocumentoDto>>
+    : IRequestHandler<DetectarCamposDocumentoCommand, Result<DeteccionCamposDocumentoDto>>
 {
     private const string TipoEsperadoDesconocido = "documento CAE (tipo todavía no seleccionado por el usuario, infiérelo libremente del contenido)";
 
@@ -59,7 +61,7 @@ public class DetectarCamposDocumentoQueryHandler(
     private const int UmbralConfianzaSugerencia = 70;
 
     public async Task<Result<DeteccionCamposDocumentoDto>> Handle(
-        DetectarCamposDocumentoQuery request, CancellationToken cancellationToken)
+        DetectarCamposDocumentoCommand request, CancellationToken cancellationToken)
     {
         // Soporte TALVEG no da de alta Documentos y cae_app_soporte no lee
         // ExtraccionesIaCache.ExtraccionJson (OWASP ASVS V4.1.3): en Sesión Privilegiada

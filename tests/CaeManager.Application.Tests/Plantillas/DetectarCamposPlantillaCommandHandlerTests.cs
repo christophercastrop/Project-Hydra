@@ -3,8 +3,10 @@ using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.HerramientasPdf;
-using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+using CaeManager.Application.Plantillas.Commands.DetectarCamposPlantilla;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
@@ -12,11 +14,12 @@ using Xunit;
 
 namespace CaeManager.Application.Tests.Plantillas;
 
-public class DetectarCamposPlantillaQueryHandlerTests
+public class DetectarCamposPlantillaCommandHandlerTests
 {
     private static readonly Guid TenantId = Guid.NewGuid();
 
-    private static PlantillasQueryContextFalso ContextoConConocimientoBasico()
+    private static PlantillasQueryContextFalso ContextoConConocimientoBasico(
+        FormatoOrigenPlantilla formato, out Guid versionId, Guid? centroId = null, Guid? clienteEmpresarialId = null)
     {
         var contexto = new PlantillasQueryContextFalso();
         contexto.ListaConocimientosDeteccionCampo.AddRange(
@@ -24,7 +27,38 @@ public class DetectarCamposPlantillaQueryHandlerTests
             new ConocimientoDeteccionCampo("cif", FuenteDatoPlantilla.EmpresaCif, 100),
             new ConocimientoDeteccionCampo("nombre y apellidos", FuenteDatoPlantilla.TrabajadorNombreCompleto, 100),
         ]);
+        var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Ficha", AmbitoAplicacion.Trabajador,
+            formato, Guid.NewGuid(), centroId: centroId, clienteId: clienteEmpresarialId);
+        var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
+        contexto.ListaPlantillasDocumento.Add(plantilla);
+        contexto.ListaPlantillasDocumentoVersion.Add(version);
+        versionId = version.Id;
         return contexto;
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Una_version_fuera_de_cartera_o_inexistente_no_llega_al_router(bool centroVisible, bool clienteEmpresarialVisible)
+    {
+        var centro = Guid.NewGuid();
+        var clienteEmpresarial = Guid.NewGuid();
+        var contexto = ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId, centro, clienteEmpresarial);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            centroIdsVisibles: centroVisible ? [centro] : [], clienteIdsVisibles: clienteEmpresarialVisible ? [clienteEmpresarial] : []);
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), contexto,
+            Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), alcance);
+
+        foreach (var id in new[] { versionId, Guid.NewGuid() })
+        {
+            var resultado = await handler.Handle(
+                new DetectarCamposPlantillaCommand(id, [1], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be("Plantilla.VersionNoEncontrada");
+        }
     }
 
     [Fact]
@@ -34,13 +68,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
         [
             new CampoAcroFormDetectado("CIF", 1, 10, 20, 100, 15)
         ]);
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfConCampos, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1, 2, 3], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1, 2, 3], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var candidato = resultado.Valor.Should().ContainSingle().Subject;
@@ -58,13 +92,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
         [
             new CampoAcroFormDetectado("txtCIF", 1, 0, 0, 50, 10)
         ]);
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfConCampos, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
 
         var candidato = resultado.Valor.Should().ContainSingle().Subject;
         candidato.FuenteDatoSugerida.Should().Be(FuenteDatoPlantilla.EmpresaCif);
@@ -78,13 +112,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
         [
             new CampoAcroFormDetectado("CampoRarísimo", 1, 0, 0, 50, 10)
         ]);
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfConCampos, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
 
         var candidato = resultado.Valor.Should().ContainSingle().Subject;
         candidato.FuenteDatoSugerida.Should().BeNull();
@@ -94,13 +128,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     [Fact]
     public async Task PdfVisual_con_la_opcion_desactivada_no_llama_al_router_y_devuelve_vacio()
     {
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().BeEmpty();
@@ -111,13 +145,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     {
         var router = new RouterFalso(Result.Exito(new ExtraccionEstructuradaDto(
             "Ficha de riesgos", new Dictionary<string, string?> { ["CIF"] = "B12345674", ["Fecha"] = "01/01/2026" }, 85, null)));
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().HaveCount(2);
@@ -134,13 +168,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     public async Task PdfVisual_sin_turno_para_leer_el_PDF_abre_el_editor_sin_candidatos(bool sinConfirmar)
     {
         var router = new RouterFalso(sinConfirmar ? new EntradaPdfRetenidaException() : new PresupuestoMemoriaAgotadoException());
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
 
         resultado.Valor.Should().BeEmpty();
     }
@@ -149,13 +183,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     public async Task PdfVisual_propaga_el_fallo_del_router()
     {
         var router = new RouterFalso(Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear("Ia.Fallo", "proveedor caído")));
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Ia.Fallo");
@@ -164,13 +198,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     [Fact]
     public async Task HtmlCss_no_esta_soportado_por_la_deteccion()
     {
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.HtmlCss, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1], FormatoOrigenPlantilla.HtmlCss), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1], FormatoOrigenPlantilla.HtmlCss), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
     }
@@ -183,13 +217,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     [Fact]
     public async Task PdfVisual_sin_instruccion_de_tratamiento_vigente_no_llama_al_router_y_devuelve_vacio()
     {
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
-            new InstruccionTratamientoIaFalsa(habilitada: false), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: false), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().BeEmpty();
@@ -198,13 +232,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
     [Fact]
     public async Task PdfVisual_sin_tenant_resuelto_falla_cerrado_y_no_llama_al_router()
     {
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            new ExtractorAcroFormFalso([]), new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfVisual, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
-            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(null));
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(null), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1, 2, 3], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().BeEmpty();
@@ -222,13 +256,13 @@ public class DetectarCamposPlantillaQueryHandlerTests
         [
             new CampoAcroFormDetectado("CIF", 1, 10, 20, 100, 15)
         ]);
-        var handler = new DetectarCamposPlantillaQueryHandler(
-            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(),
+        var handler = new DetectarCamposPlantillaCommandHandler(
+            extractor, new RouterQueLanzaSiSeInvoca(), ContextoConConocimientoBasico(FormatoOrigenPlantilla.PdfConCampos, out var versionId),
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
-            new InstruccionTratamientoIaFalsa(habilitada: false), new TenantActualFalso(TenantId));
+            new InstruccionTratamientoIaFalsa(habilitada: false), new TenantActualFalso(TenantId), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
-            new DetectarCamposPlantillaQuery([1, 2, 3], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
+            new DetectarCamposPlantillaCommand(versionId, [1, 2, 3], FormatoOrigenPlantilla.PdfConCampos), CancellationToken.None);
 
         var candidato = resultado.Valor.Should().ContainSingle().Subject;
         candidato.FuenteDatoSugerida.Should().Be(FuenteDatoPlantilla.EmpresaCif);

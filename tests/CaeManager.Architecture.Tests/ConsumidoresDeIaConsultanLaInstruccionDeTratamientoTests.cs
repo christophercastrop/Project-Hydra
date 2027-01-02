@@ -92,16 +92,16 @@ public class ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests
     private static readonly string[] ConsumidoresConocidos =
     [
         "AsistenteIa/Queries/PreguntarAlAsistente/PreguntarAlAsistenteQuery.cs",
-        "Comunicaciones/Queries/DetectarActualizacionDocumentoDesdeAdjunto/DetectarActualizacionDocumentoDesdeAdjuntoQuery.cs",
+        "Comunicaciones/Commands/DetectarActualizacionDocumentoDesdeAdjunto/DetectarActualizacionDocumentoDesdeAdjuntoCommand.cs",
         "Comunicaciones/LecturaVega/LectorVegaAdjunto.cs",
         "Comunicaciones/Deteccion/IRelevanciaCaeService.cs",
         "Comunicaciones/Deteccion/IntencionConversacionService.cs",
         "Comunicaciones/Commands/GenerarRespuestaSugerida/GenerarRespuestaSugeridaCommand.cs",
         "Comunicaciones/Deteccion/ISugerenciaVisitaCorreoService.cs",
         "Comunicaciones/Deteccion/SugerenciaGestionCorreoService.cs",
-        "Documentos/Queries/DetectarCamposDocumento/DetectarCamposDocumentoQuery.cs",
+        "Documentos/Commands/DetectarCamposDocumento/DetectarCamposDocumentoCommand.cs",
         "Documentos/Verificacion/VerificacionIaDocumentoService.cs",
-        "Plantillas/Queries/DetectarCamposPlantilla/DetectarCamposPlantillaQueryHandler.cs",
+        "Plantillas/Commands/DetectarCamposPlantilla/DetectarCamposPlantillaCommandHandler.cs",
         "Trabajadores/Deteccion/DeteccionTrabajadoresService.cs",
     ];
 

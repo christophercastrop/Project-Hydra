@@ -17,7 +17,11 @@ namespace CaeManager.Web.Tests;
 public class UnifiedTimelineTests : BunitContext
 {
     /// <summary>Las notas internas pintan su etiqueta desde <c>IStringLocalizer&lt;TextosNotasInternas&gt;</c>.</summary>
-    public UnifiedTimelineTests() => Services.AddLocalization();
+    public UnifiedTimelineTests()
+    {
+        Services.AddLocalization();
+        this.ConRolDeEscritura();
+    }
 
     private static MensajeDetalleDto CrearMensaje(
         DateTime fechaUtc, string cuerpo = "Hola", IReadOnlyList<AdjuntoDetalleDto>? adjuntos = null) => new(
@@ -306,6 +310,18 @@ public class UnifiedTimelineTests : BunitContext
         cut.Find("a.timeline-adjunto-chip").GetAttribute("href").Should().Be($"/comunicaciones/adjuntos/{adjuntoId}/archivo");
         cut.Markup.Should().NotContain("Tu rol no permite descargarlo");
         cut.FindAll(".timeline-adjunto-actualizar-documento").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Consulta_conserva_la_descarga_del_adjunto_sin_poder_iniciar_la_deteccion()
+    {
+        this.ConRolDeEscritura(CaeManager.Infrastructure.Identity.Roles.Consulta);
+        var adjuntoId = Guid.NewGuid();
+
+        var cut = RenderizarAdjunto(new AdjuntoDetalleDto(adjuntoId, "correo.pdf", "application/pdf", 1024));
+
+        cut.Find("a.timeline-adjunto-chip").GetAttribute("href").Should().Be($"/comunicaciones/adjuntos/{adjuntoId}/archivo");
+        cut.FindAll(".timeline-adjunto-actualizar-documento").Should().BeEmpty();
     }
 
     [Fact]
