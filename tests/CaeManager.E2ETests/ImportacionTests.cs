@@ -84,9 +84,8 @@ public class ImportacionTests(WebAppFixture fixture)
             await fixture.LiberarEmpresaPropiaDelTenantPrincipalAsync();
             await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/importacion");
 
-            // Wizard de 5 pasos: "cae" ya viene preseleccionada en el paso 1
-            // (elegir plantilla), pero el input de archivo solo existe en el
-            // paso 2 — hay que confirmar la plantilla primero.
+            // Sin historial visible el asistente propone la Combinada. Este libro usa la CAE completa.
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Importación CAE completa (multi-hoja)", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Continuar con Importación CAE completa", Exact = true }).ClickAsync();
             await Ayudas.SubirArchivoDeImportacionAsync(page, rutaExcel);
 
@@ -234,7 +233,7 @@ public class ImportacionTests(WebAppFixture fixture)
             await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
             await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/importacion");
 
-            // Wizard de 5 pasos: "cae" ya viene preseleccionada en el paso 1.
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Importación CAE completa (multi-hoja)", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Continuar con Importación CAE completa", Exact = true }).ClickAsync();
             await Ayudas.SubirArchivoDeImportacionAsync(page, rutaArchivo);
 

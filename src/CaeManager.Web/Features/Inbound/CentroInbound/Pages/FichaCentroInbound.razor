@@ -314,7 +314,13 @@
                                             </div>
                                         }
                                     </td>
-                                    <td>@(contrato.Tipo is { } tipo ? TextosContrato[ContratoAccesoUi.ClaveTipo(tipo)].Value : "—")</td>
+                                    <td>
+                                        @(contrato.Tipo is { } tipo ? TextosContrato[ContratoAccesoUi.ClaveTipo(tipo)].Value : "—")
+                                        @if (contrato.ContratoGeneralId is not null)
+                                        {
+                                            <div class="inbound-secundario">@TextosContrato["ContratoGeneral"]</div>
+                                        }
+                                    </td>
                                     <td>
                                         <div>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, TextosContrato)</div>
                                         <div class="inbound-secundario">@ContratoAccesoUi.Vigencia(new ContratoAccesoVista(contrato.Estado, contrato.FechaInicio, contrato.FechaFin, contrato.FechaCierreReal), _hoy, TextosContrato)</div>

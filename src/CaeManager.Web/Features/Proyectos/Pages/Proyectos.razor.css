@@ -58,7 +58,7 @@
 
 /* «inicio → fin» va en una línea donde la tabla tiene ancho para ello; por debajo, parte tras la flecha
    para no estrechar la columna del nombre. */
-@media (min-width: 1400px) {
+@media (min-width: 1536px) {
     .celda-fecha-proyecto .proyecto-plazo {
         flex-wrap: nowrap;
         white-space: nowrap;
@@ -351,6 +351,41 @@
 .proyecto-expandir:focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
 .proyectos-grupo th { padding: 0; border-bottom: 1px solid var(--color-border); font: inherit; text-align: left; }
 .proyecto-documentacion td { padding: 0; background: var(--color-surface-subtle); }
+
+/* Ajustar las nueve columnas al ancho disponible sin cambiar las filas de grupo y de documentación. */
+@media (min-width: 768px) {
+    .tabla-proyectos th:not([colspan]),
+    .tabla-proyectos td:not([colspan]) {
+        padding-inline: var(--space-2);
+    }
+
+    .tabla-proyectos .col-plazo-transcurrido {
+        width: auto;
+        white-space: normal;
+    }
+
+    /* Los anchos fijos comunes (200 px por columna de estado y 176 de cumplimiento) dejaban el nombre sin sitio. */
+    .tabla-proyectos th.col-estado,
+    .tabla-proyectos td.col-estado,
+    .tabla-proyectos th.col-registrados-vigentes,
+    .tabla-proyectos td.col-registrados-vigentes {
+        width: auto;
+        min-width: 0;
+        max-width: none;
+    }
+
+    .tabla-proyectos thead th:first-child {
+        width: 22%;
+    }
+
+    /* Un nombre sin espacios no debe imponer su ancho mínimo a toda la tabla. */
+    .tabla-proyectos .nombre-proyecto,
+    .tabla-proyectos .proyecto-centro,
+    .tabla-proyectos .celda-centro-proyecto {
+        overflow-wrap: anywhere;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .proyecto-expandir ::deep .icono { transition: none; }
 }

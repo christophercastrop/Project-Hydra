@@ -114,12 +114,14 @@
                     @{ var claves = new ClavesDeHermanos(); }
                     @foreach (var item in ItemsFiltrados)
                     {
-                        <li @key="claves.De(item.ClaveLocal)" class="@(item.Expandido ? "item-subida-masiva item-subida-masiva-abierto" : "item-subida-masiva")">
+                        var nombreId = $"archivo-{item.ClaveLocal:N}";
+                        <li @key="claves.De(item.ClaveLocal)" @ref="item.Fila" tabindex="-1" aria-labelledby="@nombreId"
+                            class="@(item.Expandido ? "item-subida-masiva item-subida-masiva-abierto" : "item-subida-masiva")">
                             <div class="item-subida-masiva-fila">
                                 @if (item.MiniaturaDataUri is { } miniatura) { <img class="miniatura-subida-masiva" src="@miniatura" alt="@Textos["MiniaturaAlt", item.NombreArchivo]" /> }
                                 else { <div class="miniatura-subida-masiva miniatura-subida-masiva-vacia"><Icono Nombre="documentos" /></div> }
                                 <div class="item-subida-masiva-info">
-                                    <span class="item-subida-masiva-nombre">@item.NombreArchivo</span>
+                                    <span class="item-subida-masiva-nombre" id="@nombreId">@item.NombreArchivo</span>
                                     <div class="item-subida-masiva-badges">
                                         <Badge Tono="@ObtenerTonoEstado(item.Estado)">@ObtenerEtiquetaEstado(item)</Badge>
                                         @if (item.Confianza is { } confianza) { <span class="confianza-ia-subida"><span class="indicador-sistema" aria-hidden="true"></span>@Textos["Confianza", confianza]</span> }
@@ -148,9 +150,9 @@
                                     @if (item.MensajeError is not null) { <span class="item-subida-masiva-error">@item.MensajeError</span> }
                                 </div>
                                 <div class="item-subida-masiva-acciones">
-                                    @if (!_esSoloLectura && item.Estado == EstadoItem.PendienteConfirmar) { <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(item.Expandido ? "true" : "false")" OnClick="() => AlternarExpandido(item)">@Textos["Gestionar"]</Boton> }
-                                    else if (item.Estado is EstadoItem.Error or EstadoItem.Descartado) { <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => QuitarDeLaLista(item)">@Textos["QuitarDeLaLista"]</Boton> }
-                                    else if (item.Estado == EstadoItem.Creado && item.DocumentoId is { } documentoId) { <a class="enlace-gestionar-subida" href="@($"/documentos?documentoId={documentoId}")">@Textos["Gestionar"]</a> }
+                                    @if (!_esSoloLectura && item.Estado == EstadoItem.PendienteConfirmar) { <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-describedby="@nombreId" aria-expanded="@(item.Expandido ? "true" : "false")" OnClick="() => AlternarExpandido(item)">@Textos["Gestionar"]</Boton> }
+                                    else if (item.Estado is EstadoItem.Error or EstadoItem.Descartado) { <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" aria-describedby="@nombreId" OnClick="() => QuitarDeLaLista(item)">@Textos["QuitarDeLaLista"]</Boton> }
+                                    else if (item.Estado == EstadoItem.Creado && item.DocumentoId is { } documentoId) { <a class="enlace-gestionar-subida" aria-describedby="@nombreId" href="@($"/documentos?documentoId={documentoId}")">@Textos["Gestionar"]</a> }
                                 </div>
                             </div>
                             @if (!_esSoloLectura && item.Expandido && item.Estado == EstadoItem.PendienteConfirmar)
@@ -184,7 +186,7 @@
                                         }
                                         <div class="acciones-formulario">
                                             <Boton Variante="VarianteBoton.Primario" Cargando="@item.Confirmando" OnClick="() => ConfirmarAsync(item)">@Textos["ConfirmarYCrear"]</Boton>
-                                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => AlternarExpandido(item)">@Textos["CerrarSinConfirmar"]</Boton>
+                                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => CerrarSinConfirmarAsync(item)">@Textos["CerrarSinConfirmar"]</Boton>
                                             <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@item.Confirmando" OnClick="() => _paraDescartar = item">@Textos["Descartar"]</Boton>
                                             <span class="ayuda-fecha-subida">@Textos["ConfirmarAviso"]</span>
                                         </div>

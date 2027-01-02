@@ -378,6 +378,24 @@
   <data name="MotivoCentroSinContratos" xml:space="preserve">
     <value>Encara no té contractes d'accés</value>
   </data>
+  <data name="UnGeneral" xml:space="preserve">
+    <value>{0} contracte general</value>
+  </data>
+  <data name="VariosGenerales" xml:space="preserve">
+    <value>{0} contractes generals</value>
+  </data>
+  <data name="VinculacionesPendientes" xml:space="preserve">
+    <value>Vinculacions pendents ({0})</value>
+  </data>
+  <data name="ConfirmacionesPendientes" xml:space="preserve">
+    <value>Confirmacions pendents ({0})</value>
+  </data>
+  <data name="FechasFinSuperadas" xml:space="preserve">
+    <value>Dates de fi superades ({0})</value>
+  </data>
+  <data name="Suspensiones" xml:space="preserve">
+    <value>Suspensions ({0})</value>
+  </data>
   <data name="MotivoUnoSinVincular" xml:space="preserve">
     <value>1 contracte sense vincular</value>
   </data>

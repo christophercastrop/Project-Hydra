@@ -372,9 +372,17 @@
     else if (_step == 3)
     {
         <div class="columna-paso-ancho">
+            @{
+                var resumen = CombinadaSinNadaNuevo
+                    ? "plan-archivo plan-sin-altas"
+                    : "plan-archivo plan-crear"
+                        + (AltasClienteCentroQueNoSeHaran > 0 ? " plan-no-crear" : "")
+                        + (_planCombinada is not null ? " plan-reutilizar" : "")
+                        + " plan-avisos plan-omitir";
+            }
             <div class="cabecera-revision-plan">
-                <h2 class="titulo-seccion-importacion" tabindex="-1" @ref="_tituloPaso">@Textos["TituloRevisarPlan"]</h2>
-                <span class="detalle-revision-plan">@Textos["DetalleRevisionPlan", _nombreArchivo ?? string.Empty]</span>
+                <h2 class="titulo-seccion-importacion" tabindex="-1" @ref="_tituloPaso" aria-describedby="@resumen">@Textos["TituloRevisarPlan"]</h2>
+                <span class="detalle-revision-plan" id="plan-archivo">@Textos["DetalleRevisionPlan", _nombreArchivo ?? string.Empty]</span>
             </div>
 
             @if (CombinadaSinNadaNuevo)
@@ -383,23 +391,25 @@
                    ni badges ni lista, porque no hay nada que listar. Los
                    botones de abajo siguen: el paso 4 es donde se elige
                    reemplazar para actualizar lo que ya existe. *@
-                <EstadoVacio Titulo="@Textos["TituloSinNadaNuevo"]"
-                             Descripcion="@TextoSinNadaNuevo" NombreIcono="importar" />
+                <div id="plan-sin-altas">
+                    <EstadoVacio Titulo="@Textos["TituloSinNadaNuevo"]"
+                                 Descripcion="@TextoSinNadaNuevo" NombreIcono="importar" />
+                </div>
             }
             else
             {
             <div class="badges-resumen-plan">
-                <Badge Tono="TonoBadge.Exito" data-testid="plan-crear">@Textos["BadgeSeCrearan", TotalACrear]</Badge>
+                <Badge Tono="TonoBadge.Exito" id="plan-crear" data-testid="plan-crear">@Textos["BadgeSeCrearan", TotalACrear]</Badge>
                 @if (AltasClienteCentroQueNoSeHaran > 0)
                 {
-                    <Badge Tono="TonoBadge.Advertencia" title="@TituloBadgeNoSeCrearan">@Textos["BadgeNoSeCrearan", AltasClienteCentroQueNoSeHaran]</Badge>
+                    <Badge Tono="TonoBadge.Advertencia" id="plan-no-crear" title="@TituloBadgeNoSeCrearan">@Textos["BadgeNoSeCrearan", AltasClienteCentroQueNoSeHaran]</Badge>
                 }
                 @if (_planCombinada is not null)
                 {
-                    <Badge Tono="TonoBadge.Neutro" title="@Textos["TituloBadgeReutilizados"]">@Textos["BadgeReutilizados", TotalReutilizados]</Badge>
+                    <Badge Tono="TonoBadge.Neutro" id="plan-reutilizar" title="@Textos["TituloBadgeReutilizados"]">@Textos["BadgeReutilizados", TotalReutilizados]</Badge>
                 }
-                <Badge Tono="TonoBadge.Advertencia">@Textos["BadgeConAviso", TotalAdvertencias]</Badge>
-                <Badge Tono="TonoBadge.Peligro" data-testid="plan-omitir">@Textos["BadgeSeOmitiran", TotalOmitidos]</Badge>
+                <Badge Tono="TonoBadge.Advertencia" id="plan-avisos">@Textos["BadgeConAviso", TotalAdvertencias]</Badge>
+                <Badge Tono="TonoBadge.Peligro" id="plan-omitir" data-testid="plan-omitir">@Textos["BadgeSeOmitiran", TotalOmitidos]</Badge>
                 @* Filtros del mockup «Importar Documentos»: la lista de un lote
                    documental mezcla muchas altas y muchas omisiones. Son
                    conmutadores excluyentes con aria-pressed, como las vistas del

@@ -854,4 +854,25 @@
   <data name="PrimerosVencimientosEspecificos" xml:space="preserve">
     <value>Se muestran los {0} primeros por fecha de vencimiento.</value>
   </data>
+  <data name="MenuImportarDocumentos" xml:space="preserve"><value>Importar documentos</value></data>
+  <data name="MenuSubidaMultiple" xml:space="preserve"><value>Subida múltiple</value></data>
+  <data name="RecGrupo" xml:space="preserve"><value>Reclamaciones</value></data>
+  <data name="RecEnviadas" xml:space="preserve"><value>Enviadas</value></data>
+  <data name="RecNueva" xml:space="preserve"><value>+ Nueva reclamación</value></data>
+  <data name="RecTabla" xml:space="preserve"><value>Reclamaciones enviadas</value></data>
+  <data name="RecDestinatario" xml:space="preserve"><value>Destinatario</value></data>
+  <data name="RecEnviada" xml:space="preserve"><value>Enviada</value></data>
+  <data name="RecDocumentos" xml:space="preserve"><value>Documentos</value></data>
+  <data name="RecEstado" xml:space="preserve"><value>Estado</value></data>
+  <data name="RecAccion" xml:space="preserve"><value>Acción</value></data>
+  <data name="RecSinBuzon" xml:space="preserve"><value>Sin buzón conectado</value></data>
+  <data name="RecSinRespuesta" xml:space="preserve"><value>Sin respuesta</value></data>
+  <data name="RecRespondida" xml:space="preserve"><value>Respondida</value></data>
+  <data name="RecHilo" xml:space="preserve"><value>Ver hilo</value></data>
+  <data name="RecAccionContexto" xml:space="preserve"><value>{0} · {1} · {2}</value></data>
+  <data name="RecUnidad" xml:space="preserve"><value>reclamación(es)</value></data>
+  <data name="RecErrorDetalle" xml:space="preserve"><value>Intenta nuevamente en unos segundos.</value></data>
+  <data name="RecReintentar" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="RecErrorTitulo" xml:space="preserve"><value>No pudimos cargar las reclamaciones</value></data>
+  <data name="ListaNuevoDocumento" xml:space="preserve"><value>+ Nuevo documento</value></data>
 </root>

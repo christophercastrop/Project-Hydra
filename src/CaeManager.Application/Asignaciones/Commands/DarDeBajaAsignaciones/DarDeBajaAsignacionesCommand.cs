@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using System.Resources;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
@@ -30,6 +31,9 @@ public class DarDeBajaAsignacionesCommandHandler(
     IAsignacionRepository repositorio, IAutoridadAsignacionesService autoridad, IUnitOfWork unitOfWork)
     : IRequestHandler<DarDeBajaAsignacionesCommand, Result<ResultadoBajaLoteDto>>
 {
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Asignaciones.Recursos.ErroresAsignacion", typeof(DarDeBajaAsignacionesCommand).Assembly);
+
     public async Task<Result<ResultadoBajaLoteDto>> Handle(DarDeBajaAsignacionesCommand request, CancellationToken cancellationToken)
     {
         var dadasDeBaja = 0;
@@ -44,7 +48,7 @@ public class DarDeBajaAsignacionesCommandHandler(
             var encontrada = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
             if (encontrada is null)
             {
-                errores.Add("Una asignación ya no existía.");
+                errores.Add(Textos.GetString("NoExiste")!);
                 continue;
             }
 
@@ -58,20 +62,27 @@ public class DarDeBajaAsignacionesCommandHandler(
                 asignaciones.Select(a => a.CentroId).Distinct().ToList(), cancellationToken))
             .ToHashSet();
 
+        var hoy = DiaDeNegocio.Hoy();
         foreach (var asignacion in asignaciones)
         {
             if (!centrosConAutoridad.Contains(asignacion.CentroId))
             {
                 // Mismo texto que "ya no existia": no se confirma la existencia
                 // de una asignacion fuera del ambito de quien pregunta.
-                errores.Add("Una asignación ya no existía.");
+                errores.Add(Textos.GetString("NoExiste")!);
                 continue;
             }
 
             // Ver DarDeBajaAsignacionCommand: una baja ya dada no se re-fecha en silencio.
             if (!asignacion.EstaActiva)
             {
-                errores.Add("Una asignación ya estaba dada de baja.");
+                errores.Add(Textos.GetString("YaDeBaja")!);
+                continue;
+            }
+
+            if (FechaDeBajaAsignacion.EsProgramada(asignacion.FechaAlta, request.FechaBaja, hoy))
+            {
+                errores.Add(Textos.GetString("BajaProgramada")!);
                 continue;
             }
 
@@ -82,7 +93,7 @@ public class DarDeBajaAsignacionesCommandHandler(
             }
             catch (ArgumentException ex)
             {
-                errores.Add(ex.Message);
+                errores.Add(ex.ParamName == "fechaBaja" ? Textos.GetString("AnteriorAlAlta")! : ex.Message);
             }
         }
 

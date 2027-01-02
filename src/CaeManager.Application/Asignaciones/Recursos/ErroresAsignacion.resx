@@ -8,4 +8,8 @@
   <data name="TrabajadoresOmitidos" xml:space="preserve"><value>Se han omitido {0} trabajadores de la selección.</value></data>
   <data name="CentroOmitido" xml:space="preserve"><value>Se ha omitido {0} centro de la selección.</value></data>
   <data name="CentrosOmitidos" xml:space="preserve"><value>Se han omitido {0} centros de la selección.</value></data>
+  <data name="NoExiste" xml:space="preserve"><value>Una asignación ya no existía.</value></data>
+  <data name="YaDeBaja" xml:space="preserve"><value>Una asignación ya estaba dada de baja.</value></data>
+  <data name="BajaProgramada" xml:space="preserve"><value>La baja es inmediata. Si el alta es futura, solo se puede cancelar con la misma fecha del alta.</value></data>
+  <data name="AnteriorAlAlta" xml:space="preserve"><value>La fecha de baja no puede ser anterior a la fecha de alta.</value></data>
 </root>

@@ -167,4 +167,12 @@
   <data name="GuiaSinPermiso" xml:space="preserve"><value>Pídeselo a tu Administrador o a tu Coordinador CAE.</value></data>
   <data name="GuiaHecho" xml:space="preserve"><value>Hecho</value></data>
   <data name="GuiaReintentar" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="AnilloLeyenda" xml:space="preserve"><value>Cumplimiento</value></data>
+  <data name="AnilloPorcentaje" xml:space="preserve"><value>{0}% de cumplimiento documental</value></data>
+  <data name="DesglosarCliente" xml:space="preserve"><value>Desglosar por Cliente</value></data>
+  <data name="KpiTrabajadores" xml:space="preserve"><value>Trabajadores activos</value></data>
+  <data name="KpiCentros" xml:space="preserve"><value>Centros / plataformas</value></data>
+  <data name="KpiVigentes" xml:space="preserve"><value>Vigentes</value></data>
+  <data name="KpiVisitas" xml:space="preserve"><value>Visitas programadas</value></data>
+  <data name="KpiNuevos" xml:space="preserve"><value>{0} nuevos este mes</value></data>
 </root>

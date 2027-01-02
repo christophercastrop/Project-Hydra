@@ -22,8 +22,9 @@
 @inject ToastService ToastService
 
 <DrawerFormulario Visible="_visible" VisibleChanged="v => _visible = v" Titulo="Asignar trabajador"
-                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeError"
+                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(_errorComprobacion ?? _mensajeError)"
                   OnGuardar="GuardarAsync" TextoCancelar="Cancelar"
+                  MotivoGuardarDeshabilitado="@(_comprobandoFaltantes ? Textos["AsignacionComprobando"].Value : _errorComprobacion)"
                   AvisoFijo="@(_documentosFaltantes.Count > 0 ? ResumenDeFaltantes : null)"
                   TextoGuardar="@(_documentosFaltantes.Count > 0 ? "Asignar igualmente" : "Guardar")">
     <ChildContent>
@@ -37,12 +38,14 @@
                                    Seleccionados="@_trabajadorIdsSeleccionados"
                                    Bloqueados="@_trabajadoresBloqueados" EtiquetaBloqueado="· ya asignado a este centro"
                                    OnAlternar="args => AlternarTrabajadorAsync(args.Id, args.Marcado)"
+                                   OnMarcarPagina="MarcarTrabajadoresAsync"
                                    TextoVacio="No hay trabajadores dados de alta." />
 
                 <SelectorMultiple Etiqueta="Centros"
                                    Elementos="@_centrosComoOpciones"
                                    Seleccionados="@_centroIdsSeleccionados"
                                    OnAlternar="args => AlternarCentroAsync(args.Id, args.Marcado)"
+                                   OnMarcarPagina="MarcarCentrosAsync"
                                    TextoVacio="No hay centros dados de alta." />
             }
             else

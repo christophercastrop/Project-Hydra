@@ -79,6 +79,29 @@ public class ProyectosFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         page.EvaluateAsync<int>("() => window.__pulsacionesDelNombre");
 
     [Fact]
+    public async Task Estado_sigue_visible_a_1366_con_un_nombre_de_Centro_sin_espacios()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var (page, nombre) = await AbrirProyectosConTecnicosAsync(contexto);
+        await page.SetViewportSizeAsync(1366, 800);
+        var fila = FilaDe(page, nombre);
+        await Expect(fila).ToHaveCountAsync(1);
+
+        // Solo cambia el texto en esta pestaña. Se mide el estado del Proyecto, distinto del documental.
+        var estado = fila.Locator("td[data-columna='estado-proyecto']");
+        await Expect(estado).ToBeVisibleAsync();
+        Assert.True(await estado.EvaluateAsync<bool>("""
+            async celda => {
+                await document.fonts.ready;
+                celda.closest('tr').querySelector('.celda-centro-proyecto').textContent = 'W'.repeat(120);
+                const limite = celda.closest('.contenedor-tabla-proyectos').getBoundingClientRect().right;
+                const caja = celda.getBoundingClientRect();
+                return caja.left >= 0 && caja.right <= Math.min(limite, window.innerWidth);
+            }
+            """), "Estado debe caber sin desplazar la tabla horizontalmente.");
+    }
+
+    [Fact]
     public async Task El_clic_en_la_fila_abre_la_vista_rapida_un_tecnico_abre_su_pestana_y_el_icono_360_navega()
     {
         await using var contexto = await fixture.Browser.NewContextAsync();

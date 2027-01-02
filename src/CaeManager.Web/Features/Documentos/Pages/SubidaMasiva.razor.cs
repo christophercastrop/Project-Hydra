@@ -188,6 +188,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         public string? MensajeError { get; set; }
         public bool ErrorIncluyeNombre { get; set; }
         public string? AnuncioError => ErrorIncluyeNombre ? MensajeError : $"{NombreArchivo}. {MensajeError}";
+        public ElementReference Fila { get; set; }
         public bool Expandido { get; set; }
         public bool Confirmando { get; set; }
     }
@@ -961,6 +962,27 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             AnotarSiQuedaRetenida(ex);
             Logger.LogWarning("No se pudo completar la detección automática en la subida múltiple. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return null;
+        }
+    }
+
+    private async Task CerrarSinConfirmarAsync(ItemLote item)
+    {
+        if (_desechado || !item.Expandido)
+            return;
+
+        AlternarExpandido(item);
+        // La fila sigue montada al plegarse. El siguiente tabulador lleva a Gestionar.
+        try
+        {
+            await item.Fila.FocusAsync();
+        }
+        catch (Microsoft.JSInterop.JSDisconnectedException)
+        {
+            // El circuito ya se cerró.
+        }
+        catch (Microsoft.JSInterop.JSException)
+        {
+            // El lote pudo desaparecer antes de que el navegador recibiera el foco.
         }
     }
 

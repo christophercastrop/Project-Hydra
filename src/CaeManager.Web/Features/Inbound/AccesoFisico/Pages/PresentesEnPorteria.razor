@@ -33,22 +33,23 @@
     // La antigüedad se mide al pintar, con el reloj monótono y desde que se pidió la lista.
     _atrasada = _sinActualizar || PasadaDePlazo;
     _avisada = SinPoderActualizar;
+    var tituloActual = EnLista ? TituloLista : Textos[_rectificar ? "RectificarEntrada" : "SalidaSinCarne"].Value;
 }
 
 <PageTitle>@TituloLista — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{TituloLista} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design icn presentes" @ref="_raiz">
-<div data-zona="con-conexion">
-    <CabeceraListado Grupo="@(_presentes?.Centro ?? Textos["Grupo"].Value)"
-                     Titulo="@(EnLista ? TituloLista : Textos[_rectificar ? "RectificarEntrada" : "SalidaSinCarne"].Value)"
+<div data-zona="con-conexion" @ref="_contenido" tabindex="-1" role="group" aria-label="@tituloActual">
+    <CabeceraListado Grupo="@(_presentes?.Centro ?? Textos["Grupo"].Value)" Titulo="@tituloActual"
                      Contador="@(EnLista && !_cargando && _presentes is { Total: > 0 } conEntradas ? conEntradas.Total : (int?)null)" />
 
     @if (_vista == Vista.YaNoConsta && !_cargando)
     {
-        <div class="presentes-texto" @ref="_panel" tabindex="-1" data-pieza="presentes-resultado" data-resultado="@_vista" role="status">
-            <strong>@Textos["YaNoConstaTitulo"]</strong>
-            @Textos["YaNoConstaDescripcion", _elegida?.Trabajador ?? string.Empty]
+        <div class="presentes-texto" @ref="_panel" tabindex="-1" data-pieza="presentes-resultado" data-resultado="@_vista"
+             role="group" aria-labelledby="presentes-aviso-titulo" aria-describedby="presentes-aviso-detalle">
+            <strong id="presentes-aviso-titulo">@Textos["YaNoConstaTitulo"]</strong>
+            <span id="presentes-aviso-detalle">@Textos["YaNoConstaDescripcion", _elegida?.Trabajador ?? string.Empty]</span>
         </div>
     }
 
@@ -90,7 +91,7 @@
     else if (_vista is Vista.Registrada or Vista.SinConfirmar)
     {
         <section class="presentes-panel" @ref="_panel" tabindex="-1" data-pieza="presentes-resultado" data-resultado="@_vista"
-                 role="@(_vista == Vista.SinConfirmar ? "alert" : "status")">
+                 role="group" aria-label="@EtiquetaDelResultado">
             <EstadoVacio NombreIcono="@IconoDelResultado" Titulo="@TituloDelResultado" Descripcion="@DescripcionDelResultado">
                 <Accion>
                     <div class="presentes-acciones">
@@ -174,7 +175,7 @@
                         {
                             @* Un solo botón por fila: en el móvil ocupa la fila entera (ver el CSS) y en la tableta se lee su rótulo. *@
                             <Boton Variante="VarianteBoton.Secundario" OnClick="() => Elegir(persona)" data-accion="elegir-persona"
-                                   aria-label="@Textos["RegistrarSalidaDe", persona.Trabajador].Value">
+                                   aria-label="@Textos["RegistrarSalidaDe", DescripcionDeLaEntrada(persona)].Value">
                                 <span class="presentes-rotulo">@Textos["RegistrarSalida"]</span>
                                 <span class="presentes-flecha" aria-hidden="true"><Icono Nombre="siguiente" /></span>
                             </Boton>
@@ -352,6 +353,7 @@
     private bool _rectificar;
     private bool _descargando;
     private string? _errorDescarga;
+    private ElementReference _contenido;
     private ElementReference _panel;
     private bool _enfocarPanel;
 
@@ -412,6 +414,7 @@
 
         _centroPintado = CentroId;
         _generacion++;
+        _enfocarPanel = false;
         _vista = Vista.Lista;
         _elegida = _sinConfirmar = null;
         _busqueda = string.Empty;
@@ -720,7 +723,11 @@
         if (_registrando)
             return;
         _elegida = null;
-        _vista = Vista.Lista;
+        // La actualización automática también descarta el aviso YaNoConsta. No debe robar el foco.
+        if (_vista == Vista.Confirmar)
+            Mostrar(Vista.Lista);
+        else
+            _vista = Vista.Lista;
     }
 
     private Task VolverYRecargarAsync()
@@ -728,7 +735,7 @@
         // Sin lo buscado: la lista entera es la que dice si la persona sigue dentro.
         _busqueda = string.Empty;
         _elegida = null;
-        _vista = Vista.Lista;
+        Mostrar(Vista.Lista);
         return CargarAsync();
     }
 
@@ -901,6 +908,8 @@
         _ => "advertencia",
     };
 
+    private string EtiquetaDelResultado => $"{TituloDelResultado}. {DescripcionDelResultado}";
+
     private string TituloDelResultado => _vista switch
     {
         Vista.Registrada => Textos[_rectificar ? "EntradaRectificada" : "SalidaSinCarneRegistrada"].Value,
@@ -986,12 +995,13 @@
         }
 
         // El panel sustituye a la lista: sin mover el foco, quien usa teclado o lector de pantalla se queda en un botón que ya no está.
-        if (!_enfocarPanel || _cargando || _vista == Vista.Lista || string.IsNullOrEmpty(_panel.Id))
+        var destino = _vista == Vista.Lista ? _contenido : _panel;
+        if (!_enfocarPanel || _cargando || string.IsNullOrEmpty(destino.Id))
             return;
         _enfocarPanel = false;
         try
         {
-            await _panel.FocusAsync();
+            await destino.FocusAsync();
         }
         catch (JSDisconnectedException)
         {

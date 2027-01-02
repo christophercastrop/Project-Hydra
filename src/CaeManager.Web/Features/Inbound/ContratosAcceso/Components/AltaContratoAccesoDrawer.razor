@@ -290,7 +290,7 @@
                     </label>
                     @if (_periodos.TryGetValue(centro.Id, out var fechas))
                     {
-                        <div class="aca-dos">
+                        <div class="aca-dos" role="group" aria-label="@Textos["PeriodoCentro", centro.Nombre]">
                             <CampoFecha Etiqueta="@Textos["AltaInicio"]" @bind-Valor="fechas.Inicio" @bind-NoValido="fechas.InicioInvalido" />
                             <CampoFecha Etiqueta="@Textos["FinParticipacion"]" @bind-Valor="fechas.Fin" @bind-NoValido="fechas.FinInvalido" Minimo="fechas.Inicio" />
                         </div>

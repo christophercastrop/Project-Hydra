@@ -205,7 +205,7 @@
     <value>Va entrar el {0}, a les {1}</value>
   </data>
   <data name="RegistrarSalidaDe" xml:space="preserve">
-    <value>Registrar sortida de {0}</value>
+    <value>Registrar la sortida de {0}</value>
   </data>
   <data name="SoloEntradasRegistradas" xml:space="preserve">
     <value>Només inclou qui té una entrada registrada. Hi pot haver més persones al Centre.</value>
@@ -404,4 +404,5 @@
   <data name="RevisarRectificacion" xml:space="preserve"><value>Actualitza la llista abans de tornar-ho a provar.</value></data>
   <data name="CopiaAntesDeRectificar" xml:space="preserve"><value>Aquesta còpia és anterior a una rectificació. Pot continuar oberta una entrada anterior. Actualitza la llista quan recuperis la connexió.</value></data>
   <data name="RectificacionPorComprobar" xml:space="preserve"><value>Comprova l’entrada de {0} abans de repetir la rectificació.</value></data>
+  <data name="ConciliacionRecuentos" xml:space="preserve"><value>Entrades sense autorització del dia: {0}. Estades amb incidències: {1}.</value></data>
 </root>

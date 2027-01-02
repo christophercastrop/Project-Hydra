@@ -25,7 +25,7 @@
             <a class="enlace-exportar" href="/comunicaciones">Volver a Comunicaciones</a>
             @if (_conexionSeleccionadaId is not null)
             {
-                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" OnClick="AbrirRedactar">Redactar</Boton></SoloConEscritura>
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" OnClick="AbrirRedactar">@Redaccion["Redactar"]</Boton></SoloConEscritura>
             }
         </Acciones>
     </CabeceraPagina>
@@ -208,13 +208,13 @@
 </div>
 
 @{ var clavesRedaccion = new ClavesDeHermanos(); }
-<DrawerFormulario @key="clavesRedaccion.De(_redactarMontaje)" Visible="_redactarVisible" VisibleChanged="CambiarVisibilidadRedactar" Titulo="Redactar mensaje"
+<DrawerFormulario @key="clavesRedaccion.De(_redactarMontaje)" Visible="_redactarVisible" VisibleChanged="CambiarVisibilidadRedactar" Titulo="@Redaccion["TituloRedactar"]"
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_enviandoRedaccion" MensajeError="@_redactarError"
                  MotivoGuardarDeshabilitado="@MotivoNoEnviar"
-                 OnGuardar="EnviarMensajeNuevoAsync" TextoGuardar="Enviar" TextoCancelar="Cancelar">
-    <CampoTexto Etiqueta="Para (separados por coma)" Valor="@_redactarDestinatarios" ValorChanged="v => _redactarDestinatarios = v" Placeholder="contacto@empresa.example" Deshabilitado="_enviandoRedaccion" />
-    <CampoTexto Etiqueta="Asunto" Valor="@_redactarAsunto" ValorChanged="v => _redactarAsunto = v" Deshabilitado="_enviandoRedaccion" />
-    <CampoTextarea Etiqueta="Mensaje" Valor="@_redactarCuerpo" ValorChanged="v => _redactarCuerpo = v" Filas="6" Deshabilitado="_enviandoRedaccion" />
+                 OnGuardar="EnviarMensajeNuevoAsync" TextoGuardar="@Redaccion["Enviar"]" TextoCancelar="@Redaccion["Cancelar"]">
+    <CampoTexto Etiqueta="@Redaccion["Destinatarios"]" Valor="@_redactarDestinatarios" ValorChanged="v => _redactarDestinatarios = v" Placeholder="contacto@empresa.example" Deshabilitado="_enviandoRedaccion" />
+    <CampoTexto Etiqueta="@Redaccion["AsuntoCorreo"]" Valor="@_redactarAsunto" ValorChanged="v => _redactarAsunto = v" Deshabilitado="_enviandoRedaccion" />
+    <CampoTextarea Etiqueta="@Redaccion["CuerpoCorreo"]" Valor="@_redactarCuerpo" ValorChanged="v => _redactarCuerpo = v" Filas="6" Deshabilitado="_enviandoRedaccion" />
 
     @if (_redactarAdjuntos.Count > 0)
     {
@@ -224,14 +224,14 @@
                 <span class="bandeja-adjunto-chip bandeja-adjunto-chip-pendiente">
                     <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
                     <span class="bandeja-adjunto-nombre">@adjunto.NombreArchivo</span>
-                    <button type="button" class="bandeja-adjunto-quitar" aria-label="Quitar @adjunto.NombreArchivo" disabled="@_enviandoRedaccion" @onclick="() => QuitarAdjuntoRedactar(adjunto)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></button>
+                    <button type="button" class="bandeja-adjunto-quitar" aria-label="@Redaccion["QuitarAdjunto", adjunto.NombreArchivo]" disabled="@_enviandoRedaccion" @onclick="() => QuitarAdjuntoRedactar(adjunto)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></button>
                 </span>
             }
         </div>
     }
 
     <label class="bandeja-boton-adjuntar">
-        <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
+        <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> @Redaccion["Adjuntar"]
         <InputFile OnChange="ManejarArchivosRedactarAsync" multiple disabled="@_enviandoRedaccion" />
     </label>
 </DrawerFormulario>

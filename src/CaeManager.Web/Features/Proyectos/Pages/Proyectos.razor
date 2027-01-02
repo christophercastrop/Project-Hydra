@@ -259,7 +259,7 @@
                                                     Correcto="EstadoDocumentoUi.EsCorrecto(proyecto.EstadoDocumental)"
                                                     Motivo="@MotivoIncidenciasUi.Texto(proyecto.Incidencias, CaeManager.Domain.Common.DiaDeNegocio.Hoy())" />
                                     </td>
-                                    <td class="col-estado">
+                                    <td class="col-estado" data-columna="estado-proyecto">
                                         @if (proyecto.EstaAbierto)
                                         {
                                             <EstadoFila Correcto="true" Texto="@Textos["BadgeAbierto"]" Motivo="@MotivoEstado(proyecto)" />

@@ -820,6 +820,27 @@ public class ReclamacionesTabTests : BunitContext
     private void ConComunicaciones(bool activo) =>
         Services.AddSingleton<IOptions<ComunicacionesOptions>>(Options.Create(new ComunicacionesOptions { Activo = activo }));
 
+    [Fact]
+    public void El_historial_en_catalan_identifica_las_acciones_por_destinatario_y_fecha()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        ConComunicaciones(true);
+        var enviada = ReclamacionEnviada() with
+        {
+            ConversacionId = Guid.NewGuid(),
+            FechaEnvioUtc = new DateTime(2026, 12, 24, 9, 30, 0, DateTimeKind.Utc)
+        };
+        var (cut, _) = Renderizar(ConHistorial(enviada));
+
+        var tabla = cut.Find(".reclamaciones-enviadas");
+        tabla.GetAttribute("aria-label").Should().Be("Reclamacions enviades");
+        tabla.QuerySelectorAll("[role=columnheader]").Select(e => e.TextContent).Should()
+            .Equal("Destinatari", "Enviada", "Documents", "Estat", "Acció");
+        tabla.QuerySelectorAll("button").Select(e => e.GetAttribute("aria-label")).Should().Equal(
+            "Reclama de nou · contacto@refrielectric.example · 24/12/2026 10:30",
+            "Mostra el fil · contacto@refrielectric.example · 24/12/2026 10:30");
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]

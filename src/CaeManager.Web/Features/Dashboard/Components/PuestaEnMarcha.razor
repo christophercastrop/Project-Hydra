@@ -10,11 +10,13 @@
 
 @if (_error)
 {
-    <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDescripcion"]">
-        <Accion>
-            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["GuiaReintentar"]</Boton>
-        </Accion>
-    </EstadoVacio>
+    <div role="alert">
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDescripcion"]">
+            <Accion>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["GuiaReintentar"]</Boton>
+            </Accion>
+        </EstadoVacio>
+    </div>
 }
 else if (_cargando)
 {
@@ -72,10 +74,10 @@ else
 
     private RenderFragment Paso(int numero, bool hecho, string titulo, string descripcion, string accion,
         string ruta, string roles, VarianteBoton variante, bool bloqueado = false) => @<li class="@(hecho ? "hecho" : null)">
-        <span class="numero">@numero</span>
+        <span class="numero" aria-hidden="true">@numero</span>
         <div>
             <strong>@Textos[titulo]</strong>
-            <p>@Textos[descripcion]</p>
+            <p id="@($"guia-descripcion-{numero}")">@Textos[descripcion]</p>
         </div>
         @if (hecho)
         {
@@ -90,6 +92,7 @@ else
             <AuthorizeView Roles="@roles">
                 <Authorized>
                     <Boton Variante="@variante" Href="@ruta" Deshabilitado="@bloqueado"
+                           aria-describedby="@(bloqueado ? "guia-descripcion-1" : null)"
                            title="@(bloqueado ? Textos["GuiaEmpresaDescripcion"].Value : null)">@Textos[accion]</Boton>
                 </Authorized>
                 <NotAuthorized>

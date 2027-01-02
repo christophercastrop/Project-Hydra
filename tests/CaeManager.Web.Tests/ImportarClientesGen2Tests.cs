@@ -502,11 +502,94 @@ public partial class ImportarClientesGen2Tests : BunitContext
     [Fact]
     public void Sin_venir_de_Clientes_es_la_cabecera_de_Importar_datos_sin_vuelta_a_Clientes()
     {
-        var (cut, _) = Renderizar(new Escenario(), url: "importacion");
+        var escenario = new Escenario();
+        escenario.RegistrarEnHistorial("CAE completa", "cartera.xlsx");
+        var (cut, _) = Renderizar(escenario, url: "importacion");
 
         Texto(cut.Find("h1.titulo-pagina")).Should().Be("Importar datos");
         cut.FindAll("a.enlace-volver-importacion").Should().BeEmpty();
+        cut.WaitForAssertion(() => cut.FindAll(".plantilla-item-historial").Should().ContainSingle());
         OpcionPlantilla(cut, "cae").GetAttribute("aria-checked").Should().Be("true");
+    }
+
+    [Fact]
+    public void Sin_importaciones_visibles_se_propone_la_Combinada()
+    {
+        var (cut, _) = Renderizar(new Escenario(), url: "importacion");
+
+        cut.WaitForAssertion(() => OpcionPlantilla(cut, "combinada").GetAttribute("aria-checked").Should().Be("true"));
+        cut.FindAll("[role=radio][aria-checked=true]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_historial_vacio_tardio_propone_la_Combinada_y_permite_continuar_con_ella()
+    {
+        var historial = Puerta();
+        var escenario = new Escenario { Retener = p => p is ObtenerHistorialImportacionesQuery ? historial.Task : null };
+        var (cut, _) = Renderizar(escenario, url: "importacion");
+        OpcionPlantilla(cut, "cae").GetAttribute("aria-checked").Should().Be("true");
+
+        historial.SetResult();
+
+        cut.WaitForAssertion(() => cut.FindAll(".vacio-historial-importacion").Should().ContainSingle());
+        OpcionPlantilla(cut, "combinada").GetAttribute("tabindex").Should().Be("0");
+        await Pulsar(cut, "Continuar con Combinada");
+        cut.FindAll(".hojas-combinada-importacion").Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("clientes")]
+    [InlineData("cae")]
+    public async Task Se_respeta_la_plantilla_elegida_mientras_carga_el_historial(string plantilla)
+    {
+        var historial = Puerta();
+        var escenario = new Escenario { Retener = p => p is ObtenerHistorialImportacionesQuery ? historial.Task : null };
+        var (cut, _) = Renderizar(escenario, url: "importacion");
+
+        await OpcionPlantilla(cut, plantilla).ClickAsync(new MouseEventArgs());
+        historial.SetResult();
+
+        cut.WaitForAssertion(() => cut.FindAll(".vacio-historial-importacion").Should().ContainSingle());
+        OpcionPlantilla(cut, plantilla).GetAttribute("aria-checked").Should().Be("true");
+    }
+
+    [Fact]
+    public async Task Al_volver_del_paso_dos_se_conserva_la_plantilla_confirmada_aunque_el_historial_llegue_tarde()
+    {
+        var historial = Puerta();
+        var escenario = new Escenario { Retener = p => p is ObtenerHistorialImportacionesQuery ? historial.Task : null };
+        var (cut, _) = Renderizar(escenario, url: "importacion");
+
+        await Pulsar(cut, "Continuar con Importación CAE completa");
+        await Pulsar(cut, "← Cambiar plantilla");
+        historial.SetResult();
+
+        cut.WaitForAssertion(() => cut.FindAll(".vacio-historial-importacion").Should().ContainSingle());
+        OpcionPlantilla(cut, "cae").GetAttribute("aria-checked").Should().Be("true");
+    }
+
+    [Fact]
+    public void Si_falla_la_lectura_del_historial_se_conserva_la_CAE_completa()
+    {
+        var escenario = new Escenario
+        {
+            Interceptar = p => p is ObtenerHistorialImportacionesQuery
+                ? Task.FromException<object?>(new InvalidOperationException("Historial no disponible"))
+                : null
+        };
+        var (cut, _) = Renderizar(escenario, url: "importacion");
+
+        cut.WaitForAssertion(() => cut.FindAll(".vacio-historial-importacion").Should().ContainSingle());
+        OpcionPlantilla(cut, "cae").GetAttribute("aria-checked").Should().Be("true");
+    }
+
+    [Fact]
+    public void La_plantilla_del_enlace_manda_aunque_no_haya_importaciones()
+    {
+        var (cut, _) = Renderizar(new Escenario(), url: "importacion?plantilla=clientes");
+
+        cut.WaitForAssertion(() => cut.FindAll(".vacio-historial-importacion").Should().ContainSingle());
+        OpcionPlantilla(cut, "clientes").GetAttribute("aria-checked").Should().Be("true");
     }
 
     // ---------------------------------------------------------------- paso 1 y 2
@@ -577,7 +660,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
     [Fact]
     public async Task Con_otra_plantilla_el_paso_2_no_enseña_las_columnas_de_Clientes()
     {
-        var (cut, _) = Renderizar(new Escenario(), url: "importacion");
+        var (cut, _) = Renderizar(new Escenario(), url: "importacion?plantilla=cae");
         await Pulsar(cut, "Continuar con Importación CAE completa");
 
         cut.FindAll(".columnas-plantilla-importacion").Should().BeEmpty();
@@ -611,6 +694,9 @@ public partial class ImportarClientesGen2Tests : BunitContext
         badges[0].GetAttribute("class").Should().Contain("badge-exito", "«se crearán» solo cuenta lo que sí se escribe");
         badges[1].GetAttribute("class").Should().Contain("badge-advertencia");
         badges[1].GetAttribute("title").Should().Be("1 Clientes y 2 Centros con nombre nuevo");
+        cut.Find(".cabecera-revision-plan h2").GetAttribute("aria-describedby").Should()
+            .Be("plan-archivo plan-crear plan-no-crear plan-avisos plan-omitir");
+        Texto(cut.Find("#plan-no-crear")).Should().Be("3 no se crearán");
         cut.FindAll(".tabla-plan-importacion-envoltorio tbody tr").Select(f => f.QuerySelectorAll("td").Select(Texto).ToArray())
             .Should().BeEquivalentTo(new[]
             {
@@ -653,7 +739,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
     {
         var escenario = new Escenario();
         escenario.Plan<AnalizarImportacionExcelQuery>("cae", [Fila("Obra Norte")], empresas: [new EmpresaImportadaDto("Montajes Ebro S.A.", false)]);
-        var (cut, _) = Renderizar(escenario, url: "importacion");
+        var (cut, _) = Renderizar(escenario, url: "importacion?plantilla=cae");
 
         await Pulsar(cut, "Continuar con Importación CAE completa");
         await Subir(cut, "cae.xlsx", "cae");
@@ -1609,6 +1695,31 @@ public partial class ImportarClientesGen2Tests : BunitContext
         await Subir(cut, "documentos.xlsx", "normal");
 
         cut.FindAll("[data-estado-hoja]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_titulo_del_plan_en_catalan_anuncia_el_archivo_y_los_recuentos_sin_leer_los_filtros()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        var escenario = new Escenario();
+        escenario.PlanDocumentos("mixto", [Documento("12345678Z"), Documento("87654321X")],
+            omitidos: [new ItemImportacionDto("Documentos", 4, "11111111H", "DNI desconegut")],
+            advertencias: [new ItemImportacionDto("Documentos", 5, "22222222J", "Avís")]);
+        var (cut, _) = Renderizar(escenario, url: UrlImportarDocumentos);
+        Texto(cut.Find("a.enlace-subida-multiple")).Should().Be("Pujada múltiple →");
+        cut.Find(".zona-soltar-archivo-input").GetAttribute("aria-label").Should().Be("Arrossega el fitxer aquí (Documents)");
+        await Subir(cut, "documents.xlsx", "mixto");
+        await Pulsar(cut, "Mostra el pla d’importació");
+
+        var titulo = cut.Find(".cabecera-revision-plan h2[tabindex='-1']");
+        PeticionesDeFoco().Last().Arguments[0].ShouldBeElementReferenceTo(titulo);
+        Texto(titulo).Should().Be("Revisa el pla");
+        titulo.GetAttribute("aria-describedby").Should().Be("plan-archivo plan-crear plan-avisos plan-omitir");
+        Texto(cut.Find("#plan-archivo")).Should().Be("documents.xlsx · encara no s’ha desat res");
+        Texto(cut.Find("#plan-crear")).Should().Be("Altes previstes: 2");
+        Texto(cut.Find("#plan-avisos")).Should().Be("1 amb avís");
+        Texto(cut.Find("#plan-omitir")).Should().Be("Omissions previstes: 1");
+        cut.Find(".filtros-plan-importacion").GetAttribute("aria-label").Should().Be("Filtra les files del pla");
     }
 
     [Fact]

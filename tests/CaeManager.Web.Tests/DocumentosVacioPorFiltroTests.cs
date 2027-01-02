@@ -211,6 +211,15 @@ public class DocumentosVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
+    public void La_ayuda_para_el_primer_documento_nombra_la_accion_del_menu_en_catalan()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        var cut = Renderizar();
+
+        cut.Find(".estado-vacio").TextContent.Should().Contain("«Pujada múltiple»").And.Contain("+ Nou document");
+    }
+
+    [Fact]
     public void Sin_filtros_y_sin_registros_sigue_invitando_a_subir_el_primero()
     {
         var cut = Renderizar();

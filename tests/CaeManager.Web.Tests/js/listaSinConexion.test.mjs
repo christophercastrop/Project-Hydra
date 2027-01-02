@@ -34,7 +34,7 @@ const AL_VERSE = 'AlVolverAVerseAsync';
 function escena(respuestas = [], leida = fecha()) {
     const dias = Object.keys(TITULO).map(dia => ({ dataset: { dia, fecha: leida, titulo: TITULO[dia] }, hidden: false }));
     const cuando = ['perdida', 'actualizando', 'rechazada', 'rechazada'].map(c => ({ dataset: { cuando: c }, hidden: false }));
-    const con = { hidden: false };
+    const con = { hidden: false, querySelector: () => null };
     const sin = emisor({ hidden: true, dataset: {}, querySelectorAll: (s) => s === '[data-dia]' ? dias : cuando, querySelector: () => dias.find(d => !d.hidden) });
     const raiz = {
         isConnected: true,
@@ -106,6 +106,26 @@ conReloj('al volver, la zona normal espera a la lista nueva', async () => {
     await asentar();
     assert.ok(e.normal());
     assert.equal(document.title, 'Dentro ahora');
+});
+
+conReloj('el resultado de una salida durante el corte recibe el foco solo al volver a ser visible', async () => {
+    const e = escena([true, true]);
+    document.activeElement = document.body = {};
+    let focos = 0;
+    e.con.querySelector = selector => {
+        assert.equal(selector, '[data-pieza="presentes-resultado"]');
+        return { focus() { assert.ok(e.normal()); focos++; } };
+    };
+    e.blazor('show');
+    assert.equal(focos, 0);
+    e.blazor('hide');
+    await asentar();
+    assert.equal(focos, 1);
+    e.blazor('show');
+    document.activeElement = {};
+    e.blazor('hide');
+    await asentar();
+    assert.equal(focos, 1, 'no roba el foco de otro control');
 });
 
 conReloj('si la lista no se puede leer al volver, sigue la copia y lo reintenta', async () => {

@@ -222,8 +222,10 @@
 }
 
 .dashboard-sin-respuesta-texto {
-    flex: 1;
+    /* En móvil, la etiqueta y el enlace pasan a la línea siguiente. */
+    flex: 1 1 16rem;
     min-width: 0;
+    overflow-wrap: anywhere;
     font: var(--font-body-lg);
     color: var(--color-text);
 }

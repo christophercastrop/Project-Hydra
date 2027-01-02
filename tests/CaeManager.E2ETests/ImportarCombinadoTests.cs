@@ -30,6 +30,48 @@ namespace CaeManager.E2ETests;
 public class ImportarCombinadoTests(WebAppFixture fixture)
 {
     [Fact]
+    public async Task El_plan_omite_al_Cliente_empresarial_sin_criticidad_y_acepta_la_N_explicita()
+    {
+        var sufijo = Guid.NewGuid().ToString("N")[..8];
+        var sinDato = $"Sin indicación {sufijo}";
+        var noCritico = $"Indicación expresa {sufijo}";
+        using var libro = new XLWorkbook();
+        libro.Worksheets.Add("Clientes").Cell(1, 1).InsertData(new string[][]
+        {
+            ["Razón social", "CIF", "Crítico (C/N)", "CNAE", "Organización SPA"],
+            [sinDato, Ayudas.GenerarCifValido(9_996_021), "", "43.21", "No tiene SPA"],
+            [noCritico, Ayudas.GenerarCifValido(9_996_022), "N", "43.21", "No tiene SPA"]
+        });
+        libro.Worksheets.Add("Empresas").Cell(1, 1).InsertData(new[] { new[] { "Razón social", "Clientes asociados (separados por ;)" } });
+        libro.Worksheets.Add("Centros").Cell(1, 1).InsertData(new[] { new[] { "Nombre", "Cliente", "Empresa" } });
+        libro.Worksheets.Add("Trabajadores").Cell(1, 1).InsertData(new[] { new[] { "Nombre", "Apellidos", "DNI", "Empresa" } });
+
+        var ruta = Ayudas.GuardarLibroDePruebaEnDisco(libro, "criticidad-combinada.xlsx");
+        try
+        {
+            await using var contexto = await fixture.Browser.NewContextAsync();
+            var page = await contexto.NewPageAsync();
+            await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
+            await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/clientes/importar-combinado");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Continuar con Combinada", Exact = true }).ClickAsync();
+            await Ayudas.SubirArchivoDeImportacionAsync(page, ruta);
+            await Ayudas.EsperarPlanDeImportacionAsync(page);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Ver plan de importación", Exact = true }).ClickAsync();
+
+            var altas = page.Locator(".arbol-plan-importacion [data-nodo-cliente]");
+            await Expect(altas).ToHaveCountAsync(1);
+            await Expect(altas).ToHaveAttributeAsync("data-nodo-cliente", noCritico);
+            await Expect(page.GetByTestId("plan-omitir")).ToHaveTextAsync("1 se omitirán");
+            var omitida = page.Locator(".tabla-plan-importacion-envoltorio tbody").GetByRole(AriaRole.Row, new() { Name = sinDato });
+            await Expect(omitida).ToContainTextAsync("En la columna «Crítico (C/N)», escribe C si es crítico o N si no lo es.");
+        }
+        finally
+        {
+            File.Delete(ruta);
+        }
+    }
+
+    [Fact]
     public async Task El_plan_excluye_la_segunda_Empresa_propia_y_sus_dependientes_en_arbol_y_en_lista()
     {
         var sufijo = Guid.NewGuid().ToString("N")[..8];

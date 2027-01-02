@@ -1082,6 +1082,8 @@
   <data name="InformacionSinConfirmar" xml:space="preserve"><value>No sabem si s’han desat els canvis del centre. Revisa les dades abans de repetir-los.</value></data>
   <data name="PrioridadAusentes" xml:space="preserve"><value>Documentació absent, exclosa del missatge</value></data>
   <data name="AsignarTrabajadorAlCentro" xml:space="preserve"><value>Assignar {0} al centre {1}</value></data>
+  <data name="AsignacionComprobando" xml:space="preserve"><value>S’estan comprovant els documents que falten…</value></data>
+  <data name="AsignacionComprobacionFallida" xml:space="preserve"><value>No s’han pogut comprovar els documents que falten. Canvia la selecció per tornar-los a comprovar.</value></data>
   <data name="AsignacionFaltabaUno" xml:space="preserve"><value>En fer la comprovació faltava 1 document. El detall és al final.</value></data>
   <data name="AsignacionFaltabanVarios" xml:space="preserve"><value>En fer la comprovació faltaven {0} documents. El detall és al final.</value></data>
   <data name="ReclamacionCentroEnviada" xml:space="preserve">
@@ -1090,4 +1092,18 @@
   <data name="ReclamacionCentroFallida" xml:space="preserve">
     <value>Reclamació de «{0}»: {1}</value>
   </data>
+  <data name="ListaSinCentros" xml:space="preserve"><value>Encara no hi ha centres</value></data>
+  <data name="ListaRequisitoCliente" xml:space="preserve"><value>Abans de donar d’alta un Centre cal tenir un Client.</value></data>
+  <data name="BajaLoteAccion" xml:space="preserve"><value>Dona de baixa els seleccionats</value></data>
+  <data name="BajaLoteSeleccion" xml:space="preserve"><value>Selecciona {0} al centre {1}</value></data>
+  <data name="BajaLoteTitulo" xml:space="preserve"><value>Dona de baixa els Treballadors seleccionats ({0})</value></data>
+  <data name="BajaLoteAyuda" xml:space="preserve"><value>La baixa a {0} és immediata. Es conserva l’historial. Per cancel·lar una alta futura, indica la mateixa data de l’alta.</value></data>
+  <data name="BajaLoteFecha" xml:space="preserve"><value>Data de baixa</value></data>
+  <data name="BajaLoteFechaInvalida" xml:space="preserve"><value>Introdueix una data de baixa vàlida.</value></data>
+  <data name="BajaLoteSinSeleccion" xml:space="preserve"><value>No hi ha cap treballador seleccionat.</value></data>
+  <data name="BajaLoteError" xml:space="preserve"><value>No hem pogut tramitar la baixa. Torna-ho a provar d’aquí a uns segons.</value></data>
+  <data name="BajaLoteErrores" xml:space="preserve"><value>Baixes tramitades: {0} de {1}. No se n’han pogut tramitar {2}: {3}</value></data>
+  <data name="BajaLoteInactivas" xml:space="preserve"><value>No s’ha donat de baixa ningú. Cap de les {0} assignacions seleccionades continuava activa.</value></data>
+  <data name="BajaLoteParcial" xml:space="preserve"><value>Baixes tramitades: {0} de {1}. La resta no s’han tramitat.</value></data>
+  <data name="BajaLoteCompleta" xml:space="preserve"><value>Treballadors donats de baixa: {0}.</value></data>
 </root>

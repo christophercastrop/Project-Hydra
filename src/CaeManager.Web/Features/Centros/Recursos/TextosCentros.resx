@@ -1088,6 +1088,8 @@
   <data name="InformacionSinConfirmar" xml:space="preserve"><value>No sabemos si se guardaron los cambios del centro. Revisa los datos antes de repetirlos.</value></data>
   <data name="PrioridadAusentes" xml:space="preserve"><value>Documentación ausente, excluida del mensaje</value></data>
   <data name="AsignarTrabajadorAlCentro" xml:space="preserve"><value>Asignar a {0} al centro {1}</value></data>
+  <data name="AsignacionComprobando" xml:space="preserve"><value>Comprobando los documentos que faltan…</value></data>
+  <data name="AsignacionComprobacionFallida" xml:space="preserve"><value>No se pudieron comprobar los documentos que faltan. Cambia la selección para volver a comprobarlos.</value></data>
   <data name="AsignacionFaltabaUno" xml:space="preserve"><value>Al comprobarlo faltaba 1 documento. El detalle está al final.</value></data>
   <data name="AsignacionFaltabanVarios" xml:space="preserve"><value>Al comprobarlo faltaban {0} documentos. El detalle está al final.</value></data>
   <data name="ReclamacionCentroEnviada" xml:space="preserve">
@@ -1096,4 +1098,18 @@
   <data name="ReclamacionCentroFallida" xml:space="preserve">
     <value>Reclamación de «{0}»: {1}</value>
   </data>
+  <data name="ListaSinCentros" xml:space="preserve"><value>Todavía no hay centros</value></data>
+  <data name="ListaRequisitoCliente" xml:space="preserve"><value>Antes de dar de alta un Centro hace falta un Cliente.</value></data>
+  <data name="BajaLoteAccion" xml:space="preserve"><value>Dar de baja seleccionados</value></data>
+  <data name="BajaLoteSeleccion" xml:space="preserve"><value>Seleccionar a {0} en el centro {1}</value></data>
+  <data name="BajaLoteTitulo" xml:space="preserve"><value>Dar de baja a {0} trabajador(es)</value></data>
+  <data name="BajaLoteAyuda" xml:space="preserve"><value>La baja en {0} es inmediata. Se conserva el historial. Para cancelar un alta futura, indica la misma fecha del alta.</value></data>
+  <data name="BajaLoteFecha" xml:space="preserve"><value>Fecha de baja</value></data>
+  <data name="BajaLoteFechaInvalida" xml:space="preserve"><value>Introduce una fecha de baja válida.</value></data>
+  <data name="BajaLoteSinSeleccion" xml:space="preserve"><value>No hay ningún trabajador seleccionado.</value></data>
+  <data name="BajaLoteError" xml:space="preserve"><value>No pudimos procesar la baja. Intenta nuevamente en unos segundos.</value></data>
+  <data name="BajaLoteErrores" xml:space="preserve"><value>{0} de {1} dado(s) de baja. {2} no se pudieron procesar: {3}</value></data>
+  <data name="BajaLoteInactivas" xml:space="preserve"><value>No se dio de baja a nadie: ninguna de las {0} asignaciones seleccionadas seguía activa.</value></data>
+  <data name="BajaLoteParcial" xml:space="preserve"><value>{0} de {1} dado(s) de baja. El resto no se procesó.</value></data>
+  <data name="BajaLoteCompleta" xml:space="preserve"><value>{0} trabajador(es) dado(s) de baja.</value></data>
 </root>

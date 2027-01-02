@@ -243,6 +243,11 @@
     transition: border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 
+.composer-boton-adjuntar:focus-within {
+    outline: var(--border-focus);
+    outline-offset: 2px;
+}
+
 .composer-boton-adjuntar:hover {
     border-color: var(--color-primary-300);
     color: var(--color-text);

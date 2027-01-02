@@ -13,184 +13,184 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="EnlaceMigaDocumentos" xml:space="preserve">
-    <value>Documentos</value>
+    <value>Documents</value>
   </data>
   <data name="TituloImportarDocumentos" xml:space="preserve">
-    <value>Importar documentos</value>
+    <value>Importa documents</value>
   </data>
   <data name="TituloImportarClientes" xml:space="preserve">
-    <value>Importar Clientes</value>
+    <value>Importa Clients</value>
   </data>
   <data name="TituloImportacionCombinada" xml:space="preserve">
-    <value>Importación combinada</value>
+    <value>Importació combinada</value>
   </data>
   <data name="TituloImportarDatos" xml:space="preserve">
-    <value>Importar datos</value>
+    <value>Importa dades</value>
   </data>
   <data name="EnlaceVolverClientes" xml:space="preserve">
-    <value>Volver a Clientes</value>
+    <value>Torna a Clients</value>
   </data>
   <data name="MigaNegocio" xml:space="preserve">
-    <value>Negocio</value>
+    <value>Negoci</value>
   </data>
   <data name="MigaClientes" xml:space="preserve">
     <value>Clients</value>
   </data>
   <data name="KickerCicloDocumental" xml:space="preserve">
-    <value>Ciclo documental</value>
+    <value>Cicle documental</value>
   </data>
   <data name="KickerConfiguracion" xml:space="preserve">
-    <value>Configuración</value>
+    <value>Configuració</value>
   </data>
   <data name="EnlaceVerPlantillas" xml:space="preserve">
-    <value>Ver todas las plantillas</value>
+    <value>Mostra totes les plantilles</value>
   </data>
   <data name="AriaProgresoImportacion" xml:space="preserve">
-    <value>Progreso de la importación</value>
+    <value>Progrés de la importació</value>
   </data>
   <data name="PasoElegirPlantilla" xml:space="preserve">
-    <value>Elegir plantilla</value>
+    <value>Tria la plantilla</value>
   </data>
   <data name="PasoAnalizar" xml:space="preserve">
-    <value>Analizar</value>
+    <value>Analitza</value>
   </data>
   <data name="PasoRevisarPlan" xml:space="preserve">
-    <value>Revisar plan</value>
+    <value>Revisa el pla</value>
   </data>
   <data name="PasoConfirmar" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Confirma</value>
   </data>
   <data name="PasoReporte" xml:space="preserve">
-    <value>Reporte</value>
+    <value>Informe</value>
   </data>
   <data name="TituloElegirPlantilla" xml:space="preserve">
-    <value>Elige una plantilla</value>
+    <value>Tria una plantilla</value>
   </data>
   <data name="LimiteTamanoPlantilla" xml:space="preserve">
-    <value>.xlsx · máx. {0} MB</value>
+    <value>.xlsx · màx. {0} MB</value>
   </data>
   <data name="EnlacePlantillaBlanco" xml:space="preserve">
-    <value>Descargar plantilla en blanco</value>
+    <value>Descarrega la plantilla en blanc</value>
   </data>
   <data name="BotonContinuarConPlantilla" xml:space="preserve">
-    <value>Continuar con {0}</value>
+    <value>Continua amb {0}</value>
   </data>
   <data name="CabeceraHistorial" xml:space="preserve">
-    <value>Historial de importaciones</value>
+    <value>Historial d’importacions</value>
   </data>
   <data name="HistorialVacio" xml:space="preserve">
-    <value>Todavía no se ha ejecutado ninguna importación.</value>
+    <value>Encara no s’ha fet cap importació.</value>
   </data>
   <data name="HistorialResultadoExito" xml:space="preserve">
-    <value>{0} creados · {1} avisos</value>
+    <value>{0} creats · {1} avisos</value>
   </data>
   <data name="HistorialResultadoFallo" xml:space="preserve">
-    <value>Fallida — {0}</value>
+    <value>Ha fallat la importació — {0}</value>
   </data>
   <data name="UsuarioEliminado" xml:space="preserve">
-    <value>(usuario eliminado)</value>
+    <value>(usuari suprimit)</value>
   </data>
   <data name="PlantillaCaeTitulo" xml:space="preserve">
-    <value>Importación CAE completa (multi-hoja)</value>
+    <value>Importació CAE completa (diversos fulls)</value>
   </data>
   <data name="PlantillaCaeNombreCorto" xml:space="preserve">
-    <value>Importación CAE completa</value>
+    <value>Importació CAE completa</value>
   </data>
   <data name="PlantillaCaeDescripcion" xml:space="preserve">
-    <value>Clientes, empresas, centros, trabajadores y sus documentos en un solo libro (Cuadro de Control CAE) que ya existe. No da de alta ningún Cliente ni Centro nuevos — solo reutiliza los que ya existan. Para incorporar un Cliente nuevo con su estructura completa, usa Combinada.</value>
+    <value>Clients, empreses, centres, treballadors i els seus documents en un sol llibre existent (Cuadro de Control CAE). No dona d’alta cap Client ni Centre nou. Només reutilitza els que ja existeixen. Per incorporar un Client nou amb tota la seva estructura, fes servir la plantilla Combinada.</value>
   </data>
   <data name="PlantillaClientesTitulo" xml:space="preserve">
-    <value>Plantilla de Clientes</value>
+    <value>Plantilla de Clients</value>
   </data>
   <data name="PlantillaClientesDescripcion" xml:space="preserve">
-    <value>Una fila por nombre de Cliente y Centro, con criticidad, dirección y contacto. No recoge CIF ni Empresa, así que no da de alta ninguno nuevo.</value>
+    <value>Una fila per nom de Client i Centre, amb criticitat, adreça i contacte. No recull el CIF ni l’Empresa i, per tant, no dona d’alta cap Client ni Centre nou.</value>
   </data>
   <data name="PlantillaCombinadaTitulo" xml:space="preserve">
-    <value>Combinada: Cliente + Empresas + Centros + Trabajadores</value>
+    <value>Combinada: Client + Empreses + Centres + Treballadors</value>
   </data>
   <data name="PlantillaCombinadaNombreCorto" xml:space="preserve">
     <value>Combinada</value>
   </data>
   <data name="PlantillaCombinadaDescripcion" xml:space="preserve">
-    <value>Estructura organizativa completa sin documentos. Útil al incorporar un Cliente nuevo con su plantilla.</value>
+    <value>Estructura organitzativa completa sense documents. Útil per incorporar un Client nou amb el seu personal.</value>
   </data>
   <data name="PlantillaDocumentosTitulo" xml:space="preserve">
-    <value>Documentos</value>
+    <value>Documents</value>
   </data>
   <data name="PlantillaDocumentosDescripcion" xml:space="preserve">
-    <value>Lote de documentos con propietario y tipo por fila. Los PDF se aportan después con subida múltiple.</value>
+    <value>Lot de documents amb el propietari i el tipus a cada fila. Els PDF s’afegeixen després amb la pujada múltiple.</value>
   </data>
   <data name="EntradillaCombinada" xml:space="preserve">
-    <value>Estructura organizativa completa sin documentos: Clientes, Empresas, Centros y Trabajadores en un solo libro de cuatro hojas. Útil al incorporar un Cliente nuevo con su plantilla.</value>
+    <value>Estructura organitzativa completa sense documents. Clients, Empreses, Centres i Treballadors en un sol llibre de quatre fulls. Útil per incorporar un Client nou amb el seu personal.</value>
   </data>
   <data name="TituloSubeArchivo" xml:space="preserve">
-    <value>Sube el archivo</value>
+    <value>Puja el fitxer</value>
   </data>
   <data name="AriaPlantillaDocumentos" xml:space="preserve">
-    <value>Plantilla de Documentos</value>
+    <value>Plantilla de Documents</value>
   </data>
   <data name="TituloContextoPlantillaDocumentos" xml:space="preserve">
-    <value>Plantilla: Documentos</value>
+    <value>Plantilla de Documents</value>
   </data>
   <data name="TituloQueHace" xml:space="preserve">
-    <value>Qué hace</value>
+    <value>Què fa</value>
   </data>
   <data name="QueHaceCrea" xml:space="preserve">
-    <value>Crea los documentos nuevos de trabajador, con fecha de emisión y vencimiento calculado.</value>
+    <value>Crea els documents nous dels treballadors amb la data d’emissió i el venciment calculat.</value>
   </data>
   <data name="QueHaceCruza" xml:space="preserve">
-    <value>Cruza el DNI con los trabajadores dados de alta y el nombre con el catálogo de tipos.</value>
+    <value>Contrasta el DNI amb els treballadors donats d’alta i el nom amb el catàleg de tipus.</value>
   </data>
   <data name="QueHaceConstancia" xml:space="preserve">
-    <value>Deja constancia de cada fila que no entra, con su motivo, en el reporte, y de cuántas fueron en el historial.</value>
+    <value>L’informe indica cada fila que no s’ha importat i el motiu. L’historial en recull el nombre.</value>
   </data>
   <data name="TituloNoHace" xml:space="preserve">
-    <value>No hace</value>
+    <value>Què no fa</value>
   </data>
   <data name="NoHaceAltas" xml:space="preserve">
-    <value>No da de alta trabajadores ni tipos de documento.</value>
+    <value>No dona d’alta treballadors ni tipus de document.</value>
   </data>
   <data name="NoHacePdf" xml:space="preserve">
-    <value>No adjunta PDF: el archivo se aporta después con subida múltiple.</value>
+    <value>No adjunta cap PDF. El fitxer s’afegeix després amb la pujada múltiple.</value>
   </data>
   <data name="NoHaceVencimiento" xml:space="preserve">
-    <value>No admite fecha de vencimiento: se calcula desde la emisión y la vigencia del tipo.</value>
+    <value>No admet cap data de venciment. Es calcula a partir de la data d’emissió i la vigència del tipus.</value>
   </data>
   <data name="ZonaSoltarTitulo" xml:space="preserve">
-    <value>Arrastra el archivo de {0}</value>
+    <value>Arrossega el fitxer aquí ({0})</value>
   </data>
   <data name="ZonaSoltarFormatos" xml:space="preserve">
-    <value>.xlsx · máx. {0} MB · el análisis no escribe nada</value>
+    <value>.xlsx · màx. {0} MB · l’anàlisi no desa cap dada</value>
   </data>
   <data name="AnalizandoLeyendo" xml:space="preserve">
-    <value>Leyendo el archivo…</value>
+    <value>S’està llegint el fitxer…</value>
   </data>
   <data name="AnalizandoDuplicados" xml:space="preserve">
-    <value>Comprobando duplicados…</value>
+    <value>S’estan comprovant els duplicats…</value>
   </data>
   <data name="AnalizandoValidando" xml:space="preserve">
-    <value>Validando DNI y CIF…</value>
+    <value>S’estan validant els DNI i els CIF…</value>
   </data>
   <data name="AnalizandoCruzando" xml:space="preserve">
-    <value>Cruzando con la cartera…</value>
+    <value>S’estan contrastant les dades amb la cartera…</value>
   </data>
   <data name="ToastTamanoMaximo" xml:space="preserve">
-    <value>El archivo no puede superar los {0} MB.</value>
+    <value>El fitxer no pot superar els {0} MB.</value>
   </data>
   <data name="ErrorLecturaArchivo" xml:space="preserve">
-    <value>No pudimos leer este archivo. Comprueba que sea el formato de importación de esta plantilla.</value>
+    <value>No hem pogut llegir el fitxer. Comprova que tingui el format d’importació d’aquesta plantilla.</value>
   </data>
   <data name="TituloColumnasHoja" xml:space="preserve">
-    <value>Columnas que espera la hoja «{0}»</value>
+    <value>Columnes que ha de tenir el full «{0}»</value>
   </data>
   <data name="ColumnaColumna" xml:space="preserve">
     <value>Columna</value>
   </data>
   <data name="ColumnaEjemplo" xml:space="preserve">
-    <value>Ejemplo</value>
+    <value>Exemple</value>
   </data>
   <data name="ColumnaObligatoria" xml:space="preserve">
-    <value>Obligatoria</value>
+    <value>Obligatòria</value>
   </data>
   <data name="ValorSi" xml:space="preserve">
     <value>Sí</value>
@@ -199,373 +199,373 @@
     <value>No</value>
   </data>
   <data name="NotaColumnasPlantilla" xml:space="preserve">
-    <value>La fila de ejemplo, la que empieza por «{0}», se ignora. Una fila en blanco se salta y una con datos y sin nombre se omite con su motivo: ninguna de las dos termina la lectura. «{1}» solo cuenta como sí con una {2}.</value>
+    <value>S’ignora la fila d’exemple, que comença per «{0}». Les files en blanc se salten. Si una fila té dades però no té nom, s’omet i se n’indica el motiu. En tots dos casos, la lectura continua. «{1}» només compta com a sí si hi ha una {2}.</value>
   </data>
   <data name="TituloHojasCombinada" xml:space="preserve">
-    <value>Las cuatro hojas, y en qué orden se leen</value>
+    <value>Els quatre fulls i l’ordre de lectura</value>
   </data>
   <data name="ReglaHojaClientes" xml:space="preserve">
     <value>Una fila per client. Cal indicar el CIF, o el DNI o NIE si és autònom, amb un dígit de control vàlid. Sense aquest dígit, s’omet tota la fila. A «Crítico (C/N)» és obligatori indicar C o N. Per a les altes, escriu el codi CNAE (per exemple, 43.21) i el nom de l’organització SPA o «No tiene SPA».</value>
   </data>
   <data name="ReglaHojaEmpresas" xml:space="preserve">
-    <value>Cada Cliente citado se busca en el sistema y en la hoja 1. Si no aparece, esa asociación se descarta con un aviso y la Empresa se crea igual.</value>
+    <value>Cada Client es busca al sistema i al full 1. Si no es troba, es descarta l’associació amb un avís i es crea l’Empresa igualment.</value>
   </data>
   <data name="ReglaHojaCentros" xml:space="preserve">
-    <value>Cliente y Empresa son obligatorios y tienen que existir en el sistema o en las hojas 1 y 2.</value>
+    <value>El Client i l’Empresa són obligatoris i han d’existir al sistema o als fulls 1 i 2.</value>
   </data>
   <data name="ReglaHojaTrabajadores" xml:space="preserve">
-    <value>DNI, NIE o CIF con dígito de control válido. La Empresa tiene que existir en el sistema o en la hoja 2.</value>
+    <value>DNI, NIE o CIF amb un dígit de control vàlid. L’Empresa ha d’existir al sistema o al full 2.</value>
   </data>
   <data name="NotaHojasCombinada" xml:space="preserve">
     <value>Cada referència es busca a les dades existents i al full d’aquest llibre on es declara. Un Centre pot fer referència a un Client que encara no existeix si figura al full {0}. Introdueix les dates en cel·les de data o escriu-les en format dd/mm/aaaa. La teva organització només pot tenir una Empresa pròpia. S’ometen les altres files d’Empreses noves.</value>
   </data>
   <data name="BotonCambiarPlantilla" xml:space="preserve">
-    <value>← Cambiar plantilla</value>
+    <value>← Canvia la plantilla</value>
   </data>
   <data name="BotonVerPlan" xml:space="preserve">
-    <value>Ver plan de importación</value>
+    <value>Mostra el pla d’importació</value>
   </data>
   <data name="TituloRevisarPlan" xml:space="preserve">
-    <value>Revisar plan</value>
+    <value>Revisa el pla</value>
   </data>
   <data name="DetalleRevisionPlan" xml:space="preserve">
-    <value>{0} · nada escrito todavía</value>
+    <value>{0} · encara no s’ha desat res</value>
   </data>
   <data name="TituloSinNadaNuevo" xml:space="preserve">
-    <value>El archivo se leyó entero, pero no hay nada nuevo que crear</value>
+    <value>S’ha llegit tot el fitxer i no hi ha res de nou per crear</value>
   </data>
   <data name="SinNadaNuevoUno" xml:space="preserve">
-    <value>El único registro del archivo ya existe en el sistema. No es un archivo vacío: es una importación que no añadiría nada. Si lo que quieres es actualizarlos, marca «Reemplazar los campos ya rellenados» en el paso siguiente.</value>
+    <value>L’únic registre del fitxer ja existeix al sistema. El fitxer té dades, però la importació no n’afegiria cap. Per actualitzar el registre, marca «Reemplaça els camps ja emplenats» al pas següent.</value>
   </data>
   <data name="SinNadaNuevoVarios" xml:space="preserve">
-    <value>Los {0} registros del archivo ya existen en el sistema. No es un archivo vacío: es una importación que no añadiría nada. Si lo que quieres es actualizarlos, marca «Reemplazar los campos ya rellenados» en el paso siguiente.</value>
+    <value>Els {0} registres del fitxer ja existeixen al sistema. El fitxer té dades, però la importació no n’afegiria cap. Per actualitzar els registres, marca «Reemplaça els camps ja emplenats» al pas següent.</value>
   </data>
   <data name="BadgeSeCrearan" xml:space="preserve">
-    <value>{0} se crearán</value>
+    <value>Altes previstes: {0}</value>
   </data>
   <data name="TituloBadgeNoSeCrearan" xml:space="preserve">
-    <value>{0} Clientes y {1} Centros con nombre nuevo</value>
+    <value>Clients amb nom nou: {0}. Centres amb nom nou: {1}.</value>
   </data>
   <data name="TituloBadgeReutilizados" xml:space="preserve">
-    <value>Ya existen: no son altas ni descartes. Sin «Reemplazar» solo se completan sus campos vacíos.</value>
+    <value>Ja existeixen. No compten com a altes ni com a registres descartats. Si no marques «Reemplaça», només se n’emplenen els camps buits.</value>
   </data>
   <data name="BadgeReutilizados" xml:space="preserve">
-    <value>{0} ya existen · se reutilizan</value>
+    <value>Registres que es reutilitzen: {0}</value>
   </data>
   <data name="BadgeConAviso" xml:space="preserve">
-    <value>{0} con aviso</value>
+    <value>{0} amb avís</value>
   </data>
   <data name="BadgeSeOmitiran" xml:space="preserve">
-    <value>{0} se omitirán</value>
+    <value>Omissions previstes: {0}</value>
   </data>
   <data name="AvisoAltasUna" xml:space="preserve">
-    <value>1 alta de Cliente o Centro no se hará al importar.</value>
+    <value>En importar, no es farà una alta de Client o Centre.</value>
   </data>
   <data name="AvisoAltasVarias" xml:space="preserve">
-    <value>{0} altas de Cliente o Centro no se harán al importar.</value>
+    <value>En importar, no es faran {0} altes de Client o Centre.</value>
   </data>
   <data name="IndicacionAltaManual" xml:space="preserve">
-    <value>Dalos de alta a mano en Clientes y Centros.</value>
+    <value>Pots fer el tràmit manualment a Clients i Centres.</value>
   </data>
   <data name="FilasOmitiranUno" xml:space="preserve">
-    <value>La fila de Cliente o Centro con un nombre que todavía no existe se omitirá: esta importación no recoge el CIF que exige el alta de un Cliente ni la Empresa que exige la de un Centro.</value>
+    <value>S’ometrà la fila de Client o Centre amb un nom que encara no existeix. Aquesta importació no recull el CIF necessari per donar d’alta un Client ni l’Empresa necessària per donar d’alta un Centre.</value>
   </data>
   <data name="FilasOmitiranVarios" xml:space="preserve">
-    <value>Las {0} filas de Cliente o Centro con un nombre que todavía no existe se omitirán: esta importación no recoge el CIF que exige el alta de un Cliente ni la Empresa que exige la de un Centro.</value>
+    <value>S’ometran les {0} files de Client o Centre amb un nom que encara no existeix. Aquesta importació no recull el CIF necessari per donar d’alta un Client ni l’Empresa necessària per donar d’alta un Centre.</value>
   </data>
   <data name="AriaVistaPlan" xml:space="preserve">
-    <value>Vista del plan</value>
+    <value>Vista del pla</value>
   </data>
   <data name="BotonVistaArbol" xml:space="preserve">
-    <value>Árbol de lo que se va a crear</value>
+    <value>Arbre dels elements que es crearan</value>
   </data>
   <data name="BotonVistaLista" xml:space="preserve">
-    <value>Lista plana</value>
+    <value>Llista plana</value>
   </data>
   <data name="TituloAvisosConteo" xml:space="preserve">
     <value>Avisos ({0})</value>
   </data>
   <data name="TituloOmitidosConteo" xml:space="preserve">
-    <value>Omitidos ({0})</value>
+    <value>Omesos ({0})</value>
   </data>
   <data name="ColumnaEntidad" xml:space="preserve">
-    <value>Entidad</value>
+    <value>Entitat</value>
   </data>
   <data name="ColumnaAccion" xml:space="preserve">
     <value>Acció</value>
   </data>
   <data name="ColumnaMotivo" xml:space="preserve">
-    <value>Motivo</value>
+    <value>Motiu</value>
   </data>
   <data name="ColumnaHoja" xml:space="preserve">
-    <value>Hoja</value>
+    <value>Full</value>
   </data>
   <data name="ColumnaFila" xml:space="preserve">
     <value>Fila</value>
   </data>
   <data name="ColumnaElemento" xml:space="preserve">
-    <value>Elemento</value>
+    <value>Element</value>
   </data>
   <data name="AccionCrearCliente" xml:space="preserve">
-    <value>Crear Cliente</value>
+    <value>Crea un Client</value>
   </data>
   <data name="AccionCrearCentro" xml:space="preserve">
-    <value>Crear centro</value>
+    <value>Crea un centre</value>
   </data>
   <data name="AccionCrearEmpresa" xml:space="preserve">
-    <value>Crear empresa</value>
+    <value>Crea una empresa</value>
   </data>
   <data name="AccionCrearTrabajador" xml:space="preserve">
-    <value>Crear trabajador</value>
+    <value>Crea un treballador</value>
   </data>
   <data name="AccionCrearDocumento" xml:space="preserve">
-    <value>Crear documento</value>
+    <value>Crea un document</value>
   </data>
   <data name="AccionCrearAsignacion" xml:space="preserve">
-    <value>Crear asignación</value>
+    <value>Crea una assignació</value>
   </data>
   <data name="AccionAviso" xml:space="preserve">
-    <value>Aviso</value>
+    <value>Avís</value>
   </data>
   <data name="AccionOmitir" xml:space="preserve">
-    <value>Omitir</value>
+    <value>Omet</value>
   </data>
   <data name="MotivoRazonSocialNueva" xml:space="preserve">
-    <value>Razón social nueva.</value>
+    <value>Raó social nova.</value>
   </data>
   <data name="MotivoDniNuevo" xml:space="preserve">
-    <value>DNI nuevo en {0}.</value>
+    <value>DNI nou a {0}.</value>
   </data>
   <data name="MotivoEmitido" xml:space="preserve">
-    <value>Emitido {0}.</value>
+    <value>Data d’emissió: {0}.</value>
   </data>
   <data name="MotivoAsignacionNueva" xml:space="preserve">
-    <value>Asignación nueva.</value>
+    <value>Assignació nova.</value>
   </data>
   <data name="MotivoCifNuevo" xml:space="preserve">
-    <value>CIF {0} nuevo.</value>
+    <value>CIF nou: {0}.</value>
   </data>
   <data name="MotivoClienteDelCentro" xml:space="preserve">
     <value>Client {0}.</value>
   </data>
   <data name="BotonVolverArchivo" xml:space="preserve">
-    <value>← Volver al archivo</value>
+    <value>← Torna al fitxer</value>
   </data>
   <data name="BotonContinuarConfirmar" xml:space="preserve">
-    <value>Continuar a confirmar</value>
+    <value>Continua per confirmar</value>
   </data>
   <data name="TituloConfirmarImportacion" xml:space="preserve">
-    <value>Confirmar importación</value>
+    <value>Confirma la importació</value>
   </data>
   <data name="ConfirmacionSinOmitir" xml:space="preserve">
-    <value>Se crearán {0} elementos. Esta acción escribe datos reales.</value>
+    <value>Es crearan {0} elements. Aquesta acció desa dades reals.</value>
   </data>
   <data name="ConfirmacionSinOmitirUno" xml:space="preserve">
-    <value>Se creará 1 elemento. Esta acción escribe datos reales.</value>
+    <value>Es crearà 1 element. Aquesta acció desa dades reals.</value>
   </data>
   <data name="ConfirmacionNinguna" xml:space="preserve">
-    <value>No se creará ningún elemento.</value>
+    <value>No es crearà cap element.</value>
   </data>
   <data name="ConfirmacionComoMaximo" xml:space="preserve">
-    <value>Se crearán como máximo {0} elementos. Esta acción escribe datos reales.</value>
+    <value>Es crearan com a màxim {0} elements. Aquesta acció desa dades reals.</value>
   </data>
   <data name="ConfirmacionComoMaximoUno" xml:space="preserve">
-    <value>Se creará como máximo 1 elemento. Esta acción escribe datos reales.</value>
+    <value>Es crearà com a màxim 1 element. Aquesta acció desa dades reals.</value>
   </data>
   <data name="DetalleConfirmacionSinOmitir" xml:space="preserve">
-    <value>Punto de no retorno. Los {0} omitidos y {1} avisos no se tocan.</value>
+    <value>Aquesta acció és irreversible. No es modifiquen els {0} elements omesos ni els {1} avisos.</value>
   </data>
   <data name="DetalleConfirmacionConOmitir" xml:space="preserve">
-    <value>{0} Los {1} omitidos y {2} avisos del análisis no se tocan.</value>
+    <value>{0} No es modifiquen els {1} elements omesos ni els {2} avisos de l’anàlisi.</value>
   </data>
   <data name="OpcionReemplazar" xml:space="preserve">
-    <value>Reemplazar los campos ya rellenados de los registros existentes (por defecto solo se completa lo vacío)</value>
+    <value>Reemplaça els camps ja emplenats dels registres existents (per defecte només s’emplenen els camps buits)</value>
   </data>
   <data name="AvisoReemplazarNinguno" xml:space="preserve">
-    <value>Ningún registro de este archivo existe todavía, así que marcarla no cambia nada.</value>
+    <value>Encara no existeix cap registre d’aquest fitxer. Marcar aquesta casella no canvia res.</value>
   </data>
   <data name="AvisoReemplazarUno" xml:space="preserve">
-    <value>Con esta casilla marcada, el registro que ya existía toma lo que traiga el archivo: un dato distinto sustituye al que había, y la razón social y la marca Crítico de cada Cliente se toman tal como vengan. En cada Empresa, las asociaciones con Clientes que su celda no nombre se cierran, también si la celda viene vacía; se mantienen las de los Clientes con los que la Empresa todavía tenga centros o trabajadores activos. Si el archivo cita para esa Empresa algún Cliente que no se asocia, porque no se encuentra o porque está en otra fila, no se cierra ninguna. Un texto o una fecha que el archivo deje en blanco no borra lo que había.</value>
+    <value>Si marques aquesta casella, el registre existent s’actualitza amb les dades del fitxer. Les dades diferents substitueixen les anteriors. La raó social i la marca «Crítico» de cada Client es prenen tal com figuren al fitxer. Per a cada Empresa es tanquen les associacions amb els Clients que no apareixen a la seva cel·la, fins i tot si és buida. Es mantenen les associacions amb els Clients amb qui l’Empresa encara té centres o treballadors actius. Si el fitxer indica per a aquesta Empresa algun Client que no s’associa perquè no es troba o perquè és en una altra fila, no es tanca cap associació. Deixar un text o una data en blanc al fitxer no esborra el valor anterior.</value>
   </data>
   <data name="AvisoReemplazarVarios" xml:space="preserve">
-    <value>Con esta casilla marcada, los {0} registros que ya existían toman lo que traiga el archivo: un dato distinto sustituye al que había, y la razón social y la marca Crítico de cada Cliente se toman tal como vengan. En cada Empresa, las asociaciones con Clientes que su celda no nombre se cierran, también si la celda viene vacía; se mantienen las de los Clientes con los que la Empresa todavía tenga centros o trabajadores activos. Si el archivo cita para esa Empresa algún Cliente que no se asocia, porque no se encuentra o porque está en otra fila, no se cierra ninguna. Un texto o una fecha que el archivo deje en blanco no borra lo que había.</value>
+    <value>Si marques aquesta casella, els {0} registres existents s’actualitzen amb les dades del fitxer. Les dades diferents substitueixen les anteriors. La raó social i la marca «Crítico» de cada Client es prenen tal com figuren al fitxer. Per a cada Empresa es tanquen les associacions amb els Clients que no apareixen a la seva cel·la, fins i tot si és buida. Es mantenen les associacions amb els Clients amb qui l’Empresa encara té centres o treballadors actius. Si el fitxer indica per a aquesta Empresa algun Client que no s’associa perquè no es troba o perquè és en una altra fila, no es tanca cap associació. Deixar un text o una data en blanc al fitxer no esborra el valor anterior.</value>
   </data>
   <data name="CasillaConfirmacion" xml:space="preserve">
-    <value>He revisado el plan y quiero escribir estos datos</value>
+    <value>He revisat el pla i vull desar aquestes dades</value>
   </data>
   <data name="BotonRevisarElPlan" xml:space="preserve">
-    <value>← Revisar el plan</value>
+    <value>← Revisa el pla</value>
   </data>
   <data name="BotonImportarAhora" xml:space="preserve">
-    <value>Importar ahora</value>
+    <value>Importa ara</value>
   </data>
   <data name="TituloReporte" xml:space="preserve">
-    <value>Reporte</value>
+    <value>Informe</value>
   </data>
   <data name="TituloImportacionCompletada" xml:space="preserve">
-    <value>Importación completada</value>
+    <value>Importació completada</value>
   </data>
   <data name="ToastImportacionCompletada" xml:space="preserve">
-    <value>Importación completada.</value>
+    <value>S’ha completat la importació.</value>
   </data>
   <data name="AvisoRegistroHistorial" xml:space="preserve">
     <value>La importació ha acabat. No hem pogut confirmar el registre a l’historial. No cal repetir la importació.</value>
   </data>
   <data name="ErrorImportacion" xml:space="preserve">
-    <value>No pudimos completar la importación. Intenta nuevamente en unos segundos.</value>
+    <value>No hem pogut completar la importació. Torna-ho a provar d’aquí a uns segons.</value>
   </data>
   <data name="MetricaCreados" xml:space="preserve">
-    <value>Creados</value>
+    <value>Creats</value>
   </data>
   <data name="MetricaActualizados" xml:space="preserve">
-    <value>Actualizados</value>
+    <value>Actualitzats</value>
   </data>
   <data name="MetricaAvisos" xml:space="preserve">
     <value>Avisos</value>
   </data>
   <data name="MetricaOmitidos" xml:space="preserve">
-    <value>Omitidos</value>
+    <value>Omesos</value>
   </data>
   <data name="NotaReporte" xml:space="preserve">
-    <value>Este reporte queda guardado en el historial de importaciones (paso 1).</value>
+    <value>Aquest informe es desa a l’historial d’importacions (pas 1).</value>
   </data>
   <data name="BotonNuevaImportacion" xml:space="preserve">
-    <value>Nueva importación</value>
+    <value>Importació nova</value>
   </data>
   <data name="BotonAltaClienteManual" xml:space="preserve">
-    <value>Dar de alta un Cliente a mano</value>
+    <value>Dona d’alta un Client manualment</value>
   </data>
   <data name="BotonVerClientesEmpresariales" xml:space="preserve">
-    <value>Ver Clientes</value>
+    <value>Mostra els Clients</value>
   </data>
   <data name="DialogoTitulo" xml:space="preserve">
-    <value>¿Importar este archivo?</value>
+    <value>Vols importar aquest fitxer?</value>
   </data>
   <data name="DialogoBotonConfirmar" xml:space="preserve">
-    <value>Sí, importar</value>
+    <value>Sí, importa’l</value>
   </data>
   <data name="DialogoSeCrearan" xml:space="preserve">
-    <value>Se crearán {0} elementos.</value>
+    <value>Es crearan {0} elements.</value>
   </data>
   <data name="DialogoSeCrearaUno" xml:space="preserve">
-    <value>Se creará 1 elemento.</value>
+    <value>Es crearà 1 element.</value>
   </data>
   <data name="DialogoNingunElemento" xml:space="preserve">
-    <value>No se creará ningún elemento.</value>
+    <value>No es crearà cap element.</value>
   </data>
   <data name="DialogoComoMaximo" xml:space="preserve">
-    <value>Se crearán como máximo {0} elementos.</value>
+    <value>Es crearan com a màxim {0} elements.</value>
   </data>
   <data name="DialogoComoMaximoUno" xml:space="preserve">
-    <value>Se creará como máximo 1 elemento.</value>
+    <value>Es crearà com a màxim 1 element.</value>
   </data>
   <data name="DialogoReemplazara" xml:space="preserve">
-    <value>En los registros que ya existen se reemplazarán los campos ya rellenados.</value>
+    <value>Es reemplaçaran els camps ja emplenats dels registres existents.</value>
   </data>
   <data name="DialogoCompletara" xml:space="preserve">
-    <value>En los registros que ya existen solo se completarán los campos vacíos.</value>
+    <value>Només s’emplenaran els camps buits dels registres existents.</value>
   </data>
   <data name="DialogoOmitidosUno" xml:space="preserve">
-    <value>La fila que el análisis ya descartó no se toca.</value>
+    <value>No es modifica la fila que l’anàlisi ja ha descartat.</value>
   </data>
   <data name="DialogoOmitidosVarios" xml:space="preserve">
-    <value>Las {0} filas que el análisis ya descartó no se tocan.</value>
+    <value>No es modifiquen les {0} files que l’anàlisi ja ha descartat.</value>
   </data>
   <data name="DialogoSinDeshacer" xml:space="preserve">
-    <value>Lo que se escriba no se deshace desde esta pantalla; el resultado queda en el historial de importaciones.</value>
+    <value>El que es desi no es podrà desfer des d’aquesta pantalla. El resultat quedarà a l’historial d’importacions.</value>
   </data>
   <data name="ArbolVacio" xml:space="preserve">
-    <value>El plan no trae nada que crear ni que reutilizar.</value>
+    <value>El pla no té cap element per crear ni per reutilitzar.</value>
   </data>
   <data name="ArbolEstadoSeCreara" xml:space="preserve">
-    <value>Se creará</value>
+    <value>Es crearà</value>
   </data>
   <data name="ArbolEstadoSeReutiliza" xml:space="preserve">
-    <value>Ya existe · se reutiliza</value>
+    <value>Ja existeix · es reutilitza</value>
   </data>
   <data name="ArbolGrupoSinCliente" xml:space="preserve">
-    <value>Sin Cliente asociado</value>
+    <value>Sense cap Client associat</value>
   </data>
   <data name="ArbolMetaCif" xml:space="preserve">
     <value>CIF {0}</value>
   </data>
   <data name="ArbolMetaFueraDeHoja" xml:space="preserve">
-    <value>No viene en la hoja {0}</value>
+    <value>No figura al full {0}</value>
   </data>
   <data name="ArbolMetaCodigo" xml:space="preserve">
-    <value>Código {0}</value>
+    <value>Codi {0}</value>
   </data>
   <data name="ArbolMetaContratoHasta" xml:space="preserve">
-    <value>contrato hasta {0}</value>
+    <value>contracte fins al {0}</value>
   </data>
   <data name="ArbolMetaSinCodigo" xml:space="preserve">
     <value>Sense codi</value>
   </data>
   <data name="BadgeNoSeCrearan" xml:space="preserve">
-    <value>{0} no se crearán</value>
+    <value>Altes que no es faran: {0}</value>
   </data>
   <data name="AccionNoSeCreara" xml:space="preserve">
-    <value>No se creará</value>
+    <value>No es crearà</value>
   </data>
   <data name="OrigenPlantillaClientes" xml:space="preserve">
-    <value>La plantilla de Clientes</value>
+    <value>La plantilla de Clients</value>
   </data>
   <data name="OrigenHoja" xml:space="preserve">
-    <value>La hoja «{0}»</value>
+    <value>El full «{0}»</value>
   </data>
   <data name="MotivoNoSeCreaCliente" xml:space="preserve">
-    <value>{0} no recoge CIF, y el Cliente lo exige. Créalo a mano en Clientes.</value>
+    <value>{0} no recull el CIF, necessari per donar d’alta el Client. Crea’l manualment a Clients.</value>
   </data>
   <data name="MotivoNoSeCreaCentro" xml:space="preserve">
-    <value>{0} no recoge Empresa, y el Centro la exige. Créalo a mano en Centros.</value>
+    <value>{0} no recull l’Empresa, necessària per donar d’alta el Centre. Crea’l manualment a Centres.</value>
   </data>
   <data name="EnlaceSubidaMultiple" xml:space="preserve">
-    <value>Subida múltiple →</value>
+    <value>Pujada múltiple →</value>
   </data>
   <data name="TituloHojaDocumentosNoEncontrada" xml:space="preserve">
-    <value>No se encontró la hoja «{0}» en el archivo</value>
+    <value>No s’ha trobat el full «{0}» al fitxer</value>
   </data>
   <data name="DetalleHojaDocumentosNoEncontrada" xml:space="preserve">
-    <value>No se ha escrito nada. Descarga la plantilla en blanco y vuelve a intentarlo con ella.</value>
+    <value>No s’ha desat res. Descarrega la plantilla en blanc i torna-ho a provar amb aquesta plantilla.</value>
   </data>
   <data name="TituloHojaDocumentosSinFilas" xml:space="preserve">
-    <value>La hoja «{0}» no tiene ninguna fila que importar</value>
+    <value>El full «{0}» no té cap fila per importar</value>
   </data>
   <data name="DetalleHojaDocumentosSinFilas" xml:space="preserve">
-    <value>El archivo se leyó bien, pero no hay ninguna fila con DNI aparte de la de ejemplo. Rellena las filas debajo de la cabecera y vuelve a subirlo.</value>
+    <value>El fitxer s’ha llegit bé, però només la fila d’exemple té DNI. Emplena les files sota la capçalera i torna a pujar el fitxer.</value>
   </data>
   <data name="NotaColumnasPlantillaDocumentos" xml:space="preserve">
-    <value>La plantilla trae una fila de ejemplo que empieza por «{0}»: es la única con datos que el análisis salta sin decir nada. Una fila en blanco no termina la lectura, y todo lo demás que se deje fuera, como una fila con datos y sin DNI, aparece con su motivo.</value>
+    <value>La plantilla inclou una fila d’exemple que comença per «{0}». És l’única fila amb dades que l’anàlisi omet sense avisar. Les files en blanc no aturen la lectura. Si s’omet cap altra fila, com ara una fila amb dades però sense DNI, se n’indica el motiu.</value>
   </data>
   <data name="AriaFiltroPlan" xml:space="preserve">
-    <value>Filtrar las filas del plan</value>
+    <value>Filtra les files del pla</value>
   </data>
   <data name="FiltroPlanTodas" xml:space="preserve">
     <value>Totes</value>
   </data>
   <data name="FiltroPlanCrear" xml:space="preserve">
-    <value>Se crearán</value>
+    <value>Es crearan</value>
   </data>
   <data name="FiltroPlanOmitir" xml:space="preserve">
-    <value>Se omitirán</value>
+    <value>S’ometran</value>
   </data>
   <data name="PlanFiltroSinFilas" xml:space="preserve">
-    <value>Ninguna fila del plan corresponde a este filtro.</value>
+    <value>Cap fila del pla no correspon a aquest filtre.</value>
   </data>
   <data name="TituloSiguientePasoPdf" xml:space="preserve">
-    <value>Y ahora, los PDF</value>
+    <value>I ara, els PDF</value>
   </data>
   <data name="TextoSiguientePasoPdfUno" xml:space="preserve">
-    <value>El documento importado existe con su fecha de emisión, pero todavía sin archivo adjunto. Los PDF se aportan con la subida múltiple.</value>
+    <value>El document importat ja té data d’emissió, però encara no té cap fitxer adjunt. Afegeix els PDF amb la pujada múltiple.</value>
   </data>
   <data name="TextoSiguientePasoPdfVarios" xml:space="preserve">
-    <value>Los {0} documentos importados existen con su fecha de emisión, pero todavía sin archivo adjunto. Los PDF se aportan con la subida múltiple.</value>
+    <value>Els {0} documents importats ja tenen data d’emissió, però encara no tenen cap fitxer adjunt. Afegeix els PDF amb la pujada múltiple.</value>
   </data>
   <data name="EnlaceIrASubidaMultiple" xml:space="preserve">
-    <value>Ir a subida múltiple →</value>
+    <value>Ves a la pujada múltiple →</value>
   </data>
   <data name="BotonVerDocumentosImportados" xml:space="preserve">
-    <value>Ver los documentos importados</value>
+    <value>Mostra els documents importats</value>
   </data>
   <data name="AvisoPlantillaCaeSinConfigurar" xml:space="preserve"><value>Aquesta plantilla no està configurada en aquest entorn: falten els fulls de Treballadors i l’Empresa de cadascun. Avisa Suport TALVEG abans d’importar.</value></data>
   <data name="ErrorPlantillaCaeSinConfigurar" xml:space="preserve"><value>No es pot importar amb la plantilla CAE completa: aquest entorn no té configurats els fulls de Treballadors. Avisa Suport TALVEG.</value></data>

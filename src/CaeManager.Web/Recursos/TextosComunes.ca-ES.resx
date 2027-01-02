@@ -298,6 +298,18 @@
   <data name="SelectorMarcador" xml:space="preserve">
     <value>Selecciona una opció</value>
   </data>
+  <data name="SelectorSoloRelacionados" xml:space="preserve">
+    <value>Mostra només els relacionats</value>
+  </data>
+  <data name="SelectorMultipleSinCoincidencias" xml:space="preserve">
+    <value>Cap element coincideix amb la cerca.</value>
+  </data>
+  <data name="SelectorSinElementos" xml:space="preserve">
+    <value>Encara no s’ha creat cap element.</value>
+  </data>
+  <data name="SelectorMarcarPagina" xml:space="preserve">
+    <value>Marca els d’aquesta pàgina ({0})</value>
+  </data>
   <data name="SelectorBuscarEtiqueta" xml:space="preserve">
     <value>Cerca a la llista</value>
   </data>

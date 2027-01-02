@@ -24,6 +24,8 @@
 
 .reclamaciones-enviadas .columna-accion {
     text-align: right;
+    /* «Reclamar de nuevo» y «Ver hilo» se tocaban. */
+    gap: var(--space-3);
 }
 
 /* En el móvil no caben cinco columnas: cada reclamación se lee de arriba abajo y la cabecera queda solo para el lector. */

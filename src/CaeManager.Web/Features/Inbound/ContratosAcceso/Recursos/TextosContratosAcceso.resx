@@ -1725,4 +1725,5 @@
   <data name="IdentidadRechazar" xml:space="preserve"><value>Rechazar por datos erróneos</value></data>
   <data name="IdentidadGuardada" xml:space="preserve"><value>Se ha guardado la decisión.</value></data>
   <data name="IdentidadError" xml:space="preserve"><value>No se pudo confirmar el estado. Vuelve a consultar antes de repetir la operación.</value></data>
+  <data name="PeriodoCentro" xml:space="preserve"><value>Periodo de participación en {0}</value></data>
 </root>

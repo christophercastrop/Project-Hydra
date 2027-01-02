@@ -404,4 +404,5 @@
   <data name="RevisarRectificacion" xml:space="preserve"><value>Actualiza la lista antes de volver a intentarlo.</value></data>
   <data name="CopiaAntesDeRectificar" xml:space="preserve"><value>Esta copia es anterior a una rectificación. Puede seguir abierta una entrada anterior. Actualiza la lista cuando recuperes la conexión.</value></data>
   <data name="RectificacionPorComprobar" xml:space="preserve"><value>Comprueba la entrada de {0} antes de repetir la rectificación.</value></data>
+  <data name="ConciliacionRecuentos" xml:space="preserve"><value>Entradas sin autorización del día: {0}. Estancias con incidencias: {1}.</value></data>
 </root>

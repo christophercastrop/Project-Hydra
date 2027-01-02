@@ -55,6 +55,9 @@ public class DarDeBajaAsignacionCommandHandler(
         if (!asignacion.EstaActiva)
             return Result.Fallo(Error.Crear("Asignacion.YaDeBaja", "Esta asignación ya estaba dada de baja."));
 
+        if (FechaDeBajaAsignacion.EsProgramada(asignacion.FechaAlta, request.FechaBaja, DiaDeNegocio.Hoy()))
+            return Result.Fallo(Error.Crear("Asignacion.FechaBajaInvalida", FechaDeBajaAsignacion.Mensaje));
+
         try
         {
             asignacion.DarDeBaja(request.FechaBaja);

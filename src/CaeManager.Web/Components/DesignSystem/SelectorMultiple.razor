@@ -16,28 +16,38 @@
 
     @if (Elementos.Count == 0)
     {
-        <p class="texto-vacio-seccion">@TextoVacio</p>
+        <p class="texto-vacio-seccion">@(TextoVacio ?? Comunes["SelectorSinElementos"].Value)</p>
     }
     else
     {
+        var pagina = ElementosPagina;
         <div class="selector-multiple-controles">
             <CampoTexto aria-label="@Comunes["SelectorBuscarEtiqueta"]" Placeholder="@Comunes["SelectorBuscarMarcador"]" Valor="@_busqueda" ValorChanged="CambiarBusquedaAsync" />
             <label class="campo-checkbox" for="@($"{_idBase}-relacionados")">
                 <input type="checkbox" id="@($"{_idBase}-relacionados")"
                        checked="@SoloRelacionadosEfectivo"
                        @onchange="e => CambiarSoloRelacionados(e.Value is bool marcado && marcado)" />
-                Solo mostrar relacionados
+                @Comunes["SelectorSoloRelacionados"]
             </label>
+            @if (OnMarcarPagina.HasDelegate && Elementos.Count > 1)
+            {
+                var disponibles = DisponiblesDePagina(pagina);
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                       Deshabilitado="@(disponibles.Length == 0)" FijarAlPintar="true"
+                       OnClick="() => OnMarcarPagina.InvokeAsync(disponibles)" data-marcar-pagina="true">
+                    @Comunes["SelectorMarcarPagina", disponibles.Length]
+                </Boton>
+            }
         </div>
 
-        @if (ElementosFiltrados.Count == 0)
+        @if (pagina.Count == 0)
         {
-            <p class="texto-vacio-seccion">Ningún elemento coincide con la búsqueda.</p>
+            <p class="texto-vacio-seccion">@Comunes["SelectorMultipleSinCoincidencias"]</p>
         }
         else
         {
             <div class="lista-seleccion-multiple">
-                @foreach (var elemento in ElementosPagina)
+                @foreach (var elemento in pagina)
                 {
                     <label class="campo-checkbox" for="@($"{_idBase}-{elemento.Id}")">
                         @if (EstaBloqueado(elemento.Id))
@@ -96,6 +106,8 @@
     [Parameter] public IReadOnlyList<ElementoSeleccionable> Elementos { get; set; } = [];
     [Parameter] public IReadOnlySet<Guid> Seleccionados { get; set; } = new HashSet<Guid>();
     [Parameter] public EventCallback<(Guid Id, bool Marcado)> OnAlternar { get; set; }
+    /// <summary>Si se ofrece, añade en un solo lote los disponibles de la página filtrada que se mostró al usuario.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<Guid>> OnMarcarPagina { get; set; }
     /// <summary>Error de validación del campo, en línea bajo la lista (mismo estilo que CampoTexto).</summary>
     [Parameter] public string? MensajeError { get; set; }
     /// <summary>
@@ -111,7 +123,7 @@
     /// </summary>
     [Parameter] public bool? SoloRelacionados { get; set; }
     [Parameter] public EventCallback<bool> SoloRelacionadosChanged { get; set; }
-    [Parameter] public string TextoVacio { get; set; } = "Todavía no hay elementos creados.";
+    [Parameter] public string? TextoVacio { get; set; }
     /// <summary>
     /// Elementos que ya forman parte del conjunto por otra vía (p. ej. los Trabajadores ya asignados al Centro): se pintan marcados y
     /// deshabilitados, con <see cref="EtiquetaBloqueado"/> al lado, y no emiten <see cref="OnAlternar"/>. <c>null</c> (por defecto): ninguno.
@@ -121,6 +133,9 @@
     [Parameter] public string EtiquetaBloqueado { get; set; } = string.Empty;
 
     private bool EstaBloqueado(Guid id) => Bloqueados is not null && Bloqueados.Contains(id);
+
+    private Guid[] DisponiblesDePagina(IReadOnlyList<ElementoSeleccionable> pagina) =>
+        pagina.Select(e => e.Id).Where(id => !EstaBloqueado(id) && !Seleccionados.Contains(id)).ToArray();
 
     private IReadOnlyList<ElementoSeleccionable> ElementosFiltrados =>
         Elementos
