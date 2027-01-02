@@ -20,6 +20,8 @@ using CaeManager.Application.Tenants.Encargo;
 
 namespace CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 
+using static TipoItemBandeja;
+
 /// <summary>
 /// Fase C: una sola cola priorizada — vencidos, urgentes, faltantes,
 /// revisiones IA pendientes y requisitos documentales que bloquean el
@@ -107,7 +109,8 @@ public enum TipoItemBandeja
     /// nunca lo emite: solo
     /// <c>ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma</c>.
     /// </summary>
-    PlataformaVencida
+    PlataformaVencida,
+    EnToleranciaMensual
 }
 
 /// <param name="CreadaEnUtc">
@@ -259,9 +262,10 @@ public class ObtenerBandejaGestorQueryHandler(
             .Where(a => a.Estado != EstadoDocumento.Proximo)
             .Select(a => new ItemBandejaDto(
                 Id: a.IdDeFila("alerta"),
-                Tipo: a.Estado == EstadoDocumento.Faltante ? TipoItemBandeja.Faltante
-                    : a.Estado == EstadoDocumento.Vencido ? TipoItemBandeja.Vencido
-                    : TipoItemBandeja.Urgente,
+                Tipo: a.Estado == EstadoDocumento.Faltante ? Faltante
+                    : a.Estado == EstadoDocumento.Vencido ? Vencido
+                    : a.Estado == EstadoDocumento.EnToleranciaMensual ? EnToleranciaMensual
+                    : Urgente,
                 Titulo: a.TipoDocumentoNombre,
                 Subtitulo: a.CentroNombre is null ? a.PropietarioNombre : $"{a.PropietarioNombre} — {a.CentroNombre}",
                 Fecha: a.FechaVencimiento,
@@ -279,7 +283,7 @@ public class ObtenerBandejaGestorQueryHandler(
 
         items.AddRange(revisiones.Select(r => new ItemBandejaDto(
             Id: IdDeFilaDeCola.Revision(r.Id),
-            Tipo: TipoItemBandeja.RevisionIa,
+            Tipo: RevisionIa,
             Titulo: r.TipoDocumentoNombre,
             Subtitulo: $"{r.PropietarioNombre} — {r.Motivo}",
             Fecha: r.FechaEmisionDetectada,
@@ -309,7 +313,7 @@ public class ObtenerBandejaGestorQueryHandler(
             .ToList();
         items.AddRange(requisitos.Select(rq => new ItemBandejaDto(
             Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.EmpresaId, rq.TipoDocumentoId),
-            Tipo: TipoItemBandeja.RequisitoPendiente,
+            Tipo: RequisitoPendiente,
             // Un requisito de Empresa bloquea al Trabajador por un documento que NO es suyo: el título lo dice
             // (R2), para que nadie le pida al Trabajador lo que tiene que aportar su Empresa.
             Titulo: rq.Ambito == AmbitoAplicacion.Empresa
@@ -333,7 +337,7 @@ public class ObtenerBandejaGestorQueryHandler(
             .Where(GestionesUrgentesDeVisita.EsUrgente)
             .Select(v => new ItemBandejaDto(
                 Id: IdDeFilaDeCola.Visita(v.Id),
-                Tipo: TipoItemBandeja.VisitaUrgente,
+                Tipo: VisitaUrgente,
                 Titulo: $"Visita {(v.NivelUrgencia == NivelUrgenciaVisita.Critica ? "crítica" : "urgente")}",
                 Subtitulo: $"{v.CentroNombre} — {v.ClienteRazonSocial}",
                 Fecha: v.FechaInicio,
@@ -350,7 +354,7 @@ public class ObtenerBandejaGestorQueryHandler(
             .Where(s => GestionesUrgentesDeVisita.EsUrgente(s, hoy, horasAvisoVisita, horasCriticasVisita))
             .Select(s => new ItemBandejaDto(
                 Id: IdDeFilaDeCola.SugerenciaVisita(s.Id),
-                Tipo: TipoItemBandeja.SugerenciaVisitaUrgente,
+                Tipo: SugerenciaVisitaUrgente,
                 Titulo: $"Visita sorpresa detectada ({(s.Canal == Domain.Comunicaciones.CanalConversacion.WhatsApp ? "WhatsApp" : "correo")})",
                 Subtitulo: s.CentroNombre is null ? s.Resumen : $"{s.CentroNombre} — {s.Resumen}",
                 Fecha: s.FechaInicioSugerida,
@@ -366,7 +370,7 @@ public class ObtenerBandejaGestorQueryHandler(
 
         items.AddRange(detecciones.Select(d => new ItemBandejaDto(
             Id: IdDeFilaDeCola.Deteccion(d.Id),
-            Tipo: TipoItemBandeja.DeteccionPendiente,
+            Tipo: DeteccionPendiente,
             Titulo: d.Tipo == TipoDeteccion.Nuevo ? "Alta detectada" : "Baja detectada",
             Subtitulo: $"{d.EmpresaRazonSocial} — {d.NombreCompleto}",
             Fecha: null,
@@ -389,7 +393,7 @@ public class ObtenerBandejaGestorQueryHandler(
         // nada que hacer hasta que llegue (seguimiento, no cola).
         items.AddRange(plataformas.Select(x => new ItemBandejaDto(
             Id: IdDeFilaDeCola.Plataforma(x.d.AcreditacionId),
-            Tipo: x.d.Estado == EstadoAcreditacion.Rechazada ? TipoItemBandeja.PlataformaRechazada : TipoItemBandeja.PlataformaPendiente,
+            Tipo: x.d.Estado == EstadoAcreditacion.Rechazada ? PlataformaRechazada : PlataformaPendiente,
             Titulo: x.d.TipoDocumentoNombre,
             Subtitulo: x.d.Estado == EstadoAcreditacion.Rechazada && !string.IsNullOrWhiteSpace(x.d.UltimoMotivoRechazo)
                 ? $"{x.d.PropietarioNombre} — {x.d.UltimoMotivoRechazo}"
@@ -458,14 +462,14 @@ public class ObtenerBandejaGestorQueryHandler(
     /// </summary>
     public static int Prioridad(TipoItemBandeja tipo) => tipo switch
     {
-        TipoItemBandeja.SugerenciaVisitaUrgente => 0,
-        TipoItemBandeja.Vencido => 1,
-        TipoItemBandeja.PlataformaVencida => 1,
-        TipoItemBandeja.Faltante => 2,
-        TipoItemBandeja.PlataformaRechazada => 3,
-        TipoItemBandeja.VisitaUrgente => 4,
-        TipoItemBandeja.RequisitoPendiente => 5,
-        TipoItemBandeja.Urgente => 6,
+        SugerenciaVisitaUrgente => 0,
+        Vencido => 1,
+        PlataformaVencida => 1,
+        Faltante => 2,
+        PlataformaRechazada => 3,
+        VisitaUrgente => 4,
+        RequisitoPendiente => 5,
+        Urgente or EnToleranciaMensual => 6,
         _ => 7
     };
 }

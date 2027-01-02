@@ -19,8 +19,8 @@
 @inject IStringLocalizer<TextosDocumentos> TextosDocumento
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>@(_ficha?.Documento.TipoDocumentoNombre ?? Textos["TituloPestanaNavegador"]) — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"{(_ficha?.Documento.TipoDocumentoNombre ?? Textos["TituloPestanaNavegador"])} — {Marca.Nombre}")" />
+<PageTitle>@(_ficha?.Documento.NombreEnPantalla ?? Textos["TituloPestanaNavegador"]) — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{(_ficha?.Documento.NombreEnPantalla ?? Textos["TituloPestanaNavegador"])} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina">
     <Breadcrumb Elementos="Miguero" ElementoSeleccionadoChanged="IrABreadcrumb" EtiquetaNavegacion="@Textos["EtiquetaMigas"]" />
@@ -53,7 +53,7 @@
     {
         var documento = ficha.Documento;
 
-        <CabeceraIdentidad Kicker="@Textos["Kicker", documento.Ambito]" Titulo="@documento.TipoDocumentoNombre" Datos="@DatosDeCabecera(ficha)">
+        <CabeceraIdentidad Kicker="@Textos["Kicker", documento.Ambito]" Titulo="@documento.NombreEnPantalla" Datos="@DatosDeCabecera(ficha)">
             <Anillo>
                 <AnilloCumplimiento Porcentaje="PorcentajeDeCentros" Tamano="TamanoAnillo.Cabecera"
                                     Detalle="@(Textos["AnilloFraccion", CentrosValidos, ficha.DondeSeExige.Count])"
@@ -292,7 +292,7 @@
 @if (_versionAbierta is { } versionAbierta)
 {
     <VisorDocumento Visible="true" VisibleChanged="v => { if (!v) _versionAbierta = null; }"
-                    DocumentoId="versionAbierta" Titulo="@(_ficha?.Documento.TipoDocumentoNombre ?? Textos["TituloPestanaNavegador"])" />
+                    DocumentoId="versionAbierta" Titulo="@(_ficha?.Documento.NombreEnPantalla ?? Textos["TituloPestanaNavegador"])" />
 }
 
 <DrawerGestionDocumento @ref="_drawerGestion" OnGuardado="CargarAsync" />

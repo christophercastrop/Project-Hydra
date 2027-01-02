@@ -11,7 +11,7 @@ namespace CaeManager.Domain.EstadoMaterializado;
 ///
 /// <para>
 /// Los valores coinciden con los de <see cref="EstadoDocumento"/> a propósito (la conversión es un molde y lo comprueba
-/// <c>EstadoTalvegRequisitoTests</c>); <see cref="NoAplica"/> va al final. <b>Valores congelados</b>: se guardan como
+/// <c>EstadoTalvegRequisitoTests</c>); el valor 8 está reservado a <see cref="NoAplica"/>. <b>Valores congelados</b>: se guardan como
 /// <c>smallint</c> (<c>OrdinalesDeEnumsPublicadosTests</c>).
 /// </para>
 /// </summary>
@@ -25,7 +25,8 @@ public enum EstadoTalvegRequisito
     Faltante = 5,
     SinConfirmar = 6,
     EnTolerancia = 7,
-    NoAplica = 8
+    NoAplica = 8,
+    EnToleranciaMensual = 9
 }
 
 /// <summary>Conversión entre el estado de un documento y el estado en TALVEG de un par.</summary>

@@ -108,7 +108,7 @@
                                         <ChildContent>
                                             @foreach (var documento in _documentosGestion)
                                             {
-                                                <FilaRelacion @key="documento.Id" Nombre="@documento.TipoDocumentoNombre" NombreIcono="documentos"
+                                                <FilaRelacion @key="documento.Id" Nombre="@documento.NombreEnPantalla" NombreIcono="documentos"
                                                               Tono="EstadoDocumentoFicha360.TonoFila(documento.Estado)" OnNombre="() => AbrirDocumentoGestionAsync(documento)">
                                                     <Detalle>@(documento.FechaVencimiento is { } fecha ? Textos["GestionVence", fecha.ToString("dd/MM/yyyy")] : Textos["GestionSinFecha"])</Detalle>
                                                     <Estado><Badge Tono="EstadoDocumentoFicha360.Tono(documento.Estado)">@EstadoDocumentoFicha360.Texto(documento.Estado)</Badge></Estado>

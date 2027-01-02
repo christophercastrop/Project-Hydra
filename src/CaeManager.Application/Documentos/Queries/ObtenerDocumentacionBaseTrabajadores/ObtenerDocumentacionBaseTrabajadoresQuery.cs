@@ -46,10 +46,10 @@ public class ObtenerDocumentacionBaseTrabajadoresQueryHandler(
 
         // Solo los tipos básicos: el filtro por nombre se hace en memoria sobre el catálogo (pocas filas).
         var tiposBasicos = (await tiposDocumentoContext.TiposDocumento
-                .Select(t => new { t.Id, t.Nombre })
+                .Select(t => new { t.Id, t.Nombre, t.VigenciaMeses })
                 .ToListAsync(cancellationToken))
             .Where(t => DocumentacionBaseTrabajador.Clasificar(t.Nombre) is not null)
-            .ToDictionary(t => t.Id, t => t.Nombre);
+            .ToDictionary(t => t.Id);
 
         var tipoIds = tiposBasicos.Keys.ToList();
         var filas = await documentosContext.Documentos.Operativos()
@@ -62,7 +62,8 @@ public class ObtenerDocumentacionBaseTrabajadoresQueryHandler(
             id => id,
             id => DocumentacionBaseTrabajador.Calcular(
                 porTrabajador[id].Select(f => new DocumentoParaDocumentacionBase(
-                    f.Id, tiposBasicos[f.TipoDocumentoId], f.EstadoVigencia, f.FechaVencimiento, f.FechaEmision, f.CreadoEnUtc, f.EsRenuncia)),
+                    f.Id, tiposBasicos[f.TipoDocumentoId].Nombre, f.EstadoVigencia, f.FechaVencimiento, f.FechaEmision, f.CreadoEnUtc, f.EsRenuncia,
+                    tiposBasicos[f.TipoDocumentoId].VigenciaMeses == 1 ? parametros.ToleranciaMensualDias : null)),
                 hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias));
     }
 }

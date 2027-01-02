@@ -464,7 +464,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         var texto = fecha.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
         return incidencia.Estado switch
         {
-            EstadoDocumento.Vencido or EstadoDocumento.Faltante or EstadoDocumento.EnTolerancia => Textos["DocumentoDesdeFecha", texto].Value,
+            EstadoDocumento.Vencido or EstadoDocumento.Faltante or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => Textos["DocumentoDesdeFecha", texto].Value,
             EstadoDocumento.Urgente or EstadoDocumento.Proximo => Textos["DocumentoCaducaFecha", texto].Value,
             _ => string.Empty
         };
@@ -745,7 +745,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     {
         EstadoDocumento.Vencido when vencidoSinBloqueo => " fila-tintada-aviso",
         EstadoDocumento.Faltante or EstadoDocumento.Vencido => " fila-tintada-peligro",
-        EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia => " fila-tintada-aviso",
+        EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => " fila-tintada-aviso",
         _ => string.Empty
     };
     // Un clic en la fila, su nombre o Enter sobre la fila enfocada abren la vista rápida: el

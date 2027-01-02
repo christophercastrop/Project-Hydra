@@ -5,6 +5,7 @@ using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -74,6 +75,51 @@ public class DocumentacionConjuntaPorCentroTests
         var deBeto = lote.Single(f => f.TrabajadorId == _beto.Id).Documentos.Should().ContainSingle().Which;
         deBeto.TipoDocumentoId.Should().Be(comun.Id);
         deBeto.UltimaReclamacion.Should().Be(aviso);
+    }
+
+    [Theory]
+    [InlineData(9, EstadoDocumento.EnToleranciaMensual, 1)]
+    [InlineData(10, EstadoDocumento.Vencido, 0)]
+    public async Task El_plazo_mensual_es_comun_pero_solo_el_segundo_Trabajador_tiene_la_acreditacion_pendiente(
+        int dias, EstadoDocumento estado, int alDia)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDelCentro());
+        _configuracion.ListaParametrosSistema.Single().Actualizar(30, 7, 9);
+        var tipo = new TipoDocumento("Formación", 1, false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+        _mundo.TiposDocumentoContexto.ListaTiposDocumento.Add(tipo);
+        _mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, _centro.Id, bloqueaAcceso: true));
+        var plataforma = _mundo.AccesoPlataforma(_centro);
+        var vence = DiaDeNegocio.Hoy().AddDays(-dias);
+        var deAna = Documento.DeTrabajador(_ana.Id, tipo.Id, vence.AddMonths(-1), VigenciaDocumento.VenceEl(vence));
+        var deBeto = Documento.DeTrabajador(_beto.Id, tipo.Id, vence.AddMonths(-1), VigenciaDocumento.VenceEl(vence));
+        _mundo.DocumentosContexto.ListaDocumentos.AddRange([deAna, deBeto]);
+        _mundo.DocumentosContexto.ListaAcreditacionesDocumentoPlataforma.Add(
+            new AcreditacionDocumentoPlataforma(deBeto.Id, plataforma.Id));
+
+        var lote = await Consulta(new SituacionDocumentosSinDatos()).Handle(
+            new ObtenerDocumentacionPorCentroDeTrabajadorQuery(_ana.Id)
+            {
+                CentroId = _centro.Id,
+                TrabajadorIdsAdicionales = [_beto.Id]
+            }, default);
+
+        var ana = lote.Single(f => f.TrabajadorId == _ana.Id);
+        var beto = lote.Single(f => f.TrabajadorId == _beto.Id);
+        ana.Documentos.Single().DocumentoId.Should().Be(deAna.Id);
+        beto.Documentos.Single().DocumentoId.Should().Be(deBeto.Id);
+        foreach (var fila in lote)
+        {
+            fila.Documentos.Single().Estado.Should().Be(estado);
+            fila.Cumplimiento.Should().Be(new FraccionCumplimiento(alDia, 1));
+        }
+        ana.CumplimientoEnElCentro.Should().Be(new FraccionCumplimiento(alDia, 1));
+        beto.CumplimientoEnElCentro.Should().Be(new FraccionCumplimiento(0, 1));
+    }
+
+    private sealed class RelojDelCentro : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 3, 15, 12, 0, 0, TimeSpan.Zero);
     }
 
     private sealed class ReclamacionDeAusente(Guid trabajador, Guid tipo, UltimaReclamacionDocumentoDto aviso)

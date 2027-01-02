@@ -165,6 +165,10 @@
                                         @if (item.TrabajadorId.Length == 0) { <span class="error-campo-subida">@Textos["TrabajadorFalta"]</span> }
                                         else if (item.Propuesta.TrabajadorId?.ToString() == item.TrabajadorId) { <span class="texto-sistema-subida"><span class="indicador-sistema" aria-hidden="true"></span>@Textos["TrabajadorPropuesto"]</span> }
                                         <CampoSelect Etiqueta="@Textos["TipoDocumento"]" Valor="@item.TipoDocumentoId" ValorChanged="v => item.TipoDocumentoId = v"><option value="">@Textos["TipoDocumentoMarcador"]</option>@foreach (var tipo in _tiposDisponibles) { <option value="@tipo.Id">@tipo.Nombre</option> }</CampoSelect>
+                                        <label class="campo-checkbox">
+                                            <input type="checkbox" data-general-confirmado @bind="item.GeneralConfirmado" />
+                                            @CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")
+                                        </label>
                                         <span class="ayuda-tipo-subida">@Textos["TipoDocumentoAyuda"]</span>
                                         <CampoTexto Etiqueta="@Textos["FechaEmision"]" Type="date" Valor="@item.FechaEmision" ValorChanged="v => item.FechaEmision = v" FechaNoValidaChanged="v => item.EmisionNoValida = v" FechaNoValida="item.EmisionNoValida" />
                                         <span class="ayuda-fecha-subida">@(item.Propuesta.FechaEmision is not null ? Textos["FechaEmisionLeida"] : Textos["FechaEmisionNoLeida"])</span>

@@ -23,6 +23,17 @@ public class EstadoDocumentoUiVocabularioTests
     // ------------------------------------------------------ Rótulo y pastilla
 
     [Fact]
+    public void El_mensual_vencido_se_distingue_en_naranja_y_pide_renovacion()
+    {
+        const EstadoDocumento estado = EstadoDocumento.EnToleranciaMensual;
+        EstadoDocumentoUi.Texto(estado).Should().Be("Vencido · en tolerancia");
+        EstadoDocumentoUi.Tono(estado).Should().Be(TonoBadge.Tolerancia);
+        EstadoDocumentoFicha360.Texto(estado).Should().Be(EstadoDocumentoUi.Texto(estado));
+        EstadoDocumentoFicha360.Tono(estado).Should().Be(TonoBadge.Tolerancia);
+        EstadoDocumentoFicha360.Accion(estado).Should().Be(AccionDocumentoFicha360.Renovar);
+    }
+
+    [Fact]
     public void Urgente_y_Proximo_comparten_rotulo_y_tono_de_pastilla()
     {
         EstadoDocumentoUi.Texto(EstadoDocumento.Urgente).Should().Be("Por vencer");
@@ -131,6 +142,7 @@ public class EstadoDocumentoUiVocabularioTests
     [InlineData(EstadoDocumento.Vencido, 0, "Hoy")]
     [InlineData(EstadoDocumento.Vencido, -1, "Hace 1 día")]
     [InlineData(EstadoDocumento.Vencido, -3, "Hace 3 días")]
+    [InlineData(EstadoDocumento.EnToleranciaMensual, -7, "Hace 7 días")]
     [InlineData(EstadoDocumento.EnTolerancia, -12, "Hace 12 días")]
     public void El_motivo_dice_los_dias_que_la_pastilla_no_dice(EstadoDocumento estado, int diasHastaVencer, string esperado)
     {
@@ -177,6 +189,7 @@ public class EstadoDocumentoUiVocabularioTests
     {
         EstadoDocumentoUi.FranjaDocumental.Select(o => (o.Texto, string.Join(',', o.Valores))).Should().Equal(
             ("Vencidos", "Vencido"),
+            ("Vencido · en tolerancia", "EnToleranciaMensual"),
             ("Por vencer", "Urgente,Proximo"),
             ("Sin confirmar", "SinConfirmar"),
             ("Sin incidencias", "Vigente,SinCaducidad"));
@@ -201,6 +214,7 @@ public class EstadoDocumentoUiVocabularioTests
     {
         EstadoDocumentoUi.FranjaDeDocumentos.Select(o => (o.Texto, string.Join(',', o.Valores))).Should().Equal(
             ("Vencidos", "Vencido"),
+            ("Vencido · en tolerancia", "EnToleranciaMensual"),
             ("Por vencer", "Urgente,Proximo"),
             ("Sin confirmar", "SinConfirmar"),
             ("Vigentes", "Vigente"),

@@ -147,7 +147,7 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             .Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
             .ToListAsync(cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         // «En tolerancia» es un estado de contexto: la tolerancia que rige en cada Centro (la suya, o la de su Cliente
@@ -178,7 +178,7 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
         var centroIdsConGestionCae = centroIds.Where(id => !sinGestionCae.Contains(id)).ToList();
         var pendientesQueBajanElPorcentaje = (await PendientesEnPlataformaDeCentros.CargarAsync(
                 centrosContext, documentosContext, tiposDocumentoContext, trabajadoresContext, asignacionesContext.Asignaciones,
-                centroIdsConGestionCae, hoy, cancellationToken, soloTrabajadores: trabajadorIds))
+                centroIdsConGestionCae, hoy, cancellationToken, soloTrabajadores: trabajadorIds, vigencia: parametros))
             .Where(p => p.TrabajadorId != null && p.BloqueaAcceso)
             .Select(p => (p.CentroId, p.TrabajadorId!.Value, p.TipoDocumentoId))
             .ToHashSet();
@@ -218,8 +218,8 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
                 filasDeLosCentros.TryGetValue((tipo.Id, asignacion.CentroId), out var filaDelCentro);
                 var (estado, vence) = VencimientoEnCentro.Situacion(
                     documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
-                    VencimientoEnCentro.PlazoMeses(filaDelCentro, tipo.Archivado), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
-                // La tolerancia no entra en el porcentaje.
+                    VencimientoEnCentro.PlazoMeses(filaDelCentro, tipo.Archivado), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(tipo.Id));
+                // La tolerancia contextual no entra en el porcentaje.
                 estadosDeLosPares.Add((estado, documento.EsRenuncia));
                 paresEnElCentro.Add(Par(tipo.Id, estado, documento.EsRenuncia));
                 // Solo se omite lo confirmado como que no caduca; lo sin confirmar se lista.

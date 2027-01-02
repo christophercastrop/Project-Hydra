@@ -11,6 +11,9 @@ using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Bandeja.Pages;
 
+using Recursos;
+using static TipoItemBandeja;
+
 public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IDisposable
 {
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
@@ -130,27 +133,29 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IDis
     [
         new(string.Empty, "Todos", Items.Count,
             "tarea en tu cola de trabajo", "tareas en tu cola de trabajo"),
-        new(nameof(TipoItemBandeja.SugerenciaVisitaUrgente), "Visita sorpresa", Contador(TipoItemBandeja.SugerenciaVisitaUrgente),
+        new(nameof(SugerenciaVisitaUrgente), "Visita sorpresa", Contador(SugerenciaVisitaUrgente),
             "visita sorpresa sugerida sin confirmar", "visitas sorpresa sugeridas sin confirmar"),
-        new(nameof(TipoItemBandeja.Faltante), "Pendiente", Contador(TipoItemBandeja.Faltante),
+        new(nameof(Faltante), "Pendiente", Contador(Faltante),
             "documento requerido que nunca se aportó", "documentos requeridos que nunca se aportaron"),
-        new(nameof(TipoItemBandeja.Vencido), "Vencido", Contador(TipoItemBandeja.Vencido),
+        new(nameof(Vencido), "Vencido", Contador(Vencido),
             "documento que ya está fuera de vigencia", "documentos que ya están fuera de vigencia"),
-        new(nameof(TipoItemBandeja.VisitaUrgente), "Visita próxima", Contador(TipoItemBandeja.VisitaUrgente),
+        new(nameof(VisitaUrgente), "Visita próxima", Contador(VisitaUrgente),
             "visita ya programada que toca preparar", "visitas ya programadas que tocan preparar"),
-        new(nameof(TipoItemBandeja.RequisitoPendiente), "Requisitos de acceso", Contador(TipoItemBandeja.RequisitoPendiente),
+        new(nameof(RequisitoPendiente), "Requisitos de acceso", Contador(RequisitoPendiente),
             "Trabajador bloqueado en un Centro por un requisito de acceso que falta o ya no vale",
             "Trabajadores bloqueados en un Centro por un requisito de acceso que falta o ya no vale"),
-        new(nameof(TipoItemBandeja.Urgente), "Por vencer", Contador(TipoItemBandeja.Urgente),
+        new(nameof(EnToleranciaMensual), TextosMiTrabajo.Texto("FiltroToleranciaMensual"), Contador(EnToleranciaMensual),
+            TextosMiTrabajo.Texto("DocumentoMensualUno"), TextosMiTrabajo.Texto("DocumentoMensualVarios")),
+        new(nameof(Urgente), "Por vencer", Contador(Urgente),
             "documento por vencer (urgente)", "documentos por vencer (urgente)"),
-        new(nameof(TipoItemBandeja.RevisionIa), "Revisión IA", Contador(TipoItemBandeja.RevisionIa),
+        new(nameof(RevisionIa), "Revisión IA", Contador(RevisionIa),
             "lectura de la IA pendiente de confirmar o corregir", "lecturas de la IA pendientes de confirmar o corregir"),
-        new(nameof(TipoItemBandeja.DeteccionPendiente), "Detección de personal", Contador(TipoItemBandeja.DeteccionPendiente),
+        new(nameof(DeteccionPendiente), "Detección de personal", Contador(DeteccionPendiente),
             "alta o baja detectada sin confirmar", "altas o bajas detectadas sin confirmar"),
-        new(nameof(TipoItemBandeja.PlataformaRechazada), "Rechazada por plataforma", Contador(TipoItemBandeja.PlataformaRechazada),
+        new(nameof(PlataformaRechazada), "Rechazada por plataforma", Contador(PlataformaRechazada),
             "documento que la plataforma de acreditación rechazó: hay que corregirlo y volver a subirlo",
             "documentos que la plataforma de acreditación rechazó: hay que corregirlos y volver a subirlos"),
-        new(nameof(TipoItemBandeja.PlataformaPendiente), "Pendiente por plataforma", Contador(TipoItemBandeja.PlataformaPendiente),
+        new(nameof(PlataformaPendiente), "Pendiente por plataforma", Contador(PlataformaPendiente),
             "documento al día en TALVEG que falta por subir a la plataforma de acreditación",
             "documentos al día en TALVEG que faltan por subir a la plataforma de acreditación"),
     ];
@@ -295,7 +300,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IDis
         _ambitoPreseed = AmbitoAplicacion.Trabajador;
         _entidadIdPreseed = item.TrabajadorId;
         // Un «Faltante» no tiene vencimiento: sin lo que falta el cajón se abriría vacío (lo que se pide sin fecha).
-        _incluirPendientes = item.Tipo == TipoItemBandeja.Faltante;
+        _incluirPendientes = item.Tipo == Faltante;
         _reclamacionLoteVisible = true;
         return Task.CompletedTask;
     }

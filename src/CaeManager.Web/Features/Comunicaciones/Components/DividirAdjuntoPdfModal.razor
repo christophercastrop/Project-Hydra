@@ -350,7 +350,7 @@
             partes.Add(rango.Clave);
             partes.Add(string.Join('|', a.Clase, a.EmpresaDelTitularId, a.TitularId, a.TipoDocumentoId,
                 a.FechaEmision?.ToString("O", CultureInfo.InvariantCulture), a.FechaCaducidad?.ToString("O", CultureInfo.InvariantCulture),
-                a.SinCaducidad, a.Omitido));
+                a.SinCaducidad, a.GeneralConfirmado, a.Omitido));
         }
 
         return partes.ToArray();
@@ -683,6 +683,10 @@
                                 ValorChanged="v => AlCambiarEmision(asignacion, v)" NoValidoChanged="v => AlCambiarEmisionNoValida(asignacion, v)"
                                 NoValido="@_emisionesNoValidas.Contains(asignacion)" />
 
+                    <label class="campo-checkbox">
+                        <input type="checkbox" data-general-confirmado @bind="asignacion.GeneralConfirmado" disabled="@(asignacion.Omitido || _creando)" />
+                        @CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")
+                    </label>
                     @if (division.Tipo(asignacion.TipoDocumentoId) is { VencimientoAutomatico: true })
                     {
                         <p class="dv-suave">@Textos["CaducidadAutomatica"]</p>

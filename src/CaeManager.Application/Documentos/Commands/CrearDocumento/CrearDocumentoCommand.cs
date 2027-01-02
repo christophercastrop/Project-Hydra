@@ -54,6 +54,9 @@ public record CrearDocumentoCommand(
     /// <summary>Solo lo fija la subida del requerimiento tras cotejar los niveles con el contrato autorizado.</summary>
     internal DestinatarioDocumento? DestinoInbound { get; init; }
 
+    /// <summary>La persona confirma que el archivo es general. Nunca permite fijar un destino específico.</summary>
+    public bool GeneralConfirmado { get; init; }
+
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
 
@@ -295,6 +298,10 @@ public class CrearDocumentoCommandHandler(
                 return Result.Fallo(vigencia.Error);
             documento.CorregirVigencia(request.FechaEmision, vigencia.Valor);
         }
+
+        if (!request.GeneralConfirmado
+            && await EdicionDocumento.ComprobarGeneralAsync(documento, repositorio, cancellationToken) is { } ambiguo)
+            return Result.Fallo(ambiguo);
 
         repositorio.Agregar(documento);
 

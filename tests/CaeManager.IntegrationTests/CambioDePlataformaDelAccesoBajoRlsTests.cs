@@ -99,7 +99,6 @@ public class CambioDePlataformaDelAccesoBajoRlsTests : IAsyncLifetime
         using (AmbitoTenantExplicito.Establecer(_tenant))
         {
             await using var contexto = ContextoPropietario();
-            await Inbound.AutorizacionesLectura.LecturaInboundBajoRuntimeTests.AdmitirEspecificosEnPruebaAsync(contexto);
             var general = await contexto.Documentos.SingleAsync(d => d.Id == contexto.AcreditacionesDocumentoPlataforma
                 .Where(a => a.Id == _propio.Subida).Select(a => a.DocumentoId).Single());
             var especifico = Documento.DeTrabajador(general.TrabajadorId!.Value, general.TipoDocumentoId,

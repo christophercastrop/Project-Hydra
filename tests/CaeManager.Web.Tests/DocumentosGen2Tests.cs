@@ -1103,7 +1103,7 @@ public partial class DocumentosGen2Tests : BunitContext
     {
         var (cut, mediador) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")));
         var navegacion = Services.GetRequiredService<NavigationManager>();
-        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Por vencer", "Sin confirmar", "Vigentes", "Sin caducidad");
+        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Vencido · en tolerancia", "Por vencer", "Sin confirmar", "Vigentes", "Sin caducidad");
 
         await cut.BotonDeFranja("Por vencer").ClickAsync(new MouseEventArgs());
 

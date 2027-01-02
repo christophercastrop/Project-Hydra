@@ -192,6 +192,13 @@
             <AvisoCertificadoAptitud />
         }
 
+        @if (_editandoId is null && (_ambitoAplicacion == nameof(AmbitoAplicacion.Trabajador) || _ambitoAplicacion == nameof(AmbitoAplicacion.Empresa)))
+        {
+            <label class="campo-checkbox">
+                <input type="checkbox" data-general-confirmado @bind="GeneralConfirmado" disabled="@(_guardando || _subiendoArchivo)" />
+                @CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")
+            </label>
+        }
         <div class="campo" role="group" aria-labelledby="gestion-documento-archivo">
             <label id="gestion-documento-archivo">Archivo (PDF, JPG, PNG o Word, máx. 10 MB por archivo)</label>
             @* Con otra apertura, una zona nueva: la anterior sigue anunciando el archivo que se eligió en ella. *@

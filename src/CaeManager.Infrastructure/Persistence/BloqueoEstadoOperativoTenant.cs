@@ -21,6 +21,12 @@ public class BloqueoEstadoOperativoTenant(CaeManagerDbContext dbContext) : IBloq
 /// <summary>Los bloqueos conservan espacios de claves distintos y duran hasta el cierre de la transacción.</summary>
 internal static class CandadoTransaccionalDeTenant
 {
+    // Misma clave histórica para el original específico y el alta general del Trabajador.
+    // La consulta de destino es posterior, para ver lo confirmado durante la espera.
+    internal static Task TomarParaOriginalAsync(
+        CaeManagerDbContext dbContext, Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken) =>
+        TomarAsync(dbContext, $"inbound.original_tec:{sujetoId}:{tipoDocumentoId}", cancellationToken);
+
     internal static Task TomarAsync(CaeManagerDbContext dbContext, string clave, CancellationToken cancellationToken)
     {
         return dbContext.Database.ExecuteSqlAsync(

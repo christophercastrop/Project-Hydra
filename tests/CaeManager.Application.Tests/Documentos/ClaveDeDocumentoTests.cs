@@ -1,4 +1,6 @@
+using CaeManager.Application.Configuracion;
 using CaeManager.Application.Documentos;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
 
@@ -26,6 +28,19 @@ public class ClaveDeDocumentoTests
         VigenciaDocumento.Rehidratar(EstadoVigenciaDocumento.SinConfirmar, null),
         VigenciaDocumento.Rehidratar(EstadoVigenciaDocumento.NoCaduca, null)
     ];
+
+    [Fact]
+    public void Una_fecha_anterior_en_tolerancia_no_oculta_un_vencido_de_otro_tipo()
+    {
+        var mensual = DocumentoCon(VigenciaDocumento.VenceEl(Hoy.AddDays(-7)));
+        var otro = DocumentoCon(VigenciaDocumento.VenceEl(Hoy.AddDays(-1)));
+        var parametros = new ParametrosVigencia(new ParametroSistema(UmbralAmbar, UmbralRojo), [mensual.TipoDocumentoId]);
+        var clave = EstadoDocumentalFiltro.ClaveDeDocumento(Hoy, Hoy.AddDays(UmbralRojo), Hoy.AddDays(UmbralAmbar), parametros).Compile();
+
+        EstadoDocumentalFiltro.EstadoDeClave(clave(mensual)).Should().Be(EstadoDocumento.EnToleranciaMensual);
+        EstadoDocumentalFiltro.EstadoDeClave(Math.Min(clave(mensual), clave(otro))).Should().Be(EstadoDocumento.Vencido);
+        EstadoDocumentalFiltro.ClavesDeOrden(nameof(EstadoDocumento.EnToleranciaMensual)).Should().Equal(clave(mensual));
+    }
 
     [Fact]
     public void La_clave_minima_es_la_del_peor_estado_de_los_documentos()

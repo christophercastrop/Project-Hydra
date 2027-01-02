@@ -1,4 +1,5 @@
 using CaeManager.Application.Asignaciones;
+using CaeManager.Application.Configuracion;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -75,8 +76,11 @@ internal static class PendientesEnPlataformaDeCentros
         IReadOnlyCollection<Guid> centroIds,
         DateOnly hoy,
         CancellationToken cancellationToken,
+        IConfiguracionQueryContext? configuracion = null,
+        MemoParametrosSistema? memo = null,
         IReadOnlyCollection<Guid>? soloTrabajadores = null,
-        Guid? incluirEmpresaId = null)
+        Guid? incluirEmpresaId = null,
+        ParametrosVigencia? vigencia = null)
     {
         if (centroIds.Count == 0)
             return [];
@@ -113,6 +117,7 @@ internal static class PendientesEnPlataformaDeCentros
                 TipoDocumentoNombre = tipoDocumento.Nombre,
                 CuentaParaCumplimiento = tipoDocumento.Requerido == RequisitoDocumental.Si,
                 tipoDocumento.TiposContratacionDeSerie,
+                tipoDocumento.VigenciaMeses,
                 EstadoAcreditacion = acreditacion.Estado
             })
             .ToListAsync(cancellationToken);
@@ -184,6 +189,10 @@ internal static class PendientesEnPlataformaDeCentros
         var toleranciasDeClientes = await VigenciaEnCentro.CargarToleranciasDeClientesAsync(
             tiposDocumentoContext, clientePorCentro.Values.Distinct().ToList(), tipoIds, cancellationToken);
 
+        // Las dos vistas de documentación ya leyeron los parámetros para el mismo lote.
+        var dias = vigencia?.Sistema.ToleranciaMensualDias
+            ?? await tiposDocumentoContext.LeerToleranciaMensualAsync(
+                filas.Any(f => f.VigenciaMeses == 1), configuracion, cancellationToken, memo);
         var resultado = new List<PendienteEnPlataformaDeCentro>();
         var yaContados = new HashSet<(Guid CentroId, Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)>();
 
@@ -203,7 +212,7 @@ internal static class PendientesEnPlataformaDeCentros
                     && toleranciasDeClientes.TryGetValue((titular, fila.TipoDocumentoId), out var delCliente) ? delCliente : null);
             var requisitoEnElCentro = ReglaBloqueoDeAcceso.Evaluar(
                 [new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(fila.EstadoVigencia, fila.FechaVencimiento), fila.FechaEmision)],
-                condiciones, hoy);
+                condiciones with { ToleranciaMensualDias = fila.VigenciaMeses == 1 ? dias : 0 }, hoy);
             if (!ReglaPendienteEnPlataforma.CuentaEnElCentro(fila.EstadoAcreditacion, requisitoEnElCentro))
                 continue;
 

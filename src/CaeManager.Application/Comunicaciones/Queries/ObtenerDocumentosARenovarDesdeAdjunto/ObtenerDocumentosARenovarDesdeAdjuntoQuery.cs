@@ -27,7 +27,10 @@ public record DocumentoARenovarDto(
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerDocumentosARenovarDesdeAdjuntoQuery(Guid AdjuntoId, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId)
-    : IRequest<IReadOnlyList<DocumentoARenovarDto>>;
+    : IRequest<IReadOnlyList<DocumentoARenovarDto>>
+{
+    public bool GeneralConfirmado { get; init; }
+}
 
 public class ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
@@ -50,7 +53,7 @@ public class ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler(
         if (!destinoEnCartera) return [];
 
         var candidatos = await DocumentoARenovar.CandidatosAsync(
-            documentosContext, request.TipoDocumentoId, request.TrabajadorId, request.EmpresaId, cancellationToken);
+            documentosContext, request.TipoDocumentoId, request.TrabajadorId, request.EmpresaId, request.GeneralConfirmado, cancellationToken);
         if (candidatos is null) return [];
 
         return [.. DocumentoARenovar.Vigentes(candidatos, DiaDeNegocio.Hoy())

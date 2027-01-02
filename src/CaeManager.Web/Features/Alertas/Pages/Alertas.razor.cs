@@ -177,9 +177,10 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
     {
         EstadoDocumento.Vencido => 0,
         EstadoDocumento.Faltante => 1,
-        EstadoDocumento.Urgente => 2,
-        EstadoDocumento.Proximo => 3,
-        _ => 4
+        EstadoDocumento.EnToleranciaMensual => 2,
+        EstadoDocumento.Urgente => 3,
+        EstadoDocumento.Proximo => 4,
+        _ => 5
     };
 
     /// <summary>
@@ -194,6 +195,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
         // Dos procedencias, como el párrafo de procedencia de Alertas.razor:
         // la configuración del centro o, si no la hay, el valor general del tipo.
         EstadoDocumento.Faltante => Textos["SeveridadFaltanteDescripcion"].Value,
+        EstadoDocumento.EnToleranciaMensual => Textos["SeveridadMensualDescripcion"].Value,
         EstadoDocumento.Urgente => Textos["SeveridadUrgenteDescripcion"].Value,
         EstadoDocumento.Proximo => Textos["SeveridadProximoDescripcion"].Value,
         _ => null

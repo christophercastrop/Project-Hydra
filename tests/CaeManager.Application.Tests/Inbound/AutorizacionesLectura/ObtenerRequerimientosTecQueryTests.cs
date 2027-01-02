@@ -1182,7 +1182,8 @@ public partial class ObtenerRequerimientosTecQueryTests
         fila.Niveles.Select(n => n.RequisitoId).Should().BeEquivalentTo([centro.RequisitoId, extranjero.RequisitoId]);
         fila.BloqueaAcceso.Should().BeTrue();
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
-        fila.AdmiteSubida.Should().BeFalse();
+        fila.AdmiteSubida.Should().BeTrue();
+        fila.DestinoPropuesto!.TenantTceId.Should().Be(_tenantTce);
     }
 
     [Fact]
@@ -1196,7 +1197,8 @@ public partial class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "R-2: gana lo más exigente");
-        fila.AdmiteSubida.Should().BeFalse();
+        fila.AdmiteSubida.Should().BeTrue();
+        fila.DestinoPropuesto!.TenantTceId.Should().Be(_tenantTce);
         fila.Niveles.Select(n => n.AmbitoDocumento).Should().Equal("EspecificoCentro", "GeneralTec");
     }
 
@@ -1704,7 +1706,7 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Un_requisito_de_documento_especifico_no_culpa_al_catalogo_propio()
+    public async Task Un_requisito_especifico_tambien_necesita_un_tipo_propio()
     {
         _requisitos.Add(Requisito("Plan de emergencia del Centro", ambito: "EspecificoCentro"));
         Asignar(trabajadores: [_asignado]);
@@ -1712,7 +1714,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.AdmiteSubida.Should().BeFalse();
-        fila.ProblemaTipoPropio.Should().BeNull("crear el tipo no permitiría subirlo");
+        fila.ProblemaTipoPropio.Should().Be(ProblemaTipoPropioTec.Falta);
     }
 
     [Fact]
@@ -1723,7 +1725,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         (await Leer()).Should().HaveCount(2).And.OnlyContain(f =>
-            f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir && !f.AdmiteSubida);
+            f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir && f.AdmiteSubida && f.DestinoPropuesto != null);
     }
 
     [Fact]
@@ -1755,9 +1757,25 @@ public partial class ObtenerRequerimientosTecQueryTests
         var fila = filas.Single(f => f.ContratoAccesoId == sinAsignaciones);
         fila.Sujeto.Should().Be(SujetoRequerimientoTec.Empresa);
         fila.SujetoId.Should().Be(_propia.Id);
+        fila.EmpresaSinEleccion.Should().BeTrue();
         fila.SujetoNombre.Should().Be("Montajes Moncayo S.L.");
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
         fila.EstadoDocumento.Should().Be(EstadoDocumento.Urgente);
+    }
+
+    [Fact]
+    public async Task Con_dos_Empresas_propias_solo_se_prepara_la_elegida_mientras_siga_vigente()
+    {
+        var hermana = new Empresa("Montajes Moncayo Norte S.L.");
+        _empresas.ListaEmpresas.Add(hermana);
+        _requisitos.Add(Requisito("Seguro de responsabilidad civil", "Empresa"));
+        var permiso = ConsentimientoLecturaDocumental.Otorgar(Guid.NewGuid(), "v1", DateTime.UtcNow, hermana.Id);
+        _asignaciones.Consentimientos.Add(permiso);
+        var fila = (await Leer()).Should().ContainSingle().Which;
+        fila.SujetoId.Should().Be(hermana.Id);
+        fila.EmpresaSinEleccion.Should().BeFalse();
+        permiso.Revocar(Guid.NewGuid(), DateTime.UtcNow);
+        (await Leer()).Should().BeEmpty();
     }
 
     [Fact]

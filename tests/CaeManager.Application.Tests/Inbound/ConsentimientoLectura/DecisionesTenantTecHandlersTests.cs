@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Reflection;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
@@ -72,6 +73,20 @@ public class DecisionesTenantTecHandlersTests
     }
 
     // ── Autoridad ─────────────────────────────────────────────────────────────────────
+
+    [Theory, InlineData(false, true, false), InlineData(true, false, false), InlineData(true, true, true)]
+    public async Task El_rotulo_del_original_solo_lee_contratos_con_cuenta_propia_y_documentos_especificos(
+        bool cuentaPropia, bool hayEspecificos, bool lee)
+    {
+        var usuario = cuentaPropia ? Admin() : new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+        var servicio = new NombresDestinatariosTec(
+            new PuertaQuePermite(), _sesion, new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+            usuario, new TenantActualFalso(_tenantPropio), _cuentas, _lector);
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(servicio, hayEspecificos, default);
+
+        _lector.Llamadas.Should().Be(lee ? 1 : 0);
+        rotulos.Sufijo(_tenantTce, _activo.CentroId)!.Contains("Planta", StringComparison.Ordinal).Should().Be(lee);
+    }
 
     [Theory]
     [InlineData("GestorCae")]

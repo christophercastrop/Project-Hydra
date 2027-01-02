@@ -896,7 +896,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     [InlineData("RequerimientoTec.OriginalCambiado", true)]
     [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]
     [InlineData("RequerimientoTec.SujetoNoAsignado", true)]
-    [InlineData("RequerimientoTec.RequisitoEspecifico", false)]
+    [InlineData("RequerimientoTec.RequisitoEspecifico", true)]
     public async Task Los_errores_que_piden_releer_marcan_la_lista_como_obsoleta(string codigo, bool obsoleta)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");

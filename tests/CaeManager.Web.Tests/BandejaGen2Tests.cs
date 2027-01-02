@@ -145,6 +145,21 @@ public class BandejaGen2Tests : BunitContext
     }
 
     [Fact]
+    public void La_tolerancia_mensual_tiene_filtro_y_recuento_distintos_de_los_vencidos()
+    {
+        var (cut, _) = Renderizar(
+            new MediatorDeLaBandeja(
+                Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A."),
+                Item("m1", TipoItemBandeja.EnToleranciaMensual, Refrielectric, "Refrielectric S.A.")),
+            tipo: nameof(TipoItemBandeja.EnToleranciaMensual));
+
+        Chip(cut, "En tolerancia mensual").GetAttribute("aria-pressed").Should().Be("true");
+        Cuenta(cut, "En tolerancia mensual").GetAttribute("title").Should().Be("1 documento mensual en tolerancia");
+        Chip(cut, "Vencido").GetAttribute("aria-pressed").Should().Be("false");
+        Cuenta(cut, "Vencido").TextContent.Trim().Should().Be("1");
+    }
+
+    [Fact]
     public void El_chip_activo_se_marca_con_clase_y_tambien_para_lectores_de_pantalla()
     {
         var (cut, _) = Renderizar(

@@ -7,6 +7,21 @@ namespace CaeManager.Domain.Tests.Configuracion;
 public class ParametroSistemaTests
 {
     [Fact]
+    public void La_tolerancia_mensual_se_conserva_al_cambiar_solo_los_umbrales()
+    {
+        var parametros = new ParametroSistema(30, 15);
+        parametros.ToleranciaMensualDias.Should().Be(7);
+        parametros.Actualizar(30, 15, 10);
+        parametros.Actualizar(25, 10);
+        parametros.ToleranciaMensualDias.Should().Be(10);
+
+        var invalido = () => parametros.Actualizar(20, 7, -1);
+        invalido.Should().Throw<ArgumentException>();
+        parametros.UmbralAmbarDias.Should().Be(25);
+        parametros.ToleranciaMensualDias.Should().Be(10);
+    }
+
+    [Fact]
     public void La_seguridad_de_acceso_nace_con_30_minutos_y_sin_exigir_segundo_factor()
     {
         var parametros = new ParametroSistema(30, 15);

@@ -565,7 +565,7 @@ public partial class EmpresasListaGen2Tests : BunitContext
         cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Select(p => p.GetAttribute("aria-label"))
             .Should().NotContain("Documentación", "el estado documental se filtra en la franja, no en una pastilla");
         // «Pendiente»: un requisito obligatorio de Empresa incumplido en un Centro donde opera (regla del 2026-10-23).
-        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Pendiente", "Por vencer", "Sin confirmar", "Sin incidencias");
+        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Pendiente", "Vencido · en tolerancia", "Por vencer", "Sin confirmar", "Sin incidencias");
         cut.MarcadosEnFranja().Should().Equal("Todos");
         UltimaConsulta(mediador).ConRecuentosPorEstado.Should().BeTrue("sin pedirlos, la franja no tendría cifras");
 

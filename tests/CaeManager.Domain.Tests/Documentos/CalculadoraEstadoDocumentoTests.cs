@@ -13,6 +13,34 @@ public class CalculadoraEstadoDocumentoTests
     private static EstadoDocumento Calcular(VigenciaDocumento vigencia) =>
         CalculadoraEstadoDocumento.Calcular(vigencia, Hoy, UmbralAmbarDias, UmbralRojoDias);
 
+    [Theory]
+    [InlineData(-20, 7, EstadoDocumento.Vigente, 1)]
+    [InlineData(-1, 7, EstadoDocumento.Vigente, 1)]
+    [InlineData(0, 7, EstadoDocumento.Vigente, 1)]
+    [InlineData(1, 7, EstadoDocumento.EnToleranciaMensual, 8)]
+    [InlineData(7, 7, EstadoDocumento.EnToleranciaMensual, 8)]
+    [InlineData(8, 7, EstadoDocumento.Vencido, null)]
+    [InlineData(8, 10, EstadoDocumento.EnToleranciaMensual, 11)]
+    [InlineData(11, 10, EstadoDocumento.Vencido, null)]
+    public void Mensual_sin_preaviso_y_con_dos_fronteras(int dia, int dias, EstadoDocumento estado, int? cambio)
+    {
+        var vigencia = VigenciaDocumento.VenceEl(Hoy);
+        var fecha = Hoy.AddDays(dia);
+
+        CalculadoraEstadoDocumento.Calcular(vigencia, fecha, 30, 15, dias).Should().Be(estado);
+        FronteraEstadoDocumento.ProximoCambio(vigencia, fecha, 30, 15, dias)
+            .Should().Be(cambio is { } desplazamiento ? Hoy.AddDays(desplazamiento) : null);
+    }
+
+    [Fact]
+    public void El_plazo_mensual_no_inventa_fechas_ni_desborda_el_calendario()
+    {
+        CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.SinConfirmar, Hoy, 30, 15, 7).Should().Be(EstadoDocumento.SinConfirmar);
+        CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.NoCaduca, Hoy, 30, 15, 7).Should().Be(EstadoDocumento.SinCaducidad);
+        FronteraEstadoDocumento.ProximoCambio(VigenciaDocumento.VenceEl(DateOnly.MaxValue), Hoy, 30, 15, 7).Should().BeNull();
+        FronteraEstadoDocumento.ProximoCambio(VigenciaDocumento.VenceEl(Hoy), Hoy.AddDays(1), 30, 15, int.MaxValue).Should().BeNull();
+    }
+
     [Fact]
     public void Retorna_SinCaducidad_solo_cuando_se_confirmo_que_no_caduca()
     {

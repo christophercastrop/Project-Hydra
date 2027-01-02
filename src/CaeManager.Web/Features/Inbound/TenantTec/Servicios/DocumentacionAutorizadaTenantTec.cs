@@ -67,7 +67,12 @@ public sealed record LecturaClienteTec(
 
 public sealed record PanoramaLecturaTec(
     AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora,
-    EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false);
+    EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false)
+{
+    public IReadOnlyList<EmpresaAutorizanteTec> OpcionesAutorizantes { get; init; } = [];
+    public bool PuedeConceder => Autorizante is not null || OpcionesAutorizantes.Count > 0;
+    public EmpresaAutorizanteTec? EmpresaAutorizada { get; init; }
+}
 
 /// <summary>Una página de aperturas de una única organización, sin datos de la persona que abrió el Documento.</summary>
 public sealed record RegistroLecturaTec(

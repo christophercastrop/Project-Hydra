@@ -136,6 +136,13 @@ public partial class ClientesListaGen2Tests
         ]);
 
         recuento.Should().Be(new RecuentoAlertasClienteDto(Vencidos: 2, Pendientes: 1, PorVencer: 2));
+        var conMensual = RecuentoAlertasClienteDto.De(
+        [
+            Alerta(EstadoDocumento.Vencido), Alerta(EstadoDocumento.Vencido), Alerta(EstadoDocumento.Faltante),
+            Alerta(EstadoDocumento.Urgente), Alerta(EstadoDocumento.Proximo), Alerta(EstadoDocumento.EnToleranciaMensual)
+        ]);
+        conMensual.Should().NotBe(recuento, "la alerta mensual tiene un recuento independiente");
+        (conMensual.Vencidos, conMensual.Pendientes, conMensual.PorVencer).Should().Be((2, 1, 2));
     }
 
     [Fact]

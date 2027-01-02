@@ -40,5 +40,8 @@ public interface IDocumentoRepository
     /// </summary>
     Task<Documento?> BloquearYObtenerIncluidoEliminadoSinRastrearAsync(Guid id, Guid? tenantId, CancellationToken cancellationToken = default);
 
+    /// <summary>Comprueba el destino antes del alta sin revelar los originales de otros destinatarios.</summary>
+    Task<bool> HayEspecificoEnUsoAsync(Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken);
+
     void Agregar(Documento documento);
 }

@@ -237,8 +237,7 @@ public sealed record FechasPilotoOutbound(DateOnly FechaDemostracion)
     /// <item>Vencimiento automático de dos a once meses (RLC, RNT y sus recibos, de
     /// tres): recién emitido —entre D−9 y D−18— y Vigente los diez días.</item>
     /// <item>Vencimiento automático de un mes (el certificado de estar al corriente con
-    /// la Seguridad Social y el ITA): a un documento mensual coherente le quedan, como
-    /// mucho, 31 días, así que está «Próximo» —nunca «Urgente»— los diez días. Se
+    /// la Seguridad Social y el ITA): está vigente sin preaviso los diez días. Se
     /// emitió en D−9, o en D−10 si desde D−9 vencería en D+22.</item>
     /// <item>Sin vencimiento automático y de
     /// <see cref="CatalogoPilotoOutbound.TiposQueNoCaducan"/>: no caduca.</item>
@@ -329,7 +328,7 @@ public sealed record FechasPilotoOutbound(DateOnly FechaDemostracion)
 
     /// <summary>
     /// La emisión más tardía que no es futura ningún día de siembra y cuyo vencimiento,
-    /// un mes después, es «Próximo» de D−9 a D: a más de quince días de D y a treinta o
+    /// un mes después, cae en el intervalo del piloto, a más de quince días de D y a treinta o
     /// menos de D−9, es decir, entre D+16 y D+21. Desde D−9 vence entre D+19 y D+22,
     /// según lo que dure el mes; desde D−10, entre D+18 y D+21.
     /// </summary>
@@ -345,8 +344,8 @@ public sealed record FechasPilotoOutbound(DateOnly FechaDemostracion)
         }
 
         throw new InvalidOperationException(
-            $"«{tipo.Nombre}»: ninguna emisión de D−{OpcionesPilotoOutbound.MargenMaximoDias} o del día anterior da un vencimiento «Próximo» " +
-            $"todos los días entre el primero de siembra y la demostración ({FechaDemostracion:yyyy-MM-dd}).");
+            $"«{tipo.Nombre}»: ninguna emisión de D−{OpcionesPilotoOutbound.MargenMaximoDias} o del día anterior da un vencimiento " +
+            $"en el intervalo previsto para la demostración ({FechaDemostracion:yyyy-MM-dd}).");
     }
 
     /// <summary>

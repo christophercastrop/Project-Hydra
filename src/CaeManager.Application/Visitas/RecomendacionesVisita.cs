@@ -86,7 +86,7 @@ public static class RecomendacionesVisita
                 if (fecha is not { } vence || vence >= fechaFin)
                     continue;
 
-                var tipo = documento.Estado == EstadoDocumento.EnTolerancia ? TipoRecomendacionVisita.VencidoEnTolerancia
+                var tipo = documento.Estado is EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual ? TipoRecomendacionVisita.VencidoEnTolerancia
                     : vence < hoy ? TipoRecomendacionVisita.YaVencido
                     : vence < fechaInicio ? TipoRecomendacionVisita.VenceAntesDeLaEntrada
                     : TipoRecomendacionVisita.VenceDuranteLaVisita;

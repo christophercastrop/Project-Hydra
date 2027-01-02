@@ -396,6 +396,9 @@
   <data name="MotivoPendientes" xml:space="preserve">
     <value>{0} pendents</value>
   </data>
+  <data name="MotivoEnToleranciaMensual" xml:space="preserve">
+    <value>{0} en tolerància</value>
+  </data>
   <data name="MotivoUnPorVencer" xml:space="preserve">
     <value>1 per vèncer</value>
   </data>

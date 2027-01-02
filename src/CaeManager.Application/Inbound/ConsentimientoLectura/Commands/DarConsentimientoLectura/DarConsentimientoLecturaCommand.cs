@@ -23,7 +23,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConse
 /// en la transacción de concesión (B9-1), también para llamadas directas y diálogos abiertos antes de un cambio.
 /// </remarks>
 /// <param name="VersionTexto">La versión de la autorización única que se mostró y se aceptó.</param>
-/// <param name="AutorizanteMostrada">La razón social y el CIF que figuraban en el texto leído.</param>
+/// <param name="AutorizanteMostrada">La Empresa propia elegida, con la razón social y el CIF del texto leído.</param>
 /// <param name="DesdePrimerAcceso">
 /// Si viene de la ventana del primer acceso, que solo vale mientras la organización no haya respondido a esa versión: una
 /// ventana que quedó abierta no reactiva lo que otra persona revocó ni contradice a quien continuó sin autorizar. Desde
@@ -98,8 +98,7 @@ public class DarConsentimientoLecturaCommandHandler(
             return Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
 
         if (request.VersionTexto != TextoAutorizacionUnica.Vigente.Version
-            || await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken) is not { } propia
-            || propia != request.AutorizanteMostrada)
+            || !await EmpresaAutorizanteTec.SigueDisponibleAsync(contexto, request.AutorizanteMostrada, cancellationToken))
             return Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
 
         // El índice único filtrado IX_ConsentimientosLectura_UnoSinRevocarPorTenant cierra la carrera entre dos altas.
@@ -114,7 +113,8 @@ public class DarConsentimientoLecturaCommandHandler(
         ConsentimientoLecturaDocumental consentimiento;
         try
         {
-            consentimiento = ConsentimientoLecturaDocumental.Otorgar(autoridad.Valor, request.VersionTexto, reloj.GetUtcNow().UtcDateTime);
+            consentimiento = ConsentimientoLecturaDocumental.Otorgar(
+                autoridad.Valor, request.VersionTexto, reloj.GetUtcNow().UtcDateTime, request.AutorizanteMostrada.EmpresaId);
         }
         catch (ArgumentException ex)
         {

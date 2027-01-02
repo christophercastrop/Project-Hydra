@@ -183,7 +183,7 @@ public class ObtenerEmpresasQueryHandler(
                 : null;
             var materializado = leidoCompleto is not null;
             // Los umbrales solo hacen falta cuando se calcula; el estado materializado ya los aplica.
-            var parametros = materializado ? null : await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+            var parametros = materializado ? null : await configuracionContext.LeerVigenciaAsync(null, cancellationToken);
             var hoy = DiaDeNegocio.Hoy();
             var umbralRojo = parametros?.UmbralRojoDias ?? 0;
             var umbralAmbar = parametros?.UmbralAmbarDias ?? 0;
@@ -197,13 +197,15 @@ public class ObtenerEmpresasQueryHandler(
             var claveVencidoSinBloqueo = EstadoDocumentalFiltro.ClaveVencidoSinBloqueo;
             var claveVencido = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Vencido);
             var claveFaltante = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Faltante);
+            var claveMensual = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.EnToleranciaMensual);
             var claveUrgente = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Urgente);
             var claveProximo = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Proximo);
             var claveSinConfirmar = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.SinConfirmar);
             var claveVigente = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Vigente);
             var claveSinCaducidad = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.SinCaducidad);
 
-            var conFecha =
+            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar, parametros);
+            var conClave =
                 from e in consulta
                 select new
                 {
@@ -215,38 +217,25 @@ public class ObtenerEmpresasQueryHandler(
                     ClientePrincipal = ordenaPorCliente
                         ? clientesAlcanzados.Where(c => c.EmpresaId == e.Id).Min(c => c.RazonSocial)
                         : null,
-                    PeorFecha = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+                    PeorClave = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
                         .Where(d => d.EmpresaId == e.Id)
-                        .Min(d => (DateOnly?)d.FechaVencimiento),
-                    // MIN ignora las fechas nulas, que son a la vez «no caduca» y «sin
-                    // confirmar»: lo sin confirmar se cuenta aparte para no perderlo.
-                    HaySinConfirmar = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
-                        .Any(d => d.EmpresaId == e.Id && d.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar)
+                        .Select(claveDeDocumento)
+                        .Min(clave => (int?)clave)
                 };
 
-            // La clave de estado es la misma con la que se ordena (EstadoDocumentalFiltro.ClaveOrdenConFaltantes:
-            // Vencido obligatorio, Pendiente por requisito obligatorio, Vencido que solo avisa, Urgente, Próximo, Sin confirmar, Vigente, Sin caducidad),
-            // escrita en línea porque tiene que traducirse a SQL. Contar y filtrar por ella garantiza que la franja de
-            // estado, el filtro y el orden parten las filas igual.
-            var conEstado = conFecha.Select(e => new
+            var conEstado = conClave.Select(e => new
             {
                 e.Id,
                 e.RazonSocial,
                 e.Cif,
                 e.CreadoEnUtc,
                 e.ClientePrincipal,
-                e.PeorFecha,
-                e.HaySinConfirmar,
+                e.PeorClave,
                 // En rojo solo lo que bloquea el acceso (SeveridadEstadoDocumento.ConRequisitosObligatorios): un obligatorio
                 // vencido, luego uno que falta; un vencido que ningún Centro marca obligatorio es aviso y va detrás.
                 ClaveEstado = idsConObligatorioVencido.Contains(e.Id) ? claveVencido
                     : idsConObligatorioAusente.Contains(e.Id) ? claveFaltante
-                    : e.PeorFecha != null && e.PeorFecha < hoy ? claveVencidoSinBloqueo
-                    : e.PeorFecha != null && e.PeorFecha <= limiteRojo ? claveUrgente
-                    : e.PeorFecha != null && e.PeorFecha <= limiteAmbar ? claveProximo
-                    : e.HaySinConfirmar ? claveSinConfirmar
-                    : e.PeorFecha != null ? claveVigente
-                    : claveSinCaducidad
+                    : (e.PeorClave ?? EstadoDocumentalFiltro.ClaveSinCaducidad) + EstadoDocumentalFiltro.DesplazamientoConFaltantes
             });
 
             // Estado materializado: la misma clave, de la fila de EstadosEntidad (leída de la caché del circuito, diseño § 13.11)
@@ -258,6 +247,7 @@ public class ObtenerEmpresasQueryHandler(
                 var idsVencido = leidoCompleto.Vencido;
                 var idsVencidoSinBloqueo = leidoCompleto.VencidoSinBloqueo;
                 var idsFaltante = leidoCompleto.Faltante;
+                var idsMensuales = leidoCompleto.EnToleranciaMensual;
                 var idsUrgente = leidoCompleto.Urgente;
                 var idsProximo = leidoCompleto.Proximo;
                 var idsSinConfirmar = leidoCompleto.SinConfirmar;
@@ -272,11 +262,11 @@ public class ObtenerEmpresasQueryHandler(
                     ClientePrincipal = (ordenaPorCliente
                         ? clientesAlcanzados.Where(c => c.EmpresaId == e.Id).Min(c => c.RazonSocial)
                         : null)!,
-                    PeorFecha = (DateOnly?)null,
-                    HaySinConfirmar = false,
+                    PeorClave = (int?)null,
                     ClaveEstado = idsVencido.Contains(e.Id) ? claveVencido
                         : idsVencidoSinBloqueo.Contains(e.Id) ? claveVencidoSinBloqueo
                         : idsFaltante.Contains(e.Id) ? claveFaltante
+                        : idsMensuales.Contains(e.Id) ? claveMensual
                         : idsUrgente.Contains(e.Id) ? claveUrgente
                         : idsProximo.Contains(e.Id) ? claveProximo
                         : idsSinConfirmar.Contains(e.Id) ? claveSinConfirmar
@@ -366,7 +356,7 @@ public class ObtenerEmpresasQueryHandler(
                             : ConIncumplidos(
                                 new EmpresaListaDto(
                                     e.Id, e.RazonSocial, e.Cif, e.CreadoEnUtc,
-                                    CalculoEstadoDocumentalService.PeorEstado(e.PeorFecha, e.HaySinConfirmar, hoy, parametros!.UmbralAmbarDias, parametros.UmbralRojoDias),
+                                    EstadoDocumentalFiltro.EstadoDeClave(e.PeorClave),
                                     cumplimientoConEstado.GetValueOrDefault(e.Id),
                                     deteccionesConEstado.GetValueOrDefault(e.Id)),
                                 incumplidos))

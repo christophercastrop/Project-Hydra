@@ -204,7 +204,7 @@ public partial class PestanaReclamarEmpresa
 
                 var categoria = documento.Estado switch
                 {
-                    EstadoDocumento.Vencido => Categoria.Vencido,
+                    EstadoDocumento.Vencido or EstadoDocumento.EnToleranciaMensual => Categoria.Vencido,
                     EstadoDocumento.SinConfirmar => Categoria.Pendiente,
                     _ => Categoria.PorVencer,
                 };
@@ -273,18 +273,11 @@ public partial class PestanaReclamarEmpresa
     ];
 
     /// <summary>
-    /// La fila más grave del grupo: su insignia es la del grupo. El orden es la categoría (Vencido primero) y, a igualdad, la
-    /// gravedad real de la insignia (una «Falta» roja pesa más que un «Sin confirmar» ámbar de la misma categoría).
+    /// La insignia del grupo muestra primero las incidencias en rojo. Así una falta prevalece sobre
+    /// un mensual aún en tolerancia aunque este último figure en el filtro de vencidos.
     /// </summary>
     private static Fila PeorFila(Grupo grupo) =>
-        grupo.Filas.OrderBy(f => f.Categoria).ThenBy(f => GravedadDeTono(f.Tono)).First();
-
-    private static int GravedadDeTono(TonoBadge tono) => tono switch
-    {
-        TonoBadge.Peligro => 0,
-        TonoBadge.Advertencia => 1,
-        _ => 2,
-    };
+        grupo.Filas.OrderByDescending(f => f.Tono == TonoBadge.Peligro).ThenBy(f => f.Categoria).First();
 
     /// <summary>El tono de la fila de grupo se deriva de la insignia de la fila elegida, para que ambos nunca se contradigan.</summary>
     private static TonoFila TonoDeGrupo(Grupo grupo) =>

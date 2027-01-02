@@ -30,7 +30,7 @@ public static class EstadoDocumentoFicha360
     public static TonoBadge Tono(EstadoDocumento estado) => estado switch
     {
         EstadoDocumento.Vencido or EstadoDocumento.Faltante => TonoBadge.Peligro,
-        EstadoDocumento.EnTolerancia => TonoBadge.Tolerancia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => TonoBadge.Tolerancia,
         EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.SinConfirmar => TonoBadge.Advertencia,
         // Lo que no pide nada es lo que el porcentaje cuenta como al día: se pregunta al punto único, no se copia.
         _ when CumplimientoDocumental.EsConforme(estado) => TonoBadge.Exito,
@@ -44,7 +44,7 @@ public static class EstadoDocumentoFicha360
     public static TonoDeFila? TonoFila(EstadoDocumento estado) => estado switch
     {
         EstadoDocumento.Vencido or EstadoDocumento.Faltante => TonoDeFila.Peligro,
-        EstadoDocumento.EnTolerancia or EstadoDocumento.Urgente => TonoDeFila.Advertencia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual or EstadoDocumento.Urgente => TonoDeFila.Advertencia,
         _ => null
     };
 
@@ -57,6 +57,7 @@ public static class EstadoDocumentoFicha360
         EstadoDocumento.Vencido => "Ficha360Vencido",
         EstadoDocumento.Faltante => "Ficha360Pendiente",
         EstadoDocumento.EnTolerancia => "EnTolerancia",
+        EstadoDocumento.EnToleranciaMensual => "EnToleranciaMensual",
         EstadoDocumento.Urgente or EstadoDocumento.Proximo => "Ficha360PorVencer",
         EstadoDocumento.SinConfirmar => "SinConfirmar",
         _ when CumplimientoDocumental.EsConforme(estado) => "Ficha360Vigente",
@@ -67,7 +68,7 @@ public static class EstadoDocumentoFicha360
 
     /// <summary>Las claves que pueden viajar en la URL, en el orden de gravedad. «Desconocido» no es un contador que se marque.</summary>
     private static readonly string[] ClavesDeContador =
-        ["Ficha360Vencido", "Ficha360Pendiente", "EnTolerancia", "Ficha360PorVencer", "SinConfirmar", "Ficha360Vigente"];
+        ["Ficha360Vencido", "Ficha360Pendiente", "EnTolerancia", "EnToleranciaMensual", "Ficha360PorVencer", "SinConfirmar", "Ficha360Vigente"];
 
     /// <summary>Lo que <c>?estado=</c> lleva por cada contador, y la <see cref="Clave"/> a la que corresponde.</summary>
     private static readonly IReadOnlyDictionary<string, string> ClavePorValorDeUrl =
@@ -153,7 +154,7 @@ public static class EstadoDocumentoFicha360
     /// <summary>La acción que pide el estado; <c>null</c> si no pide ninguna.</summary>
     public static AccionDocumentoFicha360? Accion(EstadoDocumento estado) => estado switch
     {
-        EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.Urgente => AccionDocumentoFicha360.Renovar,
+        EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual or EstadoDocumento.Urgente => AccionDocumentoFicha360.Renovar,
         EstadoDocumento.Faltante => AccionDocumentoFicha360.Subir,
         EstadoDocumento.SinConfirmar => AccionDocumentoFicha360.Confirmar,
         _ => null

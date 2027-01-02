@@ -103,6 +103,9 @@ public record ObtenerDocumentosQuery(
     /// <summary>En la ficha de una entidad, la búsqueda se aplica al nombre del tipo de documento.</summary>
     public bool BuscarSoloPorTipo { get; init; }
 
+    /// <summary>Avisos de la vista del Tenant propietario, independientes de las reclamaciones de generales.</summary>
+    public bool ConAvisosDeEspecificos { get; init; }
+
     /// <summary>Tope de <see cref="VenceEnDias"/>: ya no es «próximo a vencer», y evita desbordar la fecha.</summary>
     public const int MaximoVenceEnDias = 3650;
 
@@ -158,7 +161,21 @@ public record DocumentoListaDto(
     // Nunca sale por la API pública.
     [property: JsonIgnore] int? ConfianzaRevisionIa = null,
     // Hecho para un Tenant TCE concreto (Documento.Destinatario): no se reclama desde el listado.
-    [property: JsonIgnore] bool EsEspecifico = false);
+    [property: JsonIgnore] bool EsEspecifico = false)
+{
+    [JsonIgnore] public string? DestinoEspecifico { get; init; }
+    [JsonIgnore] public string NombreEnPantalla => TipoDocumentoNombre + DestinoEspecifico;
+}
+
+public sealed record AvisoVencimientoEspecifico(Guid Id, string Documento, string Propietario, DateOnly Fecha);
+
+public sealed record PaginaDeDocumentos(
+    IReadOnlyList<DocumentoListaDto> Elementos, int TotalElementos, int Pagina, int TamanoPagina)
+    : ResultadoPaginado<DocumentoListaDto>(Elementos, TotalElementos, Pagina, TamanoPagina)
+{
+    [JsonIgnore] public int TotalAvisosEspecificos { get; init; }
+    [JsonIgnore] public IReadOnlyList<AvisoVencimientoEspecifico> AvisosEspecificos { get; init; } = [];
+}
 
 /// <summary>Cómo se agrupa el listado de Documentos además de por Ámbito (ver <see cref="ObtenerDocumentosQuery.AgruparPor"/>).</summary>
 public enum AgrupacionDocumentos
@@ -231,7 +248,8 @@ public record DocumentoEnCentroListaDto(Guid CentroId, string CentroNombre, stri
 /// usan el Dashboard y RenovarDocumentoCommand — para que nunca haya dos
 /// sitios de la aplicación mostrando vigencias distintas (ver Project-Hydra-Negocio/tecnico/DATABASE.md).
 /// </summary>
-public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos, ICentrosQueryContext centrosContext, IProveedoresPlataformaCaeQueryContext proveedoresContext, ICurrentUserService? currentUserService = null)
+public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos, ICentrosQueryContext centrosContext, IProveedoresPlataformaCaeQueryContext proveedoresContext, ICurrentUserService? currentUserService = null,
+    NombresDestinatariosDocumento? nombresDestinatarios = null)
     : IRequestHandler<ObtenerDocumentosQuery, ResultadoPaginado<DocumentoListaDto>>,
     IRequestHandler<ObtenerEntidadesAsociadasDeDocumentosQuery, ResultadoPaginado<EntidadAsociadaDocumentoDto>>
 {
@@ -314,7 +332,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
             consulta = consulta.Where(x => documentosEnCola.Contains(x.Id));
         }
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         // Equivalencias con CalculadoraEstadoDocumento, que compara "días
@@ -342,11 +360,33 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         if (hasta is { } limite)
             consulta = consulta.Where(x => x.FechaVencimiento != null && x.FechaVencimiento >= hoy && x.FechaVencimiento <= limite);
 
-        // La clave de estado es el mismo CASE de umbrales con el que se ordena más abajo (el orden de
-        // EstadoDocumentalFiltro.ClaveOrden: 0 Vencido, 1 Urgente, 2 Próximo, 3 Sin confirmar, 4 Vigente,
-        // 5 Sin caducidad). «No caduca» y «sin confirmar» se distinguen por EstadoVigencia, nunca por una fecha
-        // nula. Contar, filtrar y ordenar por la misma expresión garantiza que parten los Documentos igual.
-        //
+        // Una sola clave antes de contar, filtrar, agrupar y ordenar en SQL. La fecha real se conserva.
+        var mensuales = parametros.Mensuales;
+        var inicio = parametros.InicioTolerancia(hoy);
+        consulta = consulta.Select(x => new FilaDocumental
+        {
+            Id = x.Id,
+            Ambito = x.Ambito,
+            TrabajadorId = x.TrabajadorId,
+            PropietarioId = x.PropietarioId,
+            PropietarioNombre = x.PropietarioNombre,
+            TipoDocumentoNombre = x.TipoDocumentoNombre,
+            TipoDocumentoId = x.TipoDocumentoId,
+            FechaEmision = x.FechaEmision,
+            EstadoVigencia = x.EstadoVigencia,
+            FechaVencimiento = x.FechaVencimiento,
+            ArchivoUrl = x.ArchivoUrl,
+            DestinoTenant = x.DestinoTenant,
+            DestinoCentro = x.DestinoCentro,
+            ClaveEstado = x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? EstadoDocumentalFiltro.ClaveSinCaducidad
+                : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 4
+                : mensuales.Contains(x.TipoDocumentoId) ? (x.FechaVencimiento < inicio ? 0 : x.FechaVencimiento < hoy ? 1 : 5)
+                : x.FechaVencimiento < hoy ? 0
+                : x.FechaVencimiento <= limiteRojo ? 2
+                : x.FechaVencimiento <= limiteAmbar ? 3
+                : 5
+        });
+
         // Los recuentos se toman ANTES de filtrar por estado y después de todos los demás filtros: cada cifra
         // de la franja dice cuántos Documentos quedarían al marcar solo ese estado.
         IReadOnlyDictionary<string, int>? recuentosPorEstado = null;
@@ -354,13 +394,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         if (request.ConRecuentosPorEstado)
         {
             filasPorClave = await consulta
-                .GroupBy(x =>
-                    x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                : x.FechaVencimiento < hoy ? 0
-                : x.FechaVencimiento <= limiteRojo ? 1
-                : x.FechaVencimiento <= limiteAmbar ? 2
-                : 4)
+                .GroupBy(x => x.ClaveEstado)
                 .Select(grupo => new { Clave = grupo.Key, Filas = grupo.Count() })
                 .ToDictionaryAsync(grupo => grupo.Clave, grupo => grupo.Filas, cancellationToken);
             recuentosPorEstado = EstadoDocumentalFiltro.RecuentosPorEstado(filasPorClave);
@@ -383,16 +417,10 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         if (estadosPedidos.Count > 0)
         {
             // «En tolerancia» es un estado de contexto de Centro (VigenciaEnCentro) y Faltante solo lo emiten las
-            // Alertas: esta lista nunca los produce, así que su clave (6) no coincide con ninguna fila. Filtrar
+            // Alertas: esta lista nunca los produce, así que su clave (7) no coincide con ninguna fila. Filtrar
             // solo por ellos no devuelve nada (y no «todo», que sacaría los vencidos con otro rótulo).
             clavesPedidas = estadosPedidos.Select(estado => EstadoDocumentalFiltro.ClaveOrden(estado)).Distinct().ToList();
-            consulta = consulta.Where(x => clavesPedidas.Contains(
-                x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                : x.FechaVencimiento < hoy ? 0
-                : x.FechaVencimiento <= limiteRojo ? 1
-                : x.FechaVencimiento <= limiteAmbar ? 2
-                : 4));
+            consulta = consulta.Where(x => clavesPedidas.Contains(x.ClaveEstado));
         }
 
         // Con los recuentos ya leídos, el total no necesita otra pasada por la unión de las cinco ramas: el filtro
@@ -407,19 +435,14 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         Dictionary<Guid, string> nombresDeGrupo = [];
         if (request.AgruparPor is { } agrupacion)
             (resumenPorGrupo, nombresDeGrupo) = await ResumirGruposAsync(
-                agrupacion, consulta, vinculos!, hoy, limiteRojo, limiteAmbar, cancellationToken);
+                agrupacion, consulta, vinculos!, cancellationToken);
         else if (agruparPorAmbito)
         {
             // Agregados del mismo universo filtrado antes de paginar; nunca un recuento de la página visible.
             var agregados = await consulta.GroupBy(x => new
             {
                 x.Ambito,
-                ClaveEstado = x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                        : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                        : x.FechaVencimiento < hoy ? 0
-                        : x.FechaVencimiento <= limiteRojo ? 1
-                        : x.FechaVencimiento <= limiteAmbar ? 2
-                        : 4
+                x.ClaveEstado
             })
                 .Select(g => new { g.Key.Ambito, g.Key.ClaveEstado, Total = g.Count() })
                 .ToListAsync(cancellationToken);
@@ -462,28 +485,10 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
             (nameof(DocumentoListaDto.FechaEmision), true) => OrdenarPor(x => x.FechaEmision, true),
             (nameof(DocumentoListaDto.FechaVencimiento), false) => OrdenarPor(x => x.FechaVencimiento),
             (nameof(DocumentoListaDto.FechaVencimiento), true) => OrdenarPor(x => x.FechaVencimiento, true),
-            (nameof(DocumentoListaDto.Estado), false) => OrdenarPor(x =>
-                x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                : x.FechaVencimiento < hoy ? 0
-                : x.FechaVencimiento <= limiteRojo ? 1
-                : x.FechaVencimiento <= limiteAmbar ? 2
-                : 4),
-            (nameof(DocumentoListaDto.Estado), true) => OrdenarPor(x =>
-                x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                : x.FechaVencimiento < hoy ? 0
-                : x.FechaVencimiento <= limiteRojo ? 1
-                : x.FechaVencimiento <= limiteAmbar ? 2
-                : 4, true),
+            (nameof(DocumentoListaDto.Estado), false) => OrdenarPor(x => x.ClaveEstado),
+            (nameof(DocumentoListaDto.Estado), true) => OrdenarPor(x => x.ClaveEstado, true),
             // Orden de inicio del listado: la misma clave de estado y, dentro de cada estado, lo que antes vence.
-            (ObtenerDocumentosQuery.OrdenPorSeveridad, _) => OrdenarPor(x =>
-                x.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                : x.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                : x.FechaVencimiento < hoy ? 0
-                : x.FechaVencimiento <= limiteRojo ? 1
-                : x.FechaVencimiento <= limiteAmbar ? 2
-                : 4).ThenBy(x => x.FechaVencimiento),
+            (ObtenerDocumentosQuery.OrdenPorSeveridad, _) => OrdenarPor(x => x.ClaveEstado).ThenBy(x => x.FechaVencimiento),
             _ => OrdenarPor(x => x.FechaEmision, true)
         };
         // Desempate estable: sin un criterio total, PostgreSQL puede devolver
@@ -508,7 +513,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 EstadoVigencia = x.EstadoVigencia,
                 FechaVencimiento = x.FechaVencimiento,
                 ArchivoUrl = x.ArchivoUrl,
-                EsEspecifico = x.EsEspecifico
+                DestinoTenant = x.DestinoTenant,
+                DestinoCentro = x.DestinoCentro
             })
             .ToListAsync(cancellationToken);
 
@@ -516,7 +522,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         var documentoIds = pagina.Select(d => d.Id).ToList();
         var acreditacionesPorDocumento = await ObtenerAcreditacionesPorDocumentoAsync(documentoIds, cancellationToken);
         var destinos = request.ConDestinosEnCentros
-            ? await ObtenerDestinosEnCentrosAsync(pagina, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken)
+            ? await ObtenerDestinosEnCentrosAsync(pagina, hoy, parametros, cancellationToken)
             : null;
 
         // Columna «Revisión IA» (artboard Filtro-revision-ia): solo con el filtro aplicado, es decir, solo para los roles que
@@ -532,25 +538,45 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 .ToDictionary(c => c.DocumentoId, c => c.Confianza)
             : null;
 
+        // Se avisa por la fecha propia, sin adelantarla por otros Centros ni crear una reclamación.
+        // Se conserva la cartera y todos los filtros. Los próximos vencimientos se ven también en
+        // una página que no los contenga, sin materializar todos los originales del Tenant.
+        var avisos = consulta.Where(d => d.DestinoTenant != null && d.FechaVencimiento <= limiteAmbar);
+        var totalAvisos = request.ConAvisosDeEspecificos && !request.SoloGenerales
+            ? await avisos.CountAsync(cancellationToken) : 0;
+        var proximos = totalAvisos == 0 ? [] : await avisos
+            .OrderBy(d => d.FechaVencimiento).ThenBy(d => d.Id).Take(request.TamanoPagina)
+            .Select(d => new { d.Id, d.TipoDocumentoNombre, d.PropietarioNombre, d.FechaVencimiento, d.DestinoTenant, d.DestinoCentro })
+            .ToListAsync(cancellationToken);
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(
+            nombresDestinatarios, proximos.Count > 0 || pagina.Any(d => d.DestinoTenant.HasValue), cancellationToken);
+
         var elementos = pagina
             .Select(d => new DocumentoListaDto(
                 d.Id, d.Ambito, d.PropietarioNombre, d.TipoDocumentoNombre, d.FechaEmision, d.FechaVencimiento,
                 CalculadoraEstadoDocumento.Calcular(
-                    d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                    d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(d.TipoDocumentoId)),
                 d.ArchivoUrl,
                 acreditacionesPorDocumento.GetValueOrDefault(d.Id, []),
                 d.TipoDocumentoId,
                 destinos?.GetValueOrDefault(d.Id, []),
                 PropietarioId: d.PropietarioId,
                 ConfianzaRevisionIa: confianzaPorDocumento is not null && confianzaPorDocumento.TryGetValue(d.Id, out var confianza) ? confianza : null,
-                EsEspecifico: d.EsEspecifico))
+                EsEspecifico: d.DestinoTenant.HasValue)
+            {
+                DestinoEspecifico = rotulos.Sufijo(d.DestinoTenant, d.DestinoCentro)
+            })
             .ToList();
 
         if (request.AgruparPor is { } agrupacionDeFilas)
             elementos = await RepartirEnGruposAsync(agrupacionDeFilas, elementos, vinculos!, nombresDeGrupo, cancellationToken);
 
-        return new ResultadoPaginado<DocumentoListaDto>(elementos, total, request.Pagina, request.TamanoPagina)
+        return new PaginaDeDocumentos(elementos, total, request.Pagina, request.TamanoPagina)
         {
+            TotalAvisosEspecificos = totalAvisos,
+            AvisosEspecificos = proximos.Select(d => new AvisoVencimientoEspecifico(
+                d.Id, d.TipoDocumentoNombre + rotulos.Sufijo(d.DestinoTenant, d.DestinoCentro),
+                d.PropietarioNombre, d.FechaVencimiento!.Value)).ToList(),
             RecuentosPorEstado = recuentosPorEstado,
             ResumenPorGrupo = resumenPorGrupo,
             // Lo que este handler decidió con el rol efectivo de esta llamada: la exportación lo anota y comprueba que no cambie
@@ -623,7 +649,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
                 ArchivoUrl = documento.ArchivoUrl,
-                EsEspecifico = documento.DestinatarioTenantTceId != null
+                DestinoTenant = documento.DestinatarioTenantTceId,
+                DestinoCentro = documento.DestinatarioCentroTceId
             };
 
         var deCliente =
@@ -647,7 +674,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
                 ArchivoUrl = documento.ArchivoUrl,
-                EsEspecifico = documento.DestinatarioTenantTceId != null
+                DestinoTenant = documento.DestinatarioTenantTceId,
+                DestinoCentro = documento.DestinatarioCentroTceId
             };
 
         var deEmpresa =
@@ -670,7 +698,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
                 ArchivoUrl = documento.ArchivoUrl,
-                EsEspecifico = documento.DestinatarioTenantTceId != null
+                DestinoTenant = documento.DestinatarioTenantTceId,
+                DestinoCentro = documento.DestinatarioCentroTceId
             };
 
         var deVehiculo =
@@ -692,7 +721,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
                 ArchivoUrl = documento.ArchivoUrl,
-                EsEspecifico = documento.DestinatarioTenantTceId != null
+                DestinoTenant = documento.DestinatarioTenantTceId,
+                DestinoCentro = documento.DestinatarioCentroTceId
             };
 
         var deProyecto =
@@ -714,7 +744,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 EstadoVigencia = documento.EstadoVigencia,
                 FechaVencimiento = documento.FechaVencimiento,
                 ArchivoUrl = documento.ArchivoUrl,
-                EsEspecifico = documento.DestinatarioTenantTceId != null
+                DestinoTenant = documento.DestinatarioTenantTceId,
+                DestinoCentro = documento.DestinatarioCentroTceId
             };
 
         // El buscador del listado: casa el Documento cuyo titular (su PropietarioNombre) o cuyo Tipo de documento contienen
@@ -805,7 +836,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     /// </summary>
     private async Task<(IReadOnlyDictionary<string, ResumenDeGrupo>, Dictionary<Guid, string>)> ResumirGruposAsync(
         AgrupacionDocumentos agrupacion, IQueryable<FilaDocumental> consulta, IQueryable<VinculoDocumental> vinculos,
-        DateOnly hoy, DateOnly limiteRojo, DateOnly limiteAmbar, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         var resumen = new Dictionary<string, ResumenDeGrupo>();
         Dictionary<Guid, string> nombres;
@@ -873,12 +904,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 {
                     vinculo.ClienteId,
                     fila.Id,
-                    ClaveEstado = fila.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca ? 5
-                        : fila.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar ? 3
-                        : fila.FechaVencimiento < hoy ? 0
-                        : fila.FechaVencimiento <= limiteRojo ? 1
-                        : fila.FechaVencimiento <= limiteAmbar ? 2
-                        : 4
+                    fila.ClaveEstado
                 })
                 .Distinct()
                 .GroupBy(x => new { x.ClienteId, x.ClaveEstado })
@@ -1012,11 +1038,13 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         public EstadoVigenciaDocumento EstadoVigencia { get; init; }
         public DateOnly? FechaVencimiento { get; init; }
         public string? ArchivoUrl { get; init; }
-        public bool EsEspecifico { get; init; }
+        public int ClaveEstado { get; init; }
+        public Guid? DestinoTenant { get; init; }
+        public Guid? DestinoCentro { get; init; }
     }
 
     private async Task<Dictionary<Guid, List<DocumentoEnCentroListaDto>>> ObtenerDestinosEnCentrosAsync(
-        IReadOnlyList<FilaDocumental> pagina, DateOnly hoy, int umbralAmbar, int umbralRojo, CancellationToken cancellationToken)
+        IReadOnlyList<FilaDocumental> pagina, DateOnly hoy, ParametrosVigencia parametros, CancellationToken cancellationToken)
     {
         if (pagina.Count == 0) return [];
         var documentoIds = pagina.Select(x => x.Id).ToList();
@@ -1059,7 +1087,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         {
             var documento = documentos[x.DocumentoId];
             var propio = CalculadoraEstadoDocumento.Calcular(documento.EstadoVigencia, documento.FechaVencimiento,
-                hoy, umbralAmbar, umbralRojo);
+                hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
             var condiciones = VigenciaEnCentro.Condiciones(
                 condicionesCentro.GetValueOrDefault((x.CentroId, documento.TipoDocumentoId)),
                 tolerancias.TryGetValue((x.ClienteEmpresarialId, documento.TipoDocumentoId), out var dias) ? dias : null);

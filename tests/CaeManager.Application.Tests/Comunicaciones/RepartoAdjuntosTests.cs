@@ -293,6 +293,21 @@ public class RepartoAdjuntosTests
             }, CancellationToken.None);
 
     [Fact]
+    public async Task El_lote_confirma_el_general_solo_para_el_adjunto_marcado()
+    {
+        var primero = Sembrar();
+        primero.FijarDestino(Guid.NewGuid(), null, Guid.NewGuid());
+        var segundo = Sembrar();
+        segundo.FijarDestino(Guid.NewGuid(), null, Guid.NewGuid());
+        var mediador = new MediadorDelLote();
+        var lote = new AsignarAdjuntosLoteCommand(_conversacion.Id,
+            [Item(primero) with { GeneralConfirmado = true }, Item(segundo)]);
+
+        (await LotePorLaTuberia(mediador, lote)).EsExitoso.Should().BeTrue();
+        mediador.Enviados.Select(c => c.GeneralConfirmado).Should().Equal(true, false);
+    }
+
+    [Fact]
     public async Task El_lote_asigna_lo_que_puede_y_dice_que_paso_con_cada_adjunto()
     {
         // Todos los elementos llevan un tipo y un único destino aprobados (pasan el validador): lo que decide cada resultado es
@@ -801,6 +816,33 @@ public class RepartoAdjuntosTests
         alta.Recibido.Should().BeNull();
         adjunto.EstaPendiente.Should().BeTrue();
         _almacen.ArchivosGuardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Confirmar_el_general_solo_permite_elegir_un_general_del_mismo_sujeto_y_tipo()
+    {
+        var adjunto = await SembrarConArchivo();
+        var (empresaId, tipoId) = (Guid.NewGuid(), Guid.NewGuid());
+        var general = Vigente(empresaId, tipoId, deTrabajador: false, emitidoHaceDias: 100);
+        var especifico = Documento.DeEmpresa(empresaId, tipoId, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca,
+            destinatario: new DestinatarioDocumento(Guid.NewGuid(), Guid.NewGuid()));
+        _documentos.ListaDocumentos.Add(especifico);
+
+        var opciones = await Opciones(Total()).Handle(
+            new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjunto.Id, tipoId, null, empresaId)
+            { GeneralConfirmado = true }, default);
+        opciones.Should().ContainSingle().Which.Id.Should().Be(general.Id);
+
+        var alta = new AltaDeDocumentoFalsa();
+        var pedido = Comando(adjunto, null, empresaId, tipoId) with { GeneralConfirmado = true };
+        var rechazo = await Handler(alta).Handle(pedido with { DocumentoARenovarId = especifico.Id }, default);
+        rechazo.Error.Codigo.Should().Be(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto);
+        alta.Recibido.Should().BeNull();
+        adjunto.EstaPendiente.Should().BeTrue();
+
+        var aceptado = await Handler(alta).Handle(pedido with { DocumentoARenovarId = general.Id }, default);
+        aceptado.EsExitoso.Should().BeTrue();
+        alta.Recibido.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(general.Id);
     }
 
     [Fact]

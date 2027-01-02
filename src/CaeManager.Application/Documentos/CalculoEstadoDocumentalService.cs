@@ -93,46 +93,42 @@ public class CalculoEstadoDocumentalService(
         {
             AmbitoAplicacion.Trabajador => documentosContext.Documentos.Operativos()
                 .Where(d => d.TrabajadorId != null && ids.Contains(d.TrabajadorId!.Value))
-                .Select(d => new { PropietarioId = d.TrabajadorId!.Value, d.EstadoVigencia, d.FechaVencimiento }),
+                .Select(d => new { PropietarioId = d.TrabajadorId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento }),
             AmbitoAplicacion.Empresa => documentosContext.Documentos.Operativos()
                 .Where(d => d.EmpresaId != null && ids.Contains(d.EmpresaId!.Value))
-                .Select(d => new { PropietarioId = d.EmpresaId!.Value, d.EstadoVigencia, d.FechaVencimiento }),
+                .Select(d => new { PropietarioId = d.EmpresaId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento }),
             AmbitoAplicacion.Vehiculo => documentosContext.Documentos.Operativos()
                 .Where(d => d.VehiculoId != null && ids.Contains(d.VehiculoId!.Value))
-                .Select(d => new { PropietarioId = d.VehiculoId!.Value, d.EstadoVigencia, d.FechaVencimiento }),
+                .Select(d => new { PropietarioId = d.VehiculoId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento }),
             AmbitoAplicacion.Cliente => documentosContext.Documentos.Operativos()
                 .Where(d => d.ClienteId != null && ids.Contains(d.ClienteId!.Value))
-                .Select(d => new { PropietarioId = d.ClienteId!.Value, d.EstadoVigencia, d.FechaVencimiento }),
+                .Select(d => new { PropietarioId = d.ClienteId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento }),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(ambito), ambito, "Este ámbito no tiene estado documental derivado.")
         };
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
-        // Agregado en SQL (MIN por propietario), no traer una fila por
-        // Documento para agrupar en memoria (hallazgo crítico, auditoría
-        // Módulo 8: esto se llamaba con todos los propietarios visibles de la
-        // página cuando se ordena/filtra por estado, así que antes eran
-        // potencialmente miles de filas de Documento por una sola pantalla).
-        // MIN(FechaVencimiento) da el peor de los documentos con fecha: el
-        // estado es una función monótona de la fecha —cuanto antes vence, más
-        // urgente—. MIN ignora los NULL, que son los «no caduca» y los «sin
-        // confirmar»; estos segundos se cuentan aparte, porque no pueden
-        // perderse en el MIN como si no caducaran.
+        // Solo dos grupos por sujeto como máximo. Dentro de cada política de aviso la fecha más antigua
+        // sigue siendo la peor, pero el orden entre las dos lo decide la gravedad del estado.
+        var mensuales = parametros.Mensuales;
         var agregadoPorPropietario = await consulta
-            .GroupBy(f => f.PropietarioId)
+            .GroupBy(f => new { f.PropietarioId, Mensual = mensuales.Contains(f.TipoDocumentoId) })
             .Select(g => new
             {
-                PropietarioId = g.Key,
+                g.Key.PropietarioId,
+                g.Key.Mensual,
                 PeorFecha = g.Min(f => f.FechaVencimiento),
                 SinConfirmar = g.Count(f => f.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar)
             })
             .ToListAsync(cancellationToken);
 
-        return agregadoPorPropietario.ToDictionary(
-            a => a.PropietarioId,
-            a => PeorEstado(a.PeorFecha, a.SinConfirmar > 0, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias));
+        return agregadoPorPropietario.GroupBy(a => a.PropietarioId).ToDictionary(
+            g => g.Key,
+            g => g.Select(a => PeorEstado(a.PeorFecha, a.SinConfirmar > 0, hoy, parametros.UmbralAmbarDias,
+                    parametros.UmbralRojoDias, a.Mensual ? parametros.Sistema.ToleranciaMensualDias : null))
+                .MinBy(SeveridadEstadoDocumento.Rango));
     }
 
     public async Task<IReadOnlyList<EstadoDocumento>> CalcularEstadosDeDocumentosDeVehiculoAsync(
@@ -140,18 +136,18 @@ public class CalculoEstadoDocumentalService(
     {
         var vigencias = await documentosContext.Documentos.Operativos()
             .Where(d => d.VehiculoId == vehiculoId)
-            .Select(d => new { d.EstadoVigencia, d.FechaVencimiento })
+            .Select(d => new { d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento })
             .ToListAsync(cancellationToken);
 
         if (vigencias.Count == 0)
             return [];
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         return vigencias
             .Select(v => CalculadoraEstadoDocumento.Calcular(
-                v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
+                v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(v.TipoDocumentoId)))
             .ToList();
     }
 
@@ -206,7 +202,7 @@ public class CalculoEstadoDocumentalService(
         if (filas.Count == 0)
             return new Dictionary<Guid, DesgloseDocumentalDto>();
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         return filas
@@ -219,7 +215,7 @@ public class CalculoEstadoDocumentalService(
                         .Select(f => new IncidenciaDocumentalDto(
                             f.Id, f.TipoDocumentoId, f.TipoDocumentoNombre ?? string.Empty,
                             CalculadoraEstadoDocumento.Calcular(
-                                f.EstadoVigencia, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                                f.EstadoVigencia, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(f.TipoDocumentoId)),
                             f.FechaVencimiento))
                         .ToList();
                     var fraccion = CumplimientoDocumental.Evaluar(conEstado.Select(d => d.Estado));
@@ -246,10 +242,10 @@ public class CalculoEstadoDocumentalService(
     /// <see cref="EstadoDocumentalFiltro.ClaveOrden"/>.
     /// </summary>
     internal static EstadoDocumento PeorEstado(
-        DateOnly? peorFecha, bool haySinConfirmar, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+        DateOnly? peorFecha, bool haySinConfirmar, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, int? toleranciaMensualDias)
     {
         var porFecha = peorFecha is { } fecha
-            ? CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralAmbarDias, umbralRojoDias)
+            ? CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias)
             : EstadoDocumento.SinCaducidad;
 
         return haySinConfirmar && porFecha is EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad

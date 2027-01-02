@@ -38,7 +38,7 @@ public static class EstadoDocumentoUi
         EstadoDocumento.SinConfirmar => TonoBadge.Advertencia,
         // Vencido pero todavía válido para acceder a este Centro: su gravedad está entre Urgente y Vencido, así que lleva un
         // tono propio entre el ámbar y el rojo (decisión de Chris, 2026-10-04), no el ámbar de Próximo y Sin confirmar.
-        EstadoDocumento.EnTolerancia => TonoBadge.Tolerancia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => TonoBadge.Tolerancia,
         _ => TonoBadge.Peligro
     };
 
@@ -57,6 +57,7 @@ public static class EstadoDocumentoUi
         EstadoDocumento.Faltante => TextosVigenciaDocumento.Texto("Pendiente"),
         EstadoDocumento.SinCaducidad => "Sin caducidad",
         EstadoDocumento.SinConfirmar => TextosVigenciaDocumento.Texto("SinConfirmar"),
+        EstadoDocumento.EnToleranciaMensual => TextosVigenciaDocumento.Texto("EnToleranciaMensual"),
         EstadoDocumento.EnTolerancia => TextosVigenciaDocumento.Texto("EnTolerancia"),
         _ => "Estado desconocido"
     };
@@ -76,7 +77,7 @@ public static class EstadoDocumentoUi
     /// un recuento o de un filtro de «vencidos» lo escondería.
     /// </summary>
     public static bool HaVencido(EstadoDocumento estado) =>
-        estado is EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia;
+        estado is EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual;
 
     /// <summary>
     /// Texto de una celda de vigencia cuando el documento NO tiene fecha de vencimiento. Una fecha ausente son
@@ -192,7 +193,7 @@ public static class EstadoDocumentoUi
         var dias = vence.DayNumber - hoy.DayNumber;
         return estado switch
         {
-            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia => ConDias(-dias, "MotivoVencioHoy", "MotivoHaceUnDia", "MotivoHaceDias"),
+            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => ConDias(-dias, "MotivoVencioHoy", "MotivoHaceUnDia", "MotivoHaceDias"),
             EstadoDocumento.Urgente or EstadoDocumento.Proximo => ConDias(dias, "MotivoCaducaHoy", "MotivoCaducaEnUnDia", "MotivoCaducaEnDias"),
             _ => null
         };
@@ -217,6 +218,7 @@ public static class EstadoDocumentoUi
     public static IReadOnlyList<OpcionFranjaEstado> FranjaDocumental =>
     [
         new(TextosVigenciaDocumento.Texto("FranjaVencidos"), TonoBadge.Peligro, nameof(EstadoDocumento.Vencido)),
+        new(Texto(EstadoDocumento.EnToleranciaMensual), TonoBadge.Tolerancia, nameof(EstadoDocumento.EnToleranciaMensual)),
         new(PorVencer, TonoBadge.Advertencia, nameof(EstadoDocumento.Urgente), nameof(EstadoDocumento.Proximo)),
         new(TextosVigenciaDocumento.Texto("SinConfirmar"), TonoBadge.Advertencia, nameof(EstadoDocumento.SinConfirmar)),
         new(SinIncidencias, TonoBadge.Exito, nameof(EstadoDocumento.Vigente), nameof(EstadoDocumento.SinCaducidad))
@@ -240,6 +242,7 @@ public static class EstadoDocumentoUi
     public static IReadOnlyList<OpcionFranjaEstado> FranjaDeDocumentos =>
     [
         new(TextosVigenciaDocumento.Texto("FranjaVencidos"), TonoBadge.Peligro, nameof(EstadoDocumento.Vencido)),
+        new(Texto(EstadoDocumento.EnToleranciaMensual), TonoBadge.Tolerancia, nameof(EstadoDocumento.EnToleranciaMensual)),
         new(PorVencer, TonoBadge.Advertencia, nameof(EstadoDocumento.Urgente), nameof(EstadoDocumento.Proximo)),
         new(TextosVigenciaDocumento.Texto("SinConfirmar"), TonoBadge.Advertencia, nameof(EstadoDocumento.SinConfirmar)),
         new(TextosVigenciaDocumento.Texto("FranjaVigentes"), TonoBadge.Exito, nameof(EstadoDocumento.Vigente)),
@@ -269,6 +272,7 @@ public static class EstadoDocumentoUi
     public static IReadOnlyList<OpcionEstado> OpcionesDocumentales =>
     [
         new(nameof(EstadoDocumento.Vencido), Texto(EstadoDocumento.Vencido)),
+        new(nameof(EstadoDocumento.EnToleranciaMensual), Texto(EstadoDocumento.EnToleranciaMensual)),
         new(nameof(EstadoDocumento.Urgente), Texto(EstadoDocumento.Urgente)),
         new(nameof(EstadoDocumento.Proximo), Texto(EstadoDocumento.Proximo)),
         new(nameof(EstadoDocumento.SinConfirmar), Texto(EstadoDocumento.SinConfirmar)),

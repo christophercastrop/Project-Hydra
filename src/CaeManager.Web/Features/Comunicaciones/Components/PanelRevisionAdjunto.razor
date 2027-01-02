@@ -135,6 +135,10 @@
         else if (pendiente && !b.Rechazando)
         {
             var motivoAsignar = MotivoSinAsignar(b);
+            <label class="campo-checkbox">
+                <input type="checkbox" data-general-confirmado @bind="b.GeneralConfirmado" disabled="@(_ocupado)" />
+                @CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")
+            </label>
             <div class="vz-acciones">
                 <Boton Variante="VarianteBoton.Primario" class="vz-acc vz-asignar" aria-disabled="@(motivoAsignar is null && !_ocupado ? null : "true")" aria-describedby="@(motivoAsignar is null ? null : "vz-ayuda-asignar")" OnClick="() => AsignarAsync(b)">@Textos["Rev_Asignar"]</Boton>
                 @* shortcut: el rótulo del lienzo («Rechazar y reclamar el documento») promete reclamar al remitente, que no existe (ResolverAdjunto solo marca el adjunto como rechazado); volver al rótulo del lienzo cuando exista el envío al remitente. *@
@@ -208,6 +212,13 @@
 
     private sealed class BorradorRevision
     {
+        private (DestinoRevision?, Guid?)? _generalPara;
+        public bool GeneralConfirmado
+        {
+            get => _generalPara == (Destino, Tipo);
+            set => _generalPara = value ? (Destino, Tipo) : null;
+        }
+
         public DestinoRevision? Destino { get; set; }
         public Guid? Tipo { get; set; }
         public List<DestinoRevision> Buscados { get; } = [];
@@ -245,7 +256,7 @@
 
     /// <summary>Hay un destino, un tipo o un motivo elegidos aquí que el servidor aún no tiene.</summary>
     public bool HayCambiosSinGuardar => _borradores.Values.Any(b =>
-        b.Tipo != b.Fijado.TipoDocumentoId || !string.IsNullOrWhiteSpace(b.Motivo)
+        b.GeneralConfirmado || b.Tipo != b.Fijado.TipoDocumentoId || !string.IsNullOrWhiteSpace(b.Motivo)
         || (b.Destino is { } d && d.Id != (d.EsEmpresa ? b.Fijado.EmpresaId : b.Fijado.TrabajadorId)));
 
     private AdjuntoVisor Adjunto => Contexto.Adjunto;
@@ -383,6 +394,7 @@
         var destino = b.Destino!;
         var tipoId = TipoVigente(b)!.Value;
         var propuesta = Propuesta!;
+        var generalConfirmado = b.GeneralConfirmado;
         Guid? trabajadorId = destino.EsEmpresa ? null : destino.Id, empresaId = destino.EsEmpresa ? destino.Id : null;
         var texto = Textos["Rev_Toast_Asignado", destino.Nombre, NombreTipo(tipoId)].Value;
 
@@ -400,7 +412,8 @@
             }
 
             var lote = await Mediator.Send(new AsignarAdjuntosLoteCommand(Revision.ConversacionId,
-                [new AdjuntoAAsignar(adjuntoId, tipoId, trabajadorId, empresaId, propuesta.FechaEmision!.Value, propuesta.FechaVencimiento, propuesta.NoCaduca)]));
+                [new AdjuntoAAsignar(adjuntoId, tipoId, trabajadorId, empresaId, propuesta.FechaEmision!.Value, propuesta.FechaVencimiento, propuesta.NoCaduca)
+                { GeneralConfirmado = generalConfirmado }]));
             if (lote.EsFallido) return MotivoDelRechazo(lote.Error);
 
             var resultado = lote.Valor.FirstOrDefault(r => r.AdjuntoId == adjuntoId);

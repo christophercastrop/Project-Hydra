@@ -13,6 +13,18 @@ internal static class EdicionDocumento
     private static readonly ResourceManager Textos = new(
         "CaeManager.Application.Documentos.Recursos.ErroresDocumento", typeof(EdicionDocumento).Assembly);
 
+    public static string AvisoDestinoAmbiguo => Textos.GetString("DestinoAmbiguo")!;
+
+    public static async Task<Error?> ComprobarGeneralAsync(
+        Documento documento, IDocumentoRepository repositorio, CancellationToken cancellationToken)
+    {
+        if (documento.Destinatario is null
+            && documento.Ambito is AmbitoAplicacion.Trabajador or AmbitoAplicacion.Empresa
+            && await repositorio.HayEspecificoEnUsoAsync(documento.TipoDocumentoId, documento.TrabajadorId, documento.EmpresaId, cancellationToken))
+            return Error.Crear("Documento.DestinoAmbiguo", AvisoDestinoAmbiguo);
+        return null;
+    }
+
     /// <summary>
     /// El error de una emisión posterior al día de negocio de hoy, o <c>null</c> si no lo es: la misma regla y el mismo
     /// texto que los validadores de Crear y Renovar, para los Commands cuya fecha no pasa por ellos.

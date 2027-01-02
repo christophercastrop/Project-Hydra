@@ -84,8 +84,7 @@ public class ContinuarSinAutorizarLecturaCommandHandler(
             return Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
 
         if (request.VersionTexto != TextoAutorizacionUnica.Vigente.Version
-            || await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken) is not { } propia
-            || propia != request.AutorizanteMostrada)
+            || !await EmpresaAutorizanteTec.SigueDisponibleAsync(contexto, request.AutorizanteMostrada, cancellationToken))
             return Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
 
         // Con una autorización vigente, aunque sea de otra versión, decir «continuar sin autorizar» sería mentira. Va antes que

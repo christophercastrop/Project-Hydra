@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
@@ -307,6 +308,15 @@ public class HandlersInboundDeniegaSinCapacidadTests
         puerta.Pedidas.Should().Equal(CapacidadInbound.LeerInbound);
         perfil.Should().BeNull();
         pendientes.Remove(consulta.GetType()).Should().BeTrue("la consulta debe seguir recibiendo la puerta");
+
+        // Hay originales específicos. Ni la sesión ni el lector de contratos están disponibles antes de la puerta.
+        var puertaTec = new PuertaQueNiega();
+        var nombres = new NombresDestinatariosTec(puertaTec, null!, null!, null!, null!, null!, null!);
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(nombres, hayEspecificos: true, CancellationToken.None);
+        puertaTec.Pedidas.Should().Equal(CapacidadInbound.ParticipanteTec);
+        rotulos.Should().BeSameAs(RotulosDestinatarios.SinNombres);
+        pendientes.Remove(nombres.GetType()).Should().BeTrue("los nombres de destinatarios exigen la puerta del Tenant TEC");
+
         pendientes.Select(t => t.FullName![Espacio.Length..]).Should().BeEquivalentTo(
             AuxiliaresConPuerta, "cada clase nueva que recibe la puerta debe demostrar la denegación");
     }

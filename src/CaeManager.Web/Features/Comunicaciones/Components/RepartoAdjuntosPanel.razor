@@ -243,7 +243,7 @@ else if (_errorCarga is not null)
     /// también tras retirarse el panel: es lo que se perdió con él.
     /// </summary>
     public bool HayCambiosSinGuardar =>
-        _filas.Any(f => f.Pendiente && (f.Edicion.NoCaduca || !string.IsNullOrWhiteSpace(f.Edicion.FechaEmision)
+        _filas.Any(f => f.Pendiente && (f.Edicion.EsGeneralPara(f.Adjunto) || f.Edicion.NoCaduca || !string.IsNullOrWhiteSpace(f.Edicion.FechaEmision)
                                         || !string.IsNullOrWhiteSpace(f.Edicion.FechaVencimiento) || !string.IsNullOrWhiteSpace(f.Edicion.Motivo)))
         || (_visorAbierto && _panelRevision?.HayCambiosSinGuardar == true)
         || (_dividiendo is not null && _division?.HayCambiosSinGuardar() == true);
@@ -836,6 +836,11 @@ else if (_errorCarga is not null)
                    disabled="@(Bloqueado)" @onchange="e => CambiarNoCaduca(f, e.Value)" />
             <span>@Textos["NoCaduca"]</span>
         </label>
+        <label class="adjb-chk">
+            <input type="checkbox" data-general-confirmado checked="@f.Edicion.EsGeneralPara(f.Adjunto)" disabled="@Bloqueado"
+                   @onchange="e => f.Edicion.ConfirmarGeneral(f.Adjunto, Equals(e.Value, true))" />
+            <span>@CaeManager.Web.Features.Documentos.Recursos.TextosVigenciaDocumento.Texto("GeneralConfirmado")</span>
+        </label>
     </text>;
 
     private static string ValorDestino(AdjuntoRepartoDto a) =>
@@ -1248,7 +1253,8 @@ else if (_errorCarga is not null)
                 // Con el destino y el tipo que la persona ve: si en el servidor ya son otros, ese adjunto vuelve como conflicto.
                 var lote = tanda.Select(f => new AdjuntoAAsignar(
                     f.Adjunto.Id, f.Adjunto.TipoDocumentoId, f.Adjunto.DestinoTrabajadorId, f.Adjunto.DestinoEmpresaId,
-                    f.Edicion.Emision!.Value, f.Edicion.Vencimiento, f.Edicion.NoCaduca)).ToList();
+                    f.Edicion.Emision!.Value, f.Edicion.Vencimiento, f.Edicion.NoCaduca)
+                { GeneralConfirmado = f.Edicion.EsGeneralPara(f.Adjunto) }).ToList();
                 var resultado = await Mediator.Send(new AsignarAdjuntosLoteCommand(conversacionId, lote));
                 if (resultado.EsFallido)
                 {

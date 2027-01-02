@@ -199,7 +199,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         // al contrato de OTRO_TCE, para que la lectura de OTRO_TCE tenga un Trabajador que perder.
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
         {
-            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v1", DateTime.UtcNow);
+            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v1", DateTime.UtcNow, await contexto.Empresas.Where(e => e.EsPropia && !e.EstaEliminado).Select(e => e.Id).SingleAsync());
             var confirmacion = ConfirmacionTenantTce.Confirmar(_tce.Id, _usuarioTec, DateTime.UtcNow);
             contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
             contexto.ConfirmacionesTenantTce.AddRange(confirmacion, ConfirmacionTenantTce.Confirmar(_otroTce.Id, _usuarioTec, DateTime.UtcNow));
@@ -353,7 +353,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             (await contexto.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioTec, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
-            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v2", DateTime.UtcNow));
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v2", DateTime.UtcNow, await contexto.Empresas.Where(e => e.EsPropia && !e.EstaEliminado).Select(e => e.Id).SingleAsync()));
             await contexto.SaveChangesAsync();
         }
 

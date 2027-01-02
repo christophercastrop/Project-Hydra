@@ -197,8 +197,7 @@
         }
         else if (EntidadActual is not EntidadRequisito.VehiculoOMaquina)
         {
-            @* La subida de la Empresa contratista solo admite el general (CriterioSubidaRequerimientoTec). *@
-            <p class="cfg-info" role="status" data-pieza="ambito-sin-subida">@Textos["AmbitoDocumentoSinSubida"] @AvisoSiImpideEntrar</p>
+            <p class="cfg-info" role="status" data-pieza="ambito-especifico">@Textos["AmbitoDocumentoEspecifico"] @AvisoSiImpideEntrar</p>
         }
     </div>
 
@@ -464,7 +463,7 @@
             : DestinatarioEnviado != DestinatarioRequisito.Nacionales);
 
     // Uno del catálogo se pide general. En uno propio lo dice quien lo crea: general sirve también para otros Clientes
-    // empresariales de la Empresa contratista, y específico no lo puede subir hoy.
+    // empresariales de la Empresa contratista.
     private AmbitoDocumentoRequisito? AmbitoDocumentoElegido => _ambitoDocumento ?? (_propio ? null : AmbitoDocumentoRequisito.GeneralTec);
 
     // El documento específico se elige al crear uno propio, cuyo tipo nace con él; en lo ya guardado así, se ve y puede pasar a general.

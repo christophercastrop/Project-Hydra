@@ -639,7 +639,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.FindAll("[data-impedimento-subida]").Should().ContainSingle();
         cut.Find(".sub-archivo [data-impedimento-subida]").TextContent.Should()
-            .Be("Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.");
+            .Be("Este requerimiento está bloqueado. Consulta con el Cliente cómo entregar el documento específico para este Centro.");
         cut.Markup.Should().NotContain("No hay que subir ningún documento.");
         cut.FindAll("[data-subir-gestion], input[type=file]").Should().BeEmpty();
     }
@@ -2218,6 +2218,30 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void QuienLee_envia_solo_la_Empresa_elegida_y_muestra_la_guardada()
+    {
+        var primera = EmpresaPropia with { EmpresaId = Guid.NewGuid(), RequiereEleccion = true };
+        var segunda = new EmpresaAutorizanteTec("Segunda", "B10380194", Guid.NewGuid()) { RequiereEleccion = true };
+        var doble = new QuienLeeDoble(Panorama(false) with { Autorizante = null, OpcionesAutorizantes = [primera, segunda] })
+        {
+            TrasConceder = Panorama() with
+            {
+                Autorizacion = Panorama().Autorizacion with { ConsentimientoId = Guid.NewGuid() },
+                EmpresaAutorizada = segunda,
+            },
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find(".ql-autorizacion button").Click();
+        cut.FindAll(".au-casilla").Should().BeEmpty();
+        cut.Find(".au-cuerpo select").Change(segunda.EmpresaId.ToString());
+        cut.Find(".au-casilla input").Change(true);
+        BotonDelDialogo(cut, "Dar permiso").Click();
+        doble.Autorizantes.Should().Equal(segunda);
+        cut.Find(".ql-autorizacion").TextContent.Should().Contain("Segunda · B10380194");
+    }
+
+    [Fact]
     public void QuienLee_apagada_avisa_sin_ofrecer_la_accion()
     {
         // Mutante: ofrecer el botón solo por tener cuenta propia.
@@ -2226,7 +2250,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<QuienLeeMisDocumentos>();
 
         cut.Find(".ql-autorizacion").TextContent.Should().Contain("La autorización única todavía no está disponible.");
-        cut.Find(".ql-autorizacion").TextContent.Should().NotContain("No podemos identificar una única empresa");
+        cut.Find(".ql-autorizacion").TextContent.Should().NotContain("No podemos identificar ninguna empresa");
         cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
         cut.FindAll(".au-casilla").Should().BeEmpty();
         doble.Versiones.Should().BeEmpty();
@@ -2239,7 +2263,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var doble = new QuienLeeDoble(Panorama(false) with { Autorizante = null, DatosEmpresaIncompletos = true });
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find(".ql-autorizacion").TextContent.Should().Contain("No podemos identificar una única empresa con razón social y CIF.")
+        cut.Find(".ql-autorizacion").TextContent.Should().Contain("No podemos identificar ninguna empresa con razón social y CIF.")
             .And.Contain("Revisa los datos de tu empresa antes de autorizar.").And.NotContain("todavía no está disponible");
         cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
     }
@@ -2303,7 +2327,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.WaitForAssertion(() => doble.Versiones.Should().ContainSingle());
         // Segundo aviso ya encolado, incluso si el kit ha deshabilitado el botón.
         var segundo = cut.FindComponent<AutorizacionUnicaDialogo>().Instance.OnAutorizar;
-        await cut.InvokeAsync(() => segundo.InvokeAsync()).WaitAsync(TimeSpan.FromSeconds(3));
+        await cut.InvokeAsync(() => segundo.InvokeAsync(EmpresaPropia)).WaitAsync(TimeSpan.FromSeconds(3));
         pendiente.SetResult(ResultadoAccionTec.Hecho);
         await envio;
 

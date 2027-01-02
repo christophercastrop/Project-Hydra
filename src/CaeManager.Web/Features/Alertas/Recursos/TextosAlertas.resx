@@ -180,6 +180,9 @@
   <data name="SeveridadFaltanteDescripcion" xml:space="preserve">
     <value>Se pide en un centro al que está asignado —porque ese centro lo tiene configurado o, si el centro no dice nada, porque el tipo de documento se pide siempre— y no hay ningún documento de ese tipo.</value>
   </data>
+  <data name="SeveridadMensualDescripcion" xml:space="preserve">
+    <value>Estos documentos mensuales siguen contando para el cumplimiento. Hay que renovarlos.</value>
+  </data>
   <data name="SeveridadUrgenteDescripcion" xml:space="preserve">
     <value>Vence dentro del umbral corto de aviso.</value>
   </data>

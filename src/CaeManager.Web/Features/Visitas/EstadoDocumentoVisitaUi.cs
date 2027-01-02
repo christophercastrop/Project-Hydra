@@ -1,5 +1,6 @@
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Documentos;
 using CaeManager.Web.Features.Visitas.Recursos;
 using Microsoft.Extensions.Localization;
 
@@ -20,6 +21,7 @@ public static class EstadoDocumentoVisitaUi
         EstadoDocumento.Vencido => "vencido",
         EstadoDocumento.Faltante => "pendiente",
         EstadoDocumento.EnTolerancia => "en-tolerancia",
+        EstadoDocumento.EnToleranciaMensual => "tolerancia-mensual",
         EstadoDocumento.Urgente or EstadoDocumento.Proximo => "por-vencer",
         EstadoDocumento.SinConfirmar => "sin-confirmar",
         _ => "vigente"
@@ -29,6 +31,7 @@ public static class EstadoDocumentoVisitaUi
     {
         "vencido" => textos["Estado360Vencido"].Value,
         "pendiente" => textos["Estado360Pendiente"].Value,
+        "tolerancia-mensual" => EstadoDocumentoUi.Texto(estado),
         "en-tolerancia" => textos["Estado360EnTolerancia"].Value,
         "por-vencer" => textos["Estado360PorVencer"].Value,
         "sin-confirmar" => textos["Estado360SinConfirmar"].Value,
@@ -38,7 +41,7 @@ public static class EstadoDocumentoVisitaUi
     public static TonoBadge Tono(EstadoDocumento estado) => estado switch
     {
         EstadoDocumento.Vencido or EstadoDocumento.Faltante => TonoBadge.Peligro,
-        EstadoDocumento.EnTolerancia => TonoBadge.Tolerancia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => TonoBadge.Tolerancia,
         EstadoDocumento.Urgente or EstadoDocumento.Proximo or EstadoDocumento.SinConfirmar => TonoBadge.Advertencia,
         _ => TonoBadge.Exito
     };

@@ -57,5 +57,15 @@ public class DocumentoRepository(CaeManagerDbContext dbContext) : IDocumentoRepo
         return await ObtenerIncluidoEliminadoSinRastrearAsync(id, tenant, cancellationToken);
     }
 
+    public async Task<bool> HayEspecificoEnUsoAsync(Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken)
+    {
+        // Las altas de Empresa ya se serializan por Tenant propietario, también en Inbound.
+        // No invertir ese orden tomando otro candado después del de Empresa.
+        if (trabajadorId is { } persona && dbContext.Database.IsNpgsql())
+            await CandadoTransaccionalDeTenant.TomarParaOriginalAsync(dbContext, persona, tipoDocumentoId, cancellationToken);
+
+        return await dbContext.Documentos.ConflictosDeDestino(tipoDocumentoId, trabajadorId, empresaId).AnyAsync(cancellationToken);
+    }
+
     public void Agregar(Documento documento) => dbContext.Documentos.Add(documento);
 }

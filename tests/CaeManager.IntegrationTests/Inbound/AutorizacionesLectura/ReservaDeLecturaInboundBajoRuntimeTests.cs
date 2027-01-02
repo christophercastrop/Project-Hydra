@@ -100,7 +100,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         // TEC, bajo el runtime: consiente, confirma a TCE y a OTRO_TCE, y asigna a Ana, por confirmar.
         await using (var contexto = Contexto(_tec.Id, _adminTec))
         {
-            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_adminTec, "v1", DateTime.UtcNow);
+            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_adminTec, "v1", DateTime.UtcNow, await contexto.Empresas.Where(e => e.EsPropia && !e.EstaEliminado).Select(e => e.Id).SingleAsync());
             contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
             contexto.ConfirmacionesTenantTce.AddRange(
                 ConfirmacionTenantTce.Confirmar(_tce.Id, _adminTec, DateTime.UtcNow),

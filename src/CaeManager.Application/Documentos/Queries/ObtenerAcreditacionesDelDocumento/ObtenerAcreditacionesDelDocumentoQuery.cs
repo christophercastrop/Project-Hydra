@@ -74,13 +74,13 @@ public class ObtenerAcreditacionesDelDocumentoQueryHandler(
 
         var documento = await documentosContext.Documentos
             .Where(d => d.Id == request.DocumentoId)
-            .Select(d => new { d.EstadoVigencia, d.FechaVencimiento })
+            .Select(d => new { d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento })
             .FirstOrDefaultAsync(cancellationToken);
         if (documento is null) return null;
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(null, cancellationToken);
         var estadoDocumental = CalculadoraEstadoDocumento.Calcular(documento.EstadoVigencia, documento.FechaVencimiento,
-            DiaDeNegocio.Hoy(), parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+            DiaDeNegocio.Hoy(), parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
 
         var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
         var crudas = await (

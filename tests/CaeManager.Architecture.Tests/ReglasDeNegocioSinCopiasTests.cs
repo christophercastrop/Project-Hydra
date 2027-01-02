@@ -113,13 +113,7 @@ public class ReglasDeNegocioSinCopiasTests
         ["src/CaeManager.Domain/Documentos/SeveridadEstadoDocumento.cs"] = 7,
         // Ordena PROPIETARIOS (Trabajador, Empresa, Vehículo) por su peor estado: ahí Faltante no existe y «sin
         // documentos» va al final. Otra pregunta, otro orden.
-        ["src/CaeManager.Application/Documentos/EstadoDocumentalFiltro.cs"] = 6,
-        // Prioridad de un Cliente según sus Alertas, con la conversión inversa de número a estado; solo existen los
-        // estados que una Alerta emite.
-        ["src/CaeManager.Application/Clientes/Queries/ObtenerClientes/ObtenerClientesQuery.cs"] = 4,
-        // Informe de vigencia (PDF/Excel): Vigente y SinCaducidad empatan y se ordenan por fecha; con el rango común
-        // SinCaducidad pasaría detrás de todo lo vigente y cambiaría el orden del informe.
-        ["src/CaeManager.Application/Reportes/Queries/GenerarInformeVigenciaQuery.cs"] = 4,
+        ["src/CaeManager.Application/Documentos/EstadoDocumentalFiltro.cs"] = 5,
         // Orden de los BLOQUES de la pantalla Alertas: Vencido antes que Faltante, por el mockup (Gen 2); también
         // decide la insignia «peor motivo» de cada grupo por tipo. Desde el 2026-10-08 el rango común también pone
         // Vencido antes que Faltante (orden fijado como decisión de producto el 2026-10-03), así que la pantalla y la

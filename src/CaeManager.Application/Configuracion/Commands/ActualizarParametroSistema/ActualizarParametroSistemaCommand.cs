@@ -8,12 +8,13 @@ using MediatR;
 namespace CaeManager.Application.Configuracion.Commands.ActualizarParametroSistema;
 
 [AreaDelEncargo("Configuracion")]
-public record ActualizarParametroSistemaCommand(int UmbralAmbarDias, int UmbralRojoDias) : ICommand;
+public record ActualizarParametroSistemaCommand(int UmbralAmbarDias, int UmbralRojoDias, int? ToleranciaMensualDias = null) : ICommand;
 
 public class ActualizarParametroSistemaCommandValidator : AbstractValidator<ActualizarParametroSistemaCommand>
 {
     public ActualizarParametroSistemaCommandValidator()
     {
+        RuleFor(c => c.ToleranciaMensualDias).GreaterThan(0).WithMessage("La tolerancia mensual debe ser mayor que cero.");
         RuleFor(c => c.UmbralRojoDias).GreaterThan(0).WithMessage("El umbral rojo debe ser mayor que cero.");
         RuleFor(c => c.UmbralAmbarDias)
             .GreaterThan(c => c.UmbralRojoDias)
@@ -37,7 +38,7 @@ public class ActualizarParametroSistemaCommandHandler(
 
         try
         {
-            parametros.Actualizar(request.UmbralAmbarDias, request.UmbralRojoDias);
+            parametros.Actualizar(request.UmbralAmbarDias, request.UmbralRojoDias, request.ToleranciaMensualDias);
         }
         catch (ArgumentException ex)
         {

@@ -12,16 +12,31 @@ public sealed record DocumentoDelRegistroTec
     public string? TitularDocumento { get; init; }
 }
 
-public sealed record EmpresaAutorizanteTec(string RazonSocial, string? Cif)
+public sealed record EmpresaAutorizanteTec(string RazonSocial, string? Cif, Guid EmpresaId = default)
 {
-    internal static async Task<EmpresaAutorizanteTec?> ResolverAsync(
+    // Si aparecen otras Empresas propias tras mostrar la única, se debe volver a leer y elegir.
+    public bool RequiereEleccion { get; init; }
+
+    internal static async Task<(EmpresaAutorizanteTec? Unica, IReadOnlyList<EmpresaAutorizanteTec> Opciones)> ConsultarAsync(
         IConsentimientoLecturaQueryContext contexto, CancellationToken cancellationToken)
     {
-        // EP-6: comprobar la unicidad antes de descartar identificaciones incompletas.
-        var propias = await contexto.EmpresasAutorizantes.Take(2).ToListAsync(cancellationToken);
-        return propias is [var propia] && !string.IsNullOrWhiteSpace(propia.RazonSocial) && !string.IsNullOrWhiteSpace(propia.Cif)
-            ? propia
-            : null;
+        var propias = await contexto.EmpresasAutorizantes.ToListAsync(cancellationToken);
+        if (propias.Any(e => e.EmpresaId == Guid.Empty) || propias.DistinctBy(e => e.EmpresaId).Count() != propias.Count)
+            return (null, []);
+
+        // Contar antes de descartar identificaciones incompletas. Nunca elegir por orden ni por CIF.
+        var identificadas = propias.Where(e => !string.IsNullOrWhiteSpace(e.RazonSocial) && !string.IsNullOrWhiteSpace(e.Cif));
+        return propias.Count == 1
+            ? (identificadas.SingleOrDefault(), [])
+            : (null, identificadas.OrderBy(e => e.RazonSocial).ThenBy(e => e.EmpresaId)
+                .Select(e => e with { RequiereEleccion = true }).ToArray());
+    }
+
+    internal static async Task<bool> SigueDisponibleAsync(
+        IConsentimientoLecturaQueryContext contexto, EmpresaAutorizanteTec mostrada, CancellationToken cancellationToken)
+    {
+        var (unica, opciones) = await ConsultarAsync(contexto, cancellationToken);
+        return mostrada is not null && (mostrada == unica || opciones.Contains(mostrada));
     }
 }
 

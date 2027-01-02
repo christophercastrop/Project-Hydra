@@ -24,6 +24,21 @@ public class VigenciaEnAlcanceTests
     private static VigenciaCeldaDto Documento(DateOnly vencimiento, DateOnly emision, EstadoCeldaVigencia estado = EstadoCeldaVigencia.Vigente, IReadOnlyList<Guid>? exigidaPor = null) =>
         new(estado, Guid.NewGuid(), vencimiento, emision, exigidaPor ?? []);
 
+    [Theory]
+    [InlineData(0, EstadoCeldaVigencia.SinConfirmar)]
+    [InlineData(7, EstadoCeldaVigencia.SinConfirmar)]
+    [InlineData(8, EstadoCeldaVigencia.Vencido)]
+    public void La_periodicidad_mensual_del_Centro_no_confirma_la_vigencia(int dias, EstadoCeldaVigencia esperado)
+    {
+        var columna = Columna(1, null) with { ToleranciaMensualDias = 7 };
+        var celda = new VigenciaCeldaDto(EstadoCeldaVigencia.SinConfirmar, Guid.NewGuid(), null, Hoy.AddMonths(-1), [Zaragoza]);
+
+        var resultado = VigenciaEnAlcance.Resolver(columna, celda, null, Hoy.AddDays(dias), 30);
+
+        resultado.Estado.Should().Be(esperado);
+        resultado.Fecha.Should().Be(esperado == EstadoCeldaVigencia.Vencido ? Hoy : null);
+    }
+
     [Fact]
     public void Sin_documento_exigido_es_Falta_y_sin_exigencia_es_No_aplica()
     {

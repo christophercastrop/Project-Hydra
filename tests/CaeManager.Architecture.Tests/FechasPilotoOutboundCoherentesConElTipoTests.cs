@@ -1,3 +1,4 @@
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
@@ -39,8 +40,9 @@ public class FechasPilotoOutboundCoherentesConElTipoTests
             yield return new FechasPilotoOutbound(d);
     }
 
-    private static EstadoDocumento Estado(DateOnly vence, DateOnly hoy) =>
-        CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(vence), hoy, UmbralAmbarDias, UmbralRojoDias);
+    private static EstadoDocumento Estado(DateOnly vence, DateOnly hoy, bool mensual = false) =>
+        CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(vence), hoy, UmbralAmbarDias, UmbralRojoDias,
+            mensual ? ParametroSistema.ToleranciaMensualPorDefecto : null);
 
     private static DateOnly PrimerDiaDeSiembra(FechasPilotoOutbound fechas) =>
         fechas.FechaDemostracion.AddDays(-OpcionesPilotoOutbound.MargenMaximoDias);
@@ -81,11 +83,11 @@ public class FechasPilotoOutboundCoherentesConElTipoTests
 
                     if (vence is not { } fecha) continue;
 
-                    var esperado = tipo is { AplicaVencimientoAutomatico: true, VigenciaMeses: 1 } ? EstadoDocumento.Proximo : EstadoDocumento.Vigente;
-                    if (Estado(fecha, primerDia) != esperado || Estado(fecha, d) != esperado)
-                        Falla($"no está {esperado} el primer día de siembra y el de la demostración ({Estado(fecha, primerDia)}, {Estado(fecha, d)})");
+                    var mensual = tipo.VigenciaMeses == 1;
+                    if (Estado(fecha, primerDia, mensual) != EstadoDocumento.Vigente || Estado(fecha, d, mensual) != EstadoDocumento.Vigente)
+                        Falla($"no está vigente el primer día de siembra y el de la demostración ({Estado(fecha, primerDia, mensual)}, {Estado(fecha, d, mensual)})");
 
-                    if (esperado == EstadoDocumento.Proximo)
+                    if (mensual)
                         mensuales[fecha.DayNumber - d.DayNumber] = mensuales.GetValueOrDefault(fecha.DayNumber - d.DayNumber) + 1;
                 }
             }
@@ -93,7 +95,7 @@ public class FechasPilotoOutboundCoherentesConElTipoTests
 
         // Control positivo: el recorrido miró algo, y los mensuales cayeron donde el diseño dice.
         casos.Should().BeGreaterThan(1_000_000);
-        mensuales.Keys.Should().OnlyContain(dias => dias >= 16 && dias <= 21, "un mensual vence entre D+16 y D+21: «Próximo» de D−9 a D");
+        mensuales.Keys.Should().OnlyContain(dias => dias >= 16 && dias <= 21, "un mensual vence entre D+16 y D+21: vigente de D−9 a D");
         mensuales.Should().ContainKeys(20, 21);
         fallos.Take(10).Should().BeEmpty($"hay {fallos.Count} casos en {casos}");
     }

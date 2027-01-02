@@ -410,7 +410,7 @@ public class ObtenerEstadoTipoDocumentoQueryTests
     public void El_orden_del_peor_al_mejor_cubre_todos_los_estados_y_es_el_de_la_decision()
     {
         Enum.GetValues<EstadoDocumento>().OrderBy(EstadoTipoDocumentoCalculo.Gravedad).Should().Equal(
-            EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.Urgente,
+            EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.EnToleranciaMensual, EstadoDocumento.Urgente,
             EstadoDocumento.Proximo, EstadoDocumento.SinConfirmar, EstadoDocumento.Vigente, EstadoDocumento.SinCaducidad);
     }
 

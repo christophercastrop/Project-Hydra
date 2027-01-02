@@ -382,7 +382,9 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         // Con una carga en vuelo no se sustituye nada: la sustitución caería sobre una página que
         // está a punto de cambiar. Hueco conocido: si esa carga leyó antes de que el guardado
         // fuera firme, la fila conserva el dato anterior hasta la siguiente carga.
-        if (_desechado || _grid is null || _cargando || _pestanaActiva != "listado" || !_elementosPagina.Any(e => e.Id == id))
+        var enAvisos = _avisosEspecificos.Any(a => a.Id == id);
+        if (_desechado || _grid is null || _cargando || _pestanaActiva != "listado"
+            || (!enAvisos && !_elementosPagina.Any(e => e.Id == id)))
             return;
 
         // Agrupada por vínculo, cada fila lleva el estado de su acreditación en esa Plataforma CAE o Cliente empresarial y
@@ -390,7 +392,8 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         // las acreditaciones a «Pendiente de subir»), y la consulta por Id no trae el grupo: conservar el de la fila
         // arrastraría el estado viejo y «Anotar vigencia (N)» contaría acreditaciones que ya no están «Sin vigencia».
         // Se recarga la lista entera, que trae grupos, estados y recuentos frescos (y limpia la selección, como toda carga).
-        if (AgrupadaPorVinculo)
+        // Al cambiar la fecha de un específico puede aparecer o desaparecer su aviso, incluso desde otra página.
+        if (AgrupadaPorVinculo || enAvisos || _elementosPagina.Any(e => e.Id == id && e.EsEspecifico))
         {
             try
             {
@@ -560,7 +563,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     private void AbrirVisor(DocumentoListaDto documento)
     {
         _visorDocumentoId = documento.Id;
-        _visorTitulo = $"{documento.TipoDocumentoNombre} — {documento.PropietarioNombre}";
+        _visorTitulo = $"{documento.NombreEnPantalla} — {documento.PropietarioNombre}";
         _visorVisible = true;
     }
 
@@ -1133,7 +1136,8 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
                resumen.EnPlataforma.GetValueOrDefault(EstadoEnPlataformaFiltro.PendienteDeSubir),
                resumen.EnPlataforma.GetValueOrDefault(EstadoEnPlataformaFiltro.SinVigencia))
             : (resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.Vencido)),
-               resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.Urgente)), 0);
+               resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.EnToleranciaMensual)),
+               resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.Urgente)));
     }
 
     /// <summary>
@@ -1223,7 +1227,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
                 _modalesAcreditacion.AbrirValidado(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarRechazado:
-                _modalesAcreditacion.AbrirRechazo(acreditacion.Id, acreditacion.Version, NombreDeGrupo(documento.Grupo.Clave), documento.TipoDocumentoNombre, documento.PropietarioNombre);
+                _modalesAcreditacion.AbrirRechazo(acreditacion.Id, acreditacion.Version, NombreDeGrupo(documento.Grupo.Clave), documento.NombreEnPantalla, documento.PropietarioNombre);
                 break;
             case AccionAcreditacion.AnotarVigencia:
                 _anotarVigencia.Abrir([(acreditacion.Id, acreditacion.Version)], NombreDeGrupo(documento.Grupo.Clave));
@@ -1257,6 +1261,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         else
         {
             Anadir(resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.Vencido)), TonoBadge.Peligro, "GrupoVencidoUno", "GrupoVencidos");
+            Anadir(resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.EnToleranciaMensual)), TonoBadge.Tolerancia, "GrupoMensualUno", "GrupoMensualVarios");
             Anadir(resumen.PorEstado.GetValueOrDefault(nameof(EstadoDocumento.Urgente)), TonoBadge.Advertencia, "GrupoUrgenteUno", "GrupoUrgentes");
         }
 
@@ -1272,7 +1277,8 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
             if (n > 0) lineas.Add(new ResumenEstadoGrupo(tono, Textos[n == 1 ? uno : varios, n].Value));
         }
 
-        Anadir(filas.Count(d => EstadoDocumentoUi.HaVencido(d.Estado)), TonoBadge.Peligro, "GrupoVencidoUno", "GrupoVencidos");
+        Anadir(filas.Count(d => d.Estado is EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia), TonoBadge.Peligro, "GrupoVencidoUno", "GrupoVencidos");
+        Anadir(filas.Count(d => d.Estado == EstadoDocumento.EnToleranciaMensual), TonoBadge.Tolerancia, "GrupoMensualUno", "GrupoMensualVarios");
         Anadir(filas.Count(d => d.Estado == EstadoDocumento.Urgente), TonoBadge.Advertencia, "GrupoUrgenteUno", "GrupoUrgentes");
         Anadir(filas.Count(d => d.Estado == EstadoDocumento.Proximo), TonoBadge.Info, "GrupoProximoUno", "GrupoProximos");
         return lineas;
@@ -1492,6 +1498,8 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
 
     /// <summary>Documentos por estado para la franja, sin el filtro de estado aplicado. <c>null</c> hasta la primera carga.</summary>
     private IReadOnlyDictionary<string, int>? _recuentosPorEstado;
+    private IReadOnlyList<AvisoVencimientoEspecifico> _avisosEspecificos = [];
+    private int _totalAvisosEspecificos;
 
     /// <summary>Día de negocio con el que la columna de estado cuenta los días del motivo; se fija en cada carga.</summary>
     private DateOnly _hoy = DiaDeNegocio.Hoy();
@@ -1594,7 +1602,8 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
                 EstadosEnPlataforma: Enum.TryParse<EstadoEnPlataformaFiltro>(_estadoPlataformaFiltro, out var estadoPlataforma)
                     ? [estadoPlataforma] : null,
                 VenceEnDias: VenceEnDiasPedido,
-                PendienteDeRevisionIa: revisionIaPedida), token);
+                PendienteDeRevisionIa: revisionIaPedida)
+            { ConAvisosDeEspecificos = true }, token);
 
             // La respuesta de un filtro ya abandonado no puede pisar el total,
             // las filas ni la selección de la pregunta que sí se está mirando.
@@ -1605,6 +1614,9 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
 
             _totalElementos = resultado.TotalElementos;
             _recuentosPorEstado = resultado.RecuentosPorEstado;
+            var paginaDocumentos = resultado as PaginaDeDocumentos;
+            _avisosEspecificos = paginaDocumentos?.AvisosEspecificos ?? [];
+            _totalAvisosEspecificos = paginaDocumentos?.TotalAvisosEspecificos ?? 0;
             _resumenPorGrupo = resultado.ResumenPorGrupo;
             _hoy = DiaDeNegocio.Hoy();
             if (revisionIaPedida && !resultado.FiltroRevisionIaAplicado)
@@ -2022,7 +2034,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         var tinte = item.Estado switch
         {
             EstadoDocumento.Faltante or EstadoDocumento.Vencido => "fila-tintada-peligro",
-            EstadoDocumento.Urgente => "fila-tintada-aviso",
+            EstadoDocumento.Urgente or EstadoDocumento.EnToleranciaMensual => "fila-tintada-aviso",
             _ => null,
         };
         var foco = item.Id == _idEnfocado ? "fila-enfocada" : null;
@@ -2078,10 +2090,11 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     /// </summary>
     private Task AbrirPanelAsync(Guid id, string pestana = "informacion")
     {
-        var documento = _elementosPagina.FirstOrDefault(e => e.Id == id);
-        return documento is null
+        var nombre = _elementosPagina.FirstOrDefault(e => e.Id == id)?.NombreEnPantalla
+            ?? _avisosEspecificos.FirstOrDefault(a => a.Id == id)?.Documento;
+        return nombre is null
             ? Task.CompletedTask
-            : WorkspaceService.AbrirAsync(EntidadWorkspace.Documento, documento.Id, documento.TipoDocumentoNombre, pestana);
+            : WorkspaceService.AbrirAsync(EntidadWorkspace.Documento, id, nombre, pestana);
     }
 
     /// <summary>Pestaña de la vista rápida a la que lleva la ventana de la celda «Plataformas».</summary>

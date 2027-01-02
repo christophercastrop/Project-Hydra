@@ -117,6 +117,15 @@ public class InventarioDisparadoresEstadoRecogerTests
     }
 
     [Fact]
+    public void Cambiar_solo_la_tolerancia_mensual_encola_el_recalculo_completo()
+    {
+        using var contexto = CrearContextoSinConexion();
+        var entrada = Adjuntar(contexto, new ParametroSistema(30, 7));
+        entrada.Property(nameof(ParametroSistema.ToleranciaMensualDias)).CurrentValue = 10;
+        Recoger(entrada).TenantEntero.Should().Be(nameof(ParametroSistema));
+    }
+
+    [Fact]
     public void Los_umbrales_mandan_el_Tenant_entero_a_la_cola_y_otra_columna_de_los_parametros_no_dispara()
     {
         using var contexto = CrearContextoSinConexion();

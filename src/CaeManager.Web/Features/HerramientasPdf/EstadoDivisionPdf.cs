@@ -37,6 +37,13 @@ public sealed class AsignacionTramo(TramoDetectado? sugerencia)
     public Guid? TipoDocumentoId { get; set; }
     public DateOnly? FechaEmision { get; set; }
     public DateOnly? FechaCaducidad { get; set; }
+    private (ClaseTitular?, Guid?, Guid?)? _generalPara;
+    public bool GeneralConfirmado
+    {
+        get => _generalPara == (Clase, TitularId, TipoDocumentoId);
+        set => _generalPara = value ? (Clase, TitularId, TipoDocumentoId) : null;
+    }
+
     public bool SinCaducidad { get; set; }
     public bool Omitido { get; set; }
 
@@ -208,7 +215,8 @@ public sealed class EstadoDivisionPdf
                 return new TramoACrear(
                     t.Rango.Inicial, t.Rango.Final, t.Asignacion.Clase!.Value, t.Asignacion.TitularId!.Value,
                     t.Asignacion.TipoDocumentoId!.Value, t.Asignacion.FechaEmision!.Value,
-                    caducidadALaVista && !sinCaducidad ? t.Asignacion.FechaCaducidad : null, sinCaducidad);
+                    caducidadALaVista && !sinCaducidad ? t.Asignacion.FechaCaducidad : null, sinCaducidad)
+                { GeneralConfirmado = t.Asignacion.GeneralConfirmado };
             })
             .ToList();
 }

@@ -74,7 +74,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         await ComprobarSinAsignacionAsync(soloAutorizacionAnterior: true);
         await using (var tec = Contexto(_otroTec.Id, _usuarioOtroTec))
         {
-            tec.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioOtroTec, "v1", DateTime.UtcNow));
+            tec.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioOtroTec, "v1", DateTime.UtcNow, await tec.Empresas.Where(e => e.EsPropia && !e.EstaEliminado).Select(e => e.Id).SingleAsync()));
             tec.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_tce.Id, _usuarioOtroTec, DateTime.UtcNow));
             await tec.SaveChangesAsync();
         }

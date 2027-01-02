@@ -145,6 +145,19 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_consentimiento_sin_eleccion_no_anuncia_la_entrega_de_Empresa()
+    {
+        var empresa = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true)
+            with
+        { EmpresaSinEleccion = true };
+        var persona = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true);
+        var filas = await Adaptador(new MediadorDePrueba([empresa, persona])).ListarAsync();
+        filas[0].Entrega.Should().Be(EstadoEntregaTec.SinEntrega);
+        filas[0].Estado.Should().Be(EstadoRequerimientoTec.Guardado);
+        filas[1].Estado.Should().Be(EstadoRequerimientoTec.PendienteDeValidar);
+    }
+
+    [Fact]
     public async Task Sin_la_asignacion_confirmada_el_documento_queda_Guardado_aunque_el_contrato_se_lea()
     {
         var pendiente = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true)
@@ -1276,10 +1289,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
     [Theory]
     [InlineData(2, new[] { "GeneralTec" }, "es", VariosVigentes)]
+    [InlineData(2, new[] { "EspecificoCentro" }, "es", VariosVigentes)]
     [InlineData(2, new[] { "GeneralTec" }, "ca-ES", "Des d’aquí no pots pujar cap altre document: en tens 2 de vigents d’aquest tipus. A Documents, deixa només el que vulguis lliurar.")]
-    [InlineData(0, new[] { "GeneralTec", "EspecificoCentro" }, "es", "Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.")]
-    [InlineData(0, new[] { "EspecificoCentro" }, "ca-ES", "Aquest Centre demana un document propi i encara no es pot pujar des d’aquí. Pregunta al teu Client com lliurar-lo.")]
-    [InlineData(0, new[] { "EspecificoTce" }, "es", "Tu Cliente pide un documento propio y todavía no se puede subir desde aquí. Pregúntale cómo entregarlo.")]
+    [InlineData(0, new[] { "GeneralTec", "EspecificoCentro" }, "es", "Este requerimiento está bloqueado. Consulta con el Cliente cómo entregar el documento específico para este Centro.")]
+    [InlineData(0, new[] { "EspecificoCentro" }, "ca-ES", "Aquest requeriment està bloquejat. Consulta amb el Client com lliurar el document específic per a aquest Centre.")]
+    [InlineData(0, new[] { "EspecificoTce" }, "es", "Este requerimiento está bloqueado. Consulta con el Cliente cómo entregar el documento específico para su Empresa.")]
     public async Task La_ficha_dice_por_que_no_se_puede_subir_y_la_fila_no(int vigentes, string[] ambitos, string cultura, string texto)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;

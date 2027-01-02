@@ -24,9 +24,10 @@ internal static class DocumentoARenovar
 {
     /// <summary>Null indica destino ambiguo. Una lista vacía permite crear un general.</summary>
     public static async Task<List<CandidatoARenovar>?> CandidatosAsync(
-        IDocumentosQueryContext documentosContext, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken)
+        IDocumentosQueryContext documentosContext, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId,
+        bool generalConfirmado, CancellationToken cancellationToken)
     {
-        if (await documentosContext.Documentos.ConflictosDeDestino(tipoDocumentoId, trabajadorId, empresaId).AnyAsync(cancellationToken))
+        if (!generalConfirmado && await documentosContext.Documentos.ConflictosDeDestino(tipoDocumentoId, trabajadorId, empresaId).AnyAsync(cancellationToken))
             return null;
 
         return await documentosContext.Documentos.Operativos()

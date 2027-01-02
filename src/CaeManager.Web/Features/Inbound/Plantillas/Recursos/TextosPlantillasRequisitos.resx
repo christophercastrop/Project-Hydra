@@ -636,8 +636,8 @@
   <data name="AmbitoDocumentoGeneralAyuda" xml:space="preserve">
     <value>Sirve también para sus otros Clientes: no es un documento hecho solo para ti.</value>
   </data>
-  <data name="AmbitoDocumentoSinSubida" xml:space="preserve">
-    <value>Hoy la Empresa contratista no puede subir este documento a TALVEG: verá un aviso para que te pregunte cómo entregarlo.</value>
+  <data name="AmbitoDocumentoEspecifico" xml:space="preserve">
+    <value>La Empresa contratista debe aportar un documento específico para el destinatario elegido. Un documento general nuevo no cubrirá este requisito.</value>
   </data>
   <data name="AmbitoDocumentoImpideEntrar" xml:space="preserve">
     <value>Además es obligatorio: sin él no se podrá entrar por los contratos que lo pidan.</value>

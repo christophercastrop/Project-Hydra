@@ -169,6 +169,13 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         /// IA nunca la propone: sin fecha y sin esta marca, la vigencia queda
         /// sin confirmar.
         /// </summary>
+        private (string, string)? _generalPara;
+        public bool GeneralConfirmado
+        {
+            get => _generalPara == (TrabajadorId, TipoDocumentoId);
+            set => _generalPara = value ? (TrabajadorId, TipoDocumentoId) : null;
+        }
+
         public bool NoCaduca { get; set; }
 
         /// <summary>Lo que la IA propuso, intacto: es el término de comparación de lo que la persona confirma.</summary>
@@ -554,12 +561,12 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             using var flujoZip = almacen.AbrirLectura(contenido);
             await AlmacenamientoArchivos.ExigirAnalisisAsync(flujoZip, token);
             flujoZip.Position = 0;
+            // Lo que quepa aún en el lote: un .zip no puede traer más
+            // archivos de los que faltan para el tope, y ese recuento no
+            // se hace después de haberlos expandido. La fila del propio
+            // .zip se va a sustituir, por eso no cuenta.
             entradasZip = ExtractorZip.Extraer(
                 flujoZip,
-                // Lo que quepa aún en el lote: un .zip no puede traer más
-                // archivos de los que faltan para el tope, y ese recuento no
-                // se hace después de haberlos expandido. La fila del propio
-                // .zip se va a sustituir, por eso no cuenta.
                 MaximoArchivosPorLote - (_items.Count(i => i.LoteId == lote) - 1),
                 LimitesArchivoSubido.TamanoMaximoBytes,
                 almacen);
@@ -1076,6 +1083,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
         // Como el resto de valores, los del clic: mientras se espera el turno la fila se puede seguir editando.
         var propuesta = PropuestaParaConfirmar(item);
+        var generalConfirmado = item.GeneralConfirmado;
 
         string? archivoUrl = null;
         var conservarPdf = false;
@@ -1097,7 +1105,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 FechaVencimientoManual: fechaVencimientoManual,
                 ArchivoUrl: archivoUrl,
                 Propuesta: propuesta,
-                NoCaduca: noCaduca));
+                NoCaduca: noCaduca)
+            { GeneralConfirmado = generalConfirmado });
 
             if (resultado.EsFallido)
             {
@@ -1191,11 +1200,11 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         DateOnly? vencimiento = RequiereVencimientoManual(item) && DateOnly.TryParse(item.FechaVencimientoManual, out var v) ? v : null;
         var vencimientoPropuesto = RequiereVencimientoManual(item) ? propuesta.FechaVencimiento : null;
 
+        // La IA nunca propone «no caduca»: marcarlo es siempre una corrección.
         return trabajador != propuesta.TrabajadorId
             || tipo != propuesta.TipoDocumentoId
             || emision != propuesta.FechaEmision
             || vencimiento != vencimientoPropuesto
-            // La IA nunca propone «no caduca»: marcarlo es siempre una corrección.
             || (RequiereVencimientoManual(item) && item.NoCaduca);
     }
 

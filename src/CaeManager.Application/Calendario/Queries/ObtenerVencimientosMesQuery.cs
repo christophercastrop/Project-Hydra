@@ -67,7 +67,7 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
         var primerDia = new DateOnly(request.Anio, request.Mes, 1);
         var ultimoDia = primerDia.AddMonths(1).AddDays(-1);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var empresasVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
@@ -99,6 +99,7 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
                 || idsAdelantados.Contains(documento.Id)
             select new
             {
+                documento.TipoDocumentoId,
                 documento.Id,
                 TrabajadorNombre = trabajador.Nombre + " " + trabajador.Apellidos,
                 tipoDocumento.Nombre,
@@ -154,7 +155,7 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
                         f.TrabajadorNombre,
                         f.Nombre,
                         CalculadoraEstadoDocumento.Calcular(
-                            VigenciaDocumento.VenceEl(hito.Fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                            VigenciaDocumento.VenceEl(hito.Fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(f.TipoDocumentoId)),
                         empresaVisible ? f.EmpresaId : null,
                         empresaVisible ? nombre : null,
                         EsReclamable(f.AmbitoAplicacion, f.EmpresaId, hito.Fecha, f.EsSubcontrata, f.Inactivo, f.ConAsignacionReclamable)

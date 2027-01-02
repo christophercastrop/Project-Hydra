@@ -92,6 +92,16 @@ public partial class DrawerGestionDocumento : ComponentBase
 
     /// <summary>La fecha de emisión tiene un texto que no es una fecha entera (ver BloquearGuardadoSiVencimientoNoValido).</summary>
     private bool _emisionNoValida;
+    private (string, string, string, string, string?)? _generalConfirmadoPara;
+    private (string, string, string, string, string?) DestinoGeneral =>
+        (_ambitoAplicacion, _trabajadorId, _empresaId, _tipoDocumentoId, _archivoUrl);
+
+    private bool GeneralConfirmado
+    {
+        get => _generalConfirmadoPara == DestinoGeneral;
+        set => _generalConfirmadoPara = value ? DestinoGeneral : null;
+    }
+
     private bool _noCaduca;
 
     /// <summary>Con lo que se abrió el Documento, para decir en el comando si alguien cambió su vencimiento.</summary>
@@ -315,6 +325,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         _fechaEmisionOriginal = null;
         _fechaVencimientoManual = string.Empty;
         _vencimientoManualNoValido = false; _emisionNoValida = false;
+        _generalConfirmadoPara = null;
         _noCaduca = false;
         _archivoUrl = null;
         _archivoUrlDelDocumento = null;
@@ -676,7 +687,7 @@ public partial class DrawerGestionDocumento : ComponentBase
 
     private string InstantaneaFormulario() => string.Join('\u001f',
         _ambitoAplicacion, _trabajadorId, _clienteId, _empresaId, _vehiculoId, _proyectoId,
-        _tipoDocumentoId, _fechaEmision, _fechaVencimientoManual, _noCaduca, _archivoUrl, _comentarios);
+        _tipoDocumentoId, _fechaEmision, _fechaVencimientoManual, _noCaduca, GeneralConfirmado, _archivoUrl, _comentarios);
 
     private void FijarInstantaneaFormulario() => _instantaneaAlAbrir = InstantaneaFormulario();
 
@@ -1505,7 +1516,8 @@ public partial class DrawerGestionDocumento : ComponentBase
                     FechaVencimientoManual: fechaVencimientoManual,
                     ArchivoUrl: _archivoUrl,
                     Comentarios: comentarios,
-                    NoCaduca: noCaduca));
+                    NoCaduca: noCaduca)
+                { GeneralConfirmado = GeneralConfirmado });
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
             }
             else

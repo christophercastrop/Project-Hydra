@@ -426,7 +426,7 @@ public partial class CaeManagerDbContext(
     // «Quién lee mis documentos» (B-09b, IConsentimientoLecturaQueryContext).
     IQueryable<CaeManager.Application.Inbound.ConsentimientoLectura.EmpresaAutorizanteTec> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.EmpresasAutorizantes =>
         Empresas.Where(e => e.EsPropia && !e.EstaEliminado)
-            .Select(e => new CaeManager.Application.Inbound.ConsentimientoLectura.EmpresaAutorizanteTec(e.RazonSocial, e.Cif));
+            .Select(e => new CaeManager.Application.Inbound.ConsentimientoLectura.EmpresaAutorizanteTec(e.RazonSocial, e.Cif, e.Id));
 
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.AsignacionesTrabajadorContratoAcceso => AsignacionesTrabajadorContratoAcceso;

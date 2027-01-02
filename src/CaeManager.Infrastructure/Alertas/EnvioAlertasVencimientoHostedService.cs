@@ -340,6 +340,7 @@ public class EnvioAlertasVencimientoHostedService(
     internal static (string Asunto, string CuerpoHtml) ConstruirCorreo(IReadOnlyList<AlertaDto> alertas, string? urlBase)
     {
         var vencidos = alertas.Count(a => a.Estado == EstadoDocumento.Vencido);
+        var mensuales = alertas.Count(a => a.Estado == EstadoDocumento.EnToleranciaMensual);
         var urgentes = alertas.Count(a => a.Estado == EstadoDocumento.Urgente);
         var proximos = alertas.Count(a => a.Estado == EstadoDocumento.Proximo);
         var faltantes = alertas.Count(a => a.Estado == EstadoDocumento.Faltante);
@@ -357,6 +358,7 @@ public class EnvioAlertasVencimientoHostedService(
             <p>Resumen diario de documentación pendiente en {Marca.Nombre}:</p>
             <ul>
                 <li><strong>{vencidos}</strong> documento(s) vencido(s)</li>
+                <li><strong>{mensuales}</strong> documento(s) mensual(es) en tolerancia</li>
                 <li><strong>{urgentes}</strong> documento(s) por vencer (urgente)</li>
                 <li><strong>{proximos}</strong> documento(s) por vencer</li>
                 <li><strong>{faltantes}</strong> documento(s) obligatorio(s) sin subir</li>

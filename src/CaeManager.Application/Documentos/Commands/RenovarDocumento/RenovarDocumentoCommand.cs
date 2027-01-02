@@ -64,6 +64,9 @@ public record RenovarDocumentoCommand(
     /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
     internal bool DifierePublicacion { get; init; }
 
+    /// <summary>El reparto eligió el general antes de copiar el adjunto. Volvemos a comprobarlo al sustituir.</summary>
+    internal bool AdjuntoSinDestinoConfirmado { get; init; }
+
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
 
@@ -192,7 +195,9 @@ public class RenovarDocumentoCommandHandler(
         VigenciaDocumento vigencia, CancellationToken cancellationToken)
     {
         Documento? nuevo = null;
-        if (anterior.Ambito != AmbitoAplicacion.Empresa)
+        // El adjunto sin confirmación también necesita transacción hasta el guardado.
+        // Así conserva el candado del original mientras comprueba si ya existe un específico.
+        if (anterior.Ambito != AmbitoAplicacion.Empresa && !request.AdjuntoSinDestinoConfirmado)
         {
             if (await ComprobarAsync(cancellationToken) is { } error)
                 return Result.Fallo<Guid>(error);
@@ -236,6 +241,9 @@ public class RenovarDocumentoCommandHandler(
 
         async Task<Error?> ComprobarAsync(CancellationToken ct)
         {
+            if (request.AdjuntoSinDestinoConfirmado
+                && await EdicionDocumento.ComprobarGeneralAsync(anterior, repositorio, ct) is { } ambiguo)
+                return ambiguo;
             if (request.ComprobarSustitucion is null)
                 return null;
             var actual = await repositorio.BloquearYObtenerIncluidoEliminadoSinRastrearAsync(anterior.Id, anterior.TenantId, ct);

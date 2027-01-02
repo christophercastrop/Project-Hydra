@@ -55,6 +55,7 @@ public class OrdinalesDeEnumsPublicadosTests
                 [nameof(EstadoDocumento.Faltante)] = 5,
                 [nameof(EstadoDocumento.SinConfirmar)] = 6,
                 [nameof(EstadoDocumento.EnTolerancia)] = 7,
+                [nameof(EstadoDocumento.EnToleranciaMensual)] = 9,
             }
         },
         {
@@ -164,7 +165,7 @@ public class OrdinalesDeEnumsPublicadosTests
             }
         },
         {
-            // Estado materializado: smallint en EstadosRequisito.EstadoTalveg. Del 0 al 7, los mismos que EstadoDocumento.
+            // Estado materializado: smallint en EstadosRequisito.EstadoTalveg. Comparte con EstadoDocumento los valores del 0 al 7 y el 9.
             nameof(EstadoTalvegRequisito), new Dictionary<string, int>
             {
                 [nameof(EstadoTalvegRequisito.SinCaducidad)] = 0,
@@ -176,6 +177,7 @@ public class OrdinalesDeEnumsPublicadosTests
                 [nameof(EstadoTalvegRequisito.SinConfirmar)] = 6,
                 [nameof(EstadoTalvegRequisito.EnTolerancia)] = 7,
                 [nameof(EstadoTalvegRequisito.NoAplica)] = 8,
+                [nameof(EstadoTalvegRequisito.EnToleranciaMensual)] = 9,
             }
         },
         {

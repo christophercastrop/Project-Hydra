@@ -659,6 +659,9 @@
   <data name="VigenciaEstadoVigente" xml:space="preserve">
     <value>Vigent</value>
   </data>
+  <data name="VigenciaEstadoMensual" xml:space="preserve">
+    <value>Vençut · en tolerància</value>
+  </data>
   <data name="VigenciaEstadoPorVencer" xml:space="preserve">
     <value>Per vèncer</value>
   </data>

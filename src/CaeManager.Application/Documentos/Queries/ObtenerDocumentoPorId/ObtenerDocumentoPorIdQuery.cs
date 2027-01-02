@@ -60,13 +60,20 @@ public record DocumentoDetalleDto(
     bool TipoDocumentoSoloConclusionAptitud = false)
 {
     [System.Text.Json.Serialization.JsonIgnore]
+    public string? DestinoEspecifico { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string NombreEnPantalla => TipoDocumentoNombre + DestinoEspecifico;
+
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool LecturaDePortal { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string? HuellaFirma { get; init; }
 }
 
-public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos)
+public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos,
+    NombresDestinatariosDocumento? nombresDestinatarios = null)
     : IRequestHandler<ObtenerDocumentoPorIdQuery, DocumentoDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
     string IVisibilidadFichaDeAuditoria.EntidadTipo => "Documento";
@@ -190,6 +197,8 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
         var anteriores = tiposDeAnteriores.Count(id =>
             nombresDeTipos.TryGetValue(id, out var nombre) && NombreArchivoDocumento.MismoTipo(nombre, tipoDocumento.Nombre));
 
+        var rotulos = await NombresDestinatariosDocumento.LeerAsync(
+            nombresDestinatarios, documento.DestinatarioTenantTceId.HasValue, cancellationToken);
         return new DocumentoDetalleDto(
             documento.Id, ambito, propietarioNombre, tipoDocumento.Nombre,
             tipoDocumento.AplicaVencimientoAutomatico, documento.FechaEmision, documento.FechaVencimiento,
@@ -204,6 +213,7 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
                 : null,
             tipoDocumento.SoloConclusionAptitud)
         {
+            DestinoEspecifico = rotulos.Sufijo(documento.DestinatarioTenantTceId, documento.DestinatarioCentroTceId),
             LecturaDePortal = !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken),
             // Después de autorizar: una firma concurrente no puede hacer salir el archivo anterior.
             HuellaFirma = await documentosContext.FirmasEnCampoDocumento

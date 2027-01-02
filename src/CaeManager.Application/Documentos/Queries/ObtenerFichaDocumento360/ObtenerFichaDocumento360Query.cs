@@ -9,7 +9,6 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -101,13 +100,13 @@ public class ObtenerFichaDocumento360QueryHandler(
                 d.DestinatarioTenantTceId, d.DestinatarioCentroTceId, d.EsRenuncia, tipo.Archivado))
             .FirstAsync(cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
         var estado = CalculadoraEstadoDocumento.Calcular(
-            documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+            documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
 
         var versiones = await CargarVersionesAsync(
-            documento, detalle, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
+            documento, detalle, hoy, parametros, cancellationToken);
         // Un documento sustituido es historial: el cumplimiento de los Centros lo mide el vigente, no este. Y uno específico no cumple
         // con ninguno: lo que piden sus Centros es el general.
         IReadOnlyList<CentroQueExigeDocumentoDto> centros = detalle.SustitutoId is not null || documento.DestinatarioTenantTceId is not null
@@ -118,7 +117,7 @@ public class ObtenerFichaDocumento360QueryHandler(
     }
 
     private async Task<IReadOnlyList<VersionDocumentoDto>> CargarVersionesAsync(
-        DocumentoBase documento, DocumentoDetalleDto detalle, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        DocumentoBase documento, DocumentoDetalleDto detalle, DateOnly hoy, ParametrosVigencia parametros,
         CancellationToken cancellationToken)
     {
         // Uno hecho para otro destinatario no es una versión de este: los dos pueden estar en uso a la vez.
@@ -164,14 +163,14 @@ public class ObtenerFichaDocumento360QueryHandler(
                     d.FechaEmision,
                     d.FechaVencimiento,
                     EsActual: DocumentoOperativo.Es(d),
-                    CalculadoraEstadoDocumento.Calcular(d.EstadoVigencia, d.FechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias),
+                    CalculadoraEstadoDocumento.Calcular(d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId)),
                     d.Comentarios);
             })
             .ToList();
     }
 
     private async Task<IReadOnlyList<CentroQueExigeDocumentoDto>> CargarDondeSeExigeAsync(
-        DocumentoBase documento, AmbitoAplicacion ambito, ParametroSistema parametros, DateOnly hoy, CancellationToken cancellationToken)
+        DocumentoBase documento, AmbitoAplicacion ambito, ParametrosVigencia parametros, DateOnly hoy, CancellationToken cancellationToken)
     {
         if (ambito is not (AmbitoAplicacion.Trabajador or AmbitoAplicacion.Empresa)) return [];
 
@@ -224,7 +223,7 @@ public class ObtenerFichaDocumento360QueryHandler(
                 var plazo = documento.EsRenuncia ? null : VencimientoEnCentro.PlazoMeses(fila, documento.TipoArchivado);
                 var estado = VencimientoEnCentro.Estado(
                     documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
-                    plazo, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                    plazo, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(documento.TipoDocumentoId));
                 var (estadoEnCentro, enToleranciaHasta) = VigenciaEnCentro.Aplicar(
                     estado, documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision,
                     condiciones with { PeriodicidadEspecialMeses = plazo }, hoy);

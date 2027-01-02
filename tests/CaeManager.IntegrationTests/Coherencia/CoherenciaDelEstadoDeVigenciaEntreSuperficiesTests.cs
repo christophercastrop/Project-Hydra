@@ -1,6 +1,8 @@
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 using CaeManager.Application.Asignaciones;
+using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
+using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
 using CaeManager.Application.Calendario.Queries;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
@@ -262,6 +264,91 @@ public class CoherenciaDelEstadoDeVigenciaEntreSuperficiesTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+
+    [Fact]
+    public async Task Un_tipo_mensual_avisa_solo_despues_de_vencer_en_Alertas_y_en_la_cola()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        await using var c = CrearContexto();
+        var tipo = new TipoDocumento("Mensual", 1, true, 40, AmbitoAplicacion.Trabajador);
+        c.TiposDocumento.Add(tipo);
+        await c.SaveChangesAsync();
+        Documento Mensual(int indice, int dias) => Documento.DeTrabajador(
+            _casos[indice].TrabajadorId, tipo.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(dias)));
+        var hoy = Mensual(0, 0);
+        var ultimo = Mensual(1, -7);
+        var vencido = Mensual(2, -8);
+        c.Documentos.AddRange(hoy, ultimo, vencido);
+        await c.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso();
+        var alertas = await new ObtenerAlertasQueryHandler(
+            c, c, c, c, c, c, c,
+            new ResolverClientePrincipalService(c, c, c), alcance, new DocumentosFaltantesService(c, c, c), c, c)
+            .Handle(new ObtenerAlertasQuery(), CancellationToken.None);
+        var delTipo = alertas.Where(a => a.TipoDocumentoId == tipo.Id).ToList();
+        delTipo.Should().HaveCount(2);
+        delTipo.Single(a => a.DocumentoId == ultimo.Id).Estado.Should().Be(EstadoDocumento.EnToleranciaMensual);
+        delTipo.Single(a => a.DocumentoId == vencido.Id).Estado.Should().Be(EstadoDocumento.Vencido);
+
+        var cola = ObtenerBandejaGestorQueryHandler.Fusionar(delTipo, [], [], [], [], [], [], _hoy, 48, 24);
+        var pendiente = cola.Single(i => i.DocumentoId == ultimo.Id);
+        pendiente.Tipo.Should().Be(TipoItemBandeja.EnToleranciaMensual);
+        ObtenerMiTrabajoAgregadoQueryHandler.EsBloqueo(pendiente).Should().BeFalse();
+        cola.Should().NotContain(i => i.DocumentoId == hoy.Id);
+
+        var documentos = new ObtenerDocumentosQueryHandler(c, c, c, c, c, c, c, alcance, c, c);
+        var filtrados = await documentos.Handle(
+            new ObtenerDocumentosQuery(null, null, null, Estado: EstadoDocumento.EnToleranciaMensual, TamanoPagina: 100),
+            CancellationToken.None);
+        filtrados.Elementos.Select(d => d.Id).Should().Equal(ultimo.Id);
+    }
+
+    [Fact]
+    public async Task El_filtro_mensual_de_los_tres_listados_respeta_el_plazo_del_Tenant_y_el_peor_documento()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        await using var c = CrearContexto();
+        var parametros = await c.ParametrosSistema.SingleAsync();
+        parametros.Actualizar(UmbralAmbarDias, UmbralRojoDias, 10);
+        var personal = new TipoDocumento("Mensual personal", 1, true, 41, AmbitoAplicacion.Trabajador);
+        var empresarial = new TipoDocumento("Mensual de empresa", 1, true, 42, AmbitoAplicacion.Empresa);
+        var vehiculo = new TipoDocumento("Mensual de vehículo", 1, true, 43, AmbitoAplicacion.Vehiculo);
+        c.TiposDocumento.AddRange(personal, empresarial, vehiculo);
+        await c.SaveChangesAsync();
+
+        var vigente = _casos.First(x => x.Esperado == EstadoDocumento.Vigente);
+        var vencido = _casos.First(x => x.Esperado == EstadoDocumento.Vencido);
+        var emision = _hoy.AddMonths(-2);
+        var ultimoDia = VigenciaDocumento.VenceEl(_hoy.AddDays(-10));
+        foreach (var caso in new[] { vigente, vencido })
+        {
+            c.Documentos.AddRange(
+                Documento.DeTrabajador(caso.TrabajadorId, personal.Id, emision, ultimoDia),
+                Documento.DeEmpresa(caso.EmpresaId, empresarial.Id, emision, ultimoDia),
+                Documento.DeVehiculo(caso.VehiculoId, vehiculo.Id, emision, ultimoDia));
+        }
+        await c.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso();
+        var calculo = new CalculoEstadoDocumentalService(c, c, c);
+        var centro = new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c);
+        var requisitos = RequisitosObligatoriosDePrueba.Servicio(c, alcance);
+        const string filtro = nameof(EstadoDocumento.EnToleranciaMensual);
+        var trabajadores = await new ObtenerTrabajadoresQueryHandler(c, c, c, c, alcance, calculo, c, c, requisitos)
+            .Handle(new ObtenerTrabajadoresQuery(null, EstadoDocumental: filtro, ConRecuentosPorEstado: true), CancellationToken.None);
+        var empresas = await new ObtenerEmpresasQueryHandler(c, alcance, calculo, c, c, c, c, centro, requisitos)
+            .Handle(new ObtenerEmpresasQuery(null, EstadoDocumental: filtro, ConRecuentosPorEstado: true), CancellationToken.None);
+        var vehiculos = await new ObtenerVehiculosQueryHandler(c, c, alcance, c, c, calculo)
+            .Handle(new ObtenerVehiculosQuery(null, EstadoDocumental: filtro, ConRecuentosPorEstado: true), CancellationToken.None);
+
+        trabajadores.Elementos.Select(t => t.Id).Should().Equal(vigente.TrabajadorId);
+        empresas.Elementos.Select(e => e.Id).Should().Equal(vigente.EmpresaId);
+        vehiculos.Elementos.Select(v => v.Id).Should().Equal(vigente.VehiculoId);
+        trabajadores.RecuentosPorEstado![filtro].Should().Be(1);
+        empresas.RecuentosPorEstado![filtro].Should().Be(1);
+        vehiculos.RecuentosPorEstado![filtro].Should().Be(1);
+    }
 
     [Fact]
     public async Task La_misma_vigencia_da_el_mismo_estado_en_todas_las_superficies()

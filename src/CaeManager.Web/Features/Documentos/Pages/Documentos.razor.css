@@ -1,3 +1,20 @@
+.aviso-vencimientos-especificos {
+    margin-block: var(--space-2);
+    padding: var(--space-3);
+    border-inline-start: var(--space-1) solid var(--color-warning-500);
+    background: var(--color-surface);
+    overflow-wrap: anywhere;
+}
+
+.aviso-vencimientos-especificos summary {
+    cursor: pointer;
+    color: var(--color-warning-700);
+}
+
+.aviso-vencimientos-especificos button {
+    text-align: start;
+}
+
 .documentos-propietario {
     display: inline-flex;
     flex-direction: column;

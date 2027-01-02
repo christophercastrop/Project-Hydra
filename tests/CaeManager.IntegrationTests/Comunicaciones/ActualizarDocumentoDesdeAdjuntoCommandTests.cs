@@ -86,6 +86,31 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_general_y_un_especifico_del_mismo_trabajador_exigen_confirmar_antes_de_copiar()
+    {
+        var (contexto, adjuntoId, _, trabajadorId, tipo) = await SembrarEscenarioAsync();
+        var emision = new DateOnly(2026, 7, 1);
+        var general = Documento.DeTrabajador(trabajadorId, tipo, emision, VigenciaDocumento.NoCaduca);
+        var especifico = Documento.DeTrabajador(trabajadorId, tipo, emision, VigenciaDocumento.NoCaduca,
+            destinatario: new DestinatarioDocumento(Guid.NewGuid(), Guid.NewGuid()));
+        contexto.Documentos.AddRange(general, especifico);
+        await contexto.SaveChangesAsync();
+        var mediador = new MediatorDocumentoFalso();
+        var handler = Handler(contexto, mediador, AlmacenamientoConAdjuntoSembrado());
+        var pedido = new ActualizarDocumentoDesdeAdjuntoCommand(adjuntoId, tipo, trabajadorId, null, emision, null, null);
+
+        var rechazo = await handler.Handle(pedido, default);
+        rechazo.Error.Codigo.Should().Be(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto);
+        mediador.ComandoRenovarRecibido.Should().BeNull();
+        mediador.ComandoCrearRecibido.Should().BeNull();
+        (await contexto.Documentos.CountAsync()).Should().Be(2);
+
+        (await handler.Handle(pedido with { GeneralConfirmado = true }, default)).EsExitoso.Should().BeTrue();
+        mediador.ComandoRenovarRecibido!.Id.Should().Be(general.Id);
+        mediador.ComandoRenovarRecibido!.AdjuntoSinDestinoConfirmado.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Con_documento_existente_del_mismo_propietario_y_tipo_lo_renueva_en_vez_de_duplicar()
     {
         var (contexto, adjuntoId, conversacionId, trabajadorId, tipoDocumentoId) = await SembrarEscenarioAsync();

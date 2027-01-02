@@ -37,7 +37,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// Documentos, del consentimiento, de la confirmación del par y de las asignaciones de Trabajadores); W, otro Tenant TCE;
 /// Z, otro Tenant TCE que vincula por su cuenta un contrato suyo con Y. Lo que prueba la base: sin la línea Inbound vigente
 /// en el Producto Contratado de X (DN-7) no hay lectura; solo el contrato aceptado con el consentimiento y la confirmación
-/// de Y, sin revocación para X, da lectura, y solo del alcance (Empresa propia única de Y y Trabajadores asignados a ese
+/// de Y, sin revocación para X, da lectura, y solo del alcance (Empresa propia elegida por Y y Trabajadores asignados a ese
 /// contrato y Centro; sin sustituidos, anonimizados ni eliminados; nunca un tipo de categoría especial de salud); una
 /// autorización M1 ya no decide nada; el Tenant lector y el usuario salen del token, no de la GUC; cada lectura deja su
 /// fila en Y, amparada por el consentimiento, con el Tenant de origen del usuario, y el runtime no la escribe; el lector no
@@ -285,7 +285,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // _otroDestinatario lleva la asignación de Ana para W, no para X.
         await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
         {
-            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow);
+            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow, _empresaPropia);
             contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
             var confirmacion = ConfirmacionTenantTce.Confirmar(_lector.Id, _usuarioContratista, DateTime.UtcNow);
             contexto.ConfirmacionesTenantTce.Add(confirmacion);
@@ -1273,10 +1273,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
-    // ---------- EP-6, opción (d), 2026-11-12: Documentos de Empresa solo con una única Empresa propia no eliminada ----------
-    // La autorización no dice qué Empresa propia de Y expone. Con una sola no hay duda; con dos o más (ampliación de grupo)
-    // la base no devuelve ninguna, en vez de dejar leer la de una sociedad hermana que no es parte del contrato.
-
+    // EP-6. Solo la Empresa propia elegida, mientras siga viva y la autorización esté vigente.
     [Fact]
     public async Task Con_una_unica_Empresa_propia_en_el_Tenant_contratista_se_leen_sus_Documentos_de_Empresa()
     {
@@ -1295,8 +1292,40 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Con_dos_Empresas_propias_no_eliminadas_no_se_lee_ningun_Documento_de_Empresa_y_si_los_de_Trabajador()
+    public async Task La_eleccion_no_se_desplaza_a_la_hermana_si_la_elegida_deja_de_ser_propia()
     {
+        var hermana = await AnadirEmpresaPropiaConDocumentoAsync();
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var lector = new LectorDocumentosInboundEnBase(contexto);
+        (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([_deEmpresa, _deTrabajador]);
+        (await lector.ArchivoAutorizadoAsync(_vigente.Id, hermana)).Should().BeNull();
+        (await lector.AutorizacionDelContratoAsync(_vigente.Id))!.IncluyeDocumentosEmpresa.Should().BeTrue();
+
+        await EmpresaDejaDeSerPropiaAsync(_empresaPropia);
+        (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Select(d => d.DocumentoId).Should().Equal(_deTrabajador);
+        (await lector.ArchivoAutorizadoAsync(_vigente.Id, _deEmpresa)).Should().BeNull();
+        (await lector.ArchivoAutorizadoAsync(_vigente.Id, hermana)).Should().BeNull();
+        (await lector.AutorizacionDelContratoAsync(_vigente.Id))!.IncluyeDocumentosEmpresa.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Sin_eleccion_no_se_lee_ningun_Documento_de_Empresa_y_si_los_de_Trabajador()
+    {
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await tec.ConsentimientosLecturaDocumental.SingleAsync()).Revocar(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+            tec.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
+
+        await using (var unico = Contexto(_lector.Id, _usuarioLector))
+        {
+            var lectura = new LectorDocumentosInboundEnBase(unico);
+            (await lectura.ArchivoAutorizadoAsync(_vigente.Id, _deEmpresa)).Should().BeNull("tampoco se deduce la única");
+        }
+
         var deLaHermana = await AnadirEmpresaPropiaConDocumentoAsync();
         (await EmpresasPropiasDelContratistaAsync()).Count(e => !e.Eliminada).Should().Be(2,
             "precondición: Y tiene dos Empresas propias no eliminadas, la del fixture y la sociedad hermana");
@@ -1311,7 +1340,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await lector.ArchivoAutorizadoAsync(_vigente.Id, deLaHermana)).Should().BeNull("ni el de la sociedad hermana");
         (await lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador)).Should().NotBeNull("control: el del Trabajador asignado se abre");
         (await lector.AutorizacionDelContratoAsync(_vigente.Id))!.IncluyeDocumentosEmpresa
-            .Should().BeTrue("la autorización no cambia: es la base la que no encuentra una única Empresa propia");
+            .Should().BeFalse("el consentimiento no contiene elección");
     }
 
     [Fact]

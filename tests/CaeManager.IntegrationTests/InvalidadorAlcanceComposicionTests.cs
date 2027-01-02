@@ -1,10 +1,14 @@
+using CaeManager.Application.Auditoria;
+using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.MultiTenancy;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +23,20 @@ namespace CaeManager.IntegrationTests;
 /// </summary>
 public class InvalidadorAlcanceComposicionTests
 {
+    [Fact]
+    public void La_composicion_real_resuelve_el_historial_y_todas_las_fichas_sin_abrir_conexion()
+    {
+        using var proveedor = ProveedorConLaComposicionReal();
+        using var scope = proveedor.CreateScope();
+        var servicios = scope.ServiceProvider;
+
+        // El parámetro de la ficha es opcional. Si desaparece el registro, el historial aún se construye.
+        servicios.GetRequiredService<NombresDestinatariosDocumento>().Should().NotBeNull();
+        servicios.GetServices<IVisibilidadFichaDeAuditoria>().Should().ContainSingle(f => f.EntidadTipo == "Documento");
+        servicios.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>()
+            .Should().BeOfType<ObtenerAuditoriaQueryHandler>();
+    }
+
     /// <summary>
     /// CrearDocumento, RenovarDocumento y GenerarDocumentoIndividual hacen nacer la Gestión automática dentro del acto:
     /// con la composición real, el servicio y su repositorio se resuelven. Si falta el registro del repositorio, crear

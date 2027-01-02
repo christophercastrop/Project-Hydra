@@ -4,6 +4,8 @@ using CaeManager.Web.Features.Bandeja.Recursos;
 
 namespace CaeManager.Web.Features.Bandeja;
 
+using static TipoItemBandeja;
+
 public enum SeveridadMiTrabajo { Bloqueo, Actuacion, Proximo, Seguimiento }
 
 public enum AgruparMiTrabajo { Tenant, Severidad }
@@ -159,11 +161,11 @@ public sealed class MiTrabajoVista
     public static TipoTareaMiTrabajo? TipoDeTarea(FilaMiTrabajo fila) =>
         fila.Item.Tipo switch
         {
-            TipoItemBandeja.Vencido or TipoItemBandeja.PlataformaVencida => TipoTareaMiTrabajo.Vencidos,
-            TipoItemBandeja.Faltante => TipoTareaMiTrabajo.Faltantes,
-            TipoItemBandeja.SugerenciaVisitaUrgente or TipoItemBandeja.VisitaUrgente => TipoTareaMiTrabajo.Visitas,
-            TipoItemBandeja.RevisionIa => TipoTareaMiTrabajo.RevisionIa,
-            TipoItemBandeja.DeteccionPendiente => TipoTareaMiTrabajo.Detecciones,
+            Vencido or PlataformaVencida or EnToleranciaMensual => TipoTareaMiTrabajo.Vencidos,
+            Faltante => TipoTareaMiTrabajo.Faltantes,
+            SugerenciaVisitaUrgente or VisitaUrgente => TipoTareaMiTrabajo.Visitas,
+            RevisionIa => TipoTareaMiTrabajo.RevisionIa,
+            DeteccionPendiente => TipoTareaMiTrabajo.Detecciones,
             _ => null
         };
 

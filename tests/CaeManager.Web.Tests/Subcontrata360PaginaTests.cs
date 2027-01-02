@@ -1745,7 +1745,7 @@ public class Subcontrata360PaginaTests : BunitContext
 
         var enUrl = EstadoDocumentoFicha360.ClavesEnUrl(todas);
 
-        enUrl.Should().Be("Vencido,Pendiente,EnTolerancia,PorVencer,SinConfirmar,Vigente");
+        enUrl.Should().Be("Vencido,Pendiente,EnTolerancia,EnToleranciaMensual,PorVencer,SinConfirmar,Vigente");
         EstadoDocumentoFicha360.ClavesDesdeUrl(enUrl).Should().BeEquivalentTo(todas);
         EstadoDocumentoFicha360.ClavesEnUrl(new HashSet<string>()).Should().BeNull("sin contadores el parámetro desaparece de la URL");
     }

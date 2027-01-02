@@ -755,7 +755,7 @@ public static class InboundVolumenSeeder
             // se reencuentra por ellas: se omiten sus asignaciones y se avisa.
             var desdeUtc = hoy.AddDays(-DiasDeAntiguedad).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             var consentimiento = ConsentimientoLecturaDocumental.Otorgar(
-                tec.UsuarioUnicoId, PerfilVolumenInbound.VersionTextoConsentimiento, desdeUtc);
+                tec.UsuarioUnicoId, PerfilVolumenInbound.VersionTextoConsentimiento, desdeUtc, propia.Id);
             db.ConsentimientosLecturaDocumental.Add(consentimiento);
             db.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tceId, tec.UsuarioUnicoId, desdeUtc));
 

@@ -161,7 +161,7 @@ public partial class SenalesInboundBajoRuntimeTests : IAsyncLifetime
         // TEC, bajo el runtime: consiente, confirma a TCE y a OTRO_TCE y asigna a Ana a los tres contratos; Luis, sin asignar.
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
         {
-            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v1", DateTime.UtcNow));
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v1", DateTime.UtcNow, await contexto.Empresas.Where(e => e.EsPropia && !e.EstaEliminado).Select(e => e.Id).SingleAsync()));
             contexto.ConfirmacionesTenantTce.AddRange(
                 ConfirmacionTenantTce.Confirmar(_tce.Id, _usuarioTec, DateTime.UtcNow),
                 ConfirmacionTenantTce.Confirmar(_otroTce.Id, _usuarioTec, DateTime.UtcNow));

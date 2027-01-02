@@ -982,7 +982,7 @@ public partial class TrabajadoresListaGen2Tests : BunitContext
 
         cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Select(b => b.GetAttribute("aria-label"))
             .Should().Equal("Empresa", "Centro", "Filtros guardados", "Agrupar");
-        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Pendiente", "Por vencer", "Sin confirmar", "Sin incidencias");
+        cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Pendiente", "Vencido · en tolerancia", "Por vencer", "Sin confirmar", "Sin incidencias");
         cut.MarcadosEnFranja().Should().Equal(["Todos"], "sin filtro de estado, el marcado es «Todos»");
         UltimaConsulta(mediador).ConRecuentosPorEstado.Should().BeTrue("sin pedirlos, la franja no tendría cifras");
     }

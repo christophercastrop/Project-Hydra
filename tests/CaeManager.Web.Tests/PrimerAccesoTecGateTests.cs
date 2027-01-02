@@ -73,12 +73,31 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
+    public void La_eleccion_es_explicita_y_cambiar_de_Empresa_exige_volver_a_marcar()
+    {
+        var primera = new EmpresaAutorizanteTec("Uno", "B10380186", Guid.NewGuid()) { RequiereEleccion = true };
+        var segunda = new EmpresaAutorizanteTec("Dos", "B10380194", Guid.NewGuid()) { RequiereEleccion = true };
+        _mediador.Pendiente = Pendiente with { Autorizante = null, OpcionesAutorizantes = [primera, segunda] };
+
+        var cut = Render<PrimerAccesoTecGate>();
+        cut.FindAll(".au-casilla input").Should().BeEmpty();
+        cut.Find(".au-cuerpo select").Change(primera.EmpresaId.ToString());
+        cut.Find(".au-casilla input").Change(true);
+        cut.Find(".au-cuerpo select").Change(segunda.EmpresaId.ToString());
+        cut.Find(".au-casilla input").HasAttribute("checked").Should().BeFalse();
+        cut.Find(".au-casilla").TextContent.Should().Contain("Dos").And.NotContain("Uno");
+        cut.Find(".au-casilla input").Change(true);
+        Boton(cut, "Dar permiso").Click();
+        _mediador.Enviados.Should().Equal(new DarConsentimientoLecturaCommand(Pendiente.VersionTexto, segunda, DesdePrimerAcceso: true));
+    }
+
+    [Fact]
     public void Sin_marcar_continua_y_marcada_autoriza_con_lo_que_se_mostro()
     {
         // Mutante: enviar siempre la autorización, o perder el origen de la ventana.
         var cut = Render<PrimerAccesoTecGate>();
         Boton(cut, "Continuar sin autorizar").Click();
-        _mediador.Enviados.Should().Equal(new ContinuarSinAutorizarLecturaCommand(Pendiente.VersionTexto, Pendiente.Autorizante));
+        _mediador.Enviados.Should().Equal(new ContinuarSinAutorizarLecturaCommand(Pendiente.VersionTexto, Pendiente.Autorizante!));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Toast().Should().Contain("Has continuado sin autorizar");
 
@@ -86,7 +105,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         var otra = Render<PrimerAccesoTecGate>();
         otra.Find(".au-casilla input").Change(true);
         Boton(otra, "Dar permiso").Click();
-        _mediador.Enviados.Should().Equal(new DarConsentimientoLecturaCommand(Pendiente.VersionTexto, Pendiente.Autorizante, DesdePrimerAcceso: true));
+        _mediador.Enviados.Should().Equal(new DarConsentimientoLecturaCommand(Pendiente.VersionTexto, Pendiente.Autorizante!, DesdePrimerAcceso: true));
         otra.FindAll("[role=dialog]").Should().BeEmpty();
         Toast().Should().Contain("Autorización guardada");
     }

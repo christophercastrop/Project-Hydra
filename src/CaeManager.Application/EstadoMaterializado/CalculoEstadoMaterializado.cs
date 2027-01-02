@@ -97,8 +97,9 @@ public sealed record CalculoEstadoMaterializado(
     /// exige hoy ese tipo; una fila de la 3 pudo guardar un Centro Bloqueado por uno que ya no exige.
     /// La 5 es la del 2026-12-26: el estado del Centro, el de sus pares y su porcentaje usan la fecha que vale en ese Centro
     /// (<see cref="Documentos.VencimientoEnCentro"/>); una fila de la 4 los guardó con la fecha propia del documento.
+    /// La 6 distingue la tolerancia mensual, su cumplimiento y sus dos fronteras de cambio.
     /// </summary>
-    public const int VersionDeLaRegla = 5;
+    public const int VersionDeLaRegla = 6;
 }
 
 /// <summary>Una fila de <see cref="EstadoRequisito"/>.</summary>

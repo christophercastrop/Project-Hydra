@@ -96,7 +96,7 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
         // contratista esté relacionada con su propio Cliente.
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
         var documentos = documentosContext.Documentos.Operativos()
             .Where(d => d.EmpresaId != null && (request.EmpresaId == null || d.EmpresaId == request.EmpresaId))
@@ -156,7 +156,7 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
                         return new DocumentoReclamableDto(
                             f.DocumentoId, null, null, f.TipoDocumentoId, f.TipoDocumentoNombre, fecha,
                             DocumentoReclamableDto.EstadoAl(
-                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), centro);
+                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(f.TipoDocumentoId)), centro);
                     })
                     .OrderBy(d => d.FechaVencimiento)
                     .ToList()))

@@ -13,6 +13,9 @@ public class ParametroSistema : EntidadConTenant
     public const int MinimoMinutosInactividadSesion = 5;
     public const int MaximoMinutosInactividadSesion = 30;
 
+    public const int ToleranciaMensualPorDefecto = 7;
+    public int ToleranciaMensualDias { get; private set; } = ToleranciaMensualPorDefecto;
+
     public int UmbralAmbarDias { get; private set; }
     public int UmbralRojoDias { get; private set; }
 
@@ -105,13 +108,17 @@ public class ParametroSistema : EntidadConTenant
         ActualizarUmbralesVisita(horasAvisoVisita, horasCriticasVisita);
     }
 
-    public void Actualizar(int umbralAmbarDias, int umbralRojoDias)
+    public void Actualizar(int umbralAmbarDias, int umbralRojoDias, int? toleranciaMensualDias = null)
     {
         if (umbralRojoDias <= 0)
             throw new ArgumentException("El umbral rojo debe ser mayor que cero.", nameof(umbralRojoDias));
         if (umbralAmbarDias <= umbralRojoDias)
             throw new ArgumentException("El umbral ámbar debe ser mayor que el umbral rojo.", nameof(umbralAmbarDias));
 
+        if (toleranciaMensualDias is <= 0)
+            throw new ArgumentException("La tolerancia mensual debe ser mayor que cero.", nameof(toleranciaMensualDias));
+
+        ToleranciaMensualDias = toleranciaMensualDias ?? ToleranciaMensualDias;
         UmbralAmbarDias = umbralAmbarDias;
         UmbralRojoDias = umbralRojoDias;
     }

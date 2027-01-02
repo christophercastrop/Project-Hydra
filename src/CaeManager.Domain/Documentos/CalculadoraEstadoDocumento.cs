@@ -25,7 +25,8 @@ public static class CalculadoraEstadoDocumento
         VigenciaDocumento vigencia,
         DateOnly hoy,
         int umbralAmbarDias,
-        int umbralRojoDias)
+        int umbralRojoDias,
+        int? toleranciaMensualDias = null)
     {
         if (vigencia.Estado == EstadoVigenciaDocumento.NoCaduca)
             return EstadoDocumento.SinCaducidad;
@@ -34,6 +35,12 @@ public static class CalculadoraEstadoDocumento
             return EstadoDocumento.SinConfirmar;
 
         var diasRestantes = fechaVencimiento.DayNumber - hoy.DayNumber;
+
+        // Solo los tipos con VigenciaMeses == 1 reciben un plazo. El día del vencimiento sigue siendo válido.
+        if (toleranciaMensualDias is { } dias)
+            return diasRestantes >= 0 ? EstadoDocumento.Vigente
+                : -diasRestantes <= dias ? EstadoDocumento.EnToleranciaMensual
+                : EstadoDocumento.Vencido;
 
         if (diasRestantes < 0)
             return EstadoDocumento.Vencido;
@@ -57,8 +64,9 @@ public static class CalculadoraEstadoDocumento
         DateOnly? fechaVencimiento,
         DateOnly hoy,
         int umbralAmbarDias,
-        int umbralRojoDias) =>
-        Calcular(VigenciaDocumento.Rehidratar(estadoVigencia, fechaVencimiento), hoy, umbralAmbarDias, umbralRojoDias);
+        int umbralRojoDias,
+        int? toleranciaMensualDias = null) =>
+        Calcular(VigenciaDocumento.Rehidratar(estadoVigencia, fechaVencimiento), hoy, umbralAmbarDias, umbralRojoDias, toleranciaMensualDias);
 
     /// <summary>
     /// Decide la vigencia con la que nace o se renueva un Documento. Es la

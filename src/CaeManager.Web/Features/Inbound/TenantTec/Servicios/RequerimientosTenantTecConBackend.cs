@@ -64,13 +64,14 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
     // Con el contrato leído, lo de un Trabajador sin asignación confirmada sigue sin entregarse.
     // Con el Centro de baja, tampoco: nadie va a validarlo.
     private static EstadoEntregaTec EntregaDe(RequerimientoTecDto f, EstadoEntregaTec delContrato) =>
-        f.CentroEliminado ? EstadoEntregaTec.SinEntrega
+        f.CentroEliminado || f.EmpresaSinEleccion ? EstadoEntregaTec.SinEntrega
         : delContrato == EstadoEntregaTec.LecturaVigente && f.AsignacionSinConfirmar
             ? EstadoEntregaTec.AsignacionSinConfirmar : delContrato;
 
     // Sin lectura vigente acreditada, un documento sin veredicto es «Guardado»; Inicio usa esta misma situación.
     internal static Situacion SituacionDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
+        entrega = EntregaDe(f, entrega);
         var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
         var evidenciaAceptada = f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && f.EstadoDocumento is not null;
         var conDocumento = conDocumentoVigente || evidenciaAceptada;
@@ -158,6 +159,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             SubidaTipoPedido: f.SubidaDelTipoPedido is { } pedido ? Mapear(pedido, entrega) : null)
         {
             DocumentoEntidad = f.SujetoDocumento,
+            DestinoPropuesto = f.DestinoPropuesto,
+            NombreDestinatario = f.DestinoPropuesto is null ? null : f.TenantTceNombre,
         };
     }
 
@@ -179,9 +182,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
     /// </summary>
     private static ImpedimentoSubidaTec? ImpedimentoDe(RequerimientoTecDto f) =>
         f.AdmiteSubida || f.OtroOriginalVigente || f.ProblemaTipoPropio is not null ? null
+        : f.DocumentosVigentes > 1 ? ImpedimentoSubidaTec.VariosVigentes
         : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoCentro)) ? ImpedimentoSubidaTec.DocumentoDelCentro
         : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoTce)) ? ImpedimentoSubidaTec.DocumentoDelCliente
-        : f.DocumentosVigentes > 1 ? ImpedimentoSubidaTec.VariosVigentes
         : null;
 
     /// <summary>

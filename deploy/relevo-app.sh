@@ -34,12 +34,13 @@
 #            contenedores.
 #            Antes del migrador se comprueba también la compatibilidad Inbound de
 #            todas las ranuras vivas. Si no consta, se aborta sin detenerlas.
-#            Excepciones de salto_con_parada (02A a 04, 6 a 7 y 7 a 8B). Se comprueba
+#            Excepciones de salto_con_parada (02A a 04, 6 a 7, 7 a 8B y 9B a 9D). Se comprueba
 #            que cabe una copia de la base y, justo antes del `up`, se paran esas
 #            ranuras, se hace la copia y se lee entera (parar_y_copiar). Si algo
 #            falla, solo se recupera la misma ranura con su historial exacto y sin
 #            sesiones ni transacciones preparadas. Si hay duda, queda parada y sale con 1:
-#            repetir el despliegue sigue desde ahí, y conserva la copia.
+#            repetir el despliegue sigue desde ahí, y conserva la copia. Entre
+#            la 09 y la 10 de 9D se comprueba y relee la misma copia de 9B.
 #         1. Saca de Caddy y para las salientes de un relevo anterior que sigan
 #            en el fichero (la libre si aún drenaba, o una cuyo drenaje murió).
 #         2. `docker compose up -d --wait --no-build` de los servicios sin
@@ -766,10 +767,22 @@ APERTURA_7="20261229030000_AbreEscrituraCertificadosInbound"
 LOTE_8B="$SALTO_8B,20261230020000_ViaDeAltaCentro,20261230040000_AcotaPeriodoEnContratoGeneral"
 LOTE_8B+=",20261230050000_RectificaEntradaInbound,20261230060000_ConservaFinPorCierre"
 LOTE_8B+=",20261230070000_DistingueAmbitoOriginalInbound,20261230080000_PreparaCertificadoPosteriorInbound"
+# 9B y 9C conservan el esquema de 8B. La 09 cambia los destinatarios y
+# admite un estado que esas versiones no saben leer.
+SALTO_9D="20261230090000_EligeEmpresaYAdmiteEspecificosInbound"
+ULTIMA_9D="20261230100000_AnadeToleranciaMensualDias"
+LOTE_9D="$SALTO_9D,$ULTIMA_9D"
+
 # Imprime la primera migración del salto que separa al <contenedor> del destino.
 salto_con_parada() {
     local actual previas
     actual="$(inventario_inbound "$1")" || return 1
+    if [[ "$2" == *",$SALTO_9D,"* ]]; then
+        [[ "$actual" == *",$SALTO_7,"* && "$actual" == *",$APERTURA_7,$LOTE_8B," &&
+           "$2" == "$actual$LOTE_9D," ]] || return 1
+        echo "$SALTO_9D"
+        return 0
+    fi
     # Un destino posterior a la apertura que omita el primer turno de 8B
     # tampoco puede acogerse a las paradas antiguas de 02A o de la tanda 6.
     if [[ "$2" == *",$SALTO_8B,"* || "$2" == *",$APERTURA_7,"?* ]]; then
@@ -817,6 +830,7 @@ admite_destino() {
     [[ "$actual" == *",$3,"* && "$actual" == *",$MIGRACION_02A,"* ]] || return 1
     # Una ranura ya parada de la 7 tampoco puede reiniciarse durante 8B.
     [[ "$2" != *",$APERTURA_7,$LOTE_8B," || "$actual" == "$2" ]] || return 1
+    [[ "$2" != *",$SALTO_9D,"* || "$actual" == "$2" ]] || return 1
     for turno in "${TURNOS_INCOMPATIBLES[@]}"; do
         [[ "$2" != *",$turno,"* || "$actual" == *",$turno,"* ]] || return 1
     done
@@ -839,6 +853,14 @@ exigir_lectores_inbound() {
         echo "No se puede comprobar el inventario de migraciones de caemanager:$2." >&2
         return 1
     }
+    # También sin lectores, rechazar lotes parciales, desordenados o posteriores.
+    if [[ "$destino" == *",$SALTO_9D,"* || "$destino" == *",$ULTIMA_9D,"* ||
+          "$destino" == *",$APERTURA_7,$LOTE_8B,"?* ]]; then
+        [[ "$destino" == *",$SALTO_7,"* && "$destino" == *",$APERTURA_7,$LOTE_8B,$LOTE_9D," ]] || {
+            echo "El inventario de destino no corresponde al salto declarado a 9D." >&2
+            return 1
+        }
+    fi
     # Desde M6 la consulta de acceso puede ocultar una plaza ocupada.
     if [[ "$destino" == *,20261229010310_LimitaAccesoAlPeriodoEnLaEmpresa,* ]]; then
         minimo="$corte3"
@@ -942,7 +964,7 @@ exigir_lectores_inbound() {
 contenedor_db() { [ "$1" = staging ] && echo caemanager-staging-db || echo caemanager-db; }
 contenedor_migrador() { [ "$1" = staging ] && echo caemanager-staging-migrador || echo caemanager-migrador; }
 
-# Una sola cifra o letra de la base del entorno. Su error no se imprime.
+# Un valor de la base del entorno. Su error no se imprime.
 dato_de_la_base() {
     timeout 60 docker exec "$(contenedor_db "$1")" psql -X -w -U postgres -d caemanager -v ON_ERROR_STOP=1 -Atc "$2" 2>/dev/null
 }
@@ -955,14 +977,44 @@ salto_empezado() {
     dato_de_la_base "$1" "SELECT EXISTS (SELECT FROM public.\"__EFMigrationsHistory\" WHERE \"MigrationId\" COLLATE \"C\" >= '$2');"
 }
 
+# La previa acepta cualquier prefijo. Para 9D solo se puede partir de 9B,
+# reanudar después de la 09 o relevar una base ya al día. Una imagen viva
+# por sí sola no acredita el esquema de una base restaurada.
+estado_base_9d() {
+    local historia origen="${INVENTARIO_INBOUND%"$LOTE_9D,"}"
+    historia="$(dato_de_la_base "$1" "SELECT string_agg(\"MigrationId\", ',' ORDER BY \"MigrationId\" COLLATE \"C\")
+        FROM public.\"__EFMigrationsHistory\" HAVING bool_and(strpos(\"MigrationId\", ',') = 0);")" || return 1
+    case ",$historia," in
+        "$origen") echo 9B ;;
+        "$origen$SALTO_9D,") echo 09 ;;
+        "$INVENTARIO_INBOUND") echo 10 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Decide si este relevo hace un salto: deja PARAR_Y_COPIAR en «si» o «no» y, con «si»,
 # PRIMERA_DEL_SALTO. Devuelve 1 si no se puede saber. También cuando no hay nada vivo que
 # parar: tras un corte del servidor o un fallo con la base caída, la anterior queda parada
 # y sin copia, y repetir el despliegue no puede migrar sin ella.
 PARAR_Y_COPIAR=no
+ESTADO_9D=""
 salto_por_hacer() {
     local entorno="$1" destino primera empezado
     PARAR_Y_COPIAR=no
+    ESTADO_9D=""
+    if [[ "$INVENTARIO_INBOUND" == *",$SALTO_9D,"* ]]; then
+        ESTADO_9D="$(estado_base_9d "$entorno")" || return 1
+        case "$ESTADO_9D" in
+            9B)
+                [ "$SALTO_SIN_ACREDITAR" = si ] || return 1
+                PARAR_Y_COPIAR=si
+                PRIMERA_DEL_SALTO="$SALTO_9D" ;;
+            09) [ "$SALTO_SIN_ACREDITAR" = si ] && [ "${#RANURAS_A_PARAR[@]}" = 0 ] || return 1 ;;
+            10) [ "${#RANURAS_A_PARAR[@]}" = 0 ] || return 1 ;;
+            *) return 1 ;;
+        esac
+        return 0
+    fi
     [ "${#RANURAS_A_PARAR[@]}" -gt 0 ] && { PARAR_Y_COPIAR=si; return 0; }
     [ "$SALTO_SIN_ACREDITAR" = si ] || return 0
     docker inspect -f '{{.Id}}' "$(contenedor_db "$entorno")" >/dev/null 2>&1 || return 1
@@ -1065,20 +1117,51 @@ copia_posible() {
     [[ "$libre" =~ ^[0-9]+$ ]] && [ "$libre" -gt $(( base + 1073741824 )) ]
 }
 
+leer_copia() {
+    local db="$1" fichero="$2" indice
+    [ -s "$fichero" ] &&
+        indice="$(docker exec -i "$db" timeout -k 10 "$RELEVO_TOPE_COPIA" pg_restore --list < "$fichero" 2>/dev/null)" &&
+        [[ "$indice" == *"TABLE DATA public __EFMigrationsHistory "* ]] &&
+        docker exec -i "$db" timeout -k 10 "$RELEVO_TOPE_COPIA" pg_restore --exit-on-error --file=/dev/null < "$fichero" > /dev/null 2>&1
+}
+
+# El cerrojo del relevo serializa los intentos. Publicar solo la referencia
+# a la última copia de 9B verificada en este entorno. Un corte antes de la
+# 09 obliga a hacer otra, pues la aplicación anterior pudo volver a escribir.
+registrar_copia_9d() (
+    umask 077
+    cd "$DIR_COPIAS_RELEVO" || return 1
+    sha256sum "$2/base.dump" > "$2/registro" &&
+        mv -fT "$2/registro" ".$1-9d"
+)
+
+comprobar_copia_9d() (
+    local suma ruta
+    cd "$DIR_COPIAS_RELEVO" || return 1
+    read -r suma ruta < ".$1-9d" || return 1
+    [[ "$suma" =~ ^[0-9a-f]{64}$ && "$ruta" =~ ^$1-[0-9a-f]{12}-[[:alnum:]]{6}/base\.dump$ ]] || return 1
+    printf '%s  %s\n' "$suma" "$ruta" | sha256sum --check --status || return 1
+    # En el primer intento se acaba de leer con pg_restore. En un reintento
+    # tras la 09, volver a comprobar también el índice y el contenido entero.
+    if [ "$ESTADO_9D" = 09 ]; then
+        leer_copia "$(contenedor_db "$1")" "$ruta"
+    fi
+)
+
 # Copia de la base, leída entera después: listar su índice no detecta un final cortado.
 # Los topes van dentro del contenedor, para que al vencer no quede un pg_dump vivo que
 # bloquee a las migraciones. Solo toma su nombre definitivo cuando se ha podido leer.
 copiar_base() {
-    local entorno="$1" sha="$2" db carpeta indice
+    local entorno="$1" sha="$2" db carpeta
     db="$(contenedor_db "$entorno")"
     carpeta="$( umask 077; mktemp -d "$DIR_COPIAS_RELEVO/$entorno-${sha:0:12}-XXXXXX" 2>/dev/null )" || return 1
     if ( umask 077
          docker exec "$db" timeout -k 10 "$RELEVO_TOPE_COPIA" pg_dump -w -U postgres -d caemanager -Fc > "$carpeta/base.parcial" 2>/dev/null ) \
-        && [ -s "$carpeta/base.parcial" ] \
-        && indice="$(docker exec -i "$db" timeout -k 10 "$RELEVO_TOPE_COPIA" pg_restore --list < "$carpeta/base.parcial" 2>/dev/null)" \
-        && [[ "$indice" == *"TABLE DATA public __EFMigrationsHistory "* ]] \
-        && docker exec -i "$db" timeout -k 10 "$RELEVO_TOPE_COPIA" pg_restore --exit-on-error --file=/dev/null < "$carpeta/base.parcial" > /dev/null 2>&1 \
+        && leer_copia "$db" "$carpeta/base.parcial" 2>/dev/null \
         && mv "$carpeta/base.parcial" "$carpeta/base.dump" 2>/dev/null; then
+        if [ "$ESTADO_9D" = 9B ]; then
+            registrar_copia_9d "$entorno" "${carpeta##*/}" 2>/dev/null || return 1
+        fi
         return 0
     fi
     rm -f "$carpeta/base.parcial"
@@ -1299,7 +1382,7 @@ desplegar() {
     exigir_lectores_inbound "$entorno" "$sha" || return 1
     local inventario_previsto="$INVENTARIO_INBOUND" apertura_prevista="$APERTURA_INBOUND"
     if ! salto_por_hacer "$entorno" "$sha" || { [ "$PARAR_Y_COPIAR" = si ] && ! copia_posible "$entorno"; }; then
-        echo "::error::Relevo de $entorno abortado antes de parar nada: la base no responde o no hay sitio para su copia." >&2
+        echo "::error::Relevo de $entorno abortado antes de parar nada: comprueba el historial, la conexión y el espacio para la copia." >&2
         return 1
     fi
     if [ "$PARAR_Y_COPIAR" = no ] && [ "${#RANURAS_CON_REINICIO[@]}" -gt 0 ]; then
@@ -1395,12 +1478,25 @@ desplegar() {
         # Ya no sirve ni drena: Caddy no debe seguir anunciándola tras conmutar.
         activa_=""
     fi
+    if [[ "$ESTADO_9D" = 9B || "$ESTADO_9D" = 09 ]] && ! comprobar_copia_9d "$entorno" 2>/dev/null; then
+        echo "::error::No se ha podido verificar la copia de 9B en $entorno. No se migra." >&2
+        recuperar_parada || true
+        return 1
+    fi
     # La copia y su lectura pueden durar minutos. Tras la previa en frío y
     # también en los turnos incompatibles sin parada se revalidan los lectores.
     if [ "$PARAR_Y_COPIAR" = si ] || [ -n "$inventario_previsto" ] || [ "$apertura_prevista" = si ]; then
         if ! confirmar_parada_de_lectores "$entorno" "$sha" ||
             [ "$INVENTARIO_INBOUND" != "$inventario_previsto" ] || [ "$APERTURA_INBOUND" != "$apertura_prevista" ]; then
             echo "No se puede confirmar el relevo Inbound antes del migrador." >&2
+            recuperar_parada || true
+            return 1
+        fi
+    fi
+    if [ -n "$ESTADO_9D" ]; then
+        local confirmado
+        if ! confirmado="$(estado_base_9d "$entorno")" || [ "$confirmado" != "$ESTADO_9D" ]; then
+            echo "::error::No se pudo confirmar el historial de $entorno antes del migrador de 9D." >&2
             recuperar_parada || true
             return 1
         fi

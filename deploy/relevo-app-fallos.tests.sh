@@ -27,6 +27,60 @@ fallo_escritura() (
 )
 for paso in mkdir mktemp printf chmod; do fallo_escritura "$paso"; done
 
+# De 9B a 9D se consultan las filas de EF incluso sin ranuras que parar.
+# Una lectura parcial con la salida esperada tampoco acredita el historial.
+(
+    origen="$MIGRACION_02A,$MIGRACION_04,$SALTO_7,$APERTURA_7,$LOTE_8B"
+    INVENTARIO_INBOUND=",$origen,$LOTE_9D,"
+    SALTO_SIN_ACREDITAR=si
+    dato_de_la_base() { echo "$filas"; return "$estado"; }
+    for filas in "$origen" "$origen,$SALTO_9D" "$origen,$LOTE_9D"; do
+        estado=1
+        if salto_por_hacer staging prueba; then exit 1; fi
+    done
+    estado=0
+    filas="${origen/,$SALTO_7/},$LOTE_9D"
+    if salto_por_hacer staging prueba; then exit 1; fi
+    filas="$origen"
+    salto_por_hacer staging prueba
+    [ "$PARAR_Y_COPIAR" = si ] && [ "$PRIMERA_DEL_SALTO" = "$SALTO_9D" ] || exit 1
+)
+
+# La comprobación y el registro de la copia son obligatorios aunque el
+# último comando de la cadena pudiera tener éxito. Aislar todos los datos.
+(
+    DIR_COPIAS_RELEVO="$tmp/copias"
+    mkdir "$DIR_COPIAS_RELEVO"
+    ESTADO_9D=9B
+    docker() {
+        case "$*" in
+            *pg_dump*) echo contenido ;;
+            *pg_restore*--list*) cat >/dev/null; echo 'TABLE DATA public __EFMigrationsHistory postgres'; [ "$fallo" != indice ] ;;
+            *pg_restore*) cat >/dev/null; [ "$fallo" != lectura ] ;;
+            *) return 1 ;;
+        esac
+    }
+    sha256sum() { command sha256sum "$@" && [ "$fallo" != suma ]; }
+    mv() {
+        if [ "$fallo" = registro ] && [ "${*: -1}" = .staging-9d ]; then return 1; fi
+        command mv "$@"
+    }
+    for fallo in indice lectura suma registro; do
+        if copiar_base staging aaaaaaaaaaaa; then exit 1; fi
+        [ ! -e "$DIR_COPIAS_RELEVO/.staging-9d" ]
+    done
+    fallo=ninguno
+    copiar_base staging aaaaaaaaaaaa
+    comprobar_copia_9d staging
+    ESTADO_9D=09
+    comprobar_copia_9d staging
+    cp "$DIR_COPIAS_RELEVO/.staging-9d" "$DIR_COPIAS_RELEVO/.produccion-9d"
+    if comprobar_copia_9d produccion; then exit 1; fi
+    for fallo in suma indice lectura; do
+        if comprobar_copia_9d staging; then exit 1; fi
+    done
+)
+
 # La activa puede perder la salud entre la elección de ranura y la retirada.
 # La lectura del fichero también puede fallar después de devolver direcciones.
 (

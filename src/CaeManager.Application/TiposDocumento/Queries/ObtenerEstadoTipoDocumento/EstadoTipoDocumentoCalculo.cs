@@ -50,7 +50,7 @@ public static class EstadoTipoDocumentoCalculo
     /// </summary>
     private static readonly EstadoDocumento[] DelPeorAlMejor =
     [
-        EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.Urgente,
+        EstadoDocumento.Vencido, EstadoDocumento.Faltante, EstadoDocumento.EnTolerancia, EstadoDocumento.EnToleranciaMensual, EstadoDocumento.Urgente,
         EstadoDocumento.Proximo, EstadoDocumento.SinConfirmar, EstadoDocumento.Vigente, EstadoDocumento.SinCaducidad
     ];
 
@@ -64,7 +64,7 @@ public static class EstadoTipoDocumentoCalculo
     {
         EstadoDocumento.Vencido => GrupoEstadoTipoDocumento.Vencido,
         EstadoDocumento.Faltante => GrupoEstadoTipoDocumento.Pendiente,
-        EstadoDocumento.EnTolerancia => GrupoEstadoTipoDocumento.EnTolerancia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => GrupoEstadoTipoDocumento.EnTolerancia,
         EstadoDocumento.Urgente or EstadoDocumento.Proximo => GrupoEstadoTipoDocumento.PorVencer,
         EstadoDocumento.SinConfirmar => GrupoEstadoTipoDocumento.SinConfirmar,
         _ => GrupoEstadoTipoDocumento.Vigente

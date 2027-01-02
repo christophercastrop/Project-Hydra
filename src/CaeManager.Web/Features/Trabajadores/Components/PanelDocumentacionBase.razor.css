@@ -49,6 +49,10 @@
     background: linear-gradient(90deg, var(--color-warning-50) 0, transparent 75%);
 }
 
+.panel-doc-base-fila-tolerancia {
+    background: linear-gradient(90deg, var(--color-tolerancia-50) 0, transparent 75%);
+}
+
 .panel-doc-base-nombre {
     min-width: 0;
     display: flex;
@@ -149,4 +153,5 @@
 
 .panel-doc-base-punto-ok { background: var(--color-success-500); }
 .panel-doc-base-punto-aviso { background: var(--color-warning-500); }
+.panel-doc-base-punto-tolerancia { background: var(--color-tolerancia-500); }
 .panel-doc-base-punto-mal { background: var(--color-danger-500); }

@@ -1,4 +1,5 @@
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Persistence;
@@ -36,6 +37,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var db = ContextoDeMigracion();
         var migrador = db.GetService<IMigrator>();
         const string revision = "20261229020800_FijaRevisionDocumental";
+        await RevocarSinEleccionAsync();
         await migrador.MigrateAsync(revision);
         var bajar = () => migrador.MigrateAsync("20261229020700_CotejaAsignacionPendiente");
         var error = (await bajar.Should().ThrowAsync<PostgresException>()).Which;
@@ -80,6 +82,26 @@ public partial class EvidenciasInboundBajoRuntimeTests
         }
     }
 
+    // Las pruebas de migraciones históricas solo atraviesan EP-6 con permisos sin
+    // elección ya revocados. No se toca el historial ni se omite ningún Down.
+    internal async Task RevocarSinEleccionAsync()
+    {
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var vigente = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.RevocadoEnUtc == null);
+        vigente.EmpresaPropiaElegidaId.Should().BeNull();
+        vigente.Revocar(_usuarioContratista, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+    }
+
+    private async Task OtorgarDeNuevoAsync(Guid? empresaId = null)
+    {
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var nuevo = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow, empresaId);
+        tec.ConsentimientosLecturaDocumental.Add(nuevo);
+        await tec.SaveChangesAsync();
+        _consentimiento = nuevo.Id;
+    }
+
     internal static EvidenciasInboundBajoRuntimeTests DesdeBaseVacia() =>
         new(BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia());
 
@@ -112,6 +134,7 @@ public sealed class ReversionReingresoTests : IAsyncLifetime
         await using var propietario = _escenario.ContextoDeMigracion();
         var migrador = propietario.GetService<IMigrator>();
         const string reingreso = "20261213220000_AnadeTratamientoRequisitosReingresoInbound";
+        await _escenario.RevocarSinEleccionAsync();
         await migrador.MigrateAsync(reingreso);
         var revertir = () => migrador.MigrateAsync("20261213210000_AnadeRecuentoAsignacionesPendientesInbound");
         var error = (await revertir.Should().ThrowAsync<PostgresException>()).Which;
@@ -125,6 +148,7 @@ public sealed class ReversionReingresoTests : IAsyncLifetime
         await using var propietario = _escenario.ContextoDeMigracion();
         var migrador = propietario.GetService<IMigrator>();
         const string anterior = "20261213210000_AnadeRecuentoAsignacionesPendientesInbound";
+        await _escenario.RevocarSinEleccionAsync();
         await migrador.MigrateAsync(anterior);
         (await propietario.Database.GetAppliedMigrationsAsync()).Last().Should().Be(anterior);
         await migrador.MigrateAsync();

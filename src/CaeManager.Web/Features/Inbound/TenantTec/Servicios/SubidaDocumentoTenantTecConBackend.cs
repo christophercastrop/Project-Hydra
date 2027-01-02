@@ -72,6 +72,12 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbRequisitoNoEncontrado"],
                 ListaObsoleta: true);
 
+        // La lectura ligera no calcula sustituciones. El comando coteja también el
+        // destinatario del original observado, que puede ser más restrictivo.
+        if (solicitud.EsperabaAlta && requerimiento.DestinoPropuesto != solicitud.DestinoVisto)
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error,
+                Mensaje: textos["SbDestinoCambiado"], ListaObsoleta: true);
+
         string? archivoUrl;
         try
         {
@@ -104,6 +110,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             {
                 Corregir = solicitud.Original,
                 EsperabaAlta = solicitud.EsperabaAlta,
+                DestinoVisto = solicitud.DestinoVisto,
                 TipoEquivalenteNombre = solicitud.DocumentoQueCubre,
             }, ct);
         }
@@ -150,6 +157,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             var nombreTipo = solicitud.DocumentoQueCubre ?? requerimiento.TipoDocumentoNombre;
             string mensaje = resultado.Error.Codigo switch
             {
+                "RequerimientoTec.RequisitoEspecifico" => textos["SbDestinoCambiado"],
                 "RequerimientoTec.RequisitoNoEncontrado" => textos["SbRequisitoNoEncontrado"],
                 "RequerimientoTec.NombrePedidoNoValido" => textos["ReqTipoNombrePedido", nombreTipo],
                 "RequerimientoTec.TipoSinCorrespondencia" => textos["SbTipoCambiado", nombreTipo],
@@ -157,6 +165,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             };
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: mensaje,
                 ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
+                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico)
                     || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado)
                     || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado));
         }

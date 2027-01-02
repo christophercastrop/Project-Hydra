@@ -269,7 +269,6 @@ public partial class LecturaInboundBajoRuntimeTests
     [Fact]
     public async Task Con_dos_Clientes_empresariales_autorizados_cada_Centro_solo_recibe_sus_originales()
     {
-        await AdmitirEspecificosAsync();
         await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
         {
             tec.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_otroLector.Id, _usuarioContratista, DateTime.UtcNow));

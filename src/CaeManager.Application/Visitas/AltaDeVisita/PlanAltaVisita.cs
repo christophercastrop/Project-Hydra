@@ -1,6 +1,7 @@
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Configuracion;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.TiposDocumento;
@@ -58,7 +59,8 @@ public readonly record struct TrabajadorEnPlan(
 public readonly record struct AsignacionEnPlan(DateOnly FechaAlta, DateOnly? FechaBaja);
 
 /// <summary>Un Tipo de documento de ámbito Trabajador, sin archivar, con lo que decide si se exige de serie.</summary>
-public readonly record struct TipoEnPlan(Guid TipoDocumentoId, string Nombre, bool ObligatorioPorDefecto, TiposContratacion TiposContratacionDeSerie);
+public readonly record struct TipoEnPlan(Guid TipoDocumentoId, string Nombre, bool ObligatorioPorDefecto, TiposContratacion TiposContratacionDeSerie,
+    int ToleranciaMensualDias = 0);
 
 /// <summary>Un Documento operativo de un Trabajador de la Visita que no está en renuncia.</summary>
 public readonly record struct DocumentoEnPlan(Guid TrabajadorId, Guid TipoDocumentoId, DocumentoParaAcceso Documento);
@@ -151,7 +153,7 @@ public static class ReglaGestionesDeVisita
                 {
                     var periodicidad = periodicidadEspecialPorTipo.GetValueOrDefault(tipo.TipoDocumentoId);
                     var cubreLaVisita = delPar.Any(d =>
-                        ReglaBloqueoDeAcceso.VencimientoEfectivo(d, periodicidad) is not { } vence || vence >= fechaFin);
+                        ReglaBloqueoDeAcceso.VencimientoEfectivo(d, periodicidad) is not { } vence || fechaFin.DayNumber - vence.DayNumber <= tipo.ToleranciaMensualDias);
                     if (!cubreLaVisita)
                         motivo = MotivoGestionPrevista.CaducaAntesDelFin;
                 }
@@ -214,7 +216,8 @@ public class PlanAltaVisitaService(
     ITrabajadoresQueryContext trabajadoresContext,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IDocumentosQueryContext documentosContext,
-    IGestionesQueryContext gestionesContext)
+    IGestionesQueryContext gestionesContext,
+    IConfiguracionQueryContext? configuracion = null)
     : IPlanAltaVisitaService
 {
     public async Task<PlanAltaVisitaDto> CalcularAsync(
@@ -254,11 +257,14 @@ public class PlanAltaVisitaService(
         }
 
         // Un Tipo archivado no admite altas nuevas: una Gestión suya no se podría cumplir (EvaluacionDeAccesoPorCentroService).
-        var tipos = (await tiposDocumentoContext.TiposDocumento
+        var catalogo = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador && !t.Archivado)
-            .Select(t => new { t.Id, t.Nombre, Obligatorio = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
-            .ToListAsync(cancellationToken))
-            .Select(t => new TipoEnPlan(t.Id, t.Nombre, t.Obligatorio, t.TiposContratacionDeSerie))
+            .Select(t => new { t.Id, t.Nombre, Obligatorio = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie, t.VigenciaMeses })
+            .ToListAsync(cancellationToken);
+        var dias = await tiposDocumentoContext.LeerToleranciaMensualAsync(
+            catalogo.Any(t => t.VigenciaMeses == 1), configuracion, cancellationToken);
+        var tipos = catalogo
+            .Select(t => new TipoEnPlan(t.Id, t.Nombre, t.Obligatorio, t.TiposContratacionDeSerie, t.VigenciaMeses == 1 ? dias : 0))
             .ToList();
         var tipoIds = tipos.Select(t => t.TipoDocumentoId).ToList();
 

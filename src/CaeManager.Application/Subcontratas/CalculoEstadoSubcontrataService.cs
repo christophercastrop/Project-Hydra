@@ -267,7 +267,7 @@ public class CalculoEstadoSubcontrataService(
             .Select(d => new { d.Id, TrabajadorId = d.TrabajadorId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
             .ToListAsync(cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerVigenciaAsync(tiposDocumentoContext, cancellationToken);
 
         // Un documento operativo por par en el caso normal; con duplicados sin resolver manda el efectivo.
         var documentosPorPar = DocumentoEfectivo.UnoPorClave(
@@ -282,7 +282,7 @@ public class CalculoEstadoSubcontrataService(
             {
                 var tieneDocumento = documentosPorPar.TryGetValue((trabajadorId, tipoId), out var documento);
                 var estado = tieneDocumento
-                    ? CalculadoraEstadoDocumento.Calcular(documento!.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                    ? CalculadoraEstadoDocumento.Calcular(documento!.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(tipoId))
                     : EstadoDocumento.Faltante;
 
                 var alDia = actual.AlDia + (CumplimientoDocumental.EsConforme(estado, tieneDocumento && documento!.EsRenuncia) ? 1 : 0);
@@ -294,7 +294,7 @@ public class CalculoEstadoSubcontrataService(
                 // y siguen siendo incidencia: son dos preguntas distintas.
                 // Lo sin confirmar se apunta aparte: decide el estado documental del listado cuando no hay
                 // nada peor, sin pasar a ser incidencia para quien lee solo las causas.
-                if (estado is EstadoDocumento.SinCaducidad or EstadoDocumento.Vigente) continue;
+                if (estado is EstadoDocumento.SinCaducidad or EstadoDocumento.Vigente or EstadoDocumento.EnToleranciaMensual) continue;
 
                 var incidencia = new IncidenciaSubcontrataDto(
                     $"{nombrePorTipo[tipoId]} — {nombrePorTrabajador[trabajadorId]}", estado,

@@ -83,8 +83,10 @@ public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLectu
             .SetValue(asignacion, estado);
     }
 
+    public List<ConsentimientoLecturaDocumental> Consentimientos { get; } = [];
+
     public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
-        new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Enumerable.Empty<ConsentimientoLecturaDocumental>().AsQueryable());
+        new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Consentimientos.AsQueryable());
 
     public IQueryable<ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion =>
         new TestAsyncQueryable<ContinuacionSinAutorizacion>(Enumerable.Empty<ContinuacionSinAutorizacion>().AsQueryable());

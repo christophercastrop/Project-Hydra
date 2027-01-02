@@ -39,7 +39,7 @@ else
         <span class="icono-documento-360"><Icono Nombre="documentos" /></span>
         <div class="texto-cabecera-documento-360">
             <span class="kicker-documento-360">Documento · Ámbito @_detalle.Ambito</span>
-            <h2 class="workspace-titulo-entidad titulo-documento-360">@_detalle.TipoDocumentoNombre</h2>
+            <h2 class="workspace-titulo-entidad titulo-documento-360">@_detalle.NombreEnPantalla</h2>
             <div class="meta-documento-360">
                 <span>@_detalle.PropietarioNombre</span>
                 @if (_detalle.FechaVencimiento is { } vencimiento)
@@ -229,7 +229,7 @@ else
 {
     @* Desde el historial el visor solo enseña el archivo: «Actualizar documento» llevaría a gestionar un Documento sustituido. *@
     <VisorDocumento Visible="true" VisibleChanged="v => _visorVisible = v" DocumentoId="EntidadId" PermiteActualizar="!EnHistorial"
-                    Titulo="@($"{_detalle.TipoDocumentoNombre} — {_detalle.PropietarioNombre}")" />
+                    Titulo="@($"{_detalle.NombreEnPantalla} — {_detalle.PropietarioNombre}")" />
 }
 
 @* D-23: los diálogos del menú «Acreditación ▾» son los del listado (ModalesAcreditacion, AnotarVigenciaEnBloque y

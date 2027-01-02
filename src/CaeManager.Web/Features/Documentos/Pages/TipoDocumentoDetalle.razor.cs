@@ -409,7 +409,7 @@ public partial class TipoDocumentoDetalle : CaeManager.Web.Components.PaginaInte
     private static TonoFila? TonoDeFila(EstadoDocumento estado) => estado switch
     {
         EstadoDocumento.Vencido or EstadoDocumento.Faltante => TonoFila.Peligro,
-        EstadoDocumento.EnTolerancia or EstadoDocumento.Urgente => TonoFila.Advertencia,
+        EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual or EstadoDocumento.Urgente => TonoFila.Advertencia,
         _ => null
     };
 
@@ -432,7 +432,7 @@ public partial class TipoDocumentoDetalle : CaeManager.Web.Components.PaginaInte
             EstadoDocumento.SinCaducidad => Texto("CentroNoCaduca"),
             EstadoDocumento.EnTolerancia when vence is { } v && centro.EnToleranciaHasta is { } hasta =>
                 Texto("CentroEnTolerancia", Fecha(v), hasta.ToString("dd/MM")),
-            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia when vence is { } v => Texto("CentroVencio", Fecha(v)),
+            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual when vence is { } v => Texto("CentroVencio", Fecha(v)),
             EstadoDocumento.Urgente or EstadoDocumento.Proximo when vence is { } v => (v.DayNumber - DiaDeNegocio.Hoy().DayNumber) switch
             {
                 <= 0 => Texto("CentroCaducaHoy"),

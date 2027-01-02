@@ -74,6 +74,7 @@
         <div class="vigencia-leyenda">
             <span><i class="vigencia-muestra" data-estado="vigente" aria-hidden="true"></i>@Textos["VigenciaLeyendaVigente"]</span>
             <span><i class="vigencia-muestra" data-estado="por-vencer" aria-hidden="true"></i>@Textos["VigenciaLeyendaPorVencer"]</span>
+            <span><i class="vigencia-muestra" data-estado="tolerancia" aria-hidden="true"></i>@Textos["VigenciaEstadoMensual"]</span>
             <span><i class="vigencia-muestra" data-estado="vencido" aria-hidden="true"></i>@Textos["VigenciaLeyendaVencidoOFalta"]</span>
             <span><i class="vigencia-muestra" data-estado="opcional" aria-hidden="true"></i>@Textos["VigenciaLeyendaOpcional"]</span>
             <span class="vigencia-leyenda-nota">@Textos["VigenciaPulsaUnaCelda"]</span>
@@ -388,6 +389,7 @@
         ? "opcional"
         : r.Estado switch
         {
+            EstadoCeldaVigencia.EnToleranciaMensual => "tolerancia",
             EstadoCeldaVigencia.PorVencer => "por-vencer",
             EstadoCeldaVigencia.Vencido => "vencido",
             EstadoCeldaVigencia.Falta => "falta",
@@ -418,6 +420,7 @@
         {
             string nombreEstado = !celda.Resultado.Exigida ? Textos["VigenciaLeyendaOpcional"] : estado switch
             {
+                EstadoCeldaVigencia.EnToleranciaMensual => Textos["VigenciaEstadoMensual"],
                 EstadoCeldaVigencia.PorVencer => Textos["VigenciaEstadoPorVencer"],
                 EstadoCeldaVigencia.Vencido => Textos["VigenciaEstadoVencido"],
                 EstadoCeldaVigencia.SinConfirmar => Textos["VigenciaEstadoSinConfirmar"],

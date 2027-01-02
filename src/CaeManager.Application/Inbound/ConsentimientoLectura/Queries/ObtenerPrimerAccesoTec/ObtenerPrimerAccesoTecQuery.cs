@@ -10,12 +10,15 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerPrimerAccesoTec;
 
 /// <summary>Lo que necesita la ventana del primer acceso: la versión del texto que se enseña y quién autorizaría.</summary>
-public sealed record PrimerAccesoTecDto(string VersionTexto, EmpresaAutorizanteTec Autorizante);
+public sealed record PrimerAccesoTecDto(string VersionTexto, EmpresaAutorizanteTec? Autorizante)
+{
+    public IReadOnlyList<EmpresaAutorizanteTec> OpcionesAutorizantes { get; init; } = [];
+}
 
 /// <summary>
 /// Si a quien entra hay que ofrecerle la autorización única en la ventana del primer acceso, o null si no: está apagada, no es
 /// quien puede responder por su organización (<see cref="AutoridadAutorizacionUnica"/>), su organización no está acreditada
-/// como Empresa contratista, no tiene una única Empresa propia identificada, o ya respondió a esta versión.
+/// como Empresa contratista, no tiene ninguna Empresa propia identificada, o ya respondió a esta versión.
 /// </summary>
 /// <remarks>
 /// <see cref="Tenant.EsParticipanteTec"/> solo decide a quién se le enseña, nunca qué puede hacer: la autoridad se comprueba aquí
@@ -63,8 +66,9 @@ public class ObtenerPrimerAccesoTecQueryHandler(
             || await contexto.ContinuacionesSinAutorizacion.AnyAsync(c => c.VersionTexto == version, cancellationToken))
             return null;
 
-        return await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken) is { } autorizante
-            ? new PrimerAccesoTecDto(version, autorizante)
+        var (unica, opciones) = await EmpresaAutorizanteTec.ConsultarAsync(contexto, cancellationToken);
+        return unica is not null || opciones.Count > 0
+            ? new PrimerAccesoTecDto(version, unica) { OpcionesAutorizantes = opciones }
             : null;
     }
 }

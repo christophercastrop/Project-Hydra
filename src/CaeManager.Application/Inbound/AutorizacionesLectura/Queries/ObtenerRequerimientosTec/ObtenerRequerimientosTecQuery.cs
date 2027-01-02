@@ -139,11 +139,14 @@ public sealed record RequerimientoTecDto(
     public bool AdmiteSubida { get; init; }
     // Solo para comprobar en el servidor las filas de la misma instantánea de X-2.
     internal Guid TenantDeDestino { get; init; }
+
+    /// <summary>Destino que se muestra antes de subir. El servidor lo vuelve a calcular al guardar.</summary>
+    public DestinatarioDocumento? DestinoPropuesto { get; init; }
+
     /// <summary>
     /// Los niveles admiten la subida directa, pero el catálogo propio no da un tipo con el que subirlo: la fila dice cuál y por
     /// qué en vez de quedarse sin acción. También si el original que habría que sustituir es de un tipo archivado, aunque haya
-    /// otro activo; entonces la fila sigue nombrando ese original, sin referencia que enviar. Nulo si no hay nada de esto o si el
-    /// nivel pide un documento específico.
+    /// otro activo; entonces la fila sigue nombrando ese original, sin referencia que enviar. Nulo si no hay ningún problema de catálogo.
     /// </summary>
     public ProblemaTipoPropioTec? ProblemaTipoPropio { get; init; }
     /// <summary>
@@ -151,7 +154,7 @@ public sealed record RequerimientoTecDto(
     /// decidido, para consultarlo.
     /// </summary>
     public bool CentroEliminado { get; init; }
-    /// <summary>Con el Centro de baja no se sube, pero el historial del tipo se sigue consultando.</summary>
+    /// <summary>Con el Centro de Trabajo de baja se conserva el historial del tipo utilizable para el destinatario resuelto.</summary>
     internal bool HistorialSinSubida { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
     internal bool BloqueadoPorSustitutaRechazada { get; init; }
@@ -244,6 +247,9 @@ public sealed record RequerimientoTecDto(
     /// documento, pero el Tenant TCE no lo lee. En una fila de Empresa siempre es false.
     /// </summary>
     public bool AsignacionSinConfirmar { get; init; }
+
+    /// <summary>La preparación local no implica que el consentimiento exponga esta Empresa propia.</summary>
+    public bool EmpresaSinEleccion { get; init; }
 
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
@@ -352,7 +358,7 @@ public sealed record VeredictoRequerimientoTecDto(
 /// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC con el nombre correspondiente
 /// (<see cref="NombreTipoDocumento"/>), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
 /// categoría especial de salud salvo el tipo de solo conclusión de aptitud). Si el requisito pide un documento específico
-/// del Tenant TCE o del Centro, un documento propio general no lo cubre: todavía no hay cómo marcar uno específico.
+/// del Tenant TCE o del Centro, solo lo cubre el ámbito pedido, salvo las aceptaciones transitorias de CA-17.
 /// <b>Equivalentes.</b> Solo se cuentan con el interruptor habilitado y una lectura de veredictos con cobertura por nivel.
 /// En otro caso no se anuncia ninguno y se pide el tipo original. Cuando se cuentan, cada equivalencia se aplica nivel a
 /// nivel como en la aptitud: si queda sin cubrir un nivel exigido (los que bloquean o, si ninguno bloquea, todos), falta. Sin
@@ -423,7 +429,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
 
         // C-1: una reasignación entre X-2 y EF no puede separar el «No aplica» de la asignación que se evalúa.
-        var (requisitos, asignados, destinos) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
+        var (requisitos, asignados, destinos, elegida) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
         {
             // Una capa individual nunca se reparte entre todos los Trabajadores del contrato.
             var delContrato = filas.Where(r => (r.AsignacionPerfilId is null
@@ -439,11 +445,13 @@ public class ObtenerRequerimientosTecQueryHandler(
                         || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
                 .Select(a => new { a.Id, a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId, a.Estado })
                 .ToListAsync(ct);
+            var empresaId = await contexto.ConsentimientosLecturaDocumental
+                .Where(c => c.RevocadoEnUtc == null).Select(c => c.EmpresaPropiaElegidaId).SingleOrDefaultAsync(ct);
             return (delContrato, asignaciones
                 .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId))
                     && tenantTcePorContrato.TryGetValue(a.ContratoAccesoId, out var tenantTceId)
                     && a.TenantTceId == tenantTceId)
-                .ToList(), tenantTcePorContrato);
+                .ToList(), tenantTcePorContrato, empresaId);
         }, cancellationToken);
         IReadOnlyList<RequerimientoTecDto> ParaLaConsulta(List<RequerimientoTecDto> filas) =>
             request.ContratoDelPlanId is { } contratoId
@@ -466,9 +474,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             .ToListAsync(cancellationToken);
         var trabajadoresPorId = trabajadores.ToDictionary(t => t.Id);
 
-        // EP-6: la Empresa propia solo es sujeto si es la única Empresa propia no eliminada del Tenant TEC.
+        // EP-6: en la preparación local sin elección solo se puede identificar a la única Empresa propia.
+        // La entrega entre Tenants exige siempre la elección explícita en el consentimiento vigente.
         var propias = await empresasContext.Empresas
-            .Where(e => e.EsPropia && !e.EstaEliminado)
+            .Where(e => e.EsPropia && !e.EstaEliminado && (elegida == null || e.Id == elegida))
             .Select(e => new { e.Id, e.RazonSocial })
             .Take(2)
             .ToListAsync(cancellationToken);
@@ -907,6 +916,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 return DocumentalDe(VigenciaDocumento.Rehidratar(registro.EstadoVigencia, registro.FechaVencimiento), 1, null) with
                 {
                     SinArchivo = true,
+                    OriginalUnicoParaHistorial = registro.Id,
                     Registro = request.ConVeredictos ? ReferenciaDe(registro.Id) : null
                 };
 
@@ -921,6 +931,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     ? ParaSubsanar(documento.Id, veredicto.FechaVeredictoUtc,
                         veredicto.CausaRechazo == CausaRechazoEvidenciaInbound.Incompleto, null)
                     : null,
+                OriginalUnicoParaHistorial = vigentes.Count == 1 ? documento.Id : null,
                 Pendiente = request.ConVeredictos && vigentes.Count == 1 && veredicto is null
                     ? ReferenciaDe(documento.Id)
                     : null
@@ -973,16 +984,26 @@ public class ObtenerRequerimientosTecQueryHandler(
                 RequerimientoTecDto FilaCon(Documental? documento, string? tipoEquivalente)
                 {
                     var descartados = tipoEquivalente is null ? cobertura.DescartadosPedido : cobertura.Descartados;
-                    return Fila(
+                    var fila = Fila(
                         niveles, sujeto, sujetoId, sujetoNombre, empresaNombre, documento, contarEquivalentes, tipoEquivalente,
                         tiposPorNombre[tipoEquivalente ?? niveles[0].TipoDocumentoNombre], request.ConVeredictos,
                         documentoId => VeredictoPara(documentoId, niveles, Exigidos(niveles), tipoEquivalente).Fila?.Veredicto,
-                        EsDeTipoArchivado) with
+                        EsDeTipoArchivado, destinos.GetValueOrDefault(contrato)) with
                     {
                         TenantDeDestino = destinos.GetValueOrDefault(contrato),
+                        EmpresaSinEleccion = sujeto == SujetoRequerimientoTec.Empresa && elegida != sujetoId,
                         RegistrosSinArchivo = descartados.SinArchivo,
                         DocumentosParaOtro = descartados.ParaOtro,
                     };
+
+                    // Un original del Centro puede cubrir una petición más amplia. La renovación
+                    // conserva el destinatario del original concreto, incluso si ahora basta un general.
+                    // El historial se lee sin veredictos y no genera una referencia de corrección.
+                    var original = request.ConVeredictos ? fila.OriginalParaCotejo?.DocumentoId : documento?.OriginalUnicoParaHistorial;
+                    if (original is { } id && documentosPorId.TryGetValue(id, out var anterior)
+                        && anterior.Destino is { } tenantAnterior)
+                        return fila with { DestinoPropuesto = new DestinatarioDocumento(tenantAnterior, anterior.CentroDestino) };
+                    return fila;
                 }
             }
 
@@ -1065,7 +1086,7 @@ public class ObtenerRequerimientosTecQueryHandler(
     private static RequerimientoTecDto Fila(
         IReadOnlyList<RequisitoTecDto> niveles, SujetoRequerimientoTec sujeto, Guid sujetoId, string sujetoNombre, string empresaNombre,
         Documental? documento, bool contarEquivalentes, string? equivalente, IEnumerable<TipoPropioParaRequerimientoTec> tiposPropios, bool conVeredictos,
-        Func<Guid, VeredictoTecDto?> veredictoSobre, Func<Guid, bool> esDeTipoArchivado)
+        Func<Guid, VeredictoTecDto?> veredictoSobre, Func<Guid, bool> esDeTipoArchivado, Guid tenantDestino)
     {
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
@@ -1074,9 +1095,8 @@ public class ObtenerRequerimientosTecQueryHandler(
         if (centroEliminado && documento is not null)
             documento = documento with { RequiereRenovacion = false };
         // Sin veredictos el historial consulta la aplicabilidad del tipo, incluso con varios originales.
-        var admiteGeneral = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento));
-        var admiteDestino = admiteGeneral || (CriterioSubidaRequerimientoTec.SubidaEspecificaDisponible
-            && niveles.All(n => AmbitoOriginalInbound.Pedido(n.AmbitoDocumento) != default));
+        var admiteDestino = CriterioSubidaRequerimientoTec.ResolverDestinatario(
+            niveles.Select(n => n.AmbitoDocumento), tenantDestino, primero.CentroId, out var destino);
         var problemaDelTipo = admiteDestino
             ? CriterioSubidaRequerimientoTec.ProblemaDelTipo(tiposPropios, equivalente ?? primero.TipoDocumentoNombre, sujeto) : null;
         var historialSinSubida = centroEliminado && admiteDestino && problemaDelTipo is null;
@@ -1117,6 +1137,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             HistorialSinSubida = historialSinSubida,
             TipoQueCubreNombre = equivalente,
             AdmiteSubida = admiteSubida,
+            DestinoPropuesto = destino,
             ProblemaTipoPropio = problemaDelTipo,
             BloqueadoPorVariosOriginales = tipoAdmitido && varios,
             BloqueadoPorSustitutaRechazada = tipoAdmitido && !varios && !admiteSubida && documento?.RechazoSustituta is not null,
@@ -1182,6 +1203,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         public OriginalParaCorreccionTec? Renovacion { get; init; }
         public OriginalParaCorreccionTec? Registro { get; init; }
         public RevisionNivelTecDto? SubsanacionPago { get; init; }
+        public Guid? OriginalUnicoParaHistorial { get; init; }
         public bool RequiereRenovacion { get; init; }
         /// <summary>Solo hay un registro con fechas: falta subir el archivo, que lo sustituye.</summary>
         public bool SinArchivo { get; init; }

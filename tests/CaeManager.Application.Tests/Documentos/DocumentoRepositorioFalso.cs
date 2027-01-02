@@ -56,6 +56,9 @@ public class DocumentoRepositorioFalso : IDocumentoRepository
         return ObtenerIncluidoEliminadoActualizadoAsync(id, tenantId, cancellationToken);
     }
 
+    public Task<bool> HayEspecificoEnUsoAsync(Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken) =>
+        Task.FromResult(Documentos.AsQueryable().ConflictosDeDestino(tipoDocumentoId, trabajadorId, empresaId).Any());
+
     public void Agregar(Documento documento)
     {
         if (ExcepcionAlAgregar is { } excepcion)

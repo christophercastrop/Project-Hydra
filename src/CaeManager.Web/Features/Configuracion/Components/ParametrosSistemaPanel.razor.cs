@@ -23,6 +23,7 @@ public partial class ParametrosSistemaPanel : ComponentBase
     private bool _guardando;
 
     private string _umbralAmbarDias = string.Empty;
+    private string _toleranciaMensualDias = string.Empty;
     private string _umbralRojoDias = string.Empty;
     private string? _mensajeErrorFormulario;
     private Dictionary<string, string> _erroresCampo = new();
@@ -66,6 +67,7 @@ public partial class ParametrosSistemaPanel : ComponentBase
         {
             var parametros = await Mediator.Send(new ObtenerParametroSistemaQuery());
             _umbralAmbarDias = parametros.UmbralAmbarDias.ToString();
+            _toleranciaMensualDias = parametros.ToleranciaMensualDias.ToString(CultureInfo.CurrentCulture);
             _umbralRojoDias = parametros.UmbralRojoDias.ToString();
             _horaInicioJornada = parametros.HoraInicioJornada.ToString("HH:mm");
             _horaFinJornada = parametros.HoraFinJornada.ToString("HH:mm");
@@ -98,7 +100,8 @@ public partial class ParametrosSistemaPanel : ComponentBase
             var umbralAmbar = int.TryParse(_umbralAmbarDias, out var a) ? a : 0;
             var umbralRojo = int.TryParse(_umbralRojoDias, out var r) ? r : 0;
 
-            var resultado = await Mediator.Send(new ActualizarParametroSistemaCommand(umbralAmbar, umbralRojo));
+            var tolerancia = int.TryParse(_toleranciaMensualDias, out var dias) ? dias : 0;
+            var resultado = await Mediator.Send(new ActualizarParametroSistemaCommand(umbralAmbar, umbralRojo, tolerancia));
 
             if (resultado.EsFallido)
             {
@@ -112,7 +115,9 @@ public partial class ParametrosSistemaPanel : ComponentBase
         {
             _erroresCampo = ex.Errors
                 .GroupBy(e => e.PropertyName)
-                .ToDictionary(g => g.Key, g => g.First().ErrorMessage);
+                .ToDictionary(g => g.Key, g => g.Key == nameof(ActualizarParametroSistemaCommand.ToleranciaMensualDias)
+                    ? Textos["ToleranciaMensualInvalida"].Value
+                    : g.First().ErrorMessage);
         }
         catch (Exception)
         {

@@ -295,7 +295,7 @@ public class ObtenerTrabajadoresQueryHandler(
 
         if (necesitaEstadoCompleto)
         {
-            var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+            var parametros = await configuracionContext.LeerVigenciaAsync(null, cancellationToken);
             var hoy = DiaDeNegocio.Hoy();
             // Equivalencia con CalculadoraEstadoDocumento: "días restantes <=
             // umbral" es "fecha <= hoy + umbral" (ver ObtenerDocumentosQuery).
@@ -317,13 +317,14 @@ public class ObtenerTrabajadoresQueryHandler(
             var claveVencidoSinBloqueo = EstadoDocumentalFiltro.ClaveVencidoSinBloqueo;
             var claveVencido = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Vencido);
             var claveFaltante = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Faltante);
+            var claveMensual = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.EnToleranciaMensual);
             var claveUrgente = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Urgente);
             var claveProximo = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Proximo);
             var claveSinConfirmar = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.SinConfirmar);
             var claveVigente = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Vigente);
             var claveSinCaducidad = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.SinCaducidad);
 
-            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar);
+            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar, parametros);
             var conClave =
                 from x in consulta
                 select new
@@ -373,6 +374,7 @@ public class ObtenerTrabajadoresQueryHandler(
                 var idsVencido = leidoCompleto.Vencido;
                 var idsVencidoSinBloqueo = leidoCompleto.VencidoSinBloqueo;
                 var idsFaltante = leidoCompleto.Faltante;
+                var idsMensuales = leidoCompleto.EnToleranciaMensual;
                 var idsUrgente = leidoCompleto.Urgente;
                 var idsProximo = leidoCompleto.Proximo;
                 var idsSinConfirmar = leidoCompleto.SinConfirmar;
@@ -393,6 +395,7 @@ public class ObtenerTrabajadoresQueryHandler(
                     ClaveEstado = idsVencido.Contains(x.trabajador.Id) ? claveVencido
                         : idsVencidoSinBloqueo.Contains(x.trabajador.Id) ? claveVencidoSinBloqueo
                         : idsFaltante.Contains(x.trabajador.Id) ? claveFaltante
+                        : idsMensuales.Contains(x.trabajador.Id) ? claveMensual
                         : idsUrgente.Contains(x.trabajador.Id) ? claveUrgente
                         : idsProximo.Contains(x.trabajador.Id) ? claveProximo
                         : idsSinConfirmar.Contains(x.trabajador.Id) ? claveSinConfirmar

@@ -532,7 +532,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
             .Select(b => System.Text.RegularExpressions.Regex.Replace(b.TextContent, @"\s+", " ").Trim()).ToList();
         IReadOnlyList<string> Filas() => cut.FindAll(".lista-filas-acordeon .enlace-nombre-fila").Select(b => b.TextContent.Trim()).ToList();
 
-        Botones().Should().Equal("Todos4", "1Vencidos", "0Pendiente", "1Por vencer", "1Sin confirmar", "1Sin incidencias");
+        Botones().Should().Equal("Todos4", "1Vencidos", "0Pendiente", "0Vencido · en tolerancia", "1Por vencer", "1Sin confirmar", "1Sin incidencias");
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().ConRecuentosPorEstado.Should().BeTrue();
 
         cut.Find(".franja-estado [data-estado='Vencido']").Click();
@@ -540,7 +540,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().EstadoDocumental.Should().Be("Vencido");
         navegacion.Uri.Should().Contain("estado=Vencido");
         Filas().Should().Equal("Andamios Bidasoa S.L.");
-        Botones().Should().Equal(["Todos4", "1Vencidos", "0Pendiente", "1Por vencer", "1Sin confirmar", "1Sin incidencias"],
+        Botones().Should().Equal(["Todos4", "1Vencidos", "0Pendiente", "0Vencido · en tolerancia", "1Por vencer", "1Sin confirmar", "1Sin incidencias"],
             "los recuentos no cuentan el propio filtro de estado: si no, al filtrar los demás botones dirían cero");
 
         cut.Find(".franja-estado [data-estado='SinConfirmar']").Click();

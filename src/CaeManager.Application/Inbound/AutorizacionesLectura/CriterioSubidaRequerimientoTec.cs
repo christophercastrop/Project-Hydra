@@ -57,10 +57,6 @@ public enum ProblemaTipoPropioTec
 
 internal static class CriterioSubidaRequerimientoTec
 {
-    // La apertura requiere retirar CK_Documentos_TodosGenerales en otro turno y haber retirado
-    // las versiones anteriores. No hay un ajuste del Tenant que permita adelantarla.
-    internal static bool SubidaEspecificaDisponible => false;
-
     internal static bool ResolverDestinatario(IEnumerable<string> niveles, Guid tenant, Guid centro,
         out DestinatarioDocumento? destinatario)
     {

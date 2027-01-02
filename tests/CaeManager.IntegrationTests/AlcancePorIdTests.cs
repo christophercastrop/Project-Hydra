@@ -9,8 +9,11 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Gestiones;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Operaciones;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontrataPorId;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Vehiculos;
@@ -30,7 +33,9 @@ using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using CaeManager.Domain.Visitas;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Operaciones;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
@@ -506,6 +511,12 @@ public class AlcancePorIdTests : IAsyncLifetime
         servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = TenantSeedData.IdPorDefecto });
         servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(Guid.NewGuid(), rol: rol));
         servicios.AddSingleton<IPoliticaNotaInterna>(PoliticaNotaInternaPruebas.Con(rol));
+        // El historial construye todas las fichas, incluida la de Documento con sus destinatarios TEC.
+        // Conservamos la autorización Inbound real y nadie administra el Tenant propietario en estas pruebas.
+        servicios.AddSingleton<ICoberturaGestionInbound>(new ResponsabilidadInbound(_dbContext));
+        servicios.AddSingleton<ILectorContratosVinculadosTec>(new LectorContratosVinculadosTecEnBase(_dbContext));
+        servicios.AddSingleton<IActorAuditoria>(new ActorAuditoriaFijoFalso());
+        servicios.AddSingleton<IAdministradorDelTenantPropietario>(new SinAdministracionPropia());
         servicios.AddSingleton(alcance);
         servicios.AddSingleton<IAuditoriaQueryContext>(_dbContext);
         servicios.AddSingleton<ICentrosQueryContext>(_dbContext);
@@ -518,6 +529,12 @@ public class AlcancePorIdTests : IAsyncLifetime
         servicios.AddSingleton<IVehiculosQueryContext>(_dbContext);
         servicios.AddSingleton<IVisitasQueryContext>(_dbContext);
         return servicios.BuildServiceProvider();
+    }
+
+    private sealed class SinAdministracionPropia : IAdministradorDelTenantPropietario
+    {
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
     }
 
     [Fact]

@@ -877,7 +877,7 @@ public static class InboundDemoSeeder
             var porDni = await db.Trabajadores
                 .Where(t => t.Dni != null && dnis.Contains(t.Dni))
                 .ToDictionaryAsync(t => t.Dni!, t => t.Id, cancellationToken);
-            await LecturaAsync(dnis.Select(d => porDni[d]).ToList(), cancellationToken);
+            await LecturaAsync(propia.Id, dnis.Select(d => porDni[d]).ToList(), cancellationToken);
         }
 
         private async Task DocumentacionAsync(Empresa propia, IReadOnlyList<string> dnis, CancellationToken cancellationToken)
@@ -926,7 +926,7 @@ public static class InboundDemoSeeder
         /// ninguna asignación el Tenant TCE solo lee los Documentos de la Empresa propia. El consentimiento y la confirmación se
         /// siembran siempre; las asignaciones, contrato a contrato, y se avisa en el log del contrato que no se encuentre.
         /// </summary>
-        private async Task LecturaAsync(IReadOnlyList<Guid> trabajadores, CancellationToken cancellationToken)
+        private async Task LecturaAsync(Guid empresaId, IReadOnlyList<Guid> trabajadores, CancellationToken cancellationToken)
         {
             if (tec.RazonSocial != Moncayo)
                 return;
@@ -934,7 +934,7 @@ public static class InboundDemoSeeder
             // El consentimiento y la confirmación se siembran siempre: no dependen de ningún contrato.
             var desdeUtc = hoy.AddDays(-300).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             db.ConsentimientosLecturaDocumental.Add(
-                ConsentimientoLecturaDocumental.Otorgar(tec.UsuarioUnicoId, VersionTextoConsentimiento, desdeUtc));
+                ConsentimientoLecturaDocumental.Otorgar(tec.UsuarioUnicoId, VersionTextoConsentimiento, desdeUtc, empresaId));
             db.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tceId, tec.UsuarioUnicoId, desdeUtc));
 
             async Task<AsignacionTrabajadorContratoAcceso> AsignarAsync(ContratoSembrado contrato, Guid trabajadorId)

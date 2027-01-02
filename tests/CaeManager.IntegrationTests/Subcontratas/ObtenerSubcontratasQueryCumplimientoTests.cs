@@ -385,6 +385,7 @@ public class ObtenerSubcontratasQueryCumplimientoTests : IAsyncLifetime
         {
             ["Vencido"] = 1,
             ["Faltante"] = 1,
+            ["EnToleranciaMensual"] = 0,
             ["Urgente"] = 1,
             ["Proximo"] = 0,
             ["SinConfirmar"] = 1,

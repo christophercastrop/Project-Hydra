@@ -28,6 +28,25 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
     private static readonly byte[] Ejecutable = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00];
 
     [Fact]
+    public async Task Si_hay_un_especifico_el_alta_solo_crea_un_general_tras_confirmarlo()
+    {
+        var (handler, documentos, almacen, trabajador, tipo) = PrepararCrear();
+        var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "original.pdf");
+        var destino = new DestinatarioDocumento(Guid.NewGuid(), Guid.NewGuid());
+        var especifico = Documento.DeTrabajador(trabajador.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, destinatario: destino);
+        documentos.Documentos.Add(especifico);
+        var pedido = NuevoCrear(trabajador.Id, tipo.Id, clave);
+
+        (await handler.Handle(pedido, default)).Error.Codigo.Should().Be("Documento.DestinoAmbiguo");
+        documentos.Documentos.Should().ContainSingle().Which.Should().BeSameAs(especifico);
+        var alta = await handler.Handle(pedido with { GeneralConfirmado = true }, default);
+        alta.EsExitoso.Should().BeTrue();
+        documentos.Documentos.Single(d => d.Id == alta.Valor).Destinatario.Should().BeNull();
+        especifico.Destinatario.Should().Be(destino);
+        DocumentoOperativo.Es(especifico).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Crear_con_un_archivo_cuyo_contenido_es_un_PDF_real_se_acepta()
     {
         var (handler, documentos, almacen, trabajador, tipo) = PrepararCrear();
@@ -99,6 +118,20 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         documentos.Documentos.Should().HaveCount(2, "el vigente pasa al historial y nace el nuevo");
         documentos.Documentos.Single(d => d.Id == resultado.Valor).FechaVencimiento.Should().Be(
             documento.FechaEmision.AddMonths(12), "un archivo nuevo sí usa el plazo actual aunque no cambie la emisión");
+    }
+
+    [Fact]
+    public async Task Si_aparece_un_especifico_durante_la_copia_no_se_sustituye_el_general_sin_confirmacion()
+    {
+        var (handler, documentos, almacen, general) = PrepararRenovar();
+        var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "devuelto.pdf");
+        var pedido = NuevoRenovar(general.Id, clave) with { AdjuntoSinDestinoConfirmado = true };
+        documentos.Documentos.Add(Documento.DeEmpresa(general.EmpresaId!.Value, general.TipoDocumentoId, Hoy,
+            VigenciaDocumento.NoCaduca, destinatario: new DestinatarioDocumento(Guid.NewGuid())));
+
+        (await handler.Handle(pedido, default)).Error.Codigo.Should().Be("Documento.DestinoAmbiguo");
+        documentos.Documentos.Should().HaveCount(2);
+        DocumentoOperativo.Es(general).Should().BeTrue();
     }
 
     [Fact]

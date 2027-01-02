@@ -75,7 +75,7 @@ public class ObtenerDocumentacionVehiculosDeCentroQueryHandler(
         var nombresTipo = await tiposDocumento.TiposDocumento.Where(t => tipoIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, ct);
         var situacion = await situacionDocumentos.CargarAsync([request.CentroId], efectivos.Values.Select(d => d.Id).ToList(), [], [], ct);
-        var parametros = await configuracion.ParametrosSistema.SingleAsync(ct);
+        var parametros = await configuracion.LeerVigenciaAsync(tiposDocumento, ct);
         var contratistas = await ContratistasDeSubcontratasEnCentro.CargarAsync(request.CentroId,
             vehiculos.Where(v => v.SubcontrataId != null).Select(v => v.SubcontrataId!.Value).ToList(),
             centros, asignaciones, trabajadores, empresas, alcance, ct);
@@ -87,7 +87,7 @@ public class ObtenerDocumentacionVehiculosDeCentroQueryHandler(
                 porVehiculo[v.Id]
                     .Select(d => new DocumentoRequeridoDto(
                         d.Id, d.TipoDocumentoId, nombresTipo.GetValueOrDefault(d.TipoDocumentoId) ?? string.Empty,
-                        CalculadoraEstadoDocumento.Calcular(d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                        CalculadoraEstadoDocumento.Calcular(d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, parametros.Tolerancia(d.TipoDocumentoId)),
                         d.FechaVencimiento,
                         AcreditacionesEnElCentro: situacion.AcreditacionesEn(request.CentroId, d.Id),
                         UltimaReclamacion: situacion.UltimaReclamacionDe(d.Id)))

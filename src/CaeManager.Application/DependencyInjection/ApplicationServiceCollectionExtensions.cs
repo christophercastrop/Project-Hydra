@@ -347,9 +347,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<
             Documentos.SituacionEnCentro.ISituacionDocumentosEnCentrosService,
             Documentos.SituacionEnCentro.SituacionDocumentosEnCentrosService>();
+        services.AddScoped<NombresDestinatariosDocumento, CaeManager.Application.Inbound.ConsentimientoLectura.NombresDestinatariosTec>();
         services.AddScoped<ILectorDocumentosLegibles>(sp => CrearLectorDocumentosLegibles(
             sp.GetRequiredService<IDocumentosQueryContext>(), sp.GetRequiredService<Proyectos.IProyectosQueryContext>(),
-            sp.GetRequiredService<IAlcanceDatosService>()));
+            sp.GetRequiredService<IAlcanceDatosService>(), sp.GetRequiredService<NombresDestinatariosDocumento>()));
         // La vista previa de una reclamación llama a PrepararAsync de los handlers de envío (una sola
         // implementación de «qué se envía y a quién»): hace falta resolverlos como clases concretas.
         services.AddScoped<Reclamaciones.Commands.EnviarReclamacion.EnviarReclamacionCommandHandler>();
@@ -441,9 +442,10 @@ public static class ApplicationServiceCollectionExtensions
 
     // La composición conecta la puerta común de lectura, que resuelve el Cliente empresarial de los Documentos de Proyecto.
     internal static ILectorDocumentosLegibles CrearLectorDocumentosLegibles(
-        IDocumentosQueryContext documentosContext, Proyectos.IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos) =>
+        IDocumentosQueryContext documentosContext, Proyectos.IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos,
+        NombresDestinatariosDocumento? nombresDestinatarios = null) =>
         new LectorDocumentosLegibles(documentosContext, (ids, ct) =>
-            alcanceDatos.DocumentosLegiblesAsync(ids, documentosContext, proyectosContext, ct));
+            alcanceDatos.DocumentosLegiblesAsync(ids, documentosContext, proyectosContext, ct), nombresDestinatarios);
 
     private static void AgregarMemoPorContexto<TMemo>(IServiceCollection services)
         where TMemo : class, IMemoPorContexto

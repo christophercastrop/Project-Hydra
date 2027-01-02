@@ -57,6 +57,16 @@ public sealed class EdicionAdjunto
         set { if (_fechaVencimiento != value) Revision++; _fechaVencimiento = value; }
     }
 
+    private (Guid?, Guid?, Guid?)? _generalPara;
+    public bool EsGeneralPara(AdjuntoRepartoDto adjunto) =>
+        _generalPara == (adjunto.TipoDocumentoId, adjunto.DestinoTrabajadorId, adjunto.DestinoEmpresaId);
+
+    public void ConfirmarGeneral(AdjuntoRepartoDto adjunto, bool confirmado)
+    {
+        _generalPara = confirmado ? (adjunto.TipoDocumentoId, adjunto.DestinoTrabajadorId, adjunto.DestinoEmpresaId) : null;
+        Revision++;
+    }
+
     public bool NoCaduca
     {
         get => _noCaduca;

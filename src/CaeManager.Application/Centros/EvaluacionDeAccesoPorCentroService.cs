@@ -1,5 +1,6 @@
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Common;
+using CaeManager.Application.Configuracion;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -116,7 +117,9 @@ public class EvaluacionDeAccesoPorCentroService(
     ITrabajadoresQueryContext trabajadoresContext,
     IAsignacionesQueryContext asignacionesContext,
     IDocumentosQueryContext documentosContext,
-    IAlcanceDatosService alcanceDatos)
+    IAlcanceDatosService alcanceDatos,
+    IConfiguracionQueryContext? configuracion = null,
+    MemoParametrosSistema? memoParametros = null)
     : IEvaluacionDeAccesoPorCentroService, IEvaluacionDeAccesoDelTenant
 {
     /// <summary>Etiqueta SQL de la carga de requisitos bloqueantes: la usa el test que mide qué filas trae (R-03).</summary>
@@ -152,6 +155,7 @@ public class EvaluacionDeAccesoPorCentroService(
                 tc.Incluido,
                 tc.PeriodicidadEspecialMeses,
                 tc.ToleranciaDias,
+                tipo.VigenciaMeses,
                 // Misma condición que la carga de EvaluarEnAlcanceAsync: incluido, marcado, Tipo sin archivar y de un ámbito que bloquea.
                 Bloquea = tc.Incluido && tc.BloqueaAcceso && !tipo.Archivado,
                 tipo.AmbitoAplicacion
@@ -165,6 +169,8 @@ public class EvaluacionDeAccesoPorCentroService(
             tiposDocumentoContext, titularPorCentro.Values.Distinct().ToList(),
             filas.Select(f => f.TipoDocumentoId).Distinct().ToList(), cancellationToken);
 
+        var dias = await tiposDocumentoContext.LeerToleranciaMensualAsync(
+            filas.Any(f => f.VigenciaMeses == 1), configuracion, cancellationToken, memoParametros);
         return filas
             .Where(f => titularPorCentro.ContainsKey(f.CentroId))
             .Select(f => new CondicionDeRequisitoDelCentro(
@@ -175,7 +181,10 @@ public class EvaluacionDeAccesoPorCentroService(
                     f.Incluido ? f.PeriodicidadEspecialMeses : null,
                     ReglaBloqueoDeAcceso.ResolverToleranciaDias(
                         f.Incluido ? f.ToleranciaDias : null,
-                        toleranciasDeCliente.TryGetValue((titularPorCentro[f.CentroId], f.TipoDocumentoId), out var delCliente) ? delCliente : null))))
+                        toleranciasDeCliente.TryGetValue((titularPorCentro[f.CentroId], f.TipoDocumentoId), out var delCliente) ? delCliente : null))
+                {
+                    ToleranciaMensualDias = f.VigenciaMeses == 1 ? dias : 0
+                }))
             .ToList();
     }
 
@@ -239,7 +248,7 @@ public class EvaluacionDeAccesoPorCentroService(
             join tipo in tiposDocumentoContext.TiposDocumento on tc.TipoDocumentoId equals tipo.Id
             // Un tipo archivado no bloquea a nadie: no admite altas nuevas (catálogo del 2026-10-17).
             where !tipo.Archivado
-            select new { tc.TipoDocumentoId, tc.CentroId, tc.PeriodicidadEspecialMeses, tc.ToleranciaDias, tipo.AmbitoAplicacion })
+            select new { tc.TipoDocumentoId, tc.CentroId, tc.PeriodicidadEspecialMeses, tc.ToleranciaDias, tipo.VigenciaMeses, tipo.AmbitoAplicacion })
             .TagWith(EtiquetaRequisitosBloqueantes)
             .ToListAsync(cancellationToken))
             // El ámbito se queda en memoria: es la regla única de dominio, y la columna es texto sin CHECK, así que un valor
@@ -270,6 +279,8 @@ public class EvaluacionDeAccesoPorCentroService(
             .ToListAsync(cancellationToken))
             .ToDictionary(t => (t.ClienteEmpresarialId, t.TipoDocumentoId), t => t.ToleranciaDias);
 
+        var dias = await tiposDocumentoContext.LeerToleranciaMensualAsync(
+            filas.Any(f => f.VigenciaMeses == 1), configuracion, cancellationToken, memoParametros);
         return filas
             .Select(f => new RequisitoBloqueanteDelCentro(
                 f.CentroId, f.TipoDocumentoId, f.AmbitoAplicacion,
@@ -277,7 +288,10 @@ public class EvaluacionDeAccesoPorCentroService(
                     f.PeriodicidadEspecialMeses,
                     ReglaBloqueoDeAcceso.ResolverToleranciaDias(
                         f.ToleranciaDias,
-                        toleranciasDeCliente.TryGetValue((clientePorCentro[f.CentroId], f.TipoDocumentoId), out var delCliente) ? delCliente : null))))
+                        toleranciasDeCliente.TryGetValue((clientePorCentro[f.CentroId], f.TipoDocumentoId), out var delCliente) ? delCliente : null))
+                {
+                    ToleranciaMensualDias = f.VigenciaMeses == 1 ? dias : 0
+                }))
             .ToList();
     }
 
@@ -342,8 +356,9 @@ public class EvaluacionDeAccesoPorCentroService(
         // CalculoBloqueoDeAccesoDeTrabajadores. Un Centro sin plataforma no devuelve ninguno.
         var pendientes = (await PendientesEnPlataformaDeCentros.CargarAsync(
                 centrosContext, documentosContext, tiposDocumentoContext, trabajadoresContext, asignacionesContext.Asignaciones,
-                centrosConRequisitos, hoy, cancellationToken, soloTrabajadorId is { } id ? [id] : null,
-                soloTrabajadorId is null ? null : asignacionesEvaluadas[0].EmpresaDelTrabajadorId))
+                centrosConRequisitos, hoy, cancellationToken, configuracion, memoParametros,
+                soloTrabajadores: soloTrabajadorId is { } id ? [id] : null,
+                incluirEmpresaId: soloTrabajadorId is null ? null : asignacionesEvaluadas[0].EmpresaDelTrabajadorId))
             .Select(p => new PendienteParaBloqueo(p.CentroId, p.TrabajadorId, p.EmpresaId, p.TipoDocumentoId, p.EstadoAcreditacion))
             .ToList();
 

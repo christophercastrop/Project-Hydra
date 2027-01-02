@@ -796,6 +796,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         new(EstadoDocumentoFicha360.Texto(EstadoDocumento.Vencido), TonoBadge.Peligro, nameof(EstadoDocumento.Vencido)),
         new(EstadoDocumentoFicha360.Texto(EstadoDocumento.Faltante), TonoBadge.Peligro, nameof(EstadoDocumento.Faltante)),
         new(EstadoDocumentoFicha360.Texto(EstadoDocumento.EnTolerancia), TonoBadge.Tolerancia, nameof(EstadoDocumento.EnTolerancia)),
+        new(EstadoDocumentoFicha360.Texto(EstadoDocumento.EnToleranciaMensual), TonoBadge.Tolerancia, nameof(EstadoDocumento.EnToleranciaMensual)),
         new(EstadoDocumentoFicha360.Texto(EstadoDocumento.Urgente), TonoBadge.Advertencia, nameof(EstadoDocumento.Urgente), nameof(EstadoDocumento.Proximo)),
         new(EstadoDocumentoFicha360.Texto(EstadoDocumento.SinConfirmar), TonoBadge.Advertencia, nameof(EstadoDocumento.SinConfirmar)),
         new(EstadoDocumentoFicha360.Texto(EstadoDocumento.Vigente), TonoBadge.Exito, nameof(EstadoDocumento.Vigente))
@@ -915,7 +916,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
             // «Exigidos» y «al día» salen de CumplimientoDocumental (la porción de cada Trabajador del % del Centro): el
             // listado de documentos no trae los «Sin caducidad» y puede repetir un tipo (vencido y renovación).
             var cumplimiento = FraccionCumplimiento.Sumar(_trabajadores.Select(t => t.Cumplimiento));
-            var vencidos = documentos.Count(d => EstadoDocumentoUi.HaVencido(d.Estado));
+            var vencidos = documentos.Count(d => d.Estado is EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia);
             var faltantes = documentos.Count(d => d.Estado == EstadoDocumento.Faltante);
             // Revisión 1:1 del 2026-10-21: las partes no sumaban el total. «Al día» ya incluye los por vencer (siguen valiendo
             // hoy) y deja fuera los «Sin confirmar» y los pendientes en la plataforma de un tipo bloqueante; el resto es eso.

@@ -95,7 +95,8 @@ public sealed record FraccionCumplimiento(int AlDia, int Requeridos)
 /// <para>
 /// <b>Numerador.</b> Un par está al día si el estado de su documento es <see cref="EstadoDocumento.Vigente"/>,
 /// <see cref="EstadoDocumento.Proximo"/>, <see cref="EstadoDocumento.Urgente"/> (siguen siendo válidos hoy) o
-/// <see cref="EstadoDocumento.SinCaducidad"/> (confirmado que no caduca). Están fuera:
+/// <see cref="EstadoDocumento.SinCaducidad"/> (confirmado que no caduca). También cuenta
+/// <see cref="EstadoDocumento.EnToleranciaMensual"/> hasta el último día del plazo. Están fuera:
 /// <see cref="EstadoDocumento.Vencido"/>, <see cref="EstadoDocumento.Faltante"/>,
 /// <see cref="EstadoDocumento.SinConfirmar"/> y <see cref="EstadoDocumento.EnTolerancia"/> (un estado de contexto que ningún
 /// porcentaje recibe hoy: se calculan con el estado de vigencia real, Vencido; que un vencido dentro de la tolerancia cuente
@@ -131,7 +132,8 @@ public static class CumplimientoDocumental
 {
     /// <summary>El numerador: ¿cuenta este estado como «al día» en un porcentaje?</summary>
     public static bool EsConforme(EstadoDocumento estado) => estado is
-        EstadoDocumento.SinCaducidad or EstadoDocumento.Vigente or EstadoDocumento.Proximo or EstadoDocumento.Urgente;
+        EstadoDocumento.SinCaducidad or EstadoDocumento.Vigente or EstadoDocumento.Proximo or EstadoDocumento.Urgente
+        or EstadoDocumento.EnToleranciaMensual;
 
     /// <summary>
     /// El numerador para el documento que representa a un requisito: su estado cuenta como «al día» y no está en renuncia

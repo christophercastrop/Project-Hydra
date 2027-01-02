@@ -2,7 +2,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
-using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -19,7 +18,6 @@ public partial class LecturaInboundBajoRuntimeTests
     public async Task Un_documento_especifico_solo_lo_lee_su_Tenant_TCE_o_el_Centro_del_contrato()
     {
         await CompatibilidadLecturaAnterior.RestaurarAsync(_cadena);
-        await AdmitirEspecificosAsync();
         var centro = _vigente.CentroId;
         var delTenant = await SubirEspecificoAsync(new(_lector.Id));
         var delCentro = await SubirEspecificoAsync(new(_lector.Id, centro));
@@ -71,7 +69,6 @@ public partial class LecturaInboundBajoRuntimeTests
     [Fact]
     public async Task El_destinatario_no_cambia_y_una_version_nueva_lo_conserva()
     {
-        await AdmitirEspecificosAsync();
         var especifico = await SubirEspecificoAsync(new(_otroLector.Id));
 
         await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
@@ -98,26 +95,27 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Mientras_la_subida_de_especificos_este_cerrada_la_base_solo_guarda_generales()
+    public async Task La_bajada_no_borra_la_eleccion_aunque_el_consentimiento_ya_este_revocado()
     {
-        await FallaAsync("CK_Documentos_TodosGenerales", () => SubirEspecificoAsync(new(_lector.Id)));
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var permiso = await tec.ConsentimientosLecturaDocumental.SingleAsync();
+        permiso.EmpresaPropiaElegidaId.Should().Be(_empresaPropia);
+        permiso.Revocar(_usuarioContratista, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
 
-        await AdmitirEspecificosAsync();
+        await ReversionInboundDePrueba.ExigirRechazoAsync(_cadena,
+            new CaeManager.Migrations.PostgreSQL.Migrations.EligeEmpresaYAdmiteEspecificosInbound(),
+            "La reversión perdería la elección de Empresa o cambiaría una autorización vigente");
+    }
+
+    [Fact]
+    public async Task La_base_admite_especificos_solo_para_otro_Tenant_y_no_permite_perder_el_destino()
+    {
         await FallaAsync("CK_Documentos_DestinatarioCoherente", () => SubirEspecificoAsync(new(_contratista.Id)));
-    }
-
-    /// <summary>Lo que hará el cambio que abra la subida de específicos.</summary>
-    private async Task AdmitirEspecificosAsync()
-    {
-        await using var contexto = Contexto(_contratista.Id);
-        await AdmitirEspecificosEnPruebaAsync(contexto);
-    }
-
-    /// <summary>Solo para la base desechable que simula la apertura de la subida de específicos.</summary>
-    internal static async Task AdmitirEspecificosEnPruebaAsync(CaeManagerDbContext contexto)
-    {
-        await contexto.Database.ExecuteSqlRawAsync(
-            """ALTER TABLE public."Documentos" DROP CONSTRAINT "CK_Documentos_TodosGenerales";""");
+        (await SubirEspecificoAsync(new(_lector.Id))).Should().NotBeEmpty();
+        await ReversionInboundDePrueba.ExigirRechazoAsync(_cadena,
+            new CaeManager.Migrations.PostgreSQL.Migrations.EligeEmpresaYAdmiteEspecificosInbound(),
+            "No se puede cerrar la subida mientras existan específicos");
     }
 
     private async Task<Guid> SubirEspecificoAsync(DestinatarioDocumento destinatario)

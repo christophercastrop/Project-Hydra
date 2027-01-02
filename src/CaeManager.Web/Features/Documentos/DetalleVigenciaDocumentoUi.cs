@@ -53,7 +53,7 @@ public static class DetalleVigenciaDocumentoUi
 
         return incidencia.Estado switch
         {
-            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia => Con("DetalleDesdeFecha", fecha),
+            EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual => Con("DetalleDesdeFecha", fecha),
             EstadoDocumento.Urgente or EstadoDocumento.Proximo => Con("DetalleCaducaFecha", fecha),
             _ => string.Empty
         };
@@ -70,7 +70,7 @@ public static class DetalleVigenciaDocumentoUi
         if (incidencia.FechaVencimiento is not { } fecha)
             return string.Empty;
 
-        return incidencia.Estado is EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia
+        return incidencia.Estado is EstadoDocumento.Vencido or EstadoDocumento.EnTolerancia or EstadoDocumento.EnToleranciaMensual
             ? Con("DetalleVencioFecha", fecha)
             : EstadoDocumentoUi.MotivoDeDocumento(incidencia.Estado, fecha, hoy) ?? string.Empty;
     }
