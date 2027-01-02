@@ -229,6 +229,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Reanudar_solo_promete_acceso_si_la_Empresa_contratista_principal_participa_hoy(
         EstadoParticipacionContrato estado, DateOnly alta, DateOnly? retirada, bool daAcceso)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Preparar(ConPrincipal(EstadoContratoAcceso.Suspendido, fin: FinLejano) with { Participaciones = [Principal(estado, alta, retirada)] });
         var cut = AbrirFicha();
 
@@ -247,6 +248,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Reanudar_sin_participacion_principal_explica_tambien_el_vencimiento_y_el_vinculo(
         int fin, bool vinculado, string motivos)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), vinculado: vinculado));
         var cut = AbrirFicha();
 
@@ -262,6 +264,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Reanudar_en_catalan_indica_el_vencimiento_y_la_falta_de_vinculo_y_participacion(
         int fin, bool vinculado, string motivos)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         using var _ = new CulturaTemporal("ca-ES");
         Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), vinculado: vinculado));
         var cut = AbrirFicha();
@@ -277,6 +280,7 @@ public partial class ContratosAccesoPantallasTests
     [InlineData(2020, 2099, false)]
     public async Task Suspender_un_contrato_que_no_da_acceso_no_anuncia_que_lo_pierde(int inicio, int fin, bool vinculado)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Preparar(ConPrincipal(fin: new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
         var cut = AbrirFicha();
 
@@ -384,6 +388,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Reanudar_solo_promete_acceso_si_el_contrato_puede_darlo(
         int inicio, int fin, bool vinculado, string esperado, bool sirvenLasCredenciales)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Preparar(ConPrincipal(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
         var cut = AbrirFicha();
 

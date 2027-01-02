@@ -113,6 +113,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Fact]
     public async Task Con_documento_existente_del_mismo_propietario_y_tipo_lo_renueva_en_vez_de_duplicar()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var (contexto, adjuntoId, conversacionId, trabajadorId, tipoDocumentoId) = await SembrarEscenarioAsync();
 
         var documentoExistente = Documento.DeTrabajador(trabajadorId, tipoDocumentoId, new DateOnly(2026, 7, 1), VigenciaDocumento.VenceEl(new DateOnly(2027, 7, 1)));
@@ -151,6 +152,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Fact]
     public async Task Con_dos_documentos_vigentes_ofrece_los_dos_y_renueva_el_elegido()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var (contexto, adjuntoId, _, trabajadorId, tipoDocumentoId) = await SembrarEscenarioAsync();
         await using var cierre = contexto;
         var hoy = DiaDeNegocio.Hoy();
@@ -187,6 +189,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Gestor_CAE_aplica_el_adjunto_al_Trabajador_de_estructura_propia_y_rechaza_al_Trabajador_fuera_de_cartera(bool hayDocumentoOperativo)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var escenario = await SembrarEscenarioAsync();
         await using var contexto = escenario.Contexto;
         var conversacion = await contexto.Conversaciones.SingleAsync(c => c.Id == escenario.ConversacionId);
@@ -242,6 +245,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task La_guarda_de_Empresa_consulta_el_alcance_de_gestion_y_no_el_de_lectura(bool hayDocumentoOperativo)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var escenario = await SembrarEscenarioAsync();
         await using var contexto = escenario.Contexto;
         var conversacion = await contexto.Conversaciones.SingleAsync(c => c.Id == escenario.ConversacionId);
@@ -320,6 +324,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Fact]
     public async Task Si_la_renovacion_interna_falla_borra_la_copia_y_conserva_el_adjunto_original()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var (contexto, adjuntoId, _, trabajadorId, tipoDocumentoId) = await SembrarEscenarioAsync();
 
         var documentoExistente = Documento.DeTrabajador(trabajadorId, tipoDocumentoId, new DateOnly(2026, 7, 1), VigenciaDocumento.VenceEl(new DateOnly(2027, 7, 1)));
@@ -402,6 +407,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Fact]
     public async Task Una_fecha_de_emision_de_un_mes_futuro_falla_la_validacion()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var validador = new ActualizarDocumentoDesdeAdjuntoCommandValidator();
         var mesQueViene = DiaDeNegocio.Hoy().AddMonths(1);
         var comando = new ActualizarDocumentoDesdeAdjuntoCommand(
@@ -415,6 +421,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Fact]
     public async Task El_mes_actual_pasa_la_validacion()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var validador = new ActualizarDocumentoDesdeAdjuntoCommandValidator();
         var comando = new ActualizarDocumentoDesdeAdjuntoCommand(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, DiaDeNegocio.Hoy(), null, null);

@@ -31,8 +31,18 @@ internal static class RelojDePrueba
     public static IDisposable FijarEn(DateTimeOffset instante) =>
         DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(instante));
 
-    private sealed class RelojFijo(DateTimeOffset instante) : TimeProvider
+    internal sealed class RelojFijo(DateTimeOffset instante) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => instante;
+    }
+
+    /// <summary>Mantiene el corte de una consulta hasta que la prueba registra otro hecho y lo actualiza.</summary>
+    internal sealed class RelojActualizable : TimeProvider
+    {
+        private DateTimeOffset _instante = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _instante;
+
+        public void Actualizar() => _instante = DateTimeOffset.UtcNow;
     }
 }

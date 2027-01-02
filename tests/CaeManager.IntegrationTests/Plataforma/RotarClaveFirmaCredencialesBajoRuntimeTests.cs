@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
@@ -30,6 +31,7 @@ namespace CaeManager.IntegrationTests.Plataforma;
 public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly Guid CentroId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
+    private readonly DateOnly _fechaMaxima = DiaDeNegocio.Hoy().AddYears(1);
 
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly string _directorio = Path.Combine(Path.GetTempPath(), "llavero-o02-" + Guid.NewGuid().ToString("N"));
@@ -71,7 +73,7 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
     {
         var firmante = CrearFirmante();
         var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1,
-            [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))])).Single();
+            [new CentroConFechaMaxima(CentroId, _fechaMaxima)])).Single();
         var anterior = firmante.ClavesPublicasVigentes().Single().Kid;
         string? confirmado = null;
         var perdida = new PerdidaDeRespuestaDelCommit(() =>
@@ -101,7 +103,7 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
     public async Task La_rotacion_ordinaria_deja_la_fila_a_nombre_del_actor_real_y_la_clave_anterior_sigue_verificando()
     {
         var firmante = CrearFirmante();
-        var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))])).Single();
+        var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, _fechaMaxima)])).Single();
         var kidAnterior = firmante.ClavesPublicasVigentes().Single().Kid;
 
         await using (var runtime = CrearRuntime(_actorGlobal))
@@ -132,7 +134,7 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
     public async Task La_rotacion_de_emergencia_deja_su_fila_y_lo_emitido_deja_de_verificar_al_momento()
     {
         var firmante = CrearFirmante();
-        var credencial = new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))]);
+        var credencial = new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, _fechaMaxima)]);
         var token = firmante.Firmar(credencial).Single();
         firmante.Verificar(token).Should().NotBeNull();
         var observada = new ClaveCarnesObservada(firmante.ClavesPublicasVigentes().Single().Kid);
@@ -224,7 +226,7 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
     public async Task Con_la_concesion_acotada_ni_la_aplicacion_ni_la_base_dejan_rotar()
     {
         var firmante = CrearFirmante();
-        firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))]));
+        firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, _fechaMaxima)]));
         var antes = await File.ReadAllBytesAsync(Fichero);
         var observada = new ClaveCarnesObservada(firmante.ClavesPublicasVigentes().Single().Kid);
 

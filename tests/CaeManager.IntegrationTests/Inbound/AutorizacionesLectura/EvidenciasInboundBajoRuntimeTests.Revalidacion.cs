@@ -529,20 +529,22 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         await using var db = Contexto(_lector.Id, _usuarioLector);
         var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        // La confirmación exige el mismo día de Madrid que la vista previa.
+        var reloj = new RelojDePrueba.RelojActualizable();
         using var servicios = new ServiceCollection()
             .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
-                new LineaInboundVigenteQueryHandler(db, tenant, TimeProvider.System)).BuildServiceProvider();
+                new LineaInboundVigenteQueryHandler(db, tenant, reloj)).BuildServiceProvider();
         var mediador = new MediatR.Mediator(servicios);
         var permisos = new AutorizacionInboundQuePermite();
         var invalidador = new InvalidadorAlcanceInerte();
         var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector));
         var lector = new LectorDocumentosInboundEnBase(db);
         var previa = new ObtenerPreviaEdicionGeneralQueryHandler(db, db, db, db, Alcance(), permisos, mediador,
-            TimeProvider.System, invalidador, Usuario(), actor, tenant, db, db, lector);
+            reloj, invalidador, Usuario(), actor, tenant, db, db, lector);
         var consulta = new ObtenerPreviaEdicionGeneralQuery(plantilla.Id, plantilla.Requisitos.Single().Id,
             plantilla.Version, atributos with { VigenciaMeses = 8, Criterio = "Revisar el programa" });
         var sinCartera = new ObtenerPreviaEdicionGeneralQueryHandler(db, db, db, db,
-            new AlcanceDatosServiceFalso(clienteIds: []), permisos, mediador, TimeProvider.System,
+            new AlcanceDatosServiceFalso(clienteIds: []), permisos, mediador, reloj,
             invalidador, Usuario(), actor, tenant, db, db, lector);
         (await sinCartera.Handle(consulta, default)).Should().BeNull();
         if (sustituido)
@@ -567,6 +569,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
             await tec.SaveChangesAsync();
             viejo.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             await tec.SaveChangesAsync();
+            // La evidencia intermedia se acaba de validar. El corte debe incluirla también.
+            reloj.Actualizar();
             var conSustitucion = await previa.Handle(consulta, default);
             conSustitucion.Should().NotBeNull();
             conSustitucion!.OriginalesEnContratos.Should().Be(aceptadas.Count);
@@ -618,7 +622,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var orden = new AplicarEdicionGeneralCommand(consulta, impacto);
         AplicarEdicionGeneralCommandHandler Crear(IUnitOfWork unidad, AlcanceDatosServiceFalso? cartera = null,
             bool compatibles = true) =>
-            new(db, db, db, db, cartera ?? Alcance(), permisos, mediador, TimeProvider.System, invalidador, Usuario(), actor,
+            new(db, db, db, db, cartera ?? Alcance(), permisos, mediador, reloj, invalidador, Usuario(), actor,
                 tenant, db, db, lector, new PlantillaRequisitosRepository(db), new RevalidacionInboundRepository(db),
                 SerializarFechas(db), new TransaccionDeComando(db, invalidador), unidad, new(compatibles));
         (await Crear(db, compatibles: false).Handle(orden, default)).Error.Codigo.Should().Be("Requisitos.RelevoEnCurso");

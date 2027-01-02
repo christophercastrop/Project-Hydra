@@ -92,6 +92,7 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
     [Fact]
     public void Las_fechas_escritas_viajan_en_la_solicitud()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Abrir();
         Escribir(cut, 0, "02/01/2024");
         Escribir(cut, 1, "02/01/2099");
@@ -125,6 +126,7 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
     [Fact]
     public void Un_vencimiento_a_medias_no_se_envia_como_sin_vencimiento()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Abrir();
         Escribir(cut, 0, "02/01/2024");
         Escribir(cut, 1, "02/01/2099");
@@ -147,6 +149,7 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
     [Fact]
     public void Un_vencimiento_anterior_a_la_emision_se_avisa_junto_a_su_campo_con_las_dos_fechas()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         const string Aviso = "La fecha de vencimiento (01/01/2024) es anterior a la de emisión (02/01/2024). Corrige las fechas.";
         var cut = Abrir();
         Escribir(cut, 0, "02/01/2024");

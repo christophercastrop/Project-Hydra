@@ -114,6 +114,7 @@ public class IdiomaPorCuentaTests(WebAppFixtureConCatalan fixture)
         try
         {
             await CambiarIdiomaAsync(page, "ca-ES");
+            var antesDeAbrir = Ayudas.HoyDeNegocio();
             await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/calendario");
 
             // Se avanza hasta el primer mes cuyo nombre difiere entre las dos
@@ -122,20 +123,32 @@ public class IdiomaPorCuentaTests(WebAppFixtureConCatalan fixture)
             // en es-ES.
             var catalan = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
             var espanol = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            string Titulo(DateOnly fecha)
+            {
+                var texto = fecha.ToString("MMMM yyyy", catalan);
+                return char.ToUpper(texto[0], catalan) + texto[1..];
+            }
+
+            // El calendario fija el mes al abrirse. Si cambió durante la navegación,
+            // el título inicial distingue cuál de los dos recibió el circuito.
+            var titulo = page.Locator(".calendario-titulo-mes");
+            var inicio = Ayudas.HoyDeNegocio();
+            if (antesDeAbrir.Month != inicio.Month && (await titulo.InnerTextAsync()).Trim() == Titulo(antesDeAbrir))
+                inicio = antesDeAbrir;
+            await Assertions.Expect(titulo).ToHaveTextAsync(Titulo(inicio));
+
             var meses = 1;
-            while (Ayudas.HoyDeNegocio().AddMonths(meses).ToString("MMMM", catalan) ==
-                   Ayudas.HoyDeNegocio().AddMonths(meses).ToString("MMMM", espanol))
+            while (inicio.AddMonths(meses).ToString("MMMM", catalan) ==
+                   inicio.AddMonths(meses).ToString("MMMM", espanol))
                 meses++;
 
             for (var i = 1; i <= meses; i++)
             {
-                var mes = Ayudas.HoyDeNegocio().AddMonths(i).ToString("MMMM yyyy", catalan);
                 // La cuenta está en ca-ES, así que el aria-label sale del recurso
                 // catalán (TextosCalendario.ca-ES.resx, clave MesSiguiente). El E2E
                 // no referencia el proyecto Web y no puede leerlo, de ahí el literal.
                 await page.Locator("button[aria-label='Mes següent']").ClickAsync();
-                await Assertions.Expect(page.Locator(".calendario-titulo-mes"))
-                    .ToHaveTextAsync(char.ToUpper(mes[0], catalan) + mes[1..]);
+                await Assertions.Expect(titulo).ToHaveTextAsync(Titulo(inicio.AddMonths(i)));
             }
         }
         finally

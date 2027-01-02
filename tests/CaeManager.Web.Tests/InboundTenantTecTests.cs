@@ -803,6 +803,8 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[data-volver-requerimientos]").Should().NotBeNull();
     }
 
+    private readonly DateOnly _vencimientoSubida = CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddYears(1);
+
     private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
@@ -812,7 +814,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
-        cut.FindAll(".sub-campos input")[1].Input("2099-01-02");
+        cut.FindAll(".sub-campos input")[1].Input(_vencimientoSubida.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         ConfirmarMismoDocumento(cut);
         cut.Find(".sub-comentarios textarea").Input("Dos páginas");
         return cut;
@@ -960,7 +962,7 @@ public sealed class InboundTenantTecTests : BunitContext
         subida.Envios.Should().Be(1);
         subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("uno.pdf", "dos.pdf");
         subida.Recibida.Emision.Should().Be(new DateOnly(2024, 1, 2));
-        subida.Recibida.Vencimiento.Should().Be(new DateOnly(2099, 1, 2));
+        subida.Recibida.Vencimiento.Should().Be(_vencimientoSubida);
         subida.Recibida.Comentarios.Should().Be("Dos páginas");
     }
 
@@ -1694,6 +1696,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [Fact]
     public void SubirDocumento_una_emision_futura_se_marca_antes_de_subir_y_los_comentarios_tienen_el_tope_del_servidor()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));

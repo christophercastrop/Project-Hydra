@@ -32,7 +32,7 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     private static readonly Guid ContratoId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
     private static readonly Guid OtroContratoId = Guid.Parse("dddddddd-0000-0000-0000-000000000002");
     private static readonly DateOnly Inicio = new(2020, 1, 1);
-    private static readonly DateOnly FinLejano = DiaDeNegocio.Hoy().AddYears(1);
+    private static readonly DateOnly FinLejano = DiaDeNegocio.Hoy(TimeProvider.System).AddYears(1);
 
     private readonly ContratosDoble _doble = new();
     private readonly SeleccionRetirable _seleccion = new();
@@ -113,6 +113,7 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     public void La_fila_y_la_Vista_rapida_dicen_el_mismo_motivo_en_tono_neutro_y_sin_punto(
         EstadoContratoTec estado, ConfirmacionClienteTec confirmacion, bool puedeDecidir, bool finPasado, string? motivo)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var contrato = Contrato(estado, finPasado ? DiaDeNegocio.Hoy().AddDays(-1) : DiaDeNegocio.Hoy());
         var lista = Lista(contrato, confirmacion, puedeDecidir);
         var panel = Render<ContratoRecibidoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
@@ -223,6 +224,7 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     [Fact]
     public void El_panel_dice_lo_que_el_puerto_sabe_del_contrato_y_enlaza_a_su_ficha_sin_mas_acciones()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var panel = Panel(Panorama(Contrato(EstadoContratoTec.Activo, new DateOnly(2035, 6, 30)), ConfirmacionClienteTec.SinConfirmar));
 
         panel.Find("h2").TextContent.Should().Be("Fábrica Vigo Bouzas");

@@ -140,6 +140,7 @@ public class AsignacionesCentroAvisoCambiosSinGuardarTests : BunitContext
     [Fact]
     public async Task El_calendario_de_baja_de_un_alta_pasada_no_ofrece_programarla()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = await AbrirBajaEnLoteAsync();
         var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de baja");
 

@@ -88,7 +88,10 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
     public async Task La_planificacion_solo_cruza_franjas_vigentes_del_dia_y_marca_para_revision_tras_suspender()
     {
         var centro = _requisitos.CentroId!.Value;
-        var dia = DiaDeNegocio.Hoy().AddDays(3);
+        // La vista previa se descarta si cambia el día de Madrid durante la consulta.
+        var reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
+        var diaDeConsulta = DiaDeNegocio.Hoy(reloj);
+        var dia = diaDeConsulta.AddDays(3);
         var desde = DiaDeNegocio.InicioEnUtc(dia);
         var (contrato, actividad) = await PrepararTrabajoAsync(centro, dia, 1);
         var medianoche = DiaDeNegocio.InicioEnUtc(dia.AddDays(1));
@@ -110,13 +113,13 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         var invalidar = new InvalidadorAlcanceInerte();
         var alcance = new AlcanceDatosServiceFalso();
         var editar = new PlanificarCentroCommandHandler(puerta, matrices, plan, alcance, invalidar, tenant, usuario,
-            new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
+            new Linea(true), new TransaccionDeComando(db), reloj);
         var lector = new ObtenerPlanificacionCentroQueryHandler(plan, db, alcance, puerta,
-            new Linea(true), invalidar, tenant, usuario, TimeProvider.System, matrices,
-            new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, TimeProvider.System)));
+            new Linea(true), invalidar, tenant, usuario, reloj, matrices,
+            new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, reloj)));
         var zona = (await editar.Handle(new(centro, new CrearZona("Nave")), default)).Valor;
         var matriz = new ConfigurarMatrizConcurrenciaCentroCommandHandler(puerta, matrices, alcance, invalidar, tenant,
-            usuario, new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
+            usuario, new Linea(true), new TransaccionDeComando(db), reloj);
         var revision = (await matriz.Handle(new(centro, null, [new(actividad.ActividadId, pintura.Id)]), default)).Valor;
         foreach (var tarea in new[] { actividad, segunda })
         {
@@ -168,9 +171,9 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         siguienteDia.DesdeUtc.Should().Be(medianoche);
         siguienteDia.InicioCompletoUtc.Should().Be(desde.AddHours(1));
         siguienteDia.MedidaAcordada.Should().Be(acordada);
-        var sucesos = new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, TimeProvider.System));
+        var sucesos = new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, reloj));
         var previa = new ObtenerPreviaPermisoTrabajoQueryHandler(plan, db, alcance, puerta, new Linea(true),
-            invalidar, tenant, usuario, TimeProvider.System, matrices, sucesos, db, db, db);
+            invalidar, tenant, usuario, reloj, matrices, sucesos, db, db, db);
         var primero = trabajos.Single(t => t.ActividadId == actividad.ActividadId);
         var segundo = trabajos.Single(t => t.ActividadId == pintura.Id);
         var solicitud = new ObtenerPreviaPermisoTrabajoQuery(centro, primero.Id, primero.Version, desde, desde.AddHours(1));
@@ -192,7 +195,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         }, default)).Should().BeNull();
         (await previa.Handle(solicitud with { TrabajadorId = Guid.Empty }, default)).Should().BeNull();
         var individual = await previa.Handle(solicitud with { TrabajadorId = Guid.NewGuid() }, default);
-        individual!.Aptitud.Should().Be(new AptitudPreviaPermisoDto(DiaDeNegocio.Hoy(), false));
+        individual!.Aptitud.Should().Be(new AptitudPreviaPermisoDto(diaDeConsulta, false));
         (await previa.Handle(solicitud with { DesdeUtc = desde.AddTicks(-10) }, default)).Should().BeNull();
         (await previa.Handle(solicitud with { HastaUtc = desde.AddTicks(1) }, default)).Should().BeNull();
         (await previa.Handle(solicitud with { CentroId = Guid.NewGuid() }, default)).Should().BeNull();
@@ -215,7 +218,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         (await db.Set<MedidaConcurrenciaCentro>().CountAsync()).Should().Be(1);
         var fisica = (await plan.ZonaAsync(centro, zona, default))!;
         (await previa.Handle(solicitud, default)).Should().BeNull();
-        var horaParalizacion = DateTime.UtcNow.AddMinutes(-1);
+        var horaParalizacion = reloj.GetUtcNow().UtcDateTime.AddMinutes(-1);
         horaParalizacion = horaParalizacion.AddTicks(-(horaParalizacion.Ticks % 10));
         db.Add(new SucesoPreventivoCentro(fisica, TipoSucesoPreventivo.Paralizacion, horaParalizacion,
             "Derrame", [], _usuario, DateTime.UtcNow));

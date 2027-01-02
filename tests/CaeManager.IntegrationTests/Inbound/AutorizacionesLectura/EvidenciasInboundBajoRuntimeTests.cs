@@ -897,12 +897,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro), plantilla.Version);
         await using var escritura = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
         var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        // El sello incluye el día de Madrid. Solo debe invalidarlo el cambio de la evidencia.
+        var reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
         using var servicios = new ServiceCollection()
             .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
-                new LineaInboundVigenteQueryHandler(escritura, tenant, TimeProvider.System))
+                new LineaInboundVigenteQueryHandler(escritura, tenant, reloj))
             .AddSingleton<MediatR.IRequestHandler<ObtenerImpactoRequisitoInboundQuery, ImpactoRequisitoInboundDto?>>(proveedor =>
                 new ObtenerImpactoRequisitoInboundQueryHandler(escritura, escritura, escritura, escritura, Alcance(),
-                    new AutorizacionInboundQuePermite(), new MediatR.Mediator(proveedor), TimeProvider.System,
+                    new AutorizacionInboundQuePermite(), new MediatR.Mediator(proveedor), reloj,
                     new InvalidadorAlcanceInerte(), Usuario(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), tenant))
             .BuildServiceProvider();
         var mediador = new MediatR.Mediator(servicios);
@@ -911,7 +913,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var tipos = new TiposDuranteAlta(escritura, async () =>
         {
             await using var otra = Contexto(_lector.Id, _usuarioLector);
-            (await otra.EvidenciasInbound.SingleAsync(e => e.Id == vista.Id)).Validar(_usuarioLector, DateTime.UtcNow);
+            (await otra.EvidenciasInbound.SingleAsync(e => e.Id == vista.Id)).Validar(_usuarioLector, reloj.GetUtcNow().UtcDateTime);
             await otra.SaveChangesAsync();
         });
         var crear = new CrearRequisitoPropioCommandHandler(new PlantillaRequisitosRepository(escritura), tipos, Alcance(),
@@ -968,13 +970,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await using var lectura = Contexto(_lector.Id, _usuarioLector);
         var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        var reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
         using var servicios = new ServiceCollection()
             .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
-                new LineaInboundVigenteQueryHandler(lectura, tenant, TimeProvider.System))
+                new LineaInboundVigenteQueryHandler(lectura, tenant, reloj))
             .BuildServiceProvider();
         var previa = new ObtenerImpactoRequisitoInboundQueryHandler(
             lectura, lectura, lectura, lectura, Alcance(), new AutorizacionInboundQuePermite(),
-            new MediatR.Mediator(servicios), TimeProvider.System, new InvalidadorAlcanceInerte(), Usuario(),
+            new MediatR.Mediator(servicios), reloj, new InvalidadorAlcanceInerte(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), tenant);
         var consulta = new ObtenerImpactoRequisitoInboundQuery(plantilla.Id, plantilla.Requisitos.Single().Id, plantilla.Version);
         (await previa.Handle(consulta, CancellationToken.None))!.TotalOriginalesEnContratos.Should().Be(1);
@@ -992,7 +995,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             // Mismas capacidades y línea de ensayo. El contexto firmado de otro Tenant propietario no ve la plantilla.
             var ajena = new ObtenerImpactoRequisitoInboundQueryHandler(
                 otro, otro, otro, otro, Alcance(), new AutorizacionInboundQuePermite(),
-                new MediatR.Mediator(servicios), TimeProvider.System, new InvalidadorAlcanceInerte(),
+                new MediatR.Mediator(servicios), reloj, new InvalidadorAlcanceInerte(),
                 new CurrentUserServiceFalso(_usuarioOtro, Roles.GestorCae, tenantOrigenId: _otro.Id),
                 new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioOtro)), new TenantActualAmbiental { TenantId = _otro.Id });
             (await ajena.Handle(alta, CancellationToken.None)).Should().BeNull();

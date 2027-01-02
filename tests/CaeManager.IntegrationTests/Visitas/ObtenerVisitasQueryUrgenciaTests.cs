@@ -58,6 +58,7 @@ public class ObtenerVisitasQueryUrgenciaTests : IAsyncLifetime
     [Fact]
     public async Task Una_visita_que_empieza_manana_se_marca_como_critica()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
 
         await using (var contexto = CrearContexto())
@@ -79,6 +80,7 @@ public class ObtenerVisitasQueryUrgenciaTests : IAsyncLifetime
     [Fact]
     public async Task SoloUrgentes_excluye_una_visita_lejana_en_el_tiempo()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
 
         await using (var contexto = CrearContexto())
@@ -102,6 +104,7 @@ public class ObtenerVisitasQueryUrgenciaTests : IAsyncLifetime
     [Fact]
     public async Task SoloUrgentes_incluye_una_visita_ya_en_curso()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
 
         await using (var contexto = CrearContexto())

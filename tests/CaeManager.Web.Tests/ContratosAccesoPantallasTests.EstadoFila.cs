@@ -16,7 +16,7 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public partial class ContratosAccesoPantallasTests
 {
-    private static readonly DateOnly FinLejano = DiaDeNegocio.Hoy().AddYears(1);
+    private static readonly DateOnly FinLejano = DiaDeNegocio.Hoy(TimeProvider.System).AddYears(1);
 
     private static ContratoAccesoDto ContratoNuevo(EstadoContratoAcceso estado, DateOnly? fin = null, bool vinculado = true) =>
         Contrato(estado, fin ?? FinLejano, Guid.NewGuid(), vinculado: vinculado);

@@ -13,6 +13,7 @@ public class SubirDocumentoRequerimientoTecCommandValidatorTests
     [InlineData(1, false)]
     public void La_fecha_de_emision_no_puede_ser_futura(int dias, bool valida)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var comando = new SubirDocumentoRequerimientoTecCommand(Guid.NewGuid(), Guid.NewGuid(), SujetoRequerimientoTec.Trabajador,
             Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(dias), null, "clave.pdf", null);
 

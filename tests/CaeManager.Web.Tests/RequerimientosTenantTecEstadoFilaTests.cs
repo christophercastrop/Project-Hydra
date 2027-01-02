@@ -257,6 +257,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     [InlineData(12, "Vence en 12 días")]
     public void La_fecha_proxima_cuenta_dias_y_la_ficha_omite_una_sola_vigencia(int dias, string esperado)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hasta = CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(dias);
         var cut = Pantalla(Fila(vigencia: VigenciaRequerimientoTec.Proximo, hasta: hasta) with { Vigencias = 1 });
         CeldaVence(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be(esperado);

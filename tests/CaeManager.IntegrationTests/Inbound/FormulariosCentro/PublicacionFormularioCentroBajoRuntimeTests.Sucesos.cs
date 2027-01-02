@@ -35,7 +35,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         var editar = new GestionarSucesoCentroCommandHandler(puerta, matrices, plan, sucesos, db, alcance, invalidar,
             tenant, usuario, new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
         var lector = new ObtenerSucesosCentroQueryHandler(sucesos, plan, db, alcance, puerta,
-            new Linea(true), invalidar, tenant, usuario, TimeProvider.System, matrices);
+            new Linea(true), invalidar, tenant, usuario, new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow), matrices);
         var hora = DateTime.UtcNow.AddMinutes(-1);
         hora = hora.AddTicks(-(hora.Ticks % 10));
         var consulta = new ObtenerSucesosCentroQuery(centro, DiaDeNegocio.De(hora));

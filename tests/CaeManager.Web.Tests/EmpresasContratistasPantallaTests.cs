@@ -309,6 +309,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
     public async Task La_ficha_no_presenta_como_activo_un_contrato_en_el_que_la_Empresa_no_esta(
         EstadoParticipacionContrato estado, int alta, string etiqueta)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         _participacion = _participacion with { Estado = estado, FechaAlta = new DateOnly(alta, 1, 1) };
         var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
         cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
@@ -327,6 +328,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
     public async Task La_ficha_dice_el_estado_del_contrato_aunque_la_participacion_aun_no_haya_empezado(
         EstadoContratoAcceso estado, int inicio, int alta, string etiqueta)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         _estadoContrato = estado;
         _inicioContrato = new DateOnly(inicio, 1, 1);
         _participacion = _participacion with { FechaAlta = new DateOnly(alta, 1, 1) };

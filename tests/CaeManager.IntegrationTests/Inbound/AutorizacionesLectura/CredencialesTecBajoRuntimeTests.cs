@@ -1287,10 +1287,37 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     public async Task El_Up_y_el_Down_de_la_alineacion_con_la_aptitud_cambian_solo_el_predicado_del_cierre_real()
     {
         var migracion = new AlineaCierreRealLecturasInboundConAptitud();
-        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        // Cada sesión estrena las funciones tras el CREATE OR REPLACE, sin la versión de PL/pgSQL en caché.
+        // Fijamos now() en las tres antes de sembrar el cierre irreversible. En READ COMMITTED las tres ven
+        // la siembra y las sustituciones confirmadas después por la conexión propietaria.
+        var cadenaRuntime = BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena);
+        await using var runtime = new NpgsqlConnection(cadenaRuntime);
+        await using var runtimeDown = new NpgsqlConnection(cadenaRuntime);
+        await using var runtimeUp = new NpgsqlConnection(cadenaRuntime);
         await runtime.OpenAsync();
-        var lectura = await runtime.BeginTransactionAsync();
-        var hoy = await DiaDeLecturaAsync(lectura);
+        await runtimeDown.OpenAsync();
+        await runtimeUp.OpenAsync();
+        var inicial = await runtime.BeginTransactionAsync();
+        var diaInicial = await DiaDeLecturaAsync(inicial);
+        var down = await runtimeDown.BeginTransactionAsync();
+        var diaDown = await DiaDeLecturaAsync(down);
+        await using var lecturaUp = await runtimeUp.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lecturaUp);
+
+        async Task<NpgsqlTransaction> AlinearAsync(NpgsqlTransaction transaccion, DateOnly dia)
+        {
+            if (dia == hoy)
+                return transaccion;
+            // Solo si cambió el día de Madrid mientras se abrían las tres lecturas.
+            var sesion = transaccion.Connection!;
+            await transaccion.DisposeAsync();
+            return await sesion.BeginTransactionAsync();
+        }
+
+        await using var lectura = await AlinearAsync(inicial, diaInicial);
+        await using var lecturaDown = await AlinearAsync(down, diaDown);
+        (await DiaDeLecturaAsync(lectura)).Should().Be(hoy);
+        (await DiaDeLecturaAsync(lecturaDown)).Should().Be(hoy);
         await using (var tce = Contexto(_tce.Id))
         {
             (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(hoy);
@@ -1313,16 +1340,6 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             }
         }
 
-        // Una transaccion de lectura que ya ejecuto una funcion PL/pgSQL conserva su version en cache aunque otra conexion
-        // la reemplace y confirme: no vuelve a procesar invalidaciones mientras mantenga sus bloqueos. Tras cada CREATE OR
-        // REPLACE la lectura se abre de nuevo, en el mismo dia de negocio que fijo `hoy`.
-        async Task ReabrirLecturaTrasReemplazarFuncionesAsync()
-        {
-            await lectura.DisposeAsync();
-            lectura = await runtime.BeginTransactionAsync();
-            (await DiaDeLecturaAsync(lectura)).Should().Be(hoy, "la lectura reabierta sigue en el mismo dia de negocio");
-        }
-
         await BajarGeneracionAsync(conexion);
         await EjecutarAsync(new LimitaAccesoALaParticipacionDeLaEmpleadora().DownOperations.OfType<SqlOperation>());
         await EjecutarAsync(new LimitaAccesoAlPeriodoEnLaEmpresa().DownOperations.OfType<SqlOperation>());
@@ -1333,29 +1350,31 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         var tceAlineada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
         (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
         (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
+        await lectura.RollbackAsync();
 
         await EjecutarAsync(migracion.DownOperations.OfType<SqlOperation>());
-        await ReabrirLecturaTrasReemplazarFuncionesAsync();
+        (await DiaDeLecturaAsync(lecturaDown)).Should().Be(hoy);
         var qrAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var tceAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
         qrAnterior.Definicion.Should().NotBe(qrAlineado.Definicion);
         tceAnterior.Definicion.Should().NotBe(tceAlineada.Definicion);
         (qrAnterior with { Definicion = "" }).Should().Be(qrAlineado with { Definicion = "" }, "el Down no toca propietario ni privilegios");
         (tceAnterior with { Definicion = "" }).Should().Be(tceAlineada with { Definicion = "" }, "el Down no toca propietario ni privilegios");
-        (await LeerAsignaciones(lectura, _tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
+        (await LeerAsignaciones(lecturaDown, _tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
             "Down: la lectura del Tenant TCE vuelve a dar el Finalizado el día de su cierre real");
-        (await CentrosDelCarneAsync(lectura)).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
+        (await CentrosDelCarneAsync(lecturaDown)).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
+        await lecturaDown.RollbackAsync();
 
         await EjecutarAsync(migracion.UpOperations.OfType<SqlOperation>());
-        await ReabrirLecturaTrasReemplazarFuncionesAsync();
+        (await DiaDeLecturaAsync(lecturaUp)).Should().Be(hoy);
         (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(qrAlineado);
         (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(tceAlineada);
         foreach (var definicion in new[] { qrAlineado.Definicion, tceAlineada.Definicion })
         {
             definicion.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
         }
-        (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin]);
-        (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin]);
+        (await LeerAsignaciones(lecturaUp, _tce.Id)).Should().Equal([asignacionSinFin]);
+        (await CentrosDelCarneAsync(lecturaUp)).Should().Equal([_centroSinFin]);
     }
 
     [Fact]

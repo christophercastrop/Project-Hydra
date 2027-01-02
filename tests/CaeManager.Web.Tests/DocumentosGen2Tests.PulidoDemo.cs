@@ -51,6 +51,7 @@ public partial class DocumentosGen2Tests
     [Fact]
     public async Task Ordenada_por_emision_el_motivo_vuelve_a_Estado_porque_Vence_ya_no_lo_dice()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var documento = DocumentoDeFila() with { FechaVencimiento = DiaDeNegocio.Hoy().AddDays(-88), Estado = EstadoDocumento.Vencido };
         var (cut, _) = Renderizar(ConDocumentos(documento));
         await ElegirOrdenDocumentoFase1(cut, "FechaEmision");

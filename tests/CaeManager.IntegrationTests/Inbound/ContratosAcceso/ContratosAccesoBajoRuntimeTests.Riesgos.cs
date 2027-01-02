@@ -37,9 +37,10 @@ public partial class ContratosAccesoBajoRuntimeTests
         var auditoria = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor));
         var cartera = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
         var consulta = new ObtenerRiesgosContratoQueryHandler(db, db, tenant, usuario, auditoria, cartera, cartera, permiso, new LineaRiesgos());
+        var reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
         var cambios = new GestionarRiesgoContratoCommandHandler(new ContratoAccesoRepository(db),
             new RiesgosContrato(db), db, db, tenant, usuario, auditoria, cartera, cartera, permiso,
-            new TransaccionDeComando(db), db, new BandejaSalidaEventos(db, TimeProvider.System), TimeProvider.System);
+            new TransaccionDeComando(db), db, new BandejaSalidaEventos(db, reloj), reloj);
         return (consulta, cambios);
     }
 

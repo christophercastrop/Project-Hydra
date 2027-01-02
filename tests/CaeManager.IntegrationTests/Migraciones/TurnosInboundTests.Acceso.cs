@@ -23,29 +23,57 @@ public sealed partial class TurnosInboundTests
         await using var db = Contexto();
         await PrepararAsync(db, Correccion);
         // B trabaja en el Centro de A, pero su alta en la Empresa todavía no ha llegado.
-        var manana = DiaDeNegocio.Hoy().AddDays(1);
+        var altaFutura = DiaDeNegocio.Hoy().AddDays(1);
         (await db.Database.ExecuteSqlAsync($"""
-            UPDATE public."Trabajadores" SET "FechaAltaEmpresa" = {manana}
+            UPDATE public."Trabajadores" SET "FechaAltaEmpresa" = {altaFutura}
              WHERE "TenantId" = {_b.Id} AND "Id" = {_b.Trabajador}
             """)).Should().Be(1);
         var anterior = await CatalogoAsync(db);
         await using var a = Contexto(_a, runtime: true);
         await using var b = Contexto(_b, runtime: true);
+
+        // La puerta usa now() de A y la consulta de actividad exige una instantánea estable.
+        async Task ComprobarPuertaAsync(bool comprobarParticipacion)
+        {
+            while (true)
+            {
+                await using var lectura = await a.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                var instante = await a.Database.SqlQuery<DateTime>($"""SELECT pg_catalog.now() AS "Value" """).SingleAsync();
+                var manana = DiaDeNegocio.De(instante).AddDays(1);
+                if (manana != altaFutura)
+                {
+                    // Si cambió el día en Madrid, exigir el valor anterior y renovar la instantánea
+                    // de A para que vea la corrección confirmada por la otra conexión.
+                    (await db.Database.ExecuteSqlAsync($"""
+                        UPDATE public."Trabajadores" SET "FechaAltaEmpresa" = {manana}
+                         WHERE "TenantId" = {_b.Id} AND "Id" = {_b.Trabajador} AND "FechaAltaEmpresa" = {altaFutura}
+                        """)).Should().Be(1);
+                    altaFutura = manana;
+                    continue;
+                }
+
+                await ComprobarPlazasAsync(a, plazasConMain: 0);
+                (await AsignacionesAsync(a, _b)).Should().BeEmpty();
+                if (comprobarParticipacion)
+                {
+                    (await AfectadosAsync(a, _b)).Should().BeEmpty("el mismo contrato no pertenece al Tenant propietario A");
+                    (await AfectadosAsync(a, _a)).Should().BeEmpty("el alta de B es futura");
+                }
+                return;
+            }
+        }
+
         (await AsignacionesAsync(a, _b)).Should().Equal(_b.Trabajador);
         (await AsignacionesAsync(b, _a)).Should().Equal(_a.Trabajador);
 
         await ComprobarPlazasAsync(a, plazasConMain: 1);
         await MigrarAsync(db, "LimitaAccesoAlPeriodoEnLaEmpresa");
-        await ComprobarPlazasAsync(a, plazasConMain: 0);
-        (await AsignacionesAsync(a, _b)).Should().BeEmpty();
+        await ComprobarPuertaAsync(comprobarParticipacion: false);
         (await AsignacionesAsync(b, _a)).Should().Equal(_a.Trabajador);
         await MigrarAsync(db, Participacion);
-        await ComprobarPlazasAsync(a, plazasConMain: 0);
         await AislamientoAsync();
-        (await AsignacionesAsync(a, _b)).Should().BeEmpty();
+        await ComprobarPuertaAsync(comprobarParticipacion: true);
         (await AfectadosAsync(b, _b)).Should().Equal(_a.Trabajador);
-        (await AfectadosAsync(a, _b)).Should().BeEmpty("el mismo contrato no pertenece al Tenant propietario A");
-        (await AfectadosAsync(a, _a)).Should().BeEmpty("el alta de B es futura");
         (await a.Database.SqlQuery<Guid>($"""
             SELECT "TrabajadorId" AS "Value"
               FROM public.app_inbound_tce_asignaciones_confirmadas_para_cupo({_b.Id}, NULL, NULL)
@@ -59,7 +87,7 @@ public sealed partial class TurnosInboundTests
         (await AsignacionesAsync(a, _b)).Should().Equal(_b.Trabajador);
         (await AsignacionesAsync(b, _a)).Should().Equal(_a.Trabajador);
         (await b.Database.SqlQuery<DateOnly>($"""SELECT "FechaAltaEmpresa" AS "Value" FROM public."Trabajadores" """)
-            .SingleAsync()).Should().Be(manana);
+            .SingleAsync()).Should().Be(altaFutura);
     }
 
     private async Task ComprobarPlazasAsync(CaeManagerDbContext app, int plazasConMain)

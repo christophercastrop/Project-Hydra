@@ -491,6 +491,7 @@ public partial class CuadroDireccionTests
     [Fact]
     public void El_calendario_de_gestiones_por_dia_pinta_un_cuadro_por_dia_laborable()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         // El calendario solo pinta de lunes a viernes, y el día 1 puede caer en fin de semana.
         var diaLaborable = new DateOnly(hoy.Year, hoy.Month, 1);
@@ -603,6 +604,7 @@ public partial class CuadroDireccionTests
     [Fact]
     public void La_comparativa_anual_pide_veinticuatro_meses_con_facturacion_y_pinta_una_linea_por_año()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out var mediador,
             serie: q => q.Meses == 24 ? DosAnyos(true) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
@@ -618,6 +620,7 @@ public partial class CuadroDireccionTests
     [Fact]
     public void El_selector_de_metrica_de_la_comparativa_ofrece_Extranjeros_y_no_Documentos_gestionados()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? DosAnyos(true) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
@@ -633,6 +636,7 @@ public partial class CuadroDireccionTests
     [Fact]
     public void Sin_un_mismo_mes_en_dos_años_la_comparativa_dice_que_aparece_a_partir_del_mes_trece()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? DosAnyos(false) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
@@ -644,6 +648,7 @@ public partial class CuadroDireccionTests
     [Fact]
     public void Con_menos_de_trece_meses_de_operacion_la_comparativa_solo_dice_que_falta_historia_sin_fila_de_ceros()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25), LineasDeTarifa(), 8) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
@@ -852,6 +857,7 @@ public partial class CuadroDireccionTests
     [Fact]
     public void Un_aviso_ya_visto_no_vuelve_a_salir()
     {
+        using var reloj = RelojDePrueba.FijarEn(new DateTimeOffset(2026, 12, 31, 23, 30, 0, TimeSpan.Zero));
         var hoy = DiaDeNegocio.Hoy();
         ModuloPreferencias($"{{\"Ocultas\":[],\"Orden\":{{}},\"Etiquetas\":false,\"AvisosVistos\":[\"{hoy.Year}-{hoy.Month}\"]}}");
 

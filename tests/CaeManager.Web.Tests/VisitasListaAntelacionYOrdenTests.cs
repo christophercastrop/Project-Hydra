@@ -129,6 +129,7 @@ public class VisitasListaAntelacionYOrdenTests : BunitContext
     [Fact]
     public void La_fila_dice_hoy_y_manana_y_no_pinta_plazo_en_una_cancelada()
     {
+        using var reloj = RelojDePrueba.FijarEn(DiaDeNegocio.InicioEnUtc(Hoy));
         var mediador = new Mediador();
         mediador.Visitas.AddRange([Visita("Entra hoy", 0), Visita("Entra manana", 1), Visita("Entra en cinco", 5), Visita("Anulada", 2, cancelada: true)]);
 

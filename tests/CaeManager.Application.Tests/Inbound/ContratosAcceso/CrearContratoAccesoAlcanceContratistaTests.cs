@@ -53,7 +53,7 @@ public class CrearContratoAccesoAlcanceContratistaTests
         foreach (var empresa in new[] { _clienteA, _clienteB, _subcontrataA, _subcontrataB, _sinRol, _propia })
             _empresas.ListaEmpresas.Add(TenantDeEntidad.Fijar(empresa, _tenant));
 
-        var ahora = DateTime.UtcNow;
+        var ahora = RelojDePrueba.Fijo.GetUtcNow().UtcDateTime;
         _empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(_subcontrataA.Id, _clienteA.Id, ahora));
         _empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(_subcontrataB.Id, _clienteB.Id, ahora));
 
@@ -85,7 +85,7 @@ public class CrearContratoAccesoAlcanceContratistaTests
                 _repositorio, _centros, _empresas, _contratos, alcance, new Usuario(papel),
                 new TenantActualFijo(sinTenant ? null : tenantSesion ?? _tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
                 new TransaccionDeComandoFalsa(), new Requisitos.CatalogoBaseQueryContextFalso(),
-                new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System,
+                new RetirarConFechaCommandsTests.ActividadesFalsas(), RelojDePrueba.Fijo,
                 new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!)
             .Handle((ajustar ?? (c => c))(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
                 ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example")

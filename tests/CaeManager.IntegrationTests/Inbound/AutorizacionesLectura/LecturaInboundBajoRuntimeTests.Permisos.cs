@@ -113,7 +113,7 @@ public partial class LecturaInboundBajoRuntimeTests
             var sucesos = new SucesosPreventivosCentro(contexto, new BandejaSalidaEventos(contexto, TimeProvider.System));
             var consulta = new ObtenerSolicitudesPermisoTrabajoQueryHandler(new PlanificacionCentro(contexto), contexto,
                 cartera, puerta ?? new AutorizacionInboundQuePermite(), new Mediator(servicios), new InvalidadorAlcanceInerte(),
-                new TenantActualAmbiental { TenantId = _lector.Id }, usuario, reloj ?? TimeProvider.System,
+                new TenantActualAmbiental { TenantId = _lector.Id }, usuario, reloj ?? new RelojPermisos(DateTime.UtcNow),
                 new MatricesConcurrenciaCentro(contexto), sucesos, contexto, contexto, contexto);
             return await consulta.Handle(new(_vigente.CentroId, fecha), default);
         }

@@ -28,7 +28,7 @@ public class VisitaCanceladaFueraDeLoActivoTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
-    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy(RelojDePrueba.Fijo);
     private Guid _centroId;
     private Guid _activa;
     private Guid _cancelada;
@@ -64,6 +64,7 @@ public class VisitaCanceladaFueraDeLoActivoTests : IAsyncLifetime
     [InlineData(false, true)]  // solo urgentes
     public async Task La_lista_activa_y_lo_urgente_no_incluyen_la_cancelada(bool soloActivas, bool soloUrgentes)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var lectura = CrearContexto();
 
         var resultado = await HandlerLista(lectura).Handle(
@@ -77,6 +78,7 @@ public class VisitaCanceladaFueraDeLoActivoTests : IAsyncLifetime
     [Fact]
     public async Task El_historial_conserva_la_cancelada_marcada_y_sin_urgencia()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var lectura = CrearContexto();
 
         var resultado = await HandlerLista(lectura).Handle(
@@ -93,6 +95,7 @@ public class VisitaCanceladaFueraDeLoActivoTests : IAsyncLifetime
     [Fact]
     public async Task El_Calendario_no_pinta_la_cancelada()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var lectura = CrearContexto();
         var manana = _hoy.AddDays(1);
 
@@ -105,6 +108,7 @@ public class VisitaCanceladaFueraDeLoActivoTests : IAsyncLifetime
     [Fact]
     public async Task La_proxima_visita_del_Centro_no_es_la_cancelada()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var lectura = CrearContexto();
 
         var porCentro = await new ObtenerProximaVisitaPorCentroQueryHandler(lectura, new AlcanceDatosServiceFalso())
@@ -116,6 +120,7 @@ public class VisitaCanceladaFueraDeLoActivoTests : IAsyncLifetime
     [Fact]
     public async Task Los_contadores_de_Inicio_no_cuentan_la_cancelada()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var lectura = CrearContexto();
         var calculo = new CalculoEstadoCentroService(lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura);
 

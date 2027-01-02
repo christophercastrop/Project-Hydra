@@ -46,6 +46,7 @@ public class ExtranjerosDelMesMultiTenantTests : IAsyncLifetime
     private Guid _tenantConsultora;
     private Guid _tenantIbertec;
     private DateOnly _mes;
+    private readonly TimeProvider _reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
 
     public async Task InitializeAsync()
     {
@@ -69,7 +70,7 @@ public class ExtranjerosDelMesMultiTenantTests : IAsyncLifetime
 
         _tenantConsultora = tenantConsultora.Id;
         _tenantIbertec = tenantIbertec.Id;
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = DiaDeNegocio.Hoy(_reloj);
         _mes = new DateOnly(hoy.Year, hoy.Month, 1).AddMonths(-1);
 
         await SembrarConsultoraAsync();
@@ -296,7 +297,7 @@ public class ExtranjerosDelMesMultiTenantTests : IAsyncLifetime
     {
         using var servicios = ConstruirServicios();
         var mediator = servicios.GetRequiredService<IMediator>();
-        var siguiente = DiaDeNegocio.Hoy().AddMonths(1);
+        var siguiente = DiaDeNegocio.Hoy(_reloj).AddMonths(1);
 
         (await mediator.Send(new ObtenerExtranjerosDelMesQuery(siguiente.Year, siguiente.Month)))
             .SinCifras.Should().Be(CuadroDireccionSinCifras.MesFuturo);
@@ -345,7 +346,7 @@ public class ExtranjerosDelMesMultiTenantTests : IAsyncLifetime
             [_marta] = "Marta Gestora",
             [_luis] = "Luis Gestor",
         }));
-        servicios.AddSingleton(TimeProvider.System);
+        servicios.AddSingleton(_reloj);
         servicios.AddSingleton(alcance ?? new AlcanceDatosServiceFalso());
         servicios.AddSingleton<ICurrentUserService>(usuario);
         return servicios.BuildServiceProvider();

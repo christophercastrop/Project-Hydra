@@ -535,6 +535,7 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
     [Fact]
     public async Task Una_fecha_de_emision_futura_en_cualquier_tramo_no_crea_ninguno()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var futura = new TramoACrear(2, 2, ClaseTitular.EmpresaGestionada, _empresaId, _tipoId,
             DiaDeNegocio.Hoy().AddDays(1), null, false);
 
