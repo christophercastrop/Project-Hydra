@@ -724,6 +724,29 @@ public partial class DelegacionesGen2Tests : BunitContext
         finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
+    [Theory]
+    [InlineData("AltaTenant.SinDobleFactor", "Activa la verificació en dos passos")]
+    [InlineData("AltaTenant.TotpNoVerificado", "Torna a iniciar la sessió")]
+    public async Task El_alta_del_Operador_CAE_externo_traduce_el_rechazo_del_segundo_factor(string codigo, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+            mediador.ResultadoAltaOperador = Result.Fallo<OperadorCaeExternoCreado>(Error.Crear(codigo, "detalle privado"));
+            await BotonConTexto(cut, "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());
+            await EscribirEnElModalAsync(cut, "Organització nova");
+            await EscribirEnElCampoAsync(cut, "Correu del primer Administrador", "marta@ejemplo.test");
+            await EscribirEnElCampoAsync(cut, "Nom del primer Administrador", "Marta Ruiz");
+            await BotonDelModal(cut, "Crear").ClickAsync(new MouseEventArgs());
+
+            cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain(aviso).And.NotContain("detalle privado");
+            cut.FindAll(".operadores-cae-enlace").Should().BeEmpty();
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     private static async Task RellenarAltaDeOperadorAsync(IRenderedComponent<Delegaciones> cut)
     {
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());

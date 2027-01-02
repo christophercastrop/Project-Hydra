@@ -218,7 +218,6 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
     private CrearOperadorCaeExternoCommandHandler CrearHandler(IServiceProvider servicios, ApplicationUser actor)
     {
         var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
-        var usuarioActual = new CurrentUserServiceFalso(actor.Id, tenantOrigenId: actor.TenantId);
         _actorAuditoria.Actual = actor.Id;
         _sesion.UsuarioId = actor.Id;
         _sesion.TenantOrigenId = actor.TenantId;
@@ -227,9 +226,9 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
             new TenantRepository(contexto),
             new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
-            usuarioActual,
+            _sesion,
             servicios.GetRequiredService<ITenantActual>(),
-            new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuarioActual),
+            new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), _sesion),
             contexto,
             new AltaEmpresaPropiaDeTenant(
                 new LimiteEmpresaPropia(contexto, servicios.GetRequiredService<ITenantActual>(), new AlertaOperativaInerte(),

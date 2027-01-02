@@ -18,9 +18,9 @@ namespace CaeManager.Application.Common;
 /// retención y sus propios derechos de acceso (Project-Hydra-Negocio/tecnico/RGPD-TRATAMIENTO-DATOS.md).
 /// Se registra el <i>tipo</i> del request, no sus valores.
 ///
-/// Va el primero del pipeline —por fuera incluso de
-/// <c>SerializacionAccesoDatosBehavior</c>— para medir lo que el usuario
-/// espera de verdad, incluida la cola de acceso a datos. Puede hacerlo sin
+/// Se ejecuta después de <c>CosteCargaBehavior</c> y antes de
+/// <c>SerializacionAccesoDatosBehavior</c>. Así la duración incluye el
+/// tiempo en la cola de acceso a datos. Puede medirlo sin
 /// riesgo porque no toca la base de datos: <c>ITenantActual</c> es una
 /// propiedad síncrona ya resuelta, las dos llamadas a
 /// <c>ICurrentUserService</c> que usa leen claims, no filas, y la Sesión

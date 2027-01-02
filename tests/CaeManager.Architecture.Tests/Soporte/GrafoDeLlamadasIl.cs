@@ -23,7 +23,7 @@ namespace CaeManager.Architecture.Tests.Soporte;
 ///
 /// <para>
 /// <b>Despacho por interfaz o método abstracto.</b> Un <c>callvirt</c> a un método sin cuerpo
-/// (de interfaz o abstracto) cuenta como «llama» solo si <b>todas</b> sus implementaciones en los
+/// (de interfaz o abstracto) cuenta en <c>QueAlcanzan</c> como «llama» solo si <b>todas</b> sus implementaciones en los
 /// ensamblados analizados llaman, y hay al menos una. Con «alguna» bastaría con que un servicio
 /// cualquiera tuviera una implementación que consultara el objetivo para que todos sus
 /// consumidores pasaran por comprobados. Las implementaciones fuera de los ensamblados analizados
@@ -86,7 +86,18 @@ internal sealed class GrafoDeLlamadasIl
     /// sirve para preguntar «alcanza el objetivo por un camino que no pase por estos métodos» (por ejemplo, una extensión
     /// que ya aplica un recorte antes de llamar al objetivo).
     /// </summary>
-    public HashSet<ClaveMetodo> QueAlcanzan(IReadOnlyCollection<MethodBase> objetivos, IReadOnlyCollection<MethodBase>? cortes = null)
+    public HashSet<ClaveMetodo> QueAlcanzan(IReadOnlyCollection<MethodBase> objetivos, IReadOnlyCollection<MethodBase>? cortes = null) =>
+        Calcular(objetivos, cortes, exigirTodas: true);
+
+    /// <summary>
+    /// Para detectar operaciones que requieren autorización basta con que una implementación pueda realizarlas.
+    /// Para comprobar que siempre se aplica una guarda se debe usar <see cref="QueAlcanzan"/>.
+    /// </summary>
+    public HashSet<ClaveMetodo> QuePuedenAlcanzar(IReadOnlyCollection<MethodBase> objetivos) =>
+        Calcular(objetivos, null, exigirTodas: false);
+
+    private HashSet<ClaveMetodo> Calcular(IReadOnlyCollection<MethodBase> objetivos,
+        IReadOnlyCollection<MethodBase>? cortes, bool exigirTodas)
     {
         var alcanzan = objetivos.Select(ClaveMetodo.De).ToHashSet();
         var cortados = cortes?.Select(ClaveMetodo.De).ToHashSet() ?? [];
@@ -102,7 +113,7 @@ internal sealed class GrafoDeLlamadasIl
                 // en los ensamblados analizados no garantiza nada (control en los tests del grafo).
                 var impls = _sinCuerpo.Contains(metodo) ? _implementaciones.GetValueOrDefault(metodo) ?? [] : null;
                 var llega = impls is not null
-                    ? impls.Count > 0 && impls.All(alcanzan.Contains)
+                    ? impls.Count > 0 && (exigirTodas ? impls.All(alcanzan.Contains) : impls.Any(alcanzan.Contains))
                     : referencias.Any(alcanzan.Contains);
 
                 if (!llega) continue;

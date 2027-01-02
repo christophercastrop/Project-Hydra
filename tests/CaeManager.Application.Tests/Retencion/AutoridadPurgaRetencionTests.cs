@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Retencion;
 using CaeManager.Application.Retencion.Commands;
+using CaeManager.Application.Retencion.Queries;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Retencion;
@@ -23,6 +24,18 @@ public class AutoridadPurgaRetencionTests
 
     public static TheoryData<string?> RolesSinPermiso() =>
         new() { "GestorCae", "DireccionCae", "CoordinadorCae", "Consulta", "Cliente", null };
+
+    [Theory]
+    [MemberData(nameof(RolesSinPermiso))]
+    public async Task Sin_rol_efectivo_de_Administrador_no_se_lee_el_historial_ni_sus_motivos(string? rol)
+    {
+        var consulta = new ObtenerSolicitudesPurgaQueryHandler(null!, null!, null!, new UsuarioConRolEfectivo(rol));
+
+        var resultado = await consulta.Handle(new ObtenerSolicitudesPurgaQuery(), default);
+
+        resultado.Solicitudes.Should().BeEmpty();
+        resultado.Plazos.Should().BeNull();
+    }
 
     [Theory]
     [MemberData(nameof(RolesSinPermiso))]

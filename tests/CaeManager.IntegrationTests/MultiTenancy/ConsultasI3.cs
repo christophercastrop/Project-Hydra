@@ -251,16 +251,15 @@ internal sealed class ConsultasI3(EscalaYAislamientoFixture datos, LadoOperadorC
 
     private async Task PlantillaYPurgaAsync()
     {
-        var (versionId, solicitudId) = await EnBaseAsync(D, async db =>
+        var versionId = await EnBaseAsync(D, async db =>
         {
             var tipoId = await db.TiposDocumento.Select(t => t.Id).FirstAsync();
             var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Ficha I3",
                 AmbitoAplicacion.Trabajador, FormatoOrigenPlantilla.PdfVisual, tipoId);
             var version = new PlantillaDocumentoVersion(plantilla.Id, 1, $"i3/{plantilla.Id}.pdf", new string('a', 64));
-            var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, 1, DiaDeNegocio.Hoy().AddYears(-5));
-            db.AddRange(plantilla, version, solicitud);
+            db.AddRange(plantilla, version);
             await db.SaveChangesAsync();
-            return (version.Id, solicitud.Id);
+            return version.Id;
         });
         var consulta = new ObtenerPlantillaDocumentoVersionQuery(versionId);
         Rechazo(await EnviarAsync(otro, D, consulta), "Plantilla.VersionNoEncontrada");
@@ -269,9 +268,24 @@ internal sealed class ConsultasI3(EscalaYAislamientoFixture datos, LadoOperadorC
         detalle.Valor.PlantillaDocumentoVersionId.Should().Be(versionId);
         _verificadas.Add(consulta.GetType());
 
+        // C tiene Administrador propio en ambos lados. Así la prueba de aislamiento compara
+        // dos lecturas autorizadas, además de comprobar la denegación al Gestor CAE.
+        var solicitudId = await EnBaseAsync(C, async db =>
+        {
+            var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, 1, DiaDeNegocio.Hoy().AddYears(-5));
+            db.Add(solicitud);
+            await db.SaveChangesAsync();
+            return solicitud.Id;
+        });
         var purga = new ObtenerSolicitudesPurgaQuery();
-        (await EnviarAsync(propio, D, purga)).Solicitudes.Select(x => x.Id).Should().Contain(solicitudId);
-        (await EnviarAsync(otro, D, purga)).Solicitudes.Select(x => x.Id).Should().NotContain(solicitudId);
+        Task<ResumenRetencionDto> ComoAdministradorAsync(LadoOperadorCae lado) =>
+            datos.Arnes.ComoCuentaAsync(ReferenceEquals(lado, datos.Piloto) ? C : EscalaYAislamientoFixture.PrefijoTenantOtro + C,
+                lado.PrefijoCorreo + CuentasPilotoOutbound.Locales.AdministradorT1,
+                sp => sp.GetRequiredService<ISender>().Send(purga));
+
+        (await EnviarAsync(propio, C, purga)).Solicitudes.Should().BeEmpty();
+        (await ComoAdministradorAsync(propio)).Solicitudes.Select(x => x.Id).Should().Contain(solicitudId);
+        (await ComoAdministradorAsync(otro)).Solicitudes.Select(x => x.Id).Should().NotContain(solicitudId);
         _verificadas.Add(purga.GetType());
     }
 

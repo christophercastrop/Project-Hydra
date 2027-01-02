@@ -8,10 +8,9 @@ namespace CaeManager.Application.Common;
 /// ejecuten dos operaciones a la vez sobre el mismo DbContext scoped (ver el
 /// comentario de la puerta para el porqué completo).
 ///
-/// Va el primero del pipeline, por fuera incluso de
-/// <c>ConcurrenciaBehavior</c>: la serialización tiene que abarcar el request
-/// entero, incluidos los otros behaviors que también tocan datos
-/// (<c>AutorizacionEscrituraBehavior</c> consulta el rol del usuario).
+/// Se ejecuta después de <c>LoggingBehavior</c>. La puerta cubre tanto el
+/// manejador como los pasos que acceden a datos antes de invocarlo, entre
+/// ellos <c>ConcurrenciaBehavior</c> y <c>AutorizacionEscrituraBehavior</c>.
 /// </summary>
 public class SerializacionAccesoDatosBehavior<TRequest, TResponse>(PuertaAccesoDatos puerta)
     : IPipelineBehavior<TRequest, TResponse>

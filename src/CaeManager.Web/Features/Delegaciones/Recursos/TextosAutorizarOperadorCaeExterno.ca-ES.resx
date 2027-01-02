@@ -87,6 +87,12 @@
   <data name="AltaVuelveAOrigen" xml:space="preserve">
     <value>Per donar d’alta organitzacions, torna primer a la teva organització.</value>
   </data>
+  <data name="AltaDobleFactor" xml:space="preserve">
+    <value>Activa la verificació en dos passos per generar l’enllaç d’activació.</value>
+  </data>
+  <data name="AltaTotp" xml:space="preserve">
+    <value>Torna a iniciar la sessió amb el codi de la teva aplicació d’autenticació.</value>
+  </data>
   <data name="AltaFueraDeOrigen" xml:space="preserve">
     <value>No s’ha creat res. Torna a la teva organització per completar l’alta.</value>
   </data>

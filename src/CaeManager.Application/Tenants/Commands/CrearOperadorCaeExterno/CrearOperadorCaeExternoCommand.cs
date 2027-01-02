@@ -30,11 +30,11 @@ namespace CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
 /// <c>AsignacionOperadorDelegado</c>. Un Operador CAE externo no está
 /// delegado desde nadie: es él quien más tarde delegará Clientes Delegantes
 /// hacia sí mismo, con <c>CrearClienteDeleganteCommand</c> ejecutado sobre
-/// SU tenant de origen. Decisión de autorización idéntica a la de ese
-/// comando (mismo precedente, ADR-004 § 12.2 P0-7, "solo Administrador de
-/// plataforma en v1"): <see cref="IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync"/>,
+/// su Tenant de origen. Ambos comandos exigen la concesión global
+/// <see cref="IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync"/>,
 /// nunca <c>PuedeSobreTenantAsync</c>, porque el tenant objetivo todavía no
 /// existe. Ambas altas requieren que el Tenant activo sea el Tenant de origen de la cuenta.
+/// Para emitir el enlace inicial se exige además segundo factor activo y TOTP reciente en la sesión.
 ///
 /// <para>
 /// <b>Primer Administrador, en el mismo acto</b> (decisión del propietario,
@@ -155,6 +155,9 @@ public class CrearOperadorCaeExternoCommandHandler(
         if (!ContextoAltaTenant.EsDeOrigen(await currentUserService.ObtenerTenantOrigenIdAsync(), tenantActual))
             return Result.Fallo<OperadorCaeExternoCreado>(ContextoAltaTenant.FueraDeOrigen);
 
+        if (await ContextoAltaTenant.ComprobarSegundoFactorAsync(currentUserService) is { } errorFactor)
+            return Result.Fallo<OperadorCaeExternoCreado>(errorFactor);
+
         // El validador ya lo exige; se repite porque sin primer Administrador el
         // Tenant nacería sin nadie que pueda entrar, y este handler no lo da por
         // bueno aunque alguien lo invoque sin pasar por la tubería de validación.
@@ -198,6 +201,9 @@ public class CrearOperadorCaeExternoCommandHandler(
 
         if (!ContextoAltaTenant.EsDeOrigen(await currentUserService.ObtenerTenantOrigenIdAsync(), tenantActual))
             return Result.Fallo<TenantPropietarioCreado>(ContextoAltaTenant.FueraDeOrigen);
+
+        if (await ContextoAltaTenant.ComprobarSegundoFactorAsync(currentUserService) is { } errorFactor)
+            return Result.Fallo<TenantPropietarioCreado>(errorFactor);
 
         if (!CifPropietarioTenant.EsValido(request.Cif))
             return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.CifNoValido);
@@ -291,6 +297,10 @@ public class CrearOperadorCaeExternoCommandHandler(
                     if (rol.EsFallido)
                         return FalloDelPaso("Rol", rol.Error, falloCuenta);
 
+                    // Durante el alta o un reintento puede caducar el TOTP o desactivarse el segundo factor.
+                    if (await ContextoAltaTenant.ComprobarSegundoFactorAsync(currentUserService) is { } errorFactor)
+                        return Result.Fallo(errorFactor);
+
                     var token = await cuentas.GenerarTokenActivacionAsync(primerAdministradorId, ct);
                     if (token.EsFallido)
                         return FalloDelPaso("Token", token.Error, falloCuenta);
@@ -336,7 +346,7 @@ file static class AmbitoDeActivacionInicial
         AmbitoTenantExplicito.Establecer(tenant.Id);
 }
 
-/// <summary>Continuación del alta desde Plataforma cuando el primer enlace se pierde o caduca.</summary>
+/// <summary>Continuación del alta desde Plataforma con el mismo segundo factor que la emisión inicial.</summary>
 public sealed class ReemisionInicialPorPlataforma(
     ICurrentUserService usuario,
     IActorAuditoria auditoria,
@@ -360,6 +370,9 @@ public sealed class ReemisionInicialPorPlataforma(
             || await sesion.RevalidarAsync(ct) is not null
             || !await autorizacion.PuedeGlobalmenteAsync(id, ct))
             return Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.SinAutoridad);
+
+        if (await ContextoAltaTenant.ComprobarSegundoFactorAsync(usuario) is { } errorFactor)
+            return Result.Fallo<ActivacionEmitida>(errorFactor);
 
         // El nombre se contrasta en la base. No se revela qué dato no coincide ni si
         // hay una cuenta ya activada, desactivada o de otra organización.
@@ -398,6 +411,10 @@ public sealed class ReemisionInicialPorPlataforma(
             if (cuenta is not { EsPropiaDelTenantActual: true, Activa: true, PendienteActivacion: true }
                 || !cuenta.Roles.Contains(AutoridadSobreCuentas.Administrador)
                 || !string.Equals(cuenta.Email, solicitud.Correo.Trim(), StringComparison.Ordinal))
+                return Result.Fallo(rechazo);
+
+            // Tras consultar el destino, todo rechazo es indistinguible aunque cambie el segundo factor.
+            if (await ContextoAltaTenant.ComprobarSegundoFactorAsync(usuario) is not null)
                 return Result.Fallo(rechazo);
 
             // Identity relee la cuenta, comprueba contraseña y acceso externo, rota el sello

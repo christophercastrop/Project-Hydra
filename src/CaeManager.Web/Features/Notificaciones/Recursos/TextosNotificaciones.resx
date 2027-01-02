@@ -27,4 +27,7 @@
   <data name="PlazosDerechos" xml:space="preserve">
     <value>Vencidas ({0}) · Vencen hoy ({1}) · Próximos 7 días ({2})</value>
   </data>
+  <data name="PlazosDerechosNoDisponibles" xml:space="preserve">
+    <value>No se han podido consultar los plazos de derechos del interesado.</value>
+  </data>
 </root>
