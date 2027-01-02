@@ -79,6 +79,23 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryTests : IAsyncLifetim
     public async Task DisposeAsync() => await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
     [Fact]
+    public async Task Una_Asignacion_activa_sin_Trabajador_visible_conserva_el_fallo_de_la_lectura_individual()
+    {
+        await using (var contexto = CrearContexto())
+        {
+            var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == _trabajadorId);
+            trabajador.MarcarComoEliminado(Guid.NewGuid());
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = CrearContexto();
+        (await lectura.Trabajadores.AnyAsync(t => t.Id == _trabajadorId)).Should().BeFalse();
+        (await lectura.Asignaciones.AnyAsync(a => a.TrabajadorId == _trabajadorId && a.FechaBaja == null)).Should().BeTrue();
+        Func<Task> consultar = () => EjecutarAsync();
+        await consultar.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task Con_el_vencido_y_su_renovacion_del_mismo_tipo_representa_al_tipo_el_vigente()
     {
         var hoy = DiaDeNegocio.Hoy();

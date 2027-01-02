@@ -70,6 +70,30 @@ public class AutorizacionInboundTests
         (await otro.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(CapacidadInbound.GestionarInbound)]
+    [InlineData(CapacidadInbound.GobernarInbound)]
+    public async Task Dos_identificadores_vacios_no_acreditan_al_Administrador_del_Tenant_propietario(CapacidadInbound capacidad)
+    {
+        var usuario = new Usuario(Admin, PapelActivo.TenantDeOrigen, Guid.Empty);
+        var puerta = new AutorizacionInboundConCobertura(
+            usuario, new Propietario(Guid.Empty), new Cobertura(Guid.Empty), TimeProvider.System);
+
+        (await puerta.TieneAsync(capacidad, default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_cobertura_del_Gestor_CAE_no_le_impide_gestionar_ni_le_concede_el_gobierno()
+    {
+        var id = Guid.NewGuid();
+        var usuario = new Usuario("GestorCae", PapelActivo.TenantDeOrigen, id);
+        var cobertura = new Cobertura(id) { ConGestor = true };
+        var puerta = new AutorizacionInboundConCobertura(usuario, new Propietario(id), cobertura, TimeProvider.System);
+
+        (await puerta.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeTrue();
+        (await puerta.TieneAsync(CapacidadInbound.GobernarInbound, default)).Should().BeFalse();
+    }
+
     private const string Admin = "Administrador";
 
     private sealed class Usuario(string? rol, PapelActivo papel, Guid? origen = null) : ICurrentUserService

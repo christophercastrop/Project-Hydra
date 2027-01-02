@@ -106,9 +106,9 @@ public partial class LecturaInboundBajoRuntimeTests
         }
         var dia = DiaDeNegocio.De(inicio);
         async Task<SolicitudesPermisoTrabajoDto?> Consultar(DateOnly fecha, bool visible = true, TimeProvider? reloj = null,
-            IAutorizacionInbound? puerta = null)
+            IAutorizacionInbound? puerta = null, List<string>? consultas = null)
         {
-            await using var contexto = Contexto(_lector.Id, usuarioActual: usuario);
+            await using var contexto = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
             var cartera = new AlcanceDatosServiceFalso(clienteIds: [visible ? _vigente.ClienteEmpresarialId : Guid.NewGuid()]);
             var sucesos = new SucesosPreventivosCentro(contexto, new BandejaSalidaEventos(contexto, TimeProvider.System));
             var consulta = new ObtenerSolicitudesPermisoTrabajoQueryHandler(new PlanificacionCentro(contexto), contexto,
@@ -124,7 +124,10 @@ public partial class LecturaInboundBajoRuntimeTests
         alta.EsExitoso.Should().BeTrue();
         (await Consultar(dia, visible: false)).Should().BeNull();
         (await Consultar(dia.AddDays(-1)))!.Solicitudes.Should().BeEmpty();
-        var abierta = (await Consultar(dia))!.Solicitudes.Single();
+        var sentencias = new List<string>();
+        var abierta = (await Consultar(dia, consultas: sentencias))!.Solicitudes.Single();
+        sentencias.Where(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas("))
+            .Should().ContainSingle().Which.Should().Contain("jsonb_to_recordset(");
         abierta.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.PendienteDeRevision);
         abierta.RevisionActual!.AsignacionConfirmadaHoy.Should().BeTrue();
         abierta.RevisionActual.RevisionMatrizId.Should().BeNull();

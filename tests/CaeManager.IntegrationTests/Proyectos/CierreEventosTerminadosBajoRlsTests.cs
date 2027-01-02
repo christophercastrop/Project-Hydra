@@ -35,6 +35,7 @@ public class CierreEventosTerminadosBajoRlsTests
     [Fact]
     public async Task Bajo_el_rol_de_runtime_cierra_los_eventos_pasados_de_cada_Tenant_propietario_y_deja_lo_demas_como_estaba()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
         var hoy = DiaDeNegocio.Hoy();
 
@@ -145,6 +146,7 @@ public class CierreEventosTerminadosBajoRlsTests
     [Fact]
     public async Task Cerrado_por_el_proceso_y_reabierto_con_fecha_futura_queda_auditado_como_Persona_y_el_pase_siguiente_no_lo_cierra()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var usuarioId = Guid.NewGuid();
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
             datosDePruebaActivos: false, actorAuditoriaPersonalizado: new ActorFijo(ActorAuditoria.Normal(usuarioId)));
@@ -214,6 +216,7 @@ public class CierreEventosTerminadosBajoRlsTests
     [Fact]
     public async Task El_cierre_a_mano_audita_la_baja_del_tecnico_a_nombre_de_la_persona()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var usuarioId = Guid.NewGuid();
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
             datosDePruebaActivos: false, actorAuditoriaPersonalizado: new ActorFijo(ActorAuditoria.Normal(usuarioId)));
@@ -265,6 +268,7 @@ public class CierreEventosTerminadosBajoRlsTests
     [Fact]
     public async Task Un_evento_que_cambia_mientras_se_cierra_no_deja_sin_cerrar_los_demas_de_su_Tenant()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var tenant = new Tenant("Tenant propietario con una edición simultánea");
         Proyecto queChoca, otro;

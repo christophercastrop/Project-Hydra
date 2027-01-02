@@ -39,8 +39,8 @@ public class ObtenerActividadContratosAccesoQueryTests
     {
         var otroTec = Guid.NewGuid();
         var primero = Crear(_tec);
-        var segundo = Crear(_tec);
         var tercero = Crear(otroTec);
+        var segundo = Crear(_tec);
         var sinPedir = Crear(_tec);
         _contratos.SembrarAsignacion(primero, _tec, Guid.NewGuid());
         _contratos.SembrarAsignacion(primero, _tec, Guid.NewGuid());
@@ -55,6 +55,7 @@ public class ObtenerActividadContratosAccesoQueryTests
         var resultado = await Consultar(primero.Id, segundo.Id, tercero.Id, primero.Id);
 
         resultado.Should().BeEquivalentTo(new Dictionary<Guid, int> { [primero.Id] = 2, [segundo.Id] = 0, [tercero.Id] = 1 });
+        resultado.Keys.Should().Equal(primero.Id, segundo.Id, tercero.Id);
         _contratos.TenantsTecConsultados.Should().BeEquivalentTo(new[] { _tec, otroTec });
     }
 

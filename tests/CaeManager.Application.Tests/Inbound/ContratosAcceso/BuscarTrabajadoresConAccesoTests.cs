@@ -335,6 +335,20 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     [Fact]
+    public async Task El_primer_cotejo_no_adelanta_otro_origen_de_la_misma_pareja_de_Trabajador_y_Centro()
+    {
+        var otro = Guid.NewGuid();
+        Dar(_pilar, "Pilar Anterior", contrato: Contrato(_centro, otro), tenantContratista: otro);
+        _contratos.AsignacionesIndividuales.Clear();
+        Dar(_pilar, "Pilar Actual");
+
+        (await Buscar("pilar")).Trabajadores.Should().ContainSingle().Which.TrabajadorId.Should().Be(_pilar);
+
+        // La evaluación posterior de aptitud sí comprueba todos los contratos de la pareja elegida.
+        _contratos.OrigenesPorLote.First().Should().Equal(_tenantContratista);
+    }
+
+    [Fact]
     public async Task Con_muchas_Empresas_contratistas_solo_se_leen_las_asignaciones_que_hacen_falta()
     {
         for (var i = 0; i < 25; i++)

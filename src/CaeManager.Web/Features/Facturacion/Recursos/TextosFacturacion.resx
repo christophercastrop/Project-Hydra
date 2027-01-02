@@ -259,7 +259,7 @@
     <value>Por Trabajador y Visita: un recurrente que va a 3 Centros en el mes cuenta 3. Cuenta el Pasaporte; el NIE no.</value>
   </data>
   <data name="AyudaCentros" xml:space="preserve">
-    <value>Desde enero de 2027, el alta de un Centro eliminado ese mismo mes solo se excluye si consta que no tuvo actividad. La tarifa determina el importe.</value>
+    <value>Desde enero de 2027, el alta de un Centro eliminado ese mismo mes solo se excluye si consta que no tuvo actividad. La tarifa determina el importe. Si se restaura un Centro tras un alta exenta, puede contar para la cuota sin sumarse a los Centros nuevos.</value>
   </data>
   <data name="AyudaObras" xml:space="preserve">
     <value>Proyecto de tipo Obra. Los Eventos no se cobran.</value>

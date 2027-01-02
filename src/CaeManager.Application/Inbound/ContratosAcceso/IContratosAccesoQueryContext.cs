@@ -36,6 +36,12 @@ public interface IContratosAccesoQueryContext
         bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null,
         bool conEmpresaDeBaja = false);
 
+    /// <summary>Solo para lectura. Cada filtro conserva sus propios contratos visibles y el Tenant de origen.
+    /// El cupo incluye Empresas de baja y nunca sirve para evaluar el acceso.</summary>
+    Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarConfirmadasPorLoteAsync(
+        IReadOnlyList<FiltroAsignacionesConfirmadas> filtros, CancellationToken cancellationToken,
+        bool cotejarIdentidad = false, bool conEmpresaDeBaja = false);
+
     /// <summary>
     /// Ejecuta <paramref name="lectura"/> en una instantánea de lectura: una transacción de solo lectura REPEATABLE READ que se
     /// abre antes de la primera consulta y se confirma al terminar, de modo que todas las consultas de <paramref name="lectura"/>
@@ -78,8 +84,15 @@ public interface IContratosAccesoQueryContext
     IQueryable<RiesgoContrato> RiesgosContrato { get; }
 }
 
+public sealed record FiltroAsignacionesConfirmadas(
+    Guid TenantTecId, Guid? CentroId, Guid? TrabajadorId, Guid[] ContratosVisibles);
+
 public sealed record AsignacionIndividualConfirmada(
-    Guid TrabajadorId, Guid ContratoAccesoId, Guid CentroId, bool RequiereReemision = false, bool FaltaValidarDocumento = false);
+    Guid TrabajadorId, Guid ContratoAccesoId, Guid CentroId, bool RequiereReemision = false, bool FaltaValidarDocumento = false)
+{
+    /// <summary>Origen de la fila en la consulta conjunta. En la individual lo indica el llamador.</summary>
+    public Guid? TenantTecDelLote { get; init; }
+}
 
 /// <summary>De quienes pierden esta vía de entrada hoy, cuántos tienen una entrada abierta por este contrato.</summary>
 public sealed record EfectoRetiradaParticipacionDto(int SinAcceso, int Dentro);

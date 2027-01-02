@@ -895,7 +895,7 @@
     <value>Altes de Centres per a la quota</value>
   </data>
   <data name="FactKpiCentrosAyuda" xml:space="preserve">
-    <value>Altes que entren en el càlcul de la quota segons el període de gestió. Només es cobren si la tarifa està activa. Des del gener de 2027 s’exclouen les altes amb baixa el mateix mes quan l’historial complet confirma que no hi va haver activitat.</value>
+    <value>Altes que entren en el càlcul de la quota segons el període de gestió. Només es cobren si la tarifa està activa. Des del gener de 2027 s’exclouen les altes amb baixa el mateix mes quan l’historial complet confirma que no hi va haver activitat. Si es restaura un Centre després d’una alta exempta, pot comptar per a la quota sense sumar-se als Centres nous.</value>
   </data>
   <data name="FactKpiCentrosSub" xml:space="preserve">
     <value>{0} es cobren · el nombre es mostra sempre</value>
@@ -1174,7 +1174,7 @@
     <value>Per Treballador i Visita: un recurrent que va a 3 Centres en el mes compta 3. Compta el Passaport; el NIE no.</value>
   </data>
   <data name="TarifasAyudaCentro" xml:space="preserve">
-    <value>Centre donat d&apos;alta en el mes. El nombre de Centres nous es mostra sempre, es cobri o no.</value>
+    <value>Centre donat d&apos;alta en el mes. El nombre de Centres nous es mostra sempre, es cobri o no. Des del gener de 2027, si es restaura un Centre després d’una alta exempta, pot comptar per a la quota sense sumar-se als Centres nous.</value>
   </data>
   <data name="TarifasAyudaObra" xml:space="preserve">
     <value>Projecte de tipus Obra. Els Esdeveniments no es cobren.</value>

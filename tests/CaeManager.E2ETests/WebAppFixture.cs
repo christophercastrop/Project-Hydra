@@ -864,6 +864,7 @@ public sealed class WebAppFixtureEscenariosDireccion : WebAppFixture
         new Dictionary<string, string>
         {
             ["DatosPrueba__EscenariosDireccion"] = "true",
+            ["EnvioCorreo__Modo"] = "Cerrado",
             ["Sesion__IntervaloRevalidacionSegundos"] = "1",
             ["Circuit__RevalidacionIntervaloSegundos"] = "2",
         };

@@ -47,6 +47,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var tenantActual = new TenantActualPorAmbito();
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
@@ -81,6 +82,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Cada_Tenant_beneficiario_ve_solo_lo_suyo_y_el_total_es_la_suma()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cuadro = await PedirMesEnCursoAsync(ConstruirServicios());
 
         cuadro.SinCifras.Should().BeNull();
@@ -124,6 +126,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Las_filas_eliminadas_de_un_Tenant_no_se_cuentan_en_el_otro()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // El handler lee Trabajadores, Centros y Documentos con IgnoreQueryFilters y vuelve a acotar con
         // .Where(TenantId == Tenant del ámbito). Ibertec tiene 4 Trabajadores (1 eliminado), 3 Centros (1
         // eliminado) y 2 Documentos (1 eliminado); la Consultora, 2, 1 y ninguno. Sin ese Where la Consultora
@@ -147,6 +150,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Sin_alcance_del_Tenant_entero_el_Tenant_no_sale_en_el_cuadro()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // Una lista explícita (vacía) de Clientes: no es acceso total ni cartera universal.
         var cuadro = await PedirMesEnCursoAsync(ConstruirServicios(alcance: new AlcanceDatosServiceFalso(clienteIds: [])));
 
@@ -158,6 +162,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Direccion_CAE_ve_el_Gestor_CAE_principal_con_su_nombre_en_su_Tenant_beneficiario()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var gestora = Guid.NewGuid();
         await DesignarPrincipalAsync(gestora, "GestorCae");
 
@@ -173,6 +178,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task En_un_relevo_el_principal_es_el_Coordinador_CAE_y_sale_con_su_rol()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var coordinadora = Guid.NewGuid();
         await DesignarPrincipalAsync(coordinadora, "CoordinadorCae");
 
@@ -187,6 +193,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task El_principal_lo_decide_el_rol_de_la_sesion_en_origen_y_no_el_que_Identity_de_a_la_cuenta()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // Decisión P7 (OWASP ASVS 4.0.3 V4.1.3 y V4.2.1): la sesión dice Dirección CAE y la cuenta es
         // Coordinador CAE en Identity. Identity no confirma el rol de la sesión: el cuadro se lee,
         // pero sin el Gestor CAE principal.
@@ -202,6 +209,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Sin_rol_de_negocio_en_la_sesion_no_se_lee_el_cuadro()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // Soporte TALVEG nunca es Operador CAE: aunque su cuenta tuviera un perfil que asume, sin rol efectivo no lo ve.
         var gestora = Guid.NewGuid();
         await DesignarPrincipalAsync(gestora, "GestorCae");
@@ -215,6 +223,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Un_Gestor_CAE_no_lee_el_cuadro()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // El perfil Gestor CAE no está entre los que asumen (Coordinador CAE, Dirección CAE, Administrador).
         var gestora = Guid.NewGuid();
         await DesignarPrincipalAsync(gestora, "GestorCae");
@@ -228,6 +237,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Un_mes_futuro_o_no_valido_sale_vacio_con_su_motivo_y_sin_lanzar()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         using var servicios = ConstruirServicios();
         var mediator = servicios.GetRequiredService<IMediator>();
         var siguiente = DiaDeNegocio.Hoy().AddMonths(1);
@@ -247,6 +257,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Sin_Tenant_en_el_ambito_la_medicion_falla_cerrada()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // Las lecturas con IgnoreQueryFilters no tienen con qué comparar el TenantId: lanza en vez de contar todo.
         using var servicios = ConstruirServicios(tenantActual: new TenantActualNulo());
 
@@ -267,6 +278,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task La_foto_cerrada_prevalece_sobre_los_datos_vivos_y_la_direccion_puede_reabrirla()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var anterior = new DateOnly(hoy.Year, hoy.Month, 1).AddMonths(-1);
         var foto = new CaeManager.Application.Dashboard.FotoCierreMensual(
@@ -275,7 +287,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
         using (AmbitoTenantExplicito.Establecer(_tenantIbertec))
         {
             cierre = CaeManager.Domain.Dashboard.CierreMensualTenantBeneficiario.Crear(
-                anterior.Year, anterior.Month, foto.Serializar(), false, DateTime.UtcNow);
+                anterior.Year, anterior.Month, foto.Serializar(), false, EnElMesEnCurso(0.9));
             _dbContext.CierresMensualesTenantBeneficiario.Add(cierre);
             await _dbContext.SaveChangesAsync();
         }
@@ -288,7 +300,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
 
         var handler = new CaeManager.Application.Dashboard.ReabrirMesCuadroDireccionCommandHandler(
             new CurrentUserServiceFalso(_usuario, "DireccionCae", _tenantConsultora),
-            _dbContext, _dbContext, new AlcanceDatosServiceFalso(), mediator, TimeProvider.System);
+            _dbContext, _dbContext, new AlcanceDatosServiceFalso(), mediator, RelojDePrueba.Fijo);
         var resultado = await handler.Handle(new(_tenantIbertec, anterior.Year, anterior.Month, "Corregir la foto mensual"), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         cierre.ReabiertoEnUtc.Should().NotBeNull();
@@ -299,6 +311,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     private async Task DesignarPrincipalAsync(Guid usuarioId, string rol)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(_tenantConsultora);
+        // El catálogo comprueba la vigencia en tiempo real. La cartera se abrió ayer y no tiene fin.
         var ahora = DateTime.UtcNow;
         var operacion = AsignacionOperacion.Externa(
             _tenantIbertec, _tenantConsultora, ServicioCae.Outbound, AmbitoAsignacion.Universal, ahora.AddDays(-2), null, ahora);
@@ -343,7 +356,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
         servicios.AddSingleton<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(_dbContext);
         servicios.AddSingleton<ICatalogoIncorporacionCartera>(new CatalogoIncorporacionCartera(_dbContext, usuario));
         servicios.AddSingleton<IDirectorioUsuariosService>(new DirectorioUsuariosFalso(perfiles ?? [], nombres ?? []));
-        servicios.AddSingleton(TimeProvider.System);
+        servicios.AddSingleton(RelojDePrueba.Fijo);
         servicios.AddSingleton(alcance ?? new AlcanceDatosServiceFalso());
         servicios.AddSingleton<ICurrentUserService>(usuario);
         return servicios.BuildServiceProvider();
@@ -357,7 +370,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     {
         var hoy = DiaDeNegocio.Hoy();
         var inicio = new MesCuadroDireccion(hoy.Year, hoy.Month).InicioUtc;
-        var ahora = DateTime.UtcNow;
+        var ahora = RelojDePrueba.Fijo.GetUtcNow().UtcDateTime;
         return inicio + TimeSpan.FromTicks((long)((ahora - inicio).Ticks * fraccion));
     }
 
@@ -365,6 +378,22 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
     {
         var hoy = DiaDeNegocio.Hoy();
         return new MesCuadroDireccion(hoy.Year, hoy.Month).InicioUtc.AddDays(-10);
+    }
+
+    // EntidadBase toma las marcas de alta y baja del sistema. Fechamos las filas que mide
+    // el cuadro antes de guardarlas, en el mismo mes que el reloj de la consulta.
+    private void FecharMovimientosDelMes()
+    {
+        foreach (var entrada in _dbContext.ChangeTracker.Entries<EntidadBase>().ToList())
+        {
+            if (entrada.Entity is not (Trabajador or Centro or Documento))
+                continue;
+
+            if (entrada.State == EntityState.Added)
+                entrada.Property(e => e.CreadoEnUtc).CurrentValue = EnElMesEnCurso(0.1);
+            if (entrada.State == EntityState.Modified && entrada.Entity.EstaEliminado)
+                entrada.Property(e => e.EliminadoEnUtc).CurrentValue = EnElMesEnCurso(0.8);
+        }
     }
 
     private async Task SembrarConsultoraAsync()
@@ -375,6 +404,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
         _dbContext.Centros.Add(new Centro(cliente.Id, empresa.Id, "Consultora Centro 0"));
         _dbContext.Trabajadores.Add(Trabajador.DeEmpresa(empresa.Id, "Consultora0", "Apellido", GenerarDni(0)));
         _dbContext.Trabajadores.Add(Trabajador.DeEmpresa(empresa.Id, "Consultora1", "Apellido", GenerarDni(1)));
+        FecharMovimientosDelMes();
         await _dbContext.SaveChangesAsync();
     }
 
@@ -389,6 +419,7 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
         _dbContext.Centros.AddRange(centros);
         _dbContext.Trabajadores.AddRange(trabajadores);
         _dbContext.TiposDocumento.Add(tipo);
+        FecharMovimientosDelMes();
         await _dbContext.SaveChangesAsync();
 
         // La baja que propone la detección de RNT/ITA (ResolverDeteccionAusenteCommand) es este mismo borrado lógico.
@@ -399,8 +430,10 @@ public class CuadroDireccionMultiTenantTests : IAsyncLifetime
         var documento = Documento.DeTrabajador(trabajadores[0].Id, tipo.Id, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(6)));
         var documentoEliminado = Documento.DeTrabajador(trabajadores[1].Id, tipo.Id, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(6)));
         _dbContext.Documentos.AddRange(documento, documentoEliminado);
+        FecharMovimientosDelMes();
         await _dbContext.SaveChangesAsync();
         documentoEliminado.MarcarComoEliminado(Guid.NewGuid());
+        FecharMovimientosDelMes();
         await _dbContext.SaveChangesAsync();
 
         _dbContext.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(cliente.Id, Guid.NewGuid(), "cliente@ibertec.test", EnElMesEnCurso(0.5), [documento.Id]));

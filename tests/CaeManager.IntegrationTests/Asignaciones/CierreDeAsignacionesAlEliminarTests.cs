@@ -136,6 +136,7 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
     [Fact]
     public async Task Borrar_el_trabajador_le_da_de_baja_como_tecnico_en_todos_sus_proyectos()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using (var contexto = CrearContexto())
         {
             var clienteId = await contexto.Centros.Where(c => c.Id == _centroId).Select(c => c.ClienteId).SingleAsync();
@@ -177,6 +178,7 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Se_cierra_la_asignacion_que_el_contexto_recordaba_cerrada_y_otra_sesion_reabrio(bool eliminarCentro)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using (var contexto = CrearContexto())
         {
             (await contexto.Asignaciones.SingleAsync(a => a.TrabajadorId == _trabajadorId && a.CentroId == _centroId)).DarDeBaja(new DateOnly(2026, 2, 1));

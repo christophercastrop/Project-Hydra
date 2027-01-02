@@ -358,7 +358,7 @@
     <value>Aún no se muestran las solicitudes</value>
   </data>
   <data name="VacioSolicitudesDescripcion" xml:space="preserve">
-    <value>Aquí verás las solicitudes de acceso de este contrato para confirmarlas o rechazarlas. Llegará con las solicitudes de acceso.</value>
+    <value>Aquí verás las solicitudes de acceso de este contrato para confirmarlas o rechazarlas.</value>
   </data>
   <data name="VacioTrabajadoresTitulo" xml:space="preserve">
     <value>Aún no se muestran los Trabajadores</value>
@@ -370,7 +370,7 @@
     <value>Aún no se muestran las Empresas subcontratadas</value>
   </data>
   <data name="VacioEmpresasDescripcion" xml:space="preserve">
-    <value>Aquí verás las Empresas subcontratadas por la Empresa contratista, con su papel y sus Trabajadores. Llegará con el alta de subcontratas.</value>
+    <value>Aquí verás las Empresas subcontratadas por la Empresa contratista, con su papel y sus Trabajadores.</value>
   </data>
   <data name="KpisEtiqueta" xml:space="preserve">
     <value>Indicadores del contrato de acceso</value>
@@ -395,9 +395,6 @@
   </data>
   <data name="KpiEntra" xml:space="preserve">
     <value>Entra en el Centro</value>
-  </data>
-  <data name="KpiEntraAviso" xml:space="preserve">
-    <value>Se calculará con la resolución por capas</value>
   </data>
   <data name="CierreCambioDia" xml:space="preserve"><value>Ha cambiado el día. Revisa la nueva fecha de cierre y vuelve a confirmar.</value></data>
   <data name="FinalizarTitulo" xml:space="preserve">

@@ -48,16 +48,21 @@ public class ObtenerActividadContratosAccesoQueryHandler(
             if (contratos.Count == 0 || !await sender.Send(new LineaInboundVigenteQuery(), ct))
                 return resultado;
 
-            foreach (var lote in contratos
+            var porOrigen = contratos
                 .Where(c => c.ParticipacionVigenteDe(c.TenantContratistaId!.Value, hoy) is not null)
-                .GroupBy(c => c.TenantContratistaId!.Value))
-            {
-                // La lectura C4 ya aplica el criterio del cupo de confirmación, incluidas las bajas y anonimizaciones.
-                var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(lote.Key, null, null, ct, conEmpresaDeBaja: true);
-                var porContrato = confirmadas.CountBy(a => (a.ContratoAccesoId, a.CentroId)).ToDictionary();
-                foreach (var contrato in lote)
-                    resultado.Add(contrato.Id, porContrato.GetValueOrDefault((contrato.Id, contrato.CentroId)));
-            }
+                .GroupBy(c => c.TenantContratistaId!.Value).ToList();
+            if (porOrigen.Count == 0)
+                return resultado;
+
+            var filtros = porOrigen
+                .Select(g => new FiltroAsignacionesConfirmadas(g.Key, null, null, g.Select(c => c.Id).ToArray())).ToList();
+            // El cupo incluye las bajas y anonimizaciones. Solo se cuentan los contratos visibles.
+            var confirmadas = await contratosContext.ListarConfirmadasPorLoteAsync(filtros, ct, conEmpresaDeBaja: true);
+            var porContrato = confirmadas.CountBy(a => (a.TenantTecDelLote, a.ContratoAccesoId, a.CentroId)).ToDictionary();
+            // Conserva el orden de inserción por Tenant de origen de la lectura individual.
+            foreach (var contrato in porOrigen.SelectMany(g => g))
+                resultado.Add(contrato.Id, porContrato.GetValueOrDefault((contrato.TenantContratistaId, contrato.Id, contrato.CentroId)));
+
             return resultado;
         }, cancellationToken);
     }

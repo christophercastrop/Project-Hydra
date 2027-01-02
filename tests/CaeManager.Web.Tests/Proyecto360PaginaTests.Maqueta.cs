@@ -207,6 +207,11 @@ public partial class Proyecto360PaginaTests
         _mediador.EstadosPorTrabajador[trabajadorListo] = EstadoDocumento.Vigente;
         var cut = Renderizar(AbiertoId);
 
+        var consulta = _mediador.Enviados
+            .OfType<CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador.ObtenerDocumentacionPorCentroDeTrabajadorQuery>()
+            .Should().ContainSingle().Which;
+        consulta.CentroId.Should().Be(CentroId);
+        consulta.TrabajadorIdsAdicionales.Prepend(consulta.TrabajadorId).Should().BeEquivalentTo(new[] { TrabajadorActivoId, trabajadorListo });
         cut.FindAll(".fila-relacion-nombre").Should().HaveCount(3, "hay dos técnicos activos y uno de baja");
         var contador = cut.FindComponent<Pestanas>().Instance.Definiciones.Single(p => p.Id == "tecnicos").Contador!;
         contador.Should().Be(new ContadorPestana(2, "técnicos activos", EnAlerta: true));

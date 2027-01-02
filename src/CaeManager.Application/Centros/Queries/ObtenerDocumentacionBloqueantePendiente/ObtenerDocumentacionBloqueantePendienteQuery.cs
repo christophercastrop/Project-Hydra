@@ -25,7 +25,12 @@ namespace CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueanteP
 /// <param name="CentroId">Limita el resultado a ese Centro (el detalle por Trabajador del Centro 360); <c>null</c> = todos los visibles (Mi trabajo).</param>
 [AreaDelEncargo("Centros")]
 public record ObtenerDocumentacionBloqueantePendienteQuery(Guid? CentroId = null)
-    : IRequest<IReadOnlyList<DocumentacionBloqueantePendienteDto>>;
+    : IRequest<IReadOnlyList<DocumentacionBloqueantePendienteDto>>
+{
+    /// <summary>En Trabajador 360 se piden juntos los Centros con documentación de la ficha.</summary>
+    public Guid? TrabajadorId { get; init; }
+    public IReadOnlyCollection<Guid>? CentroIds { get; init; }
+}
 
 /// <param name="ClienteId">Cliente del Centro — alimenta la agrupación "por situación" del rediseño de Inicio (hallazgo P-03 de la auditoría de producto 2026-08-16). El Centro ya es exacto aquí, así que no hace falta ningún criterio de desambiguación.</param>
 /// <param name="EmpresaId">Empresa del Trabajador (<c>Trabajador.EmpresaId</c>) — sub-agrupación Empresa→Trabajador de "Requiere atención" en vocabulario Consultora (GrupoCola). En una fila de ámbito Empresa es la Empresa dueña del requisito, sea cual sea la columna que la guarde.</param>
@@ -56,8 +61,13 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
     public async Task<IReadOnlyList<DocumentacionBloqueantePendienteDto>> Handle(
         ObtenerDocumentacionBloqueantePendienteQuery request, CancellationToken cancellationToken)
     {
-        var evaluacion = await evaluacionDeAcceso.EvaluarAsync(
-            request.CentroId is { } centroSolicitado ? [centroSolicitado] : null, cancellationToken);
+        IReadOnlyCollection<Guid>? solicitados = request.CentroId is { } centroSolicitado ? [centroSolicitado] : request.CentroIds;
+        if (solicitados is { Count: 0 })
+            return [];
+
+        var evaluacion = request.TrabajadorId is { } trabajadorId
+            ? await evaluacionDeAcceso.EvaluarTrabajadorAsync(trabajadorId, solicitados ?? [], cancellationToken)
+            : await evaluacionDeAcceso.EvaluarAsync(solicitados, cancellationToken);
 
         var bloqueos = evaluacion.Requisitos
             .Where(r => ReglaBloqueoDeAcceso.Bloquea(r.Resultado.Situacion))
@@ -69,6 +79,10 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
         var voluntarios = evaluacion.Asignaciones.Where(a => a.EsVoluntario).Select(a => a.TrabajadorId).ToHashSet();
         var inactivos = await voluntariosInactivos.EntreAsync(
             bloqueos.Select(b => b.TrabajadorId).Where(voluntarios.Contains).Distinct().ToList(), cancellationToken);
+        // La ficha nunca muestra filas sin Trabajador, ni siquiera si solo quedan voluntarios inactivos.
+        if (request.TrabajadorId is { } sujeto)
+            bloqueos.RemoveAll(b => b.TrabajadorId != sujeto || inactivos.Contains(b.TrabajadorId));
+
         // La Empresa sigue debiendo su documento aunque en el Centro solo le queden voluntarios inactivos: esas claves
         // (Centro, Empresa, Tipo) se conservan, sin Trabajador.
         var conTrabajadorActivo = bloqueos

@@ -16,6 +16,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task La_fila_pinta_el_plazo_transcurrido_como_barra_de_marca_con_el_porcentaje_en_el_nombre_accesible()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var enCurso = ProyectoAbierto with { FechaInicio = hoy.AddDays(-30), FechaFinPrevista = hoy.AddDays(69) };
         var esperado = PlazoProyecto.PorcentajeDelPlazo(enCurso.FechaInicio, enCurso.FechaFinPrevista, null, hoy);

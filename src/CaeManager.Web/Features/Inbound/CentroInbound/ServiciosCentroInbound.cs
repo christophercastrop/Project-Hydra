@@ -1,3 +1,5 @@
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+
 namespace CaeManager.Web.Features.Inbound.CentroInbound;
 
 /// <summary>El estado del Trabajador para entrar hoy en el Centro: Apto, vencido dentro de la tolerancia (puede entrar) o No apto.</summary>
@@ -42,5 +44,6 @@ public sealed record TrabajadorAptoHoy(
 /// </summary>
 public interface IAptosHoyDelCentro
 {
-    Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(Guid centroId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(
+        Guid centroId, CancellationToken cancellationToken = default, IReadOnlyList<ContratoAccesoFila>? contratosResueltos = null);
 }

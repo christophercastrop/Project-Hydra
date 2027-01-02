@@ -67,7 +67,7 @@ public class CoherenciaDelCumplimientoEntreSuperficiesTests : IAsyncLifetime
 
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
-    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy(RelojDePrueba.Fijo);
 
     private Guid _centroA, _centroB, _centroC;
     private Guid _clienteX, _clienteY, _empresaP, _empresaQ, _subcontrataS;
@@ -87,6 +87,7 @@ public class CoherenciaDelCumplimientoEntreSuperficiesTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var contexto = CrearContexto();
         await contexto.Database.MigrateAsync();
 
@@ -202,6 +203,7 @@ public class CoherenciaDelCumplimientoEntreSuperficiesTests : IAsyncLifetime
     [Fact]
     public async Task El_mismo_conjunto_de_documentos_da_la_misma_cifra_en_todas_las_superficies_y_contextos()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var fallos = new List<string>();
 
         void Comprobar(string superficie, FraccionCumplimiento observado, int alDia, int requeridos)

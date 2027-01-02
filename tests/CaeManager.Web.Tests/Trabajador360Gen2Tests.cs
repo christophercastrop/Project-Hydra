@@ -785,6 +785,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
     [Fact]
     public void Un_vencido_en_tolerancia_se_rotula_con_su_fecha_sigue_siendo_incidencia_y_no_sube_el_porcentaje()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
         mediador.Detalles[id] = Detalle(id, "Javier", "Salas Moreno");
@@ -2621,6 +2622,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
     [InlineData(IdiomaPreferido.Espanol)]
     public async Task Gestionar_muestra_y_confirma_solo_el_correo_del_vencido_aunque_otro_documento_venza_en_60_dias(IdiomaPreferido idioma)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var id = Guid.NewGuid();
         var mediador = ConTrabajadorDeSubcontrata(id);
         var documento = Documento("Formación", EstadoDocumento.Vencido);
@@ -2691,6 +2693,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
     [Fact]
     public async Task Gestionar_reclama_el_documento_vigente_solo_al_Cliente_empresarial_de_cuyo_Centro_procede_el_plazo()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var id = Guid.NewGuid();
         var mediador = ConTrabajadorDeSubcontrata(id);
         var hoy = DiaDeNegocio.Hoy();
@@ -2714,12 +2717,14 @@ public partial class Trabajador360Gen2Tests : BunitContext
     [Fact]
     public async Task Reclamar_faltantes_no_ofrece_un_documento_con_vencimiento_mas_alla_de_la_ventana()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var id = Guid.NewGuid();
         var mediador = ConTrabajadorDeSubcontrata(id);
+        var limite = VentanaReclamacion.Limite(DiaDeNegocio.Hoy());
         var lejano = new DocumentoRequeridoDto(Guid.NewGuid(), Guid.NewGuid(), "Formación PRL — 20 h", EstadoDocumento.Proximo,
-            VentanaReclamacion.Limite(DiaDeNegocio.Hoy()).AddDays(1));
+            limite.AddDays(1));
         var dentro = new DocumentoRequeridoDto(Guid.NewGuid(), Guid.NewGuid(), "Reconocimiento médico", EstadoDocumento.Proximo,
-            VentanaReclamacion.Limite(DiaDeNegocio.Hoy()));
+            limite);
         mediador.Centros[id] = [Centro("Centro Norte", "Refrielectric S.A.", EstadoDocumento.Proximo, lejano, dentro)];
         var cut = Renderizar(id);
 

@@ -372,16 +372,17 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Proyección de tres identificadores de asignaciones individuales: app_inbound_tce_asignaciones_confirmadas() de la
         // migración AnadeAsignacionConfirmadaParaTce. Las asignaciones son del Tenant TEC y RLS las oculta al Tenant TCE; la
         // función toma el Tenant TCE del contexto firmado y exige el contrato de acceso en curso, la participación vigente del
-        // Tenant TEC y la línea Inbound vigente. Parámetros interpolados (FormattableString), nunca concatenados.
+        // Tenant TEC y la línea Inbound vigente. Cada rama interpola parámetros (FormattableString). En lote, cada
+        // Tenant de origen conserva sus contratos visibles. La emisión con bloqueo solo usa la consulta individual.
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
-            """var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(consulta);""")] = 1,
+            "var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(lote switch")] = 1,
 
         // Segunda parte de la misma lectura: de los contratos que devolvió la función, los que conservan de alta la Empresa contratista
         // y las que la subcontratan. Solo resta contratos, nunca añade. Es recursiva sobre la participación padre y necesita ver la
         // Empresa dada de baja, que el filtro global oculta. Lee tablas del Tenant TCE bajo la RLS del contexto firmado y cada salto
-        // y cada unión llevan el TenantId de la fila de partida. Parámetros interpolados.
+        // y cada unión llevan el TenantId de la fila de partida. Devuelve el índice del par de Tenant y contrato.
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
-            "(await Database.SqlQuery<Guid>($\"\"\"")] = 1,
+            "(await Database.SqlQuery<int>($\"\"\"")] = 1,
 
         // Cerrojo de la pareja contrato de acceso y Trabajador: exclusivo en la retirada de la asignación (Tenant TEC) y
         // compartido en la emisión y la regeneración de la credencial de acceso (Tenant TCE), que no puede bloquear con
@@ -1250,6 +1251,27 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             Admite(fuente.Replace(selector + " switch", "consultaExterna ?? " + selector + " switch", StringComparison.Ordinal))
                 .Should().BeFalse();
         }
+    }
+
+    [Fact]
+    public void Las_asignaciones_confirmadas_solo_admiten_consultas_interpoladas_en_la_llamada()
+    {
+        var fuente = File.ReadAllText(Path.Combine(RaizDelRepositorio(),
+            "src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs"));
+
+        static bool Admite(string texto)
+        {
+            var llamadas = CSharpSyntaxTree.ParseText(texto).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(i => i.Expression.ToString() == "Database.SqlQuery<AsignacionIndividualConfirmada>").ToArray();
+            return llamadas is [var llamada]
+                   && llamada.ArgumentList.Arguments is [{ Expression: SwitchExpressionSyntax seleccion }]
+                   && seleccion.GoverningExpression.ToString() == "lote"
+                   && seleccion.Arms.Count == 6
+                   && seleccion.Arms.All(rama => rama.Expression is InterpolatedStringExpressionSyntax);
+        }
+
+        Admite(fuente).Should().BeTrue();
+        Admite(fuente.Replace("lote switch", "consultaExterna ?? lote switch", StringComparison.Ordinal)).Should().BeFalse();
     }
 
     [Fact]

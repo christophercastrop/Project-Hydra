@@ -358,7 +358,7 @@
     <value>Encara no es mostren les sol·licituds</value>
   </data>
   <data name="VacioSolicitudesDescripcion" xml:space="preserve">
-    <value>Aquí veuràs les sol·licituds d&apos;accés d&apos;aquest contracte per confirmar-les o rebutjar-les. Arribarà amb les sol·licituds d&apos;accés.</value>
+    <value>Aquí veuràs les sol·licituds d&apos;accés d&apos;aquest contracte per confirmar-les o rebutjar-les.</value>
   </data>
   <data name="VacioTrabajadoresTitulo" xml:space="preserve">
     <value>Encara no es mostren els Treballadors</value>
@@ -370,7 +370,7 @@
     <value>Encara no es mostren les Empreses subcontractades</value>
   </data>
   <data name="VacioEmpresasDescripcion" xml:space="preserve">
-    <value>Aquí veuràs les Empreses subcontractades per l&apos;Empresa contractista, amb el seu paper i els seus Treballadors. Arribarà amb l&apos;alta de subcontractes.</value>
+    <value>Aquí veuràs les Empreses subcontractades per l&apos;Empresa contractista, amb el seu paper i els seus Treballadors.</value>
   </data>
   <data name="KpisEtiqueta" xml:space="preserve">
     <value>Indicadors del contracte d&apos;accés</value>
@@ -395,9 +395,6 @@
   </data>
   <data name="KpiEntra" xml:space="preserve">
     <value>Entra al Centre</value>
-  </data>
-  <data name="KpiEntraAviso" xml:space="preserve">
-    <value>Es calcularà amb la resolució per capes</value>
   </data>
   <data name="CierreCambioDia" xml:space="preserve"><value>Ha canviat el dia. Revisa la nova data de tancament i torna a confirmar.</value></data>
   <data name="FinalizarTitulo" xml:space="preserve">

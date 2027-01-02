@@ -217,29 +217,51 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
     }
 
     /// <summary>
-    /// Rellena el estado de cada técnico activo en el Centro del Proyecto, uno a uno y DESPUÉS de pintar la lista y de
-    /// cargar las demás pestañas: la lectura de cada técnico es pesada y no debe retener el spinner. Se detiene si el
-    /// Proyecto cambia o llega una carga más nueva. Una lectura fallida deja esa fila con su badge «Activo».
+    /// Lee juntos los técnicos activos después de pintar la lista. Si falla el lote, aísla el fallo
+    /// para que solo las filas sin dato conserven «Activo».
     /// </summary>
     private async Task CargarEstadoEnCentroAsync(int carga, Guid proyectoId, IReadOnlyList<TecnicoProyectoDto> tecnicos)
     {
         if (_detalle is null) return;
         var centroId = _detalle.CentroId;
-        // Secuenciales: los lectores comparten el DbContext del scope.
-        foreach (var tecnico in tecnicos.Where(t => t.EstaActivo))
+        var activos = tecnicos.Where(t => t.EstaActivo).Select(t => t.TrabajadorId).Distinct().ToArray();
+        if (activos.Length == 0 || !Vigente()) return;
+
+        try
         {
-            if (carga != _cargaTecnicos || ProyectoId != proyectoId) return;
-            try
+            var filas = await Mediator.Send(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(activos[0])
             {
-                var centros = await Mediator.Send(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(tecnico.TrabajadorId), _cancelacion);
-                if (carga != _cargaTecnicos || ProyectoId != proyectoId) return;
-                _estadoEnCentro[tecnico.TrabajadorId] = centros.FirstOrDefault(c => c.CentroId == centroId);
-                StateHasChanged();
-            }
-            catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested) { return; }
-            catch (Exception) { /* sin dato: la fila conserva «Activo» en vez de inventar un estado */ }
+                CentroId = centroId,
+                TrabajadorIdsAdicionales = activos[1..]
+            }, _cancelacion);
+            if (!Vigente()) return;
+            var porTrabajador = filas.Where(f => f.CentroId == centroId).ToLookup(f => f.TrabajadorId);
+            foreach (var id in activos)
+                _estadoEnCentro[id] = porTrabajador[id].FirstOrDefault();
+            StateHasChanged();
         }
+        catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (activos.Length == 1) return;
+            foreach (var id in activos)
+            {
+                if (!Vigente()) return;
+                try
+                {
+                    var filas = await Mediator.Send(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(id) { CentroId = centroId }, _cancelacion);
+                    if (!Vigente()) return;
+                    _estadoEnCentro[id] = filas.FirstOrDefault(c => c.CentroId == centroId);
+                    StateHasChanged();
+                }
+                catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested) { return; }
+                catch (Exception) { /* La fila conserva «Activo». */ }
+            }
+        }
+
+        bool Vigente() => !_cancelacion.IsCancellationRequested && carga == _cargaTecnicos && ProyectoId == proyectoId;
     }
+
     private IReadOnlyList<TecnicoProyectoDto> TecnicosDeBaja => _tecnicos.Where(t => !t.EstaActivo).ToList();
 
     protected override void OnInitialized() => _cancelacion = _ciclo.Token;

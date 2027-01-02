@@ -164,6 +164,7 @@ public class PaletaDatosDeSujetoTests
     [Fact]
     public async Task Vencen_esta_semana_cuenta_de_hoy_al_domingo_la_empresa_y_sus_trabajadores_en_cartera()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojSemanal());
         var hoy = DiaDeNegocio.Hoy();
         var domingo = hoy.AddDays((7 - (int)hoy.DayOfWeek) % 7);
         var tipo = Guid.NewGuid();
@@ -197,6 +198,7 @@ public class PaletaDatosDeSujetoTests
     [Fact]
     public async Task Vencen_esta_semana_de_una_empresa_fuera_de_cartera_no_se_calcula()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojSemanal());
         _documentos.ListaDocumentos.Add(Documento.DeEmpresa(
             _empresaId, Guid.NewGuid(), DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy())));
 
@@ -210,6 +212,7 @@ public class PaletaDatosDeSujetoTests
     [Fact]
     public async Task Vencen_esta_semana_cuenta_los_trabajadores_de_la_empresa_como_subcontrata()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojSemanal());
         var deSubcontrata = Trabajador.DeSubcontrata(_empresaId, "Ana", "Garcia", OtroDni());
         _trabajadores.ListaTrabajadores.Add(deSubcontrata);
         _documentos.ListaDocumentos.Add(VenceHoy(deSubcontrata.Id));
@@ -224,6 +227,7 @@ public class PaletaDatosDeSujetoTests
     [Fact]
     public async Task Vencen_esta_semana_no_cuenta_un_voluntario_inactivo()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojSemanal());
         var cuentaAjena = Trabajador.DeEmpresa(_empresaId, "Ana", "Garcia", OtroDni());
         var voluntario = Trabajador.DeEmpresa(_empresaId, "Vic", "Voluntario", OtroDni());
         voluntario.CambiarTipoContratacion(TipoContratacion.Voluntario);
@@ -250,6 +254,7 @@ public class PaletaDatosDeSujetoTests
     [Fact]
     public async Task Vencen_esta_semana_no_cuenta_documentos_de_empresa_fuera_del_alcance_de_empresa()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojSemanal());
         var trabajador = Trabajador.DeEmpresa(_empresaId, "Ana", "Garcia", OtroDni());
         _trabajadores.ListaTrabajadores.Add(trabajador);
         _documentos.ListaDocumentos.AddRange(
@@ -295,6 +300,7 @@ public class PaletaDatosDeSujetoTests
     public async Task Vencen_esta_semana_cuenta_una_vez_lo_que_adelanta_un_Centro_visible(
         int diasEnElCentro, int diasDelDocumento, bool centroVisible, int esperados)
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojSemanal());
         const int meses = 48; // Cuatro años justos: devuelve siempre el mismo día.
         var hoy = DiaDeNegocio.Hoy();
         var tipo = new TipoDocumento("Formación PRL", 12, true, 1, AmbitoAplicacion.Trabajador);
@@ -317,6 +323,12 @@ public class PaletaDatosDeSujetoTests
             .Handle(new ContarVencenEstaSemanaDeEmpresaQuery(_empresaId), CancellationToken.None);
 
         recuento.Should().Be(esperados);
+    }
+
+    // Miércoles en Madrid. El vencimiento de hoy y el del domingo son casos distintos.
+    private sealed class RelojSemanal : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 22, 23, 30, 0, TimeSpan.Zero);
     }
 
     private Documento VenceHoy(Guid trabajadorId) => Documento.DeTrabajador(

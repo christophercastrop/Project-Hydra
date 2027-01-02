@@ -155,6 +155,41 @@ public class EventosEnFacturacionYKpiTests
         resumen.Lineas.Single(l => l.Concepto == concepto).Unidades;
 
     [Fact]
+    public async Task El_alta_en_la_medianoche_de_Madrid_pertenece_solo_al_mes_nuevo_desde_el_instante_del_corte()
+    {
+        var medianoche = new DateTime(2026, 10, 31, 23, 0, 0, DateTimeKind.Utc);
+        typeof(Domain.Common.EntidadBase).GetProperty(nameof(Centro.CreadoEnUtc))!.SetValue(_centro, medianoche);
+        Tarifa(ConceptoFacturable.AltaCentro, 10m);
+
+        var octubre = await ResumenAsync(2026, 10);
+        var antes = await ResumenAsync(2026, 11, medianoche.AddTicks(-1));
+        var alCorte = await ResumenAsync(2026, 11, medianoche);
+
+        Unidades(octubre, ConceptoFacturable.AltaCentro).Should().Be(0);
+        Unidades(antes, ConceptoFacturable.AltaCentro).Should().Be(0);
+        Unidades(alCorte, ConceptoFacturable.AltaCentro).Should().Be(1);
+        alCorte.TotalesPorMoneda.Single().Total.Should().Be(10m);
+    }
+
+    [Theory]
+    [InlineData(-5, 0, 1)]
+    [InlineData(30, 35, 1)]
+    [InlineData(-5, 35, 31)]
+    [InlineData(-5, -2, 0)]
+    [InlineData(32, 35, 0)]
+    public async Task Los_dias_facturados_de_la_obra_se_limitan_a_marzo_incluidos_sus_extremos(
+        int inicioDesdeMarzo, int cierreDesdeMarzo, int dias)
+    {
+        var obra = Obra(InicioMarzo.AddDays(inicioDesdeMarzo), InicioMarzo.AddDays(cierreDesdeMarzo));
+        Tarifa(ConceptoFacturable.DiaProyectoAbierto, PrecioDia);
+
+        var resumen = await ResumenAsync(2026, 3, obra.CreadoEnUtc);
+
+        Unidades(resumen, ConceptoFacturable.DiaProyectoAbierto).Should().Be(dias);
+        resumen.TotalesPorMoneda.Single().Total.Should().Be(dias * PrecioDia);
+    }
+
+    [Fact]
     public async Task La_facturacion_cuenta_solo_los_tecnicos_de_la_obra_y_no_los_de_un_evento()
     {
         var obra = Obra(new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 20));

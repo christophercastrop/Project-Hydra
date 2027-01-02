@@ -95,6 +95,13 @@ public partial class EvidenciasInboundBajoRuntimeTests
         evidencia.ConclusionAptitud.Should().Be(ConclusionAptitud.Apto);
         (await contratos.ListarAsignacionesConfirmadasAsync(_contratista.Id, _contrato.CentroId, _ana, default))
             .Should().BeEmpty();
+        var filtro = new FiltroAsignacionesConfirmadas(_contratista.Id, _contrato.CentroId, _ana, [_contrato.Id]);
+        (await contratos.ListarConfirmadasPorLoteAsync([filtro], default)).Should().BeEmpty();
+        if (caso == "Empresa contratista de baja")
+        {
+            var cupo = await contratos.ListarConfirmadasPorLoteAsync([filtro], default, conEmpresaDeBaja: true);
+            cupo.Should().ContainSingle().Which.TenantTecDelLote.Should().Be(_contratista.Id);
+        }
     }
 
     [Fact]

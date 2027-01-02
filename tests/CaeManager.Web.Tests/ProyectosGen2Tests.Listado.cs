@@ -91,6 +91,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task El_motivo_bajo_el_estado_dice_los_dias_abierto_o_lo_que_duro_en_singular_y_en_plural()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var deHoy = ProyectoAbierto2 with { FechaInicio = hoy };
         var deHaceDiez = ProyectoAbierto with { FechaInicio = hoy.AddDays(-9), FechaFinPrevista = null };
@@ -125,6 +126,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task Un_proyecto_abierto_pasado_de_su_fin_previsto_lo_dice_con_el_texto_de_la_ficha()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var retrasado = ProyectoAbierto with { FechaInicio = hoy.AddDays(-30), FechaFinPrevista = hoy.AddDays(-3) };
         var deAyer = ProyectoAbierto2 with { FechaInicio = hoy.AddDays(-30), FechaFinPrevista = hoy.AddDays(-1) };
@@ -189,6 +191,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task Un_evento_abierto_pasado_de_su_fin_no_dice_fin_previsto_superado()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var evento = ProyectoAbierto with { Tipo = TipoProyecto.Evento, FechaInicio = hoy.AddDays(-30), FechaFinPrevista = hoy.AddDays(-3) };
         var obra = ProyectoAbierto2 with { FechaInicio = hoy.AddDays(-30), FechaFinPrevista = hoy.AddDays(-3) };
@@ -220,6 +223,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task Reabrir_un_evento_terminado_pide_la_nueva_fecha_de_fin_y_la_envia()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var evento = EventoCerradoSolo(hoy);
         _mediator.Proyectos = [evento];
@@ -265,6 +269,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task Reabrir_un_evento_cerrado_a_mano_antes_de_su_fin_no_pide_fecha_de_fin()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var evento = EventoCerradoSolo(hoy) with { FechaFinPrevista = hoy.AddDays(4), FechaCierreReal = hoy.AddDays(-1) };
         _mediator.Proyectos = [evento];

@@ -464,7 +464,7 @@ internal static class ValoradorRequisitoInbound
     /// «No apto» vigente bloquea en todos, pidan o no ese requisito (decisión del 2026-11-17, P3, punto 2). Solo se piden las de los Tenant TEC con alguna evidencia de Trabajador en el Centro: sin
     /// ella nadie tiene identidad acreditada allí y no hay fila que dar.
     /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
-    /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC y Centro en el lote.
+    /// La lectura requiere usuario firmado y agrupa los filtros de Tenant TEC y Centro en una consulta.
     /// </summary>
     internal static async Task<ConfirmadosDeAptitud> ConfirmadosDeAptitudAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<ContratoAcceso> contratos,
@@ -489,7 +489,7 @@ internal static class ValoradorRequisitoInbound
 
     /// <summary>
     /// Conserva las evidencias de Empresa y solo las de Trabajadores con asignación confirmada y vigente.
-    /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el lote.
+    /// La lectura requiere usuario firmado y agrupa los filtros de los Tenants TEC en una consulta.
     /// </summary>
     internal static async Task<IReadOnlyList<IEvidenciaValorable>> FiltrarConfirmadosDelLoteAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<IEvidenciaValorable> evidencias,
@@ -514,6 +514,7 @@ internal static class ValoradorRequisitoInbound
         ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
     {
         var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
+        var filtros = new List<FiltroAsignacionesConfirmadas>();
         foreach (var lote in universo.GroupBy(e => (e.TenantOrigenId,
             Centro: reemisiones is null ? (Guid?)null : centroDelContrato(e.ContratoAccesoId))))
         {
@@ -521,19 +522,23 @@ internal static class ValoradorRequisitoInbound
             var contratos = lote.Select(e => e.ContratoAccesoId).ToHashSet();
             var centros = contratos.Select(centroDelContrato).Distinct().Take(2).ToList();
             var trabajadores = lote.Select(e => e.TrabajadorId).Distinct().Take(2).ToList();
-            var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
+            filtros.Add(new FiltroAsignacionesConfirmadas(
                 lote.Key.TenantOrigenId, lote.Key.Centro ?? (centros.Count == 1 ? centros[0] : null),
-                trabajadorId ?? (trabajadores.Count == 1 ? trabajadores[0] : null), cancellationToken,
-                cotejarIdentidad: reemisiones is not null, contratosVisibles: contratos.ToArray());
-            foreach (var asignacion in asignaciones)
-            {
-                if (contratos.Contains(asignacion.ContratoAccesoId) && centroDelContrato(asignacion.ContratoAccesoId) == asignacion.CentroId)
-                {
-                    asignacionesConfirmadas.Add((lote.Key.TenantOrigenId, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
-                    if (asignacion.RequiereReemision)
-                        reemisiones?.Add((lote.Key.TenantOrigenId, asignacion.TrabajadorId, asignacion.ContratoAccesoId));
-                }
-            }
+                trabajadorId ?? (trabajadores.Count == 1 ? trabajadores[0] : null), contratos.ToArray()));
+        }
+
+        var visibles = filtros.SelectMany(f => f.ContratosVisibles.Select(id => (f.TenantTecId, id))).ToHashSet();
+        var asignaciones = await contratosContext.ListarConfirmadasPorLoteAsync(
+            filtros, cancellationToken, cotejarIdentidad: reemisiones is not null);
+        foreach (var asignacion in asignaciones)
+        {
+            if (asignacion.TenantTecDelLote is not { } tec || !visibles.Contains((tec, asignacion.ContratoAccesoId))
+                || centroDelContrato(asignacion.ContratoAccesoId) != asignacion.CentroId)
+                continue;
+
+            asignacionesConfirmadas.Add((tec, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
+            if (asignacion.RequiereReemision)
+                reemisiones?.Add((tec, asignacion.TrabajadorId, asignacion.ContratoAccesoId));
         }
 
         return asignacionesConfirmadas;

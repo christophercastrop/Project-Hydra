@@ -99,6 +99,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
     public Action<Guid>? AlLeerAsignaciones { get; set; }
     public List<Guid> TenantsTecConsultados { get; } = [];
+    public List<Guid[]> OrigenesPorLote { get; } = [];
 
     private int _profundidadInstantanea;
 
@@ -126,6 +127,21 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public IReadOnlyList<EvidenciaInbound> Evidencias { get; set; } = [];
     public List<Guid> EvidenciasCotejadasAlGuardar { get; } = [];
     public List<Guid?> CentrosDelCotejo { get; } = [];
+
+    public async Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarConfirmadasPorLoteAsync(
+        IReadOnlyList<FiltroAsignacionesConfirmadas> filtros, CancellationToken cancellationToken,
+        bool cotejarIdentidad = false, bool conEmpresaDeBaja = false)
+    {
+        OrigenesPorLote.Add(filtros.Select(f => f.TenantTecId).ToArray());
+        var resultado = new List<AsignacionIndividualConfirmada>();
+        foreach (var filtro in filtros)
+        {
+            var filas = await ListarAsignacionesConfirmadasAsync(filtro.TenantTecId, filtro.CentroId, filtro.TrabajadorId,
+                cancellationToken, cotejarIdentidad, contratosVisibles: filtro.ContratosVisibles, conEmpresaDeBaja: conEmpresaDeBaja);
+            resultado.AddRange(filas.Select(a => a with { TenantTecDelLote = filtro.TenantTecId }));
+        }
+        return resultado;
+    }
 
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,

@@ -18,7 +18,8 @@ namespace CaeManager.Web.Features.Inbound.CentroInbound;
 public sealed class AptosHoyDelCentroConBackend(
     IMediator mediator, ResolutorContratosAcceso resolutor, IStringLocalizer<TextosContratosAcceso> textos) : IAptosHoyDelCentro
 {
-    public async Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(Guid centroId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(
+        Guid centroId, CancellationToken cancellationToken = default, IReadOnlyList<ContratoAccesoFila>? contratosResueltos = null)
     {
         try
         {
@@ -26,12 +27,17 @@ public sealed class AptosHoyDelCentroConBackend(
             if (filas.Count == 0)
                 return [];
 
-            // Solo se piden datos de los contratos de las Empresas contratistas que salen en alguna fila.
-            var necesarias = filas.SelectMany(f => TodasLasEmpresas(f)).ToHashSet();
-            var contratos = (await mediator.Send(new ObtenerContratosAccesoQuery(centroId), cancellationToken))
-                .Where(c => necesarias.Contains(c.EmpresaContratistaId))
-                .ToList();
-            var empresas = (await resolutor.ResolverAsync(contratos, cancellationToken))
+            // La ficha ya resolvió estos nombres en la misma carga. El filtro de validación se abre también por separado.
+            if (contratosResueltos is null)
+            {
+                var necesarias = filas.SelectMany(f => TodasLasEmpresas(f)).ToHashSet();
+                var contratos = (await mediator.Send(new ObtenerContratosAccesoQuery(centroId), cancellationToken))
+                    .Where(c => necesarias.Contains(c.EmpresaContratistaId))
+                    .ToList();
+                contratosResueltos = await resolutor.ResolverAsync(contratos, cancellationToken);
+            }
+
+            var empresas = contratosResueltos.Where(f => f.Contrato.CentroId == centroId)
                 .GroupBy(f => f.Contrato.EmpresaContratistaId)
                 .ToDictionary(g => g.Key, g => g.First().EmpresaNombre);
 

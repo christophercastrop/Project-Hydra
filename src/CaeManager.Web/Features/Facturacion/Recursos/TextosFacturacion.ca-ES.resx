@@ -259,7 +259,7 @@
     <value>Per Treballador i Visita: un recurrent que va a 3 Centres durant el mes compta 3. Compta el Passaport; el NIE no.</value>
   </data>
   <data name="AyudaCentros" xml:space="preserve">
-    <value>Des del gener de 2027, l’alta d’un Centre eliminat aquell mateix mes només s’exclou si consta que no va tenir activitat. La tarifa determina l’import.</value>
+    <value>Des del gener de 2027, l’alta d’un Centre eliminat aquell mateix mes només s’exclou si consta que no va tenir activitat. La tarifa determina l’import. Si es restaura un Centre després d’una alta exempta, pot comptar per a la quota sense sumar-se als Centres nous.</value>
   </data>
   <data name="AyudaObras" xml:space="preserve">
     <value>Projecte de tipus Obra. Els Esdeveniments no es cobren.</value>

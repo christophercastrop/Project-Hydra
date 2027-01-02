@@ -152,7 +152,8 @@ public partial class CentroInboundPantallasTests : BunitContext
     private sealed class AptosFalsos(IReadOnlyList<TrabajadorAptoHoy>? filas) : IAptosHoyDelCentro
     {
         // Datos solo para el Centro de prueba; con otro Id responde vacío.
-        public Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(
+            Guid centroId, CancellationToken cancellationToken = default, IReadOnlyList<ContratoAccesoFila>? contratosResueltos = null) =>
             Task.FromResult(filas is null ? null : centroId == CentroId ? filas : (IReadOnlyList<TrabajadorAptoHoy>)[]);
     }
 
@@ -622,6 +623,7 @@ public partial class CentroInboundPantallasTests : BunitContext
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
+        _mediador.PeticionesContratos.Should().ContainSingle("Aptos hoy reutiliza los nombres de la misma carga de la ficha");
         var panel = cut.Find("[data-pieza=aptos-hoy]");
         panel.QuerySelectorAll("thead th").Select(th => th.TextContent.Trim())
             .Should().Equal("Trabajador", "Empresa contratista", "Hoy", "Lo que bloquea o vence");

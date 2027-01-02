@@ -23,12 +23,15 @@ namespace CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCen
 /// resolución (<see cref="ResolucionTipoDocumentoCentro"/>,
 /// <see cref="CalculadoraEstadoDocumento"/>, mismo <see cref="DocumentoRequeridoDto"/>)
 /// en vez de reimplementarla — cada centro puede exigir un catálogo
-/// distinto, así que el cálculo se hace centro a centro, pero sobre un
-/// único trabajador ya cargado una vez.
+/// distinto. Proyecto 360 restringe el cálculo a un Centro y pide juntos sus técnicos activos.
 /// </summary>
 [AreaDelEncargo("Trabajadores")]
 public record ObtenerDocumentacionPorCentroDeTrabajadorQuery(Guid TrabajadorId)
-    : IRequest<IReadOnlyList<CentroDocumentacionTrabajadorDto>>;
+    : IRequest<IReadOnlyList<CentroDocumentacionTrabajadorDto>>
+{
+    public Guid? CentroId { get; init; }
+    public IReadOnlyCollection<Guid> TrabajadorIdsAdicionales { get; init; } = [];
+}
 
 /// <param name="Documentos">
 /// Lo que el Trabajador tiene pendiente o por revisar en ese Centro: no lista «Sin caducidad», que no es un requisito
@@ -49,7 +52,11 @@ public record ObtenerDocumentacionPorCentroDeTrabajadorQuery(Guid TrabajadorId)
 public record CentroDocumentacionTrabajadorDto(
     Guid AsignacionId, Guid CentroId, string CentroNombre, Guid ClienteId, string ClienteRazonSocial,
     DateOnly FechaAlta, EstadoDocumento PeorEstado, IReadOnlyList<DocumentoRequeridoDto> Documentos,
-    FraccionCumplimiento Cumplimiento, FraccionCumplimiento CumplimientoEnElCentro);
+    FraccionCumplimiento Cumplimiento, FraccionCumplimiento CumplimientoEnElCentro)
+{
+    /// <summary>Identifica la fila en la lectura conjunta de los técnicos de un Centro.</summary>
+    public Guid? TrabajadorId { get; init; }
+}
 
 public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
     IAsignacionesQueryContext asignacionesContext,
@@ -66,8 +73,15 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
     public async Task<IReadOnlyList<CentroDocumentacionTrabajadorDto>> Handle(
         ObtenerDocumentacionPorCentroDeTrabajadorQuery request, CancellationToken cancellationToken)
     {
-        if (!await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
+        var solicitados = new HashSet<Guid> { request.TrabajadorId };
+        if (request.CentroId is not null)
+            solicitados.UnionWith(request.TrabajadorIdsAdicionales);
+        var visibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        if (visibles is not null)
+            solicitados.IntersectWith(visibles);
+        if (solicitados.Count == 0)
             return [];
+        var idsVisibles = solicitados.ToArray();
 
         // Ver al Trabajador no da acceso a todos sus Centros (ASVS 4.0.3 V4.2.1): un Trabajador visible por un Centro
         // de la Asignación de Cartera, o del Cliente empresarial del usuario, puede tener además Asignaciones en Centros
@@ -80,12 +94,14 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             from asignacion in asignacionesContext.Asignaciones
             join centro in centrosContext.Centros on asignacion.CentroId equals centro.Id
             join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
-            where asignacion.TrabajadorId == request.TrabajadorId && asignacion.FechaBaja == null
+            where idsVisibles.Contains(asignacion.TrabajadorId) && asignacion.FechaBaja == null
+            where request.CentroId == null || asignacion.CentroId == request.CentroId
             where centrosVisibles == null || centrosVisibles.Contains(asignacion.CentroId)
             orderby centro.Nombre
             select new
             {
                 AsignacionId = asignacion.Id,
+                asignacion.TrabajadorId,
                 CentroId = centro.Id,
                 CentroNombre = centro.Nombre,
                 ClienteEmpresarialId = cliente.Id,
@@ -97,7 +113,8 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
         if (asignaciones.Count == 0)
             return [];
 
-        var centroIds = asignaciones.Select(a => a.CentroId).ToList();
+        var centroIds = asignaciones.Select(a => a.CentroId).Distinct().ToList();
+        var trabajadorIds = asignaciones.Select(a => a.TrabajadorId).Distinct().ToList();
 
         // P1-X2: la Asignación a un Centro sin gestión CAE se sigue viendo, pero
         // no exige ningún tipo.
@@ -109,11 +126,15 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             .ToListAsync(cancellationToken);
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
 
-        // La serie documental de cada tipo se filtra por el tipo de contratación de este Trabajador.
-        var tipoContratacion = await trabajadoresContext.Trabajadores
-            .Where(t => t.Id == request.TrabajadorId)
-            .Select(t => t.TipoContratacion)
-            .FirstAsync(cancellationToken);
+        // Cada Trabajador mantiene la serie documental de su propio tipo de contratación.
+        var contrataciones = await trabajadoresContext.Trabajadores
+            .Where(t => trabajadorIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.TipoContratacion })
+            .ToDictionaryAsync(t => t.Id, t => t.TipoContratacion, cancellationToken);
+        // Como FirstAsync en la lectura individual, falla antes de leer documentos si el filtro global
+        // oculta un Trabajador con Asignación activa. Proyecto 360 puede entonces aislar la fila afectada.
+        if (contrataciones.Count != trabajadorIds.Count)
+            throw new InvalidOperationException("Falta el Trabajador de una Asignación activa.");
 
         // Sin rastreo: el contexto vive lo que el circuito y devolvería la fila de la primera lectura, no la de la base.
         var filasDeLosCentros = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
@@ -121,9 +142,9 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
 
-        var documentosDelTrabajador = await documentosContext.Documentos.Operativos()
-            .Where(d => d.TrabajadorId == request.TrabajadorId)
-            .Select(d => new { d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
+        var documentos = await documentosContext.Documentos.Operativos()
+            .Where(d => d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value) && tipoIdsCandidatos.Contains(d.TipoDocumentoId))
+            .Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
             .ToListAsync(cancellationToken);
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
@@ -137,9 +158,9 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             tipoIdsCandidatos,
             cancellationToken);
 
-        // Un documento operativo por tipo en el caso normal; con duplicados sin resolver manda el efectivo.
+        // Un documento efectivo por Trabajador y tipo, también cuando hay duplicados sin resolver.
         var documentosPorTipo = DocumentoEfectivo.UnoPorClave(
-            documentosDelTrabajador, d => d.TipoDocumentoId, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
+            documentos, d => (d.TrabajadorId!.Value, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
 
         // Segunda línea de cada documento: cada grupo fija un Centro, así que el estado en la plataforma es el de los
         // canales de ESE Centro (el mismo documento puede estar aceptado en uno y sin subir en otro). Una carga para
@@ -147,7 +168,7 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
         var situacion = await situacionDocumentos.CargarAsync(
             centroIds,
             documentosPorTipo.Values.Select(d => d.Id).ToList(),
-            [request.TrabajadorId],
+            trabajadorIds,
             tipoIdsCandidatos,
             cancellationToken);
 
@@ -157,15 +178,16 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
         var centroIdsConGestionCae = centroIds.Where(id => !sinGestionCae.Contains(id)).ToList();
         var pendientesQueBajanElPorcentaje = (await PendientesEnPlataformaDeCentros.CargarAsync(
                 centrosContext, documentosContext, tiposDocumentoContext, trabajadoresContext, asignacionesContext.Asignaciones,
-                centroIdsConGestionCae, hoy, cancellationToken))
-            .Where(p => p.TrabajadorId == request.TrabajadorId && p.BloqueaAcceso)
-            .Select(p => (p.CentroId, p.TipoDocumentoId))
+                centroIdsConGestionCae, hoy, cancellationToken, soloTrabajadores: trabajadorIds))
+            .Where(p => p.TrabajadorId != null && p.BloqueaAcceso)
+            .Select(p => (p.CentroId, p.TrabajadorId!.Value, p.TipoDocumentoId))
             .ToHashSet();
 
         var resultado = new List<CentroDocumentacionTrabajadorDto>();
 
         foreach (var asignacion in asignaciones)
         {
+            var tipoContratacion = contrataciones[asignacion.TrabajadorId];
             var tiposRequeridos = tiposCandidatos
                 .Where(t => !sinGestionCae.Contains(asignacion.CentroId)
                     && ResolucionTipoDocumentoCentro.Aplica(
@@ -177,16 +199,16 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             var paresEnElCentro = new List<ParDocumentalExigido>();
 
             ParDocumentalExigido Par(Guid tipoId, EstadoDocumento estadoDelPar, bool esRenuncia) => new(
-                asignacion.CentroId, asignacion.ClienteEmpresarialId, EmpresaId: null, request.TrabajadorId, tipoId, estadoDelPar,
-                pendientesQueBajanElPorcentaje.Contains((asignacion.CentroId, tipoId)), esRenuncia);
+                asignacion.CentroId, asignacion.ClienteEmpresarialId, EmpresaId: null, asignacion.TrabajadorId, tipoId, estadoDelPar,
+                pendientesQueBajanElPorcentaje.Contains((asignacion.CentroId, asignacion.TrabajadorId, tipoId)), esRenuncia);
 
             foreach (var tipo in tiposRequeridos)
             {
-                if (!documentosPorTipo.TryGetValue(tipo.Id, out var documento))
+                if (!documentosPorTipo.TryGetValue((asignacion.TrabajadorId, tipo.Id), out var documento))
                 {
                     items.Add(new DocumentoRequeridoDto(
                         null, tipo.Id, tipo.Nombre, EstadoDocumento.Faltante, null,
-                        UltimaReclamacion: situacion.UltimaReclamacionDeAusente(request.TrabajadorId, tipo.Id)));
+                        UltimaReclamacion: situacion.UltimaReclamacionDeAusente(asignacion.TrabajadorId, tipo.Id)));
                     estadosDeLosPares.Add((EstadoDocumento.Faltante, false));
                     paresEnElCentro.Add(Par(tipo.Id, EstadoDocumento.Faltante, esRenuncia: false));
                     continue;
@@ -224,7 +246,10 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             resultado.Add(new CentroDocumentacionTrabajadorDto(
                 asignacion.AsignacionId, asignacion.CentroId, asignacion.CentroNombre, asignacion.ClienteEmpresarialId, asignacion.ClienteRazonSocial,
                 asignacion.FechaAlta, peorEstado, ordenados, CumplimientoDocumental.Evaluar(estadosDeLosPares),
-                CumplimientoDocumental.Evaluar(paresEnElCentro, ContextoCumplimiento.Centro)));
+                CumplimientoDocumental.Evaluar(paresEnElCentro, ContextoCumplimiento.Centro))
+            {
+                TrabajadorId = request.CentroId is null ? null : asignacion.TrabajadorId
+            });
         }
 
         return resultado;

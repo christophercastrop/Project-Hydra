@@ -1306,7 +1306,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForElement("#cfg-elegir").Click();
         await cut.Find("#cfg-busca").InputAsync("Permiso del Centro");
         cut.WaitForElement("button[aria-label='Crear el requisito propio Permiso del Centro']").Click();
-        await cut.Find("[data-pieza=descripcion-propia] textarea").InputAsync("Permiso de acceso firmado");
+        await cut.WaitForElement("[data-pieza=descripcion-propia] textarea").InputAsync("Permiso de acceso firmado");
         BotonAmbito(cut, "General").Click();
 
         cut.Find("#cfg-elegir").Click();
@@ -1341,12 +1341,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Should().NotBeEmpty());
         cut.Find("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
         BotonAmbito(cut, "General").Click();
-        cut.Find("[data-pieza=descripcion-propia] textarea").Input("  ");
+        cut.WaitForElement("[data-pieza=descripcion-propia] textarea").Input("  ");
         Guardar(cut);
         cut.WaitForAssertion(() => cut.Find("[data-pieza=descripcion-propia] [role=alert]").TextContent.Should().Contain("Describe qué documento se pide"));
         mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>()
             .Should().BeEmpty();
-        cut.Find("[data-pieza=descripcion-propia] textarea").Input("  Permiso para trabajar en este Centro  ");
+        cut.WaitForElement("[data-pieza=descripcion-propia] textarea").Input("  Permiso para trabajar en este Centro  ");
 
         cut.WaitForAssertion(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").HasAttribute("disabled").Should().BeTrue());
         Guardar(cut);
@@ -1415,7 +1415,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Find("#cfg-elegir").Click();
         cut.Find("input[type='search']").Input("Permiso local");
         cut.WaitForElement("button[aria-label='Crear el requisito propio Permiso local']").Click();
-        cut.Find("[data-pieza=descripcion-propia] textarea").Input("Permiso para trabajar en este Centro");
+        cut.WaitForElement("[data-pieza=descripcion-propia] textarea").Input("Permiso para trabajar en este Centro");
         if (grupoModificado == "e-con")
             cut.FindAll("[role=dialog] [aria-labelledby='e-ent'] button").Single(b => b.TextContent == "Trabajador").Click();
         BotonAmbito(cut, "Solo para este Centro").Click();
@@ -1455,7 +1455,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Find("#cfg-elegir").Click();
         cut.Find("input[type='search']").Input("Documento nuevo del Centro");
         cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
-        cut.Find("[data-pieza=descripcion-propia] textarea").Input("Permiso para trabajar en este Centro");
+        cut.WaitForElement("[data-pieza=descripcion-propia] textarea").Input("Permiso para trabajar en este Centro");
 
         cut.WaitForAssertion(() => Estados(cut, "e-amb").Should().Equal("false", "false", "false"));
         cut.Markup.Should().Contain("Elige para quién vale el documento.");

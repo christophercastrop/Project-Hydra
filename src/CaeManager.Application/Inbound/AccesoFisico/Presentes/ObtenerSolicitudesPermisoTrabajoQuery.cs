@@ -92,15 +92,10 @@ public sealed class ObtenerSolicitudesPermisoTrabajoQueryHandler(ILectorPlanific
                 var (_, trabajos, franjas) = await ObtenerPlanificacionCentroQueryHandler.CargarAsync(plan, contratos, alcance,
                     centro, empresa, pendientes.Min(s => s.DesdeUtc), pendientes.Max(s => s.HastaUtc), dentro);
                 var porTrabajo = trabajos.ToDictionary(t => t.Id);
-                var confirmadas = new HashSet<(Guid TenantTec, Guid Contrato, Guid Trabajador)>();
-                foreach (var lote in pendientes.GroupBy(s => s.TenantOrigenId))
-                {
-                    var uno = lote.Select(s => s.TrabajadorOrigenId).Distinct().Take(2).ToArray();
-                    var asignaciones = await contratos.ListarAsignacionesConfirmadasAsync(lote.Key, centro,
-                        uno.Length == 1 ? uno[0] : null, dentro);
-                    foreach (var a in asignaciones.Where(a => a.CentroId == centro && permitidos.Contains(a.ContratoAccesoId)))
-                        confirmadas.Add((lote.Key, a.ContratoAccesoId, a.TrabajadorId));
-                }
+                var asignaciones = await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(contratos,
+                    pendientes.Select(s => (s.TenantOrigenId, s.ContratoAccesoId, (Guid?)s.TrabajadorOrigenId)),
+                    null, _ => centro, dentro);
+                var confirmadas = asignaciones.Select(a => (a.TenantTec, a.Contrato, a.Trabajador)).ToHashSet();
                 var sujetos = pendientes.Select(s => s.TrabajadorOrigenId).Distinct().Take(2).ToArray();
                 var cotejos = new Dictionary<Guid, CotejoPermiso>();
                 var versiones = new Dictionary<Guid, Guid>();

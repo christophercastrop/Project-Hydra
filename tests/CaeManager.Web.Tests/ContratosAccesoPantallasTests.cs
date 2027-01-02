@@ -558,6 +558,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.FindAll("[data-pieza=kpis-contrato] .inbound-kpi-valor").Select(e => e.TextContent.Trim())
             .Should().Equal("3", "—", "—", "—");
+        var entrada = cut.FindAll("[data-pieza=kpis-contrato] .inbound-kpi")
+            .Single(e => e.TextContent.Contains("Entra en el Centro"));
+        entrada.QuerySelector(".inbound-secundario")!.TextContent.Trim().Should().Be("Dato no disponible");
     }
 
     [Fact]
@@ -657,6 +660,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain(esperada);
         if (esperada == "Solicitudes")
             cut.Markup.Should().Contain("Aún no se muestran las solicitudes");
+        if (esperada is "Solicitudes" or "Empresas")
+            cut.Markup.Should().Contain(esperada == "Solicitudes" ? "para confirmarlas o rechazarlas" : "con su papel y sus Trabajadores")
+                .And.NotContain("Llegará con");
     }
 
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirDialogoDeActividadesAsync()

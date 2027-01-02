@@ -241,7 +241,7 @@ public partial class FichaCentroInbound : IAsyncDisposable
                 .ThenBy(f => f.Contrato.FechaFin ?? DateOnly.MaxValue)
                 .ThenBy(f => f.EmpresaNombre, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
-            var aptos = await AptosHoy.ObtenerAsync(centroId);
+            var aptos = await AptosHoy.ObtenerAsync(centroId, contratosResueltos: resueltos);
             var informacion = await InformacionCentro.ListarAsync(centroId);
             if (carga != _carga)
                 return;

@@ -16,6 +16,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task El_motivo_de_un_evento_cuenta_sus_dias_solo_entre_sus_fechas_y_el_de_una_obra_sigue_hasta_hoy()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var enCurso = ProyectoAbierto with
         {
@@ -65,6 +66,7 @@ public partial class ProyectosGen2Tests
     [Fact]
     public async Task El_panel_lateral_de_un_evento_terminado_sin_cerrar_cuenta_los_dias_hasta_su_fin()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var terminado = ProyectoAbierto with
         {
