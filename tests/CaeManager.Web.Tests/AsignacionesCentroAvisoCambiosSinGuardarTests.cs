@@ -33,13 +33,14 @@ public class AsignacionesCentroAvisoCambiosSinGuardarTests : BunitContext
 {
     private static readonly Guid TrabajadorId = Guid.NewGuid();
     private static readonly Guid CentroId = Guid.NewGuid();
+    private readonly MediatorFalso _mediador = new();
 
     public AsignacionesCentroAvisoCambiosSinGuardarTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura();
         Services.AddLocalization();
-        Services.AddScoped<IMediator>(_ => new MediatorFalso());
+        Services.AddScoped<IMediator>(_ => _mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddScoped<IFileStorageService, AlmacenArchivosQueNadieDebeTocar>();
@@ -49,13 +50,15 @@ public class AsignacionesCentroAvisoCambiosSinGuardarTests : BunitContext
 
     private sealed class MediatorFalso : IMediator
     {
+        public DateOnly FechaAlta { get; set; } = new(2026, 1, 15);
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult((TResponse)(object)(request switch
             {
                 ObtenerAsignacionesDocumentacionPorCentroQuery => (IReadOnlyList<TrabajadorAsignacionDocumentacionDto>)
                 [
                     new TrabajadorAsignacionDocumentacionDto(Guid.NewGuid(), TrabajadorId, "Ruiz Peña, Ana",
-                        new DateOnly(2026, 1, 15), EstadoDocumento.Vigente, [], FraccionCumplimiento.SinRequisitos)
+                        FechaAlta, EstadoDocumento.Vigente, [], FraccionCumplimiento.SinRequisitos)
                 ],
                 ObtenerTrabajadoresParaSelectorQuery => new[] { TrabajadorSelectorFalso.Crear(TrabajadorId, "Bea Alonso Ruiz") },
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza", "Refrielectric S.A.", "Montajes Ebro S.L.") },
@@ -132,6 +135,43 @@ public class AsignacionesCentroAvisoCambiosSinGuardarTests : BunitContext
     {
         var selector = cut.FindComponents<SelectorMultiple>().Single(c => c.Instance.Etiqueta == "Trabajadores");
         return cut.InvokeAsync(() => selector.Instance.OnAlternar.InvokeAsync((TrabajadorId, true)));
+    }
+
+    [Fact]
+    public async Task El_calendario_de_baja_de_un_alta_pasada_no_ofrece_programarla()
+    {
+        var cut = await AbrirBajaEnLoteAsync();
+        var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de baja");
+
+        fecha.FindComponent<CampoFecha>().Instance.Maximo.Should().Be(DiaDeNegocio.Hoy());
+        cut.Markup.Should().Contain("es inmediata");
+    }
+
+    [Fact]
+    public async Task El_calendario_permite_cancelar_un_alta_futura_en_la_fecha_del_alta()
+    {
+        _mediador.FechaAlta = DiaDeNegocio.Hoy().AddDays(7);
+        var cut = await AbrirBajaEnLoteAsync();
+        var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de baja");
+
+        fecha.FindComponent<CampoFecha>().Instance.Maximo.Should().Be(_mediador.FechaAlta);
+    }
+
+    [Fact]
+    public async Task La_baja_en_catalan_identifica_la_asignacion_y_explica_como_anular_un_alta_futura()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        Navegacion.NavigateTo("/centros");
+        var cut = Render<AcordeonAsignacionesCentro>(p => p
+            .Add(a => a.CentroId, CentroId)
+            .Add(a => a.CentroNombre, "Planta Zaragoza")
+            .Add(a => a.SeleccionMultiple, true));
+        await cut.WaitForElement("input[aria-label='Selecciona Ruiz Peña, Ana al centre Planta Zaragoza']")
+            .ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Dona de baixa els seleccionats").ClickAsync(new MouseEventArgs());
+
+        cut.FindComponents<CampoTexto>().Should().Contain(c => c.Instance.Etiqueta == "Data de baixa");
+        cut.FindAll("p").Should().Contain(e => e.TextContent.Contains("Per cancel·lar una alta futura, indica la mateixa data de l’alta."));
     }
 
     [Fact]

@@ -31,10 +31,15 @@ public partial class CentroInboundPantallasTests
         };
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
         const string accion = "[data-accion=conciliar-accesos]";
+        string Anuncio() => cut.Find("[data-pieza=conciliacion] [role=status][aria-atomic=true]").TextContent.Trim();
+        Anuncio().Should().BeEmpty();
         string Resultado() => cut.Find("[data-pieza=conciliacion]").TextContent;
         await cut.Find(accion).ClickAsync(new());
+        Anuncio().Should().Contain("24/12/2026").And.Contain("Entradas sin autorización del día: 1. Estancias con incidencias: 1.")
+            .And.NotContain("Ya salió").And.NotContain("Sigue dentro");
         Resultado().Should().Contain("Ya salió").And.Contain("24/12/2026 00:10").And.Contain("Sigue dentro").And.Contain("Contrato suspendido");
         await cut.Find(accion).ClickAsync(new());
+        Anuncio().Should().Contain("25/12/2026").And.Contain(cut.Find("[data-pieza=sin-discrepancias]").TextContent);
         Resultado().Should().Contain("25/12/2026").And.NotContain("Sigue dentro");
         cut.FindAll("[data-pieza=sin-discrepancias]").Should().ContainSingle();
         llamadas.Should().Equal(CentroId, CentroId);
@@ -43,6 +48,7 @@ public partial class CentroInboundPantallasTests
             await cut.Find(accion).ClickAsync(new());
             cut.FindAll("[data-pieza=conciliacion] [role=alert]").Should().ContainSingle();
             cut.FindAll("[data-pieza=sin-discrepancias]").Should().BeEmpty();
+            Anuncio().Should().BeEmpty();
             Resultado().Should().NotContain("detalle privado");
         }
         _mediador.PeticionesEvacuacion.Should().BeEmpty();

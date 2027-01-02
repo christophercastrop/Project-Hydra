@@ -302,6 +302,18 @@
   <data name="SelectorMarcador" xml:space="preserve">
     <value>Selecciona una opción</value>
   </data>
+  <data name="SelectorSoloRelacionados" xml:space="preserve">
+    <value>Solo mostrar relacionados</value>
+  </data>
+  <data name="SelectorMultipleSinCoincidencias" xml:space="preserve">
+    <value>Ningún elemento coincide con la búsqueda.</value>
+  </data>
+  <data name="SelectorSinElementos" xml:space="preserve">
+    <value>Todavía no hay elementos creados.</value>
+  </data>
+  <data name="SelectorMarcarPagina" xml:space="preserve">
+    <value>Marcar los de esta página ({0})</value>
+  </data>
   <data name="SelectorBuscarEtiqueta" xml:space="preserve">
     <value>Buscar en la lista</value>
   </data>

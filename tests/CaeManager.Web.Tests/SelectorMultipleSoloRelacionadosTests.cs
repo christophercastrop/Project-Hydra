@@ -84,6 +84,29 @@ public class SelectorMultipleSoloRelacionadosTests : BunitContext
 
         Listados(cut).Should().HaveCount(20);
         cut.FindComponents<PaginadorSimple>().Should().ContainSingle();
+        cut.FindAll("[data-marcar-pagina]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Marcar_pagina_emite_un_solo_lote_con_los_visibles_que_quedan_por_marcar()
+    {
+        var elementos = Elementos(25);
+        var lotes = new List<IReadOnlyList<Guid>>();
+        var cut = Render<SelectorMultiple>(p => p
+            .Add(c => c.Elementos, elementos)
+            .Add(c => c.Seleccionados, new HashSet<Guid> { elementos[20].Id })
+            .Add(c => c.Bloqueados, new HashSet<Guid> { elementos[21].Id })
+            .Add(c => c.OnMarcarPagina, (IReadOnlyList<Guid> ids) => lotes.Add(ids)));
+
+        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+        cut.Find("[data-marcar-pagina]").Click();
+        lotes.Should().ContainSingle();
+        lotes[0].Should().Equal(elementos.Skip(22).Select(e => e.Id));
+
+        await cut.InvokeAsync(() => cut.FindComponent<CampoTexto>().Instance.ValorChanged.InvokeAsync("Tipo 003"));
+        cut.Find("[data-marcar-pagina]").Click();
+        lotes.Should().HaveCount(2);
+        lotes[1].Should().Equal(elementos[2].Id);
     }
 
     [Fact]

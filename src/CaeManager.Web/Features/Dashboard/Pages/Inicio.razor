@@ -264,14 +264,17 @@
            que no tiene cola que gestionar pero sí su propio cumplimiento. *@
         <div class="dashboard-resumen">
             <div class="dashboard-resumen-tarjeta-anillo">
-                @{ var medidos = _kpis.ExigiblesDeInicio; }
-                @if (!CumplimientoCompletoConPendientes)
+                @{
+                    var medidos = _kpis.ExigiblesDeInicio;
+                    var mostrarPendientes = (medidos?.Porcentaje is null or 100) && HayPendientesEnResumen;
+                }
+                @if (!mostrarPendientes)
                 {
-                    <AnilloCumplimiento Porcentaje="@(medidos?.Porcentaje)" Tamano="TamanoAnillo.Grande" Leyenda="Cumplimiento"
-                                         Etiqueta="@(medidos?.Porcentaje is int tasa ? $"{tasa}% de cumplimiento documental" : Textos["AnilloSinDatos"].Value)" />
+                    <AnilloCumplimiento Porcentaje="@(medidos?.Porcentaje)" Tamano="TamanoAnillo.Grande" Leyenda="@Textos["AnilloLeyenda"]"
+                                         Etiqueta="@(medidos?.Porcentaje is int tasa ? Textos["AnilloPorcentaje", tasa].Value : Textos["AnilloSinDatos"].Value)" />
                 }
                 <div>
-                    @if (CumplimientoCompletoConPendientes)
+                    @if (mostrarPendientes && medidos?.Porcentaje == 100)
                     {
                         <p class="dashboard-resumen-anillo-titulo">@Textos["AnilloConPendientes"]</p>
                         @if (medidos is not null && medidos.AlDia == medidos.Requeridos)
@@ -281,16 +284,16 @@
                     }
                     else if (medidos?.Porcentaje is int porcentaje)
                     {
-                        <p class="dashboard-resumen-anillo-titulo">@porcentaje% de cumplimiento documental</p>
+                        <p class="dashboard-resumen-anillo-titulo" aria-hidden="true">@Textos["AnilloPorcentaje", porcentaje]</p>
                     }
                     else
                     {
                         var documentos = _kpis.DocumentosDeTrabajador.ToString("N0");
                         var detalle = medidos is null ? Textos["AnilloSinTotal", documentos] : Textos["AnilloSinDatosDetalle", documentos];
-                        <p class="dashboard-resumen-anillo-titulo">@Textos["AnilloSinDatos"]</p>
+                        <p class="dashboard-resumen-anillo-titulo" aria-hidden="@(mostrarPendientes ? null : "true")">@Textos[mostrarPendientes ? "AnilloConPendientes" : "AnilloSinDatos"]</p>
                         <p class="dashboard-resumen-anillo-detalle">@detalle</p>
                     }
-                    @if (medidos is { Requeridos: > 0 } && (!CumplimientoCompletoConPendientes || medidos.AlDia < medidos.Requeridos))
+                    @if (medidos is { Requeridos: > 0 } && (!mostrarPendientes || medidos.AlDia < medidos.Requeridos))
                     {
                         <p class="dashboard-resumen-anillo-detalle">@Textos["AnilloAlDiaDetalle", medidos.AlDia.ToString("N0"), medidos.Requeridos.ToString("N0"), (medidos.Requeridos - medidos.AlDia).ToString("N0")]</p>
                     }
@@ -315,17 +318,17 @@
                        Cliente empresarial en el alcance (MostrarDesglosePorCliente). *@
                     @if (MostrarDesglosePorCliente)
                     {
-                        <a class="dashboard-resumen-anillo-enlace" href="/reportes">Desglosar por Cliente →</a>
+                        <a class="dashboard-resumen-anillo-enlace" href="/reportes">@Textos["DesglosarCliente"] →</a>
                     }
                 </div>
             </div>
             <div class="rejilla-kpis-secundarios contenido-entra">
-                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="Trabajadores activos" Valor="@_kpis.TrabajadoresActivos.ToString()" NombreIcono="trabajadores" Enlace="/trabajadores"
-                                 Pista="@(_kpis.TrabajadoresNuevosEsteMes > 0 ? $"{_kpis.TrabajadoresNuevosEsteMes} nuevos este mes" : null)" />
-                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="Centros / plataformas" Valor="@_kpis.Centros.ToString()" NombreIcono="centros" Enlace="/centros"
+                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="@Textos["KpiTrabajadores"]" Valor="@_kpis.TrabajadoresActivos.ToString()" NombreIcono="trabajadores" Enlace="/trabajadores"
+                                 Pista="@(_kpis.TrabajadoresNuevosEsteMes > 0 ? Textos["KpiNuevos", _kpis.TrabajadoresNuevosEsteMes].Value : null)" />
+                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="@Textos["KpiCentros"]" Valor="@_kpis.Centros.ToString()" NombreIcono="centros" Enlace="/centros"
                                  Pista="@(_kpis.CentrosBloqueados == 0 ? null : _kpis.CentrosBloqueados == 1 ? Textos["KpiCentrosBloqueadosUno"].Value : Textos["KpiCentrosBloqueadosVarios", _kpis.CentrosBloqueados].Value)" />
-                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="Vigentes" Valor="@_kpis.DocumentosVigentes.ToString()" NombreIcono="check" Enlace="/documentos?estado=Vigente" />
-                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="Visitas programadas" Valor="@_kpis.VisitasProgramadas.ToString()" NombreIcono="visitas" Enlace="/visitas"
+                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="@Textos["KpiVigentes"]" Valor="@_kpis.DocumentosVigentes.ToString()" NombreIcono="check" Enlace="/documentos?estado=Vigente" />
+                <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="@Textos["KpiVisitas"]" Valor="@_kpis.VisitasProgramadas.ToString()" NombreIcono="visitas" Enlace="/visitas"
                                  Pista="@PistaVisitas" />
             </div>
         </div>

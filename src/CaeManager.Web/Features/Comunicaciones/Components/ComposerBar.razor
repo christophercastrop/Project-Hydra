@@ -20,7 +20,7 @@
     @if (VariablesPendientes.Count > 0)
     {
         <div class="composer-variables-pendientes" role="alert">
-            Completa las variables antes de enviar:
+            @TextosAccesibles["VariablesPendientes"]
             @foreach (var variable in VariablesPendientes)
             {
                 <mark>@($"{{{{{variable}}}}}")</mark>
@@ -61,17 +61,16 @@
     {
         <div class="composer-banner composer-banner-cerrado">
             <Icono Nombre="alertas" Tamano="TamanoIcono.Pequeno" />
-            <span>Han pasado más de 24 h desde el último mensaje del contacto — WhatsApp bloquea el envío libre hasta que
-            escriba de nuevo. Puedes continuar la conversación por correo.</span>
+            <span>@TextosAccesibles["VentanaCerrada"]</span>
         </div>
 
         <div class="composer-fallback">
-            <CampoTexto Etiqueta="Correo del contacto" Placeholder="cliente@empresa.com" Valor="@EmailFallback" ValorChanged="v => EmailFallbackChanged.InvokeAsync(v)" />
-            <CampoTextarea EtiquetaAccesible="@TextosAccesibles["EtiquetaMensajeContinuacionCorreo"]" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="3" Placeholder="Escribe tu mensaje…" />
+            <CampoTexto Etiqueta="@TextosAccesibles["CorreoContacto"]" Placeholder="cliente@empresa.com" Valor="@EmailFallback" ValorChanged="v => EmailFallbackChanged.InvokeAsync(v)" />
+            <CampoTextarea EtiquetaAccesible="@TextosAccesibles["EtiquetaMensajeContinuacionCorreo"]" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="3" Placeholder="@TextosAccesibles["EscribirContinuacion"]" />
             <div class="composer-acciones">
                 <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@((string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente) || string.IsNullOrWhiteSpace(EmailFallback))"
                        OnClick="() => OnEnviarFallbackCorreo.InvokeAsync()">
-                    Continuar por correo
+                    @TextosAccesibles["ContinuarCorreo"]
                 </Boton>
             </div>
         </div>
@@ -80,11 +79,11 @@
     {
         <div class="composer-banner composer-banner-abierto">
             <Icono Nombre="chat" Tamano="TamanoIcono.Pequeno" />
-            <span>Ventana de respuesta abierta — se cierra @CierreVentanaLocal.</span>
+            <span>@TextosAccesibles["VentanaAbierta", CierreVentanaLocal]</span>
         </div>
 
         <div class="composer-whatsapp">
-            <textarea class="composer-whatsapp-input" rows="2" placeholder="Escribe un mensaje…"
+            <textarea class="composer-whatsapp-input" rows="2" placeholder="@TextosAccesibles["EscribirWhatsApp"]"
                       aria-label="@TextosAccesibles["EtiquetaMensajeWhatsApp"]"
                       disabled="@Enviando" value="@Texto"
                       @oninput="e => TextoChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)"
@@ -127,8 +126,8 @@
             <div class="composer-correo-prellenados">
                 @if (Centros.Count > 0)
                 {
-                    <CampoSelect Etiqueta="Compartir formatos de centro" Valor="@CentroFormatosSeleccionado" ValorChanged="v => OnCompartirFormatos.InvokeAsync(v)">
-                        <option value="">Selecciona un centro…</option>
+                    <CampoSelect Etiqueta="@TextosAccesibles["CompartirFormatos"]" Valor="@CentroFormatosSeleccionado" ValorChanged="v => OnCompartirFormatos.InvokeAsync(v)">
+                        <option value="">@TextosAccesibles["ElegirCentro"]</option>
                         @foreach (var centro in Centros)
                         {
                             <option value="@centro.Id">@centro.Nombre</option>
@@ -139,7 +138,7 @@
 
             @* El receptor es Bandeja, que actualiza Texto. Un evento intermedio en ComposerBar puede
                volver a pasar el valor anterior al campo y hacer que este renueve su clave al teclear. *@
-            <CampoTextarea @ref="_campoCorreo" EtiquetaAccesible="@TextosAccesibles["EtiquetaRespuestaCorreo"]" Valor="@Texto" ValorChanged="@TextoChanged" Filas="4" Placeholder="Escribe tu respuesta…" />
+            <CampoTextarea @ref="_campoCorreo" EtiquetaAccesible="@TextosAccesibles["EtiquetaRespuestaCorreo"]" Valor="@Texto" ValorChanged="@TextoChanged" Filas="4" Placeholder="@TextosAccesibles["EscribirRespuesta"]" />
 
             @if (AdjuntosPendientes.Count > 0)
             {
@@ -149,24 +148,24 @@
                         <span class="composer-adjunto-chip">
                             <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
                             <span class="composer-adjunto-nombre">@adjunto.NombreArchivo</span>
-                            <button type="button" class="composer-adjunto-quitar" aria-label="Quitar @adjunto.NombreArchivo" @onclick="() => OnQuitarAdjunto.InvokeAsync(adjunto)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></button>
+                            <button type="button" class="composer-adjunto-quitar" aria-label="@TextosAccesibles["QuitarAdjunto", adjunto.NombreArchivo]" @onclick="() => OnQuitarAdjunto.InvokeAsync(adjunto)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></button>
                         </span>
                     }
                 </div>
             }
             @if (ErrorAdjuntos is not null)
             {
-                <p class="composer-adjuntos-error">@ErrorAdjuntos</p>
+                <p class="composer-adjuntos-error" role="alert">@ErrorAdjuntos</p>
             }
 
             <div class="composer-acciones">
                 @BloqueMacros
-                <label class="composer-boton-adjuntar" title="Adjuntar archivo">
-                    <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
+                <label class="composer-boton-adjuntar" title="@TextosAccesibles["AdjuntarArchivo"]">
+                    <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> @TextosAccesibles["Adjuntar"]
                     <InputFile OnChange="e => OnArchivosSeleccionados.InvokeAsync(e)" multiple />
                 </label>
                 <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente || DestinoPorConfirmar || MotivoEsperaAdjuntos is not null)" title="@MotivoEsperaAdjuntos" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
-                    Enviar
+                    @TextosAccesibles["Enviar"]
                 </Boton>
             </div>
         </div>

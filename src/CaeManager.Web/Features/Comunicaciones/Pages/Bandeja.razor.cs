@@ -619,7 +619,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private string CierreVentanaLocal =>
         _detalle?.FechaUltimoMensajeEntranteUtc is { } ultimo
-            ? ultimo.Add(Conversacion.DuracionVentanaServicio).EnHoraPeninsular().ToString("dd/MM 'a las' HH:mm")
+            ? TextosPlazos["CierreWhatsApp", ultimo.Add(Conversacion.DuracionVentanaServicio).EnHoraPeninsular()].Value
             : string.Empty;
 
     // --- Action Center (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 12.6): agrega las sugerencias

@@ -1122,14 +1122,14 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         // pulsarlo) se daría de baja a los seleccionados con una fecha que no es la que se ve.
         if (_fechaBajaLoteNoValida || !DateOnly.TryParse(_fechaBajaLote, out var fechaBaja))
         {
-            ToastService.Mostrar("Introduce una fecha de baja válida.", TonoToast.Error);
+            ToastService.Mostrar(Textos["BajaLoteFechaInvalida"].Value, TonoToast.Error);
             return;
         }
 
         var seleccionados = _seleccionados.ToList();
         if (seleccionados.Count == 0)
         {
-            ToastService.Mostrar("No hay ningún trabajador seleccionado.", TonoToast.Advertencia);
+            ToastService.Mostrar(Textos["BajaLoteSinSeleccion"].Value, TonoToast.Advertencia);
             return;
         }
 
@@ -1167,7 +1167,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         catch (Exception)
         {
             _bajaLoteFallida = generacion == _generacion;
-            ToastService.Mostrar("No pudimos procesar la baja. Intenta nuevamente en unos segundos.", TonoToast.Error);
+            ToastService.Mostrar(Textos["BajaLoteError"].Value, TonoToast.Error);
         }
         finally
         {
@@ -1185,14 +1185,14 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
     /// Los tres desenlaces del lote: no hizo nada, hizo parte, hizo todo. Solo
     /// el último es un éxito.
     /// </summary>
-    private static (string Mensaje, TonoToast Tono) DescribirBajaLote(ResultadoBajaLoteDto dto, int pedidas)
+    private (string Mensaje, TonoToast Tono) DescribirBajaLote(ResultadoBajaLoteDto dto, int pedidas)
     {
         if (dto.Errores.Count > 0)
-            return ($"{dto.DadasDeBaja} de {pedidas} dado(s) de baja. {dto.Errores.Count} no se pudieron procesar: {string.Join(" ", dto.Errores)}",
+            return (Textos["BajaLoteErrores", dto.DadasDeBaja, pedidas, dto.Errores.Count, string.Join(" ", dto.Errores)].Value,
                 TonoToast.Advertencia);
 
         if (dto.DadasDeBaja == 0)
-            return ($"No se dio de baja a nadie: ninguna de las {pedidas} asignaciones seleccionadas seguía activa.",
+            return (Textos["BajaLoteInactivas", pedidas].Value,
                 TonoToast.Advertencia);
 
         // Menos bajas que asignaciones pedidas, y sin errores que lo expliquen.
@@ -1203,9 +1203,9 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         // consta. Es también el desenlace que un test daba por bueno pidiendo
         // dos bajas y recibiendo una.
         if (dto.DadasDeBaja < pedidas)
-            return ($"{dto.DadasDeBaja} de {pedidas} dado(s) de baja. El resto no se procesó.", TonoToast.Advertencia);
+            return (Textos["BajaLoteParcial", dto.DadasDeBaja, pedidas].Value, TonoToast.Advertencia);
 
-        return ($"{dto.DadasDeBaja} trabajador(es) dado(s) de baja.", TonoToast.Exito);
+        return (Textos["BajaLoteCompleta", dto.DadasDeBaja].Value, TonoToast.Exito);
     }
 
     /// <summary>

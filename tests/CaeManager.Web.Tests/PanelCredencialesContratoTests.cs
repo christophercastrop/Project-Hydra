@@ -612,7 +612,7 @@ public class PanelCredencialesContratoTests : BunitContext
         "TALVEG no envía el carné al Trabajador: lo gestiona Montajes Moncayo S.L. en «Carnés de mis trabajadores».",
         "Emitir credencial", "Credencial emitida", "Se ha emitido la credencial de acceso. Consulta su estado en el contrato.", "descarga", "vigente")]
     [InlineData("ca-ES", "«Avui al Centre» es calcula només amb els contractes que pots veure.",
-        "Iván Sanz Lacasa no està apte avui en aquest Centre segons els contractes que pots veure. Pots emetre la credencial. A porteria es comprova si pot entrar en aquell moment.",
+        "Avui, Iván Sanz Lacasa no consta com a apte en aquest Centre segons els contractes que pots veure. Pots emetre la credencial. A porteria es comprova si pot entrar en aquell moment.",
         "El carnet el gestiona Montajes Moncayo S.L. a «Carnets dels meus treballadors».",
         "TALVEG no envia el carnet al Treballador: el gestiona Montajes Moncayo S.L. a «Carnets dels meus treballadors».",
         "Emetre credencial", "Credencial emesa", "S'ha emès la credencial d'accés. Consulta'n l'estat al contracte.", "descarrega", "vigent")]

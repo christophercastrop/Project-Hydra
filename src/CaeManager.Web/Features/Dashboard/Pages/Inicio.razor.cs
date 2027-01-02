@@ -135,12 +135,13 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     private bool _hayTrabajoPendiente;
 
     // El porcentaje documental no acredita que se haya terminado el trabajo pendiente (decisión Outbound 3).
-    // Se oculta el 100 %, en vez de inventar un porcentaje, si hay trabajo por atender. Un vencimiento próximo no lo es: la
+    // Si hay trabajo por atender se omite el anillo al 100 % o sin porcentaje. Un vencimiento próximo no lo es: la
     // cola lo deja fuera a propósito (ObtenerBandejaGestorQuery), el anillo lo cuenta como al día y el cierre de «Requiere
     // atención» lo anuncia como «Próximo vencimiento» bajo «Nada pendiente ahora mismo»; contarlo aquí hacía que el anillo
     // dijera «Hay pendientes» justo debajo, en un Tenant beneficiario con todo al día.
-    private bool CumplimientoCompletoConPendientes => _kpis is { ExigiblesDeInicio: { Porcentaje: 100 } exigibles } k
-        && (exigibles.AlDia < exigibles.Requeridos || k.TienePendientesDocumentales || k.CentrosBloqueados > 0 || k.TrabajadoresBloqueados > 0
+    private bool HayPendientesEnResumen => _kpis is { } k
+        && ((k.ExigiblesDeInicio is { } exigibles && exigibles.AlDia < exigibles.Requeridos)
+            || k.TienePendientesDocumentales || k.CentrosBloqueados > 0 || k.TrabajadoresBloqueados > 0
             || k.DocumentosVencidos > 0 || k.DocumentosUrgentes > 0
             || k.DocumentosSinConfirmar > 0 || k.VisitasUrgentes > 0
             || _pendientePorPlataforma.Any(p => p.PendientesDeSubir > 0 || p.Rechazadas > 0)

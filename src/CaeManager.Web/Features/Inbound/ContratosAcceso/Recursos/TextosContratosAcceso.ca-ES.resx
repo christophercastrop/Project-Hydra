@@ -1202,7 +1202,7 @@
     <value>Nova, sèrie {0}</value>
   </data>
   <data name="CredEmitirNoAptoTitulo" xml:space="preserve">
-    <value>{0} no està apte avui en aquest Centre segons els contractes que pots veure.</value>
+    <value>Avui, {0} no consta com a apte en aquest Centre segons els contractes que pots veure.</value>
   </data>
   <data name="CredEmitirNoAptoTexto" xml:space="preserve">
     <value>Pots emetre la credencial. A porteria es comprova si pot entrar en aquell moment.</value>
@@ -1725,4 +1725,5 @@
   <data name="IdentidadRechazar" xml:space="preserve"><value>Rebutja per dades errònies</value></data>
   <data name="IdentidadGuardada" xml:space="preserve"><value>S’ha desat la decisió.</value></data>
   <data name="IdentidadError" xml:space="preserve"><value>No s’ha pogut confirmar l’estat. Torna a consultar abans de repetir l’operació.</value></data>
+  <data name="PeriodoCentro" xml:space="preserve"><value>Període de participació a {0}</value></data>
 </root>

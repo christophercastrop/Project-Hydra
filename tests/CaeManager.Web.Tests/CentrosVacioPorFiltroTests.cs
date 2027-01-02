@@ -132,6 +132,16 @@ public class CentrosVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
+    public void El_primer_centro_indica_en_catalan_que_hace_falta_un_Cliente_empresarial()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        var cut = Renderizar();
+
+        cut.Find(".estado-vacio").TextContent.Should().Contain("Encara no hi ha centres")
+            .And.Contain("Abans de donar d’alta un Centre cal tenir un Client.");
+    }
+
+    [Fact]
     public void Sin_filtros_y_sin_registros_sigue_invitando_a_crear_el_primero()
     {
         var cut = Renderizar();

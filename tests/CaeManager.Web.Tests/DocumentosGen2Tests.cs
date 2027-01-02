@@ -437,6 +437,18 @@ public partial class DocumentosGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task El_menu_de_documentos_ofrece_importacion_y_subida_multiple_en_catalan()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        var (cut, _) = Renderizar(ConDocumentos(Documento("Contracte")));
+
+        cut.Find(".cabecera-pagina .acciones-cabecera").TextContent.Should().Contain("+ Nou document");
+        await cut.Find(".cabecera-pagina .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".cabecera-pagina .menu-acciones-item").Select(i => i.TextContent.Trim())
+            .Should().Contain("Importa documents").And.Contain("Pujada múltiple");
+    }
+
+    [Fact]
     public void Nuevo_documento_es_siempre_la_primaria()
     {
         var (cut, _) = Renderizar();

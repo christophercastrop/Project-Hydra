@@ -33,6 +33,9 @@ public partial class DrawerAsignacionMasiva : ComponentBase
     private bool _guardando;
     private string? _mensajeError;
     private IReadOnlyList<DocumentoFaltanteDto> _documentosFaltantes = [];
+    private int _versionPreflight;
+    private bool _comprobandoFaltantes;
+    private string? _errorComprobacion;
     private readonly InstantaneaFormulario _instantanea = new();
 
     /// <summary>
@@ -90,6 +93,9 @@ public partial class DrawerAsignacionMasiva : ComponentBase
                 _centroIdsSeleccionados.Add(centroId);
         }
         _celdasExcluidas.Clear();
+        _versionPreflight++;
+        _comprobandoFaltantes = false;
+        _errorComprobacion = null;
         _documentosFaltantes = [];
         _fechaAlta = DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");
         _mensajeError = null;
@@ -118,9 +124,23 @@ public partial class DrawerAsignacionMasiva : ComponentBase
     private bool EsParejaNueva(DocumentoFaltanteDto faltante) =>
         !(faltante.CentroId == _centroAnfitrion && _yaAsignadosAlAnfitrion.Contains(faltante.TrabajadorId));
 
+    private Task MarcarTrabajadoresAsync(IReadOnlyList<Guid> ids)
+    {
+        if (_guardando) return Task.CompletedTask;
+        _trabajadorIdsSeleccionados.UnionWith(ids.Except(_trabajadoresBloqueados));
+        return ActualizarPreflightAsync();
+    }
+
+    private Task MarcarCentrosAsync(IReadOnlyList<Guid> ids)
+    {
+        if (_guardando) return Task.CompletedTask;
+        _centroIdsSeleccionados.UnionWith(ids);
+        return ActualizarTrasCambiarCentrosAsync();
+    }
+
     private async Task AlternarTrabajadorAsync(Guid trabajadorId, bool marcado)
     {
-        if (marcado && _trabajadoresBloqueados.Contains(trabajadorId))
+        if (_guardando || (marcado && _trabajadoresBloqueados.Contains(trabajadorId)))
             return;
 
         if (marcado)
@@ -136,6 +156,7 @@ public partial class DrawerAsignacionMasiva : ComponentBase
 
     private async Task AlternarCentroAsync(Guid centroId, bool marcado)
     {
+        if (_guardando) return;
         if (marcado)
             _centroIdsSeleccionados.Add(centroId);
         else
@@ -144,16 +165,20 @@ public partial class DrawerAsignacionMasiva : ComponentBase
             _celdasExcluidas.RemoveWhere(c => c.CentroId == centroId);
         }
 
-        // Tras cualquier cambio de Centros los ya asignados pueden volver a estar bloqueados (el Centro anfitrión de nuevo solo): un
-        // bloqueado se ve marcado y deshabilitado, así que no puede seguir en la selección, donde nadie podría quitarlo.
-        var bloqueados = _trabajadoresBloqueados;
-        _trabajadorIdsSeleccionados.RemoveWhere(bloqueados.Contains);
+        await ActualizarTrasCambiarCentrosAsync();
+    }
 
-        await ActualizarPreflightAsync();
+    private Task ActualizarTrasCambiarCentrosAsync()
+    {
+        // Tanto una casilla como una página filtrada pueden dejar marcado solo el Centro anfitrión.
+        // Los Trabajadores ya asignados allí vuelven a quedar bloqueados y no se envían como altas.
+        _trabajadorIdsSeleccionados.RemoveWhere(_trabajadoresBloqueados.Contains);
+        return ActualizarPreflightAsync();
     }
 
     private void AlternarCeldaMatriz(Guid trabajadorId, Guid centroId, bool incluida)
     {
+        if (_guardando) return;
         if (incluida)
             _celdasExcluidas.Remove((trabajadorId, centroId));
         else
@@ -162,19 +187,36 @@ public partial class DrawerAsignacionMasiva : ComponentBase
 
     private async Task ActualizarPreflightAsync()
     {
-        if (_trabajadorIdsSeleccionados.Count == 0 || _centroIdsSeleccionados.Count == 0)
-        {
-            _documentosFaltantes = [];
+        var version = ++_versionPreflight;
+        _errorComprobacion = null;
+        _documentosFaltantes = [];
+        _comprobandoFaltantes = _trabajadorIdsSeleccionados.Count > 0 && _centroIdsSeleccionados.Count > 0;
+        if (!_comprobandoFaltantes)
             return;
-        }
 
-        var faltantes = await Mediator.Send(new ObtenerDocumentosFaltantesParaAsignacionQuery(
-            _trabajadorIdsSeleccionados.ToList(), _centroIdsSeleccionados.ToList()));
-        _documentosFaltantes = faltantes.Where(EsParejaNueva).ToList();
+        // Solo la última selección puede cambiar el aviso o desbloquear el guardado, incluso si falla la lectura.
+        try
+        {
+            var faltantes = await Mediator.Send(new ObtenerDocumentosFaltantesParaAsignacionQuery(
+                _trabajadorIdsSeleccionados.ToList(), _centroIdsSeleccionados.ToList()));
+            if (version == _versionPreflight)
+                _documentosFaltantes = faltantes.Where(EsParejaNueva).ToList();
+        }
+        catch (Exception)
+        {
+            if (version == _versionPreflight)
+                _errorComprobacion = Textos["AsignacionComprobacionFallida"].Value;
+        }
+        finally
+        {
+            if (version == _versionPreflight)
+                _comprobandoFaltantes = false;
+        }
     }
 
     private async Task GuardarAsync()
     {
+        if (_guardando || _comprobandoFaltantes || _errorComprobacion is not null) return;
         _guardando = true;
         _mensajeError = null;
 

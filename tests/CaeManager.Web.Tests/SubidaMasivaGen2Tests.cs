@@ -671,6 +671,34 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await DisposeComponentsAsync();
     }
 
+    [Fact]
+    public async Task Cerrar_sin_confirmar_devuelve_el_foco_a_la_fila_identificada_por_el_archivo()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "manual.pdf");
+        var nombre = cut.Find(".item-subida-masiva-nombre");
+        nombre.TextContent.Should().Be("manual.pdf");
+        nombre.Id.Should().NotBeNullOrEmpty();
+        cut.Find(".item-subida-masiva-acciones button").GetAttribute("aria-describedby").Should().Be(nombre.Id);
+        await GestionarAsync(cut);
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar sin confirmar").ClickAsync(new MouseEventArgs());
+
+        var fila = cut.Find(".item-subida-masiva[tabindex='-1']");
+        fila.GetAttribute("aria-labelledby").Should().Be(nombre.Id);
+        cut.FindAll(".item-subida-masiva-formulario").Should().BeEmpty();
+        // Al plegar la fila bUnit vacía el atributo de captura. La referencia de Blazor sigue en el item de ese archivo.
+        fila.HasAttribute("blazor:elementreference").Should().BeTrue();
+        var item = Campo<System.Collections.IEnumerable>(cut.Instance, "_items").Cast<object>().Single();
+        var clave = (Guid)item.GetType().GetProperty("ClaveLocal")!.GetValue(item)!;
+        nombre.Id.Should().Be($"archivo-{clave:N}");
+        var referencia = (ElementReference)item.GetType().GetProperty("Fila")!.GetValue(item)!;
+        referencia.Id.Should().NotBeNullOrEmpty();
+        var destino = (ElementReference)JSInterop.VerifyFocusAsyncInvoke().Arguments[0]!;
+        destino.Id.Should().Be(referencia.Id);
+        await DisposeComponentsAsync();
+    }
+
     // Ronda 2 de Codex, ALTO 2: plegar y desplegar la fila destruía y recreaba el campo de vencimiento, y su aviso inicial
     // retiraba la marca de «fecha a medias»: Confirmar creaba el Documento con vencimiento nulo.
     [Fact]

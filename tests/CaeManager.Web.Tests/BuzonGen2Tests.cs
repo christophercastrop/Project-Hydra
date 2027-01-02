@@ -439,6 +439,23 @@ public class BuzonGen2Tests : BunitContext
         cut.FindAll(".buzon-paginador button").Single(b => b.TextContent.Trim() == "Siguiente").HasAttribute("disabled").Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Redactar_en_catalan_identifica_los_campos_y_el_adjunto_que_se_quita()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        var escenario = new Escenario();
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, _) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+        await cut.FindAll(".acciones-cabecera button").Single(b => b.TextContent.Trim() == "Redacta").ClickAsync(new MouseEventArgs());
+
+        var formulario = cut.FindComponents<DrawerFormulario>().Single(f => f.Instance.Titulo == "Redacta un missatge");
+        formulario.FindComponents<CampoTexto>().Select(c => c.Instance.Etiqueta).Should().Equal("Per a (separats per comes)", "Assumpte");
+        formulario.FindComponent<CampoTextarea>().Instance.Etiqueta.Should().Be("Missatge");
+        await cut.InvokeAsync(() => cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary([1, 2, 3], "prova.txt")));
+        cut.Find(".bandeja-adjunto-quitar").GetAttribute("aria-label").Should().Be("Treu prova.txt");
+    }
+
     // ---------------------------------------------------------------- cambios sin guardar (P1-E2b)
 
     private async Task<(IRenderedComponent<Buzon> Cut, NavigationManager Navegacion)> RenderizarConRedactarAbiertoAsync(Escenario escenario)

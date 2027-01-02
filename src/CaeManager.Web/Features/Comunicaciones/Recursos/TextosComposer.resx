@@ -38,4 +38,27 @@
   <data name="ResponderA" xml:space="preserve"><value>Responder a</value></data>
   <data name="ResponderAlRemitente" xml:space="preserve"><value>{0} (quien lo envió)</value></data>
   <data name="ConfirmarDestino" xml:space="preserve"><value>Responder a {0}</value></data>
+  <data name="Redactar" xml:space="preserve"><value>Redactar</value></data>
+  <data name="TituloRedactar" xml:space="preserve"><value>Redactar mensaje</value></data>
+  <data name="Destinatarios" xml:space="preserve"><value>Para (separados por coma)</value></data>
+  <data name="AsuntoCorreo" xml:space="preserve"><value>Asunto</value></data>
+  <data name="CuerpoCorreo" xml:space="preserve"><value>Mensaje</value></data>
+  <data name="Adjuntar" xml:space="preserve"><value>Adjuntar</value></data>
+  <data name="AdjuntarArchivo" xml:space="preserve"><value>Adjuntar archivo</value></data>
+  <data name="QuitarAdjunto" xml:space="preserve"><value>Quitar {0}</value></data>
+  <data name="Enviar" xml:space="preserve"><value>Enviar</value></data>
+  <data name="Cancelar" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="FaltaDestinatario" xml:space="preserve"><value>Indica al menos un destinatario.</value></data>
+  <data name="EnvioCorrecto" xml:space="preserve"><value>Mensaje enviado.</value></data>
+  <data name="EnvioFallido" xml:space="preserve"><value>No pudimos enviar el mensaje. Intenta nuevamente.</value></data>
+  <data name="VariablesPendientes" xml:space="preserve"><value>Completa las variables antes de enviar:</value></data>
+  <data name="VentanaCerrada" xml:space="preserve"><value>Han pasado más de 24 h desde el último mensaje del contacto — WhatsApp bloquea el envío libre hasta que escriba de nuevo. Puedes continuar la conversación por correo.</value></data>
+  <data name="VentanaAbierta" xml:space="preserve"><value>Ventana de respuesta abierta — se cierra {0}.</value></data>
+  <data name="CorreoContacto" xml:space="preserve"><value>Correo del contacto</value></data>
+  <data name="ContinuarCorreo" xml:space="preserve"><value>Continuar por correo</value></data>
+  <data name="EscribirContinuacion" xml:space="preserve"><value>Escribe tu mensaje…</value></data>
+  <data name="EscribirWhatsApp" xml:space="preserve"><value>Escribe un mensaje…</value></data>
+  <data name="EscribirRespuesta" xml:space="preserve"><value>Escribe tu respuesta…</value></data>
+  <data name="CompartirFormatos" xml:space="preserve"><value>Compartir formatos de centro</value></data>
+  <data name="ElegirCentro" xml:space="preserve"><value>Selecciona un centro…</value></data>
 </root>

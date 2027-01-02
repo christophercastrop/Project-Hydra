@@ -7,6 +7,7 @@
 @using CaeManager.Application.Inbound.CentrosPropios
 @using CaeManager.Web.Features.Inbound.CentroInbound.Components
 @using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
 @using CaeManager.Web.Features.Inbound.Validacion.Components
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
@@ -116,7 +117,13 @@
                                             <div class="inbound-secundario" data-pieza="empresas-del-centro">@string.Join(" · ", empresas)</div>
                                         }
                                     </td>
-                                    <td data-rotulo="@Textos["Contratos"]">@fila.Contratos</td>
+                                    <td data-rotulo="@Textos["Contratos"]">
+                                        @fila.Contratos
+                                        @if (fila.Generales > 0)
+                                        {
+                                            <div class="inbound-secundario">@Textos[fila.Generales == 1 ? "UnGeneral" : "VariosGenerales", fila.Generales]</div>
+                                        }
+                                    </td>
                                     <td class="col-estado">
                                         <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)"
                                                     Correcto="fila.Estado == EstadoCentro.ConContratoActivo" Motivo="@Motivo(fila)" />
@@ -144,7 +151,8 @@
     private enum EstadoCentro { PorRevisar, ConContratoActivo, SinContratoActivo }
 
     private sealed record FilaCentro(Guid CentroId, string? Nombre, string? Cliente, int EmpresasConContratoActivo, int Contratos,
-        EstadoCentro Estado, int SinVincular = 0, int EsperanContratista = 0, int FinSuperado = 0, int Suspendidos = 0, IReadOnlyList<string>? Empresas = null);
+        EstadoCentro Estado, int SinVincular = 0, int EsperanContratista = 0, int FinSuperado = 0, int Suspendidos = 0,
+        IReadOnlyList<string>? Empresas = null, int Generales = 0);
 
     [Inject] private MediatR.IMediator Mediator { get; set; } = default!;
     [Inject] private CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ResolutorContratosAcceso Resolutor { get; set; } = default!;
@@ -202,16 +210,17 @@
             return Textos["MotivoCentroSinContratos"].Value;
 
         var motivos = new List<string>(4);
-        Anotar(fila.SinVincular, "MotivoUnoSinVincular", "MotivoVariosSinVincular");
-        Anotar(fila.EsperanContratista, "MotivoUnoEsperaContratista", "MotivoVariosEsperanContratista");
-        Anotar(fila.FinSuperado, "MotivoUnoFinSuperado", "MotivoVariosFinSuperado");
-        Anotar(fila.Suspendidos, "MotivoUnoSuspendido", "MotivoVariosSuspendidos");
+        Anotar(fila.SinVincular, "MotivoUnoSinVincular", "MotivoVariosSinVincular", "VinculacionesPendientes");
+        Anotar(fila.EsperanContratista, "MotivoUnoEsperaContratista", "MotivoVariosEsperanContratista", "ConfirmacionesPendientes");
+        Anotar(fila.FinSuperado, "MotivoUnoFinSuperado", "MotivoVariosFinSuperado", "FechasFinSuperadas");
+        Anotar(fila.Suspendidos, "MotivoUnoSuspendido", "MotivoVariosSuspendidos", "Suspensiones");
         return motivos.Count == 0 ? null : string.Join(" · ", motivos);
 
-        void Anotar(int cuantos, string claveUno, string claveVarios)
+        void Anotar(int cuantos, string claveUno, string claveVarios, string clavePorEmpresa)
         {
+            // Una suspensión puede afectar solo a una Empresa contratista del contrato general.
             if (cuantos > 0)
-                motivos.Add(Textos[cuantos == 1 ? claveUno : claveVarios, cuantos].Value);
+                motivos.Add(Textos[fila.Generales > 0 ? clavePorEmpresa : cuantos == 1 ? claveUno : claveVarios, cuantos].Value);
         }
     }
 
@@ -233,10 +242,12 @@
         var participantes = activos.SelectMany(f => f.Contrato.Participaciones
             .Where(p => p.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoParticipacionContrato.Activa)
             .Select(p => (p.EmpresaContratistaId, Nombre: f.NombresPorParticipacion?.GetValueOrDefault(p.Id)))).ToList();
+        var grupos = ListadoContratosAcceso.Agrupar(contratos);
         return new FilaCentro(centroId, primero.CentroNombre, primero.ClienteNombre,
-            participantes.Select(p => p.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado,
+            participantes.Select(p => p.EmpresaContratistaId).Distinct().Count(), grupos.Count, estado,
             sinVincular, esperanContratista, finSuperado, suspendidos,
-            participantes.Select(p => p.Nombre).OfType<string>().Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList());
+            participantes.Select(p => p.Nombre).OfType<string>().Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList(),
+            grupos.Count(g => g.EsGeneral));
     }
 
     private RenderFragment BotonCrear => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["AltaCentroAbrir"]</Boton></SoloConEscritura>;

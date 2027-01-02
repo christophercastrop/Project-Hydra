@@ -8,4 +8,8 @@
   <data name="TrabajadoresOmitidos" xml:space="preserve"><value>S’han omès {0} treballadors de la selecció.</value></data>
   <data name="CentroOmitido" xml:space="preserve"><value>S’ha omès {0} centre de la selecció.</value></data>
   <data name="CentrosOmitidos" xml:space="preserve"><value>S’han omès {0} centres de la selecció.</value></data>
+  <data name="NoExiste" xml:space="preserve"><value>Una assignació ja no existia.</value></data>
+  <data name="YaDeBaja" xml:space="preserve"><value>Una assignació ja estava donada de baixa.</value></data>
+  <data name="BajaProgramada" xml:space="preserve"><value>La baixa és immediata. Si l’alta és futura, només es pot cancel·lar amb la mateixa data de l’alta.</value></data>
+  <data name="AnteriorAlAlta" xml:space="preserve"><value>La data de baixa no pot ser anterior a la data d’alta.</value></data>
 </root>

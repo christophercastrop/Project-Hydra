@@ -199,6 +199,20 @@ public class PresentesEnPorteriaTests : BunitContext
         return cut;
     }
 
+    private void ComprobarFocoEnLista(IRenderedComponent<PresentesEnPorteria> cut, int llamadas)
+    {
+        // Al repintar el mismo nodo, bUnit deja vacío el atributo de captura. Blazor conserva el Id en @ref.
+        var lista = cut.Find("[data-zona=con-conexion]");
+        lista.HasAttribute("blazor:elementreference").Should().BeTrue();
+        lista.GetAttribute("tabindex").Should().Be("-1");
+        lista.GetAttribute("aria-label").Should().Be("Dentro ahora");
+        var contenido = (ElementReference)typeof(PresentesEnPorteria)
+            .GetField("_contenido", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cut.Instance)!;
+        contenido.Id.Should().NotBeNullOrEmpty();
+        var destino = (ElementReference)JSInterop.VerifyFocusAsyncInvoke(llamadas)[llamadas - 1].Arguments[0]!;
+        destino.Id.Should().Be(contenido.Id);
+    }
+
     private List<T> Enviadas<T>()
     {
         lock (_mediador.Peticiones)
@@ -236,7 +250,7 @@ public class PresentesEnPorteriaTests : BunitContext
         fila.QuerySelectorAll("[data-dato]").Select(d => (d.GetAttribute("data-dato"), d.TextContent)).Should().Equal(
             ("nombre", "Lucía Ferrer Gil"), ("empresa", "Montajes Moncayo S.L."), ("entrada", "Entró hoy, a las 08:00"));
         var boton = fila.QuerySelectorAll("button").Should().ContainSingle("la fila tiene una sola acción").Which;
-        boton.GetAttribute("aria-label").Should().Be("Registrar salida de Lucía Ferrer Gil");
+        boton.GetAttribute("aria-label").Should().Be("Registrar salida de Lucía Ferrer Gil · Montajes Moncayo S.L. · Entró hoy, a las 08:00");
         cut.Markup.Should().NotContain(EntradaLucia.ToString(), "el identificador de la entrada no se pinta");
     }
 
@@ -254,8 +268,13 @@ public class PresentesEnPorteriaTests : BunitContext
 
         var cut = await AbrirAsync();
 
-        cut.Find("[data-dato=entrada]").TextContent.Should().Be(
-            string.Format(CultureInfo.InvariantCulture, esperado, dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)));
+        var hora = string.Format(CultureInfo.InvariantCulture, esperado, dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+        cut.Find("[data-dato=entrada]").TextContent.Should().Be(hora);
+        var accion = cultura == "ca-ES" ? "Registrar la sortida de" : "Registrar salida de";
+        var boton = cut.Find("[data-accion=elegir-persona]");
+        boton.GetAttribute("aria-label").Should().StartWith(boton.TextContent.Trim());
+        boton.GetAttribute("aria-label").Should()
+            .Be($"{accion} Lucía Ferrer Gil · Montajes Moncayo S.L. · {hora}");
     });
 
     [Theory]
@@ -351,6 +370,7 @@ public class PresentesEnPorteriaTests : BunitContext
         await cut.Find("[data-accion=volver-sin-registrar]").ClickAsync(new());
 
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(2), Plazo);
+        ComprobarFocoEnLista(cut, 2);
         Enviadas<RegistrarSalidaManualCommand>().Should().BeEmpty();
     }
 
@@ -440,6 +460,10 @@ public class PresentesEnPorteriaTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent
             .Should().Contain("La entrada seleccionada ya no está abierta").And.Contain("No se ha registrado otra salida para Lucía Ferrer Gil."), Plazo);
+        var aviso = cut.Find("[data-resultado=YaNoConsta][role=group]");
+        JSInterop.VerifyFocusAsyncInvoke(2)[1].Arguments[0].ShouldBeElementReferenceTo(aviso);
+        cut.Find($"#{aviso.GetAttribute("aria-labelledby")}").TextContent.Should().Be("La entrada seleccionada ya no está abierta");
+        cut.Find($"#{aviso.GetAttribute("aria-describedby")}").TextContent.Should().Contain("Lucía Ferrer Gil");
         Nombres(cut).Should().Equal("Pau Serra Vidal");
         Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().HaveCount(2, "dice que la lista está actualizada: se ha vuelto a pedir");
     }
@@ -696,7 +720,9 @@ public class PresentesEnPorteriaTests : BunitContext
 
         await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
 
-        cut.WaitForElement("[data-resultado=SinConfirmar]", Plazo);
+        var aviso = cut.WaitForElement("[data-resultado=SinConfirmar][role=group]", Plazo);
+        aviso.GetAttribute("aria-label").Should().StartWith("No se ha podido confirmar la salida").And.Contain("Lucía Ferrer Gil");
+        JSInterop.VerifyFocusAsyncInvoke(2)[1].Arguments[0].ShouldBeElementReferenceTo(aviso);
         NombresDeLaCopia(cut).Should().HaveCount(2);
     }
 
@@ -809,12 +835,18 @@ public class PresentesEnPorteriaTests : BunitContext
     public async Task La_confirmacion_y_su_resultado_reciben_el_foco()
     {
         var cut = await ElegirAsync(await AbrirAsync());
-        JSInterop.VerifyFocusAsyncInvoke(1);
+        JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(cut.Find("[data-pieza=presentes-confirmar]"));
 
         await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
 
-        cut.WaitForElement("[data-pieza=presentes-resultado]", Plazo);
-        JSInterop.VerifyFocusAsyncInvoke(2);
+        var resultado = cut.WaitForElement("[data-pieza=presentes-resultado][role=group]", Plazo);
+        resultado.GetAttribute("aria-label").Should().StartWith("Salida registrada").And.Contain("Lucía Ferrer Gil");
+        resultado.HasAttribute("aria-live").Should().BeFalse();
+        JSInterop.VerifyFocusAsyncInvoke(2)[1].Arguments[0].ShouldBeElementReferenceTo(resultado);
+
+        await cut.Find("[data-accion=volver-a-la-lista]").ClickAsync(new());
+        cut.WaitForElement("[data-pieza=presentes-lista]", Plazo);
+        ComprobarFocoEnLista(cut, 3);
     }
 
     private BunitJSModuleInterop ConReloj(bool visible = true, Action? alPreguntar = null, Exception? fallo = null)
@@ -859,6 +891,7 @@ public class PresentesEnPorteriaTests : BunitContext
         cut.Find("input[type=search]").GetAttribute("value").Should().BeEmpty();
         cut.Find("[data-pieza=presentes-actualizada]").TextContent.Should().Be("Actualizado a las 14:01");
         cut.Find(".cabecera-listado-contador").TextContent.Should().Be("3");
+        JSInterop.Invocations.Where(i => i.Identifier.EndsWith(".focus", StringComparison.Ordinal)).Should().BeEmpty();
     }
 
     [Fact]

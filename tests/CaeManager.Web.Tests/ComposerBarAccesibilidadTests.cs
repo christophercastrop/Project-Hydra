@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using FluentAssertions;
@@ -24,6 +25,27 @@ public class ComposerBarAccesibilidadTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+    }
+
+    [Fact]
+    public void La_respuesta_en_catalan_nombra_el_archivo_y_anuncia_el_error_de_adjuntos()
+    {
+        using var cultura = new CulturaTemporal("ca-ES");
+        var cut = Render<ComposerBar>(p => p
+            .Add(c => c.Canal, CanalConversacion.Correo)
+            .Add(c => c.AdjuntosPendientes, new[] { new AdjuntoParaEnviarDto("acta.pdf", "application/pdf", [1]) }));
+
+        var respuesta = cut.Find("textarea.campo-textarea");
+        respuesta.GetAttribute("aria-label").Should().Be("Resposta per correu");
+        respuesta.GetAttribute("placeholder").Should().Be("Escriu la teva resposta…");
+        cut.Find(".composer-adjunto-quitar").GetAttribute("aria-label").Should().Be("Treu acta.pdf");
+        cut.Find(".composer-boton-adjuntar input[type=file]");
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+        cut.Render(p => p.Add(c => c.ErrorAdjuntos, "Fitxer massa gran"));
+        cut.FindAll("[role=alert]").Should().ContainSingle();
+        cut.Find(".composer-adjuntos-error[role=alert]").TextContent.Should().Be("Fitxer massa gran");
+        cut.Render(p => p.Add(c => c.ErrorAdjuntos, (string?)null));
+        cut.FindAll("[role=alert]").Should().BeEmpty();
     }
 
     [Fact]

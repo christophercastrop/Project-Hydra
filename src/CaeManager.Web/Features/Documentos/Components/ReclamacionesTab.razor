@@ -38,7 +38,7 @@
 @inject AuthenticationStateProvider AuthenticationState
 @inject IOptions<ComunicacionesOptions> OpcionesComunicaciones
 
-<Pestanas Definiciones="Subvistas" PestanaActiva="@_vista" PestanaActivaChanged="CambiarVistaAsync" EtiquetaGrupo="Reclamaciones">
+<Pestanas Definiciones="Subvistas" PestanaActiva="@_vista" PestanaActivaChanged="CambiarVistaAsync" EtiquetaGrupo="@Textos["RecGrupo"]">
 @if (_vista == "historial")
 {
     @* Flujos 04 (maqueta 20-10): el historial se presenta con título y una línea que dice qué es. *@
@@ -52,11 +52,13 @@
     }
     else if (_errorHistorial)
     {
-        <EstadoVacio Titulo="@Textos["RecHistorialErrorTitulo"]" Descripcion="Intenta nuevamente en unos segundos.">
-            <Accion>
-                <Boton Variante="VarianteBoton.Primario" OnClick="CargarHistorialAsync">Reintentar</Boton>
-            </Accion>
-        </EstadoVacio>
+        <div role="alert">
+            <EstadoVacio Titulo="@Textos["RecHistorialErrorTitulo"]" Descripcion="@Textos["RecErrorDetalle"]">
+                <Accion>
+                    <Boton Variante="VarianteBoton.Primario" OnClick="CargarHistorialAsync">@Textos["RecReintentar"]</Boton>
+                </Accion>
+            </EstadoVacio>
+        </div>
     }
     else if (_historial.Count == 0)
     {
@@ -64,35 +66,36 @@
     }
     else
     {
-        <div class="tabla-documentos-requeridos reclamaciones-enviadas" role="table" aria-label="Reclamaciones enviadas">
+        <div class="tabla-documentos-requeridos reclamaciones-enviadas" role="table" aria-label="@Textos["RecTabla"]">
             <div class="documentos-requeridos-cabecera" role="row">
-                <span role="columnheader">Destinatario</span>
-                <span role="columnheader">Enviada</span>
-                <span role="columnheader">Documentos</span>
-                <span role="columnheader">Estado</span>
-                <span role="columnheader" class="columna-accion">Acción</span>
+                <span role="columnheader">@Textos["RecDestinatario"]</span>
+                <span role="columnheader">@Textos["RecEnviada"]</span>
+                <span role="columnheader">@Textos["RecDocumentos"]</span>
+                <span role="columnheader">@Textos["RecEstado"]</span>
+                <span role="columnheader" class="columna-accion">@Textos["RecAccion"]</span>
             </div>
             @foreach (var reclamacion in _historial)
             {
+                var fecha = reclamacion.FechaEnvioUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm");
                 <div class="fila-documento-requerido" role="row" @key="reclamacion.Id">
                     <span class="celda-documento-nombre" role="cell">
                         @reclamacion.TitularRazonSocial
                         <span class="fila-trabajador-fraccion">@reclamacion.DestinatarioEmail</span>
                     </span>
-                    <span role="cell">@reclamacion.FechaEnvioUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</span>
+                    <span role="cell">@fecha</span>
                     <span role="cell" class="reclamaciones-enviadas-documentos">@reclamacion.TotalDocumentos</span>
                     <span role="cell">
                         @if (reclamacion.SinRespuesta is null)
                         {
-                            <span class="detalle-tecnico">Sin buzón conectado</span>
+                            <span class="detalle-tecnico">@Textos["RecSinBuzon"]</span>
                         }
                         else if (reclamacion.SinRespuesta.Value)
                         {
-                            <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">Sin respuesta</Badge>
+                            <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">@Textos["RecSinRespuesta"]</Badge>
                         }
                         else
                         {
-                            <Badge Tono="TonoBadge.Exito" Tamano="TamanoBadge.Pequeno">Respondida</Badge>
+                            <Badge Tono="TonoBadge.Exito" Tamano="TamanoBadge.Pequeno">@Textos["RecRespondida"]</Badge>
                         }
                     </span>
                     <span class="columna-accion" role="cell">
@@ -102,8 +105,9 @@
                         {
                             <SoloConEscritura>
                                 <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="accion-fila-enlace"
+                                       aria-label="@Textos["RecAccionContexto", Textos["RecReenvioTitulo"].Value, reclamacion.DestinatarioEmail, fecha]"
                                        Cargando="_reenviandoId == reclamacion.Id" OnClick="() => AbrirRevisionReenvioAsync(reclamacion)">
-                                    Reclamar de nuevo
+                                    @Textos["RecReenvioTitulo"]
                                 </Boton>
                             </SoloConEscritura>
                         }
@@ -112,8 +116,9 @@
                         @if (reclamacion.ConversacionId is not null && OpcionesComunicaciones.Value.Activo)
                         {
                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="accion-fila-enlace"
+                                   aria-label="@Textos["RecAccionContexto", Textos["RecHilo"].Value, reclamacion.DestinatarioEmail, fecha]"
                                    OnClick='() => NavigationManager.NavigateTo($"/comunicaciones?conversacion={reclamacion.ConversacionId}")'>
-                                Ver hilo
+                                @Textos["RecHilo"]
                             </Boton>
                         }
                     </span>
@@ -122,7 +127,7 @@
         </div>
 
         <PaginadorSimple PaginaActual="_paginaHistorial" TotalPaginas="TotalPaginasHistorial" TotalElementos="_totalHistorial"
-                          Etiqueta="reclamación(es)" PaginaActualChanged="CambiarPaginaHistorialAsync"
+                          Etiqueta="@Textos["RecUnidad"]" PaginaActualChanged="CambiarPaginaHistorialAsync"
                           TamanoPagina="_tamanoPaginaHistorial" TamanoPaginaChanged="CambiarTamanoPaginaHistorialAsync" />
     }
 }
@@ -132,9 +137,9 @@ else if (_cargando)
 }
 else if (_error)
 {
-    <EstadoVacio Titulo="No pudimos cargar las reclamaciones" Descripcion="Intenta nuevamente en unos segundos.">
+    <EstadoVacio Titulo="@Textos["RecErrorTitulo"]" Descripcion="@Textos["RecErrorDetalle"]">
         <Accion>
-            <Boton Variante="VarianteBoton.Primario" OnClick="CargarAsync">Reintentar</Boton>
+            <Boton Variante="VarianteBoton.Primario" OnClick="CargarAsync">@Textos["RecReintentar"]</Boton>
         </Accion>
     </EstadoVacio>
 }
@@ -240,7 +245,7 @@ else
                             <th>Trabajador</th>
                             <th>Documento</th>
                             <th>Vencimiento</th>
-                            <th>Estado</th>
+                            <th>@Textos["RecEstado"]</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -339,8 +344,8 @@ else
     /// existe si el rol puede escribir (misma lista que SoloConEscritura).
     /// </summary>
     private IReadOnlyList<PestanaDefinicion> Subvistas => _puedeEscribir
-        ? [new("historial", "Enviadas"), new("componer", "+ Nueva reclamación")]
-        : [new("historial", "Enviadas")];
+        ? [new("historial", Textos["RecEnviadas"].Value), new("componer", Textos["RecNueva"].Value)]
+        : [new("historial", Textos["RecEnviadas"].Value)];
     private bool _cargandoHistorial = true;
     private bool _errorHistorial;
     private IReadOnlyList<ReclamacionEnviadaDto> _historial = [];

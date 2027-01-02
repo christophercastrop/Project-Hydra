@@ -1150,6 +1150,38 @@ public partial class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task El_general_cuenta_una_vez_y_conserva_las_filas_y_las_suspensiones_por_Empresa_contratista()
+    {
+        var activo = Contrato() with { ContratoGeneralId = ContratoId };
+        var otraEmpresa = Guid.NewGuid();
+        var suspendido = Contrato(EstadoContratoAcceso.Suspendido) with
+        {
+            Id = Guid.NewGuid(),
+            EmpresaContratistaId = otraEmpresa,
+            Participaciones = [activo.Participaciones.Single() with { Id = Guid.NewGuid(), EmpresaContratistaId = otraEmpresa }],
+            ContratoGeneralId = ContratoId,
+        };
+        Preparar(contratos: [activo, suspendido, Contrato() with { Id = Guid.NewGuid() }]);
+
+        var lista = await CargadaAsync(Render<CentrosInbound>());
+        var fila = lista.Find($"tr[data-centro='{CentroId}']");
+        var contratos = fila.QuerySelector("td[data-rotulo='Contratos']")!;
+        contratos.TextContent.Trim().Should().StartWith("2").And.Contain("1 contrato general");
+        fila.TextContent.Should().Contain("1 con contrato activo").And.Contain("Suspensiones (1)");
+
+        var ficha = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        var pestana = ficha.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas"));
+        pestana.TextContent.Should().Contain("2 contratos");
+        await pestana.ClickAsync(new MouseEventArgs());
+        ficha.FindAll("tr[data-contrato]").Should().HaveCount(3);
+        foreach (var id in new[] { activo.Id, suspendido.Id })
+        {
+            ficha.Find($"tr[data-contrato='{id}']").TextContent.Should().Contain("Contrato general");
+            ficha.Find($"a[href='/inbound/contratos/{id}']").Should().NotBeNull();
+        }
+    }
+
+    [Fact]
     public async Task El_listado_de_Centros_ordena_por_estado_y_cada_cifra_de_la_franja_ignora_el_filtro_de_estado()
     {
         var (almacen, zulu, bravo, charlie) = (Contrato() with { Id = Guid.NewGuid(), CentroId = Guid.NewGuid() },

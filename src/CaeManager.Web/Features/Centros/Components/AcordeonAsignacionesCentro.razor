@@ -66,7 +66,7 @@ else
                         @if (!MostrarEstadoPlataforma)
                         {
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_seleccionados.Count == 0" OnClick="AbrirConfirmarBajaLoteAsync">
-                                Dar de baja seleccionados
+                                @Textos["BajaLoteAccion"]
                             </Boton>
                         }
                     </div>
@@ -643,10 +643,10 @@ else
     }
 }
 
-<ModalFormulario HayCambios="() => HayCambiosSinGuardar" Visible="_confirmarBajaLoteVisible" VisibleChanged="v => _confirmarBajaLoteVisible = v" Titulo="@($"Dar de baja a {_seleccionados.Count} trabajador(es)")"
-                 Guardando="_procesandoBajaLote" HayErroresDeCampo="_bajaLoteFallida" GuardarDestructivo="true" TextoGuardar="Dar de baja" TextoCancelar="Cancelar" OnGuardar="ConfirmarBajaLoteAsync">
-    <p>Dejarán de estar activos en @CentroNombre a partir de la fecha indicada. El historial de la asignación se conserva.</p>
-    <CampoTexto Etiqueta="Fecha de baja" Type="date" Valor="@_fechaBajaLote" ValorChanged="v => _fechaBajaLote = v" FechaNoValida="_fechaBajaLoteNoValida" FechaNoValidaChanged="AlCambiarFechaBajaLoteNoValida" />
+<ModalFormulario HayCambios="() => HayCambiosSinGuardar" Visible="_confirmarBajaLoteVisible" VisibleChanged="v => _confirmarBajaLoteVisible = v" Titulo="@Textos["BajaLoteTitulo", _seleccionados.Count]"
+                 Guardando="_procesandoBajaLote" HayErroresDeCampo="_bajaLoteFallida" GuardarDestructivo="true" TextoGuardar="@Textos["DarBajaCentro360"]" TextoCancelar="@Textos["BotonCancelar"]" OnGuardar="ConfirmarBajaLoteAsync">
+    <p>@Textos["BajaLoteAyuda", CentroNombre]</p>
+    <CampoTexto Etiqueta="@Textos["BajaLoteFecha"]" Type="date" max="@FechaMaximaBaja" Valor="@_fechaBajaLote" ValorChanged="v => _fechaBajaLote = v" FechaNoValida="_fechaBajaLoteNoValida" FechaNoValidaChanged="AlCambiarFechaBajaLoteNoValida" />
 </ModalFormulario>
 
 <DrawerGestionDocumento @ref="_drawerGestion" OnGuardado="ManejarDocumentoGuardadoAsync" />
@@ -667,9 +667,15 @@ else
 
 
 @code {
+    private string FechaMaximaBaja => _trabajadores
+        .Where(t => _seleccionados.Contains(t.AsignacionId))
+        .Select(t => t.FechaAlta)
+        .Append(Hoy())
+        .Max().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
     private RenderFragment CasillaSeleccion(TrabajadorAsignacionDocumentacionDto trabajador) => __builder =>
     {
-        <input type="checkbox" aria-label="@($"Seleccionar a {trabajador.TrabajadorNombre} en el centro {CentroNombre}")"
+        <input type="checkbox" aria-label="@Textos["BajaLoteSeleccion", trabajador.TrabajadorNombre, CentroNombre]"
                checked="@_seleccionados.Contains(trabajador.AsignacionId)"
                @onchange="e => AlternarSeleccion(trabajador.AsignacionId, (bool)e.Value!)" />
     };

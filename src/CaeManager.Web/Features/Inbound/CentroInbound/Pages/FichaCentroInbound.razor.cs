@@ -272,6 +272,7 @@ public partial class FichaCentroInbound : IAsyncDisposable
             ];
             // El contador dice lo mismo que la tarjeta «Aptos hoy»; los No aptos ya están en ella y en el filtro.
             var aptosHoy = _aptos is null ? (int?)null : ContarAptosHoy(_aptos);
+            var numeroContratos = ListadoContratosAcceso.Agrupar(_contratos).Count;
             _pestanas =
             [
                 new PestanaDefinicion(PestanaAptos, Textos["AptosHoy"].Value)
@@ -281,7 +282,7 @@ public partial class FichaCentroInbound : IAsyncDisposable
                 new PestanaDefinicion(PestanaRequisitos, Textos["RequisitosCentro"].Value),
                 new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value)
                 {
-                    Contador = new ContadorPestana(_contratos.Count, Textos[_contratos.Count == 1 ? "ContadorContrato" : "ContadorContratos"].Value),
+                    Contador = new ContadorPestana(numeroContratos, Textos[numeroContratos == 1 ? "ContadorContrato" : "ContadorContratos"].Value),
                 },
                 new PestanaDefinicion(PestanaInformacion, Textos["InformacionCentro"].Value)
                 {

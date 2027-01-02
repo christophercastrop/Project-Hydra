@@ -115,7 +115,7 @@ public partial class ImportarClientesGen2Tests
         _plantillaCaeConfigurada = false;
         var escenario = new Escenario();
         escenario.Plan<AnalizarImportacionExcelQuery>("cae", [Fila("Obra Norte")]);
-        var (cut, mediador) = Renderizar(escenario, url: "importacion");
+        var (cut, mediador) = Renderizar(escenario, url: "importacion?plantilla=cae");
 
         await Pulsar(cut, "Continuar con Importación CAE completa");
 
@@ -130,7 +130,7 @@ public partial class ImportarClientesGen2Tests
     {
         var escenario = new Escenario();
         escenario.Plan<AnalizarImportacionExcelQuery>("cae", [Fila("Obra Norte")]);
-        var (cut, mediador) = Renderizar(escenario, url: "importacion");
+        var (cut, mediador) = Renderizar(escenario, url: "importacion?plantilla=cae");
 
         await Pulsar(cut, "Continuar con Importación CAE completa");
         await Subir(cut, "cae.xlsx", "cae");
@@ -259,7 +259,7 @@ public partial class ImportarClientesGen2Tests
     [Fact]
     public async Task Con_otra_plantilla_el_paso_2_no_enseña_las_hojas_de_la_Combinada()
     {
-        var (cut, _) = Renderizar(new Escenario(), url: "importacion");
+        var (cut, _) = Renderizar(new Escenario(), url: "importacion?plantilla=cae");
         await Pulsar(cut, "Continuar con Importación CAE completa");
 
         cut.FindAll(".hojas-combinada-importacion").Should().BeEmpty();
@@ -275,6 +275,9 @@ public partial class ImportarClientesGen2Tests
 
         Badges(cut).Should().Equal(
             "9 se crearán", "4 ya existen · se reutilizan", "0 con aviso", "0 se omitirán");
+        cut.Find(".cabecera-revision-plan h2").GetAttribute("aria-describedby").Should()
+            .Be("plan-archivo plan-crear plan-reutilizar plan-avisos plan-omitir");
+        Texto(cut.Find("#plan-reutilizar")).Should().Be("4 ya existen · se reutilizan");
     }
 
     [Fact]
@@ -371,6 +374,8 @@ public partial class ImportarClientesGen2Tests
         Texto(cut.Find(".estado-vacio p")).Should().StartWith("Los 2 registros del archivo ya existen en el sistema")
             .And.Contain("«Reemplazar los campos ya rellenados»");
         cut.FindAll(".badges-resumen-plan").Should().BeEmpty();
+        cut.Find(".cabecera-revision-plan h2").GetAttribute("aria-describedby").Should().Be("plan-archivo plan-sin-altas");
+        cut.Find("#plan-sin-altas .estado-vacio");
         cut.FindAll(".arbol-plan-importacion, .tabla-plan-importacion-envoltorio").Should().BeEmpty();
 
         await Pulsar(cut, "Continuar a confirmar");

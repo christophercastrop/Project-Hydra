@@ -36,4 +36,5 @@
   <data name="Vencido" xml:space="preserve">
     <value>vencido </value>
   </data>
+  <data name="CierreWhatsApp" xml:space="preserve"><value>{0:dd/MM} a las {0:HH:mm}</value></data>
 </root>

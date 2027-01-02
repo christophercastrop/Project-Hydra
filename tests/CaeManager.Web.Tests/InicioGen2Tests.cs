@@ -103,6 +103,10 @@ public partial class InicioGen2Tests : BunitContext
         cut.FindAll(".guia-inicio a").Should().ContainSingle();
         cut.Find(".guia-inicio .permiso").TextContent.Should().Contain("Coordinador CAE");
         cut.Find(".guia-inicio button[disabled]").TextContent.Trim().Should().Be("Nuevo trabajador");
+        cut.FindAll(".guia-inicio .numero[aria-hidden=true]").Should().HaveCount(3);
+        var ayuda = cut.Find(".guia-inicio button[disabled]").GetAttribute("aria-describedby");
+        ayuda.Should().Be("guia-descripcion-1");
+        cut.Find($"#{ayuda}").TextContent.Should().Contain("Sin ella no se pueden crear Trabajadores");
         cut.FindAll(".dashboard-resumen, .guia-inicio .hecho").Should().BeEmpty();
     }
 
@@ -183,6 +187,7 @@ public partial class InicioGen2Tests : BunitContext
         var mediador = new MediadorDeInicio { Kpis = KpisACero(), FallarEmpresas = true };
         var cut = Renderizar(mediador);
         cut.FindAll(".guia-inicio").Should().BeEmpty();
+        cut.Find("[role=alert] .estado-vacio").TextContent.Should().Contain("No pudimos cargar el panel");
         mediador.FallarEmpresas = false;
         cut.Find(".estado-vacio button").Click();
         cut.FindAll(".guia-inicio li").Should().HaveCount(3);
@@ -388,6 +393,23 @@ public partial class InicioGen2Tests : BunitContext
     // ------------------------------------------------ anillo: sin datos y bloqueos (P2.4)
 
     [Theory]
+    [InlineData(true, "No hay requisitos exigibles")]
+    [InlineData(false, "Falta conocer el total")]
+    public void Con_trabajo_pendiente_y_sin_porcentaje_se_conserva_el_motivo_sin_pintar_un_guion(bool totalConocido, string detalle)
+    {
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero() with { TrabajadoresActivos = 1, ExigiblesDeInicio = totalConocido ? new(0, 0) : null },
+            Items = [Item("pendiente", TipoItemBandeja.RevisionIa, Guid.NewGuid(), "Empresa")]
+        }, rol: Roles.GestorCae);
+
+        cut.FindAll(".dashboard-resumen-tarjeta-anillo [data-pieza=anillo]").Should().BeEmpty();
+        cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("Hay pendientes");
+        cut.Find(".dashboard-resumen-anillo-titulo").HasAttribute("aria-hidden").Should().BeFalse();
+        cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Should().Contain(detalle);
+    }
+
+    [Theory]
     [InlineData("cola")]
     [InlineData("centro")]
     [InlineData("empresa")]
@@ -418,6 +440,7 @@ public partial class InicioGen2Tests : BunitContext
         var cut = Renderizar(mediador, rol: origen == "empresa" ? Roles.Consulta : Roles.GestorCae);
 
         cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("Hay pendientes");
+        cut.Find(".dashboard-resumen-anillo-titulo").HasAttribute("aria-hidden").Should().BeFalse();
         cut.FindAll(".dashboard-resumen-tarjeta-anillo [data-pieza=anillo]").Should().BeEmpty();
         cut.Find(".dashboard-resumen").TextContent.Should().NotContain("100%");
         cut.Find(".dashboard-resumen").InnerHtml.Should().NotContain("100% de cumplimiento");
@@ -474,6 +497,23 @@ public partial class InicioGen2Tests : BunitContext
     }
 
     [Fact]
+    public void El_anillo_anuncia_la_misma_cifra_que_muestra_en_catalan()
+    {
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero() with { TrabajadoresActivos = 1, DocumentosVigentes = 1, ExigiblesDeInicio = new(1, 2) }
+        }, cultura: "ca-ES");
+
+        var tarjeta = cut.Find(".dashboard-resumen-tarjeta-anillo");
+        tarjeta.QuerySelector(".anillo-cumplimiento-leyenda")!.TextContent.Should().Be("Compliment");
+        tarjeta.QuerySelector(".dashboard-resumen-anillo-titulo")!.TextContent.Should().Be("50% de compliment documental");
+        tarjeta.QuerySelector(".dashboard-resumen-anillo-titulo")!.GetAttribute("aria-hidden").Should().Be("true");
+        tarjeta.QuerySelector("[role=img]")!.GetAttribute("aria-label").Should().Be("50% de compliment documental");
+        cut.FindAll(".rejilla-kpis-secundarios .tarjeta-metrica-etiqueta").Select(e => e.TextContent)
+            .Should().Equal("Treballadors actius", "Centres / plataformes", "Vigents", "Visites programades");
+    }
+
+    [Fact]
     public void Si_el_redondeo_oculta_un_requisito_pendiente_el_anillo_enseña_el_recuento_exacto()
     {
         var cut = Renderizar(new MediadorDeInicio
@@ -512,6 +552,8 @@ public partial class InicioGen2Tests : BunitContext
         });
 
         cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("Sin datos de cumplimiento documental");
+        cut.Find(".dashboard-resumen-anillo-titulo").GetAttribute("aria-hidden").Should().Be("true");
+        cut.Find(".dashboard-resumen-tarjeta-anillo [role=img]").GetAttribute("aria-label").Should().Be("Sin datos de cumplimiento documental");
         cut.Find(".dashboard-resumen").TextContent.Should().NotContain("100%");
     }
 

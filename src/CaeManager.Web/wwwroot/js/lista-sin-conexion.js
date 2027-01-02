@@ -115,8 +115,12 @@ export function vigilar(raiz, pagina) {
             // Se reintenta abajo.
         }
         if (mio !== turno) return;
-        if (actualizada) mostrar("conectada");
-        else programar(volver);
+        if (!actualizada) return programar(volver);
+        mostrar("conectada");
+        // Blazor puede haber pedido el foco mientras la zona seguía oculta.
+        // Respeta a quien ya está usando otro control.
+        if (document.activeElement === document.body)
+            conConexion.querySelector('[data-pieza="presentes-resultado"]')?.focus();
     }
 
     // Blazor deja de reintentar a los pocos minutos y la copia puede estar a la vista mucho más. Si lo consigue, avisa con «hide».

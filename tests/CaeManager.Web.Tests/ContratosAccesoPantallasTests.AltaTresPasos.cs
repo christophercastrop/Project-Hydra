@@ -263,6 +263,9 @@ public partial class ContratosAccesoPantallasTests
         await ElegirEmpresaYContactoAsync(cut);
         await MarcarCentroAsync(cut, CentroId);
         await cut.Find("[data-periodo-centro] input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+        var grupo = cut.Find("[data-periodo-centro] [role=group]");
+        grupo.GetAttribute("aria-label").Should().Be("Periodo de participación en Planta norte");
+        grupo.QuerySelectorAll("input[data-campo-fecha]").Length.Should().Be(2);
         await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new ChangeEventArgs { Value = "01/03/2099" });
         await cut.FindAll("input[data-campo-fecha]")[1].InputAsync(new ChangeEventArgs { Value = "30/04/2099" });
         await DarDeAltaAsync(cut, "Asignar Empresa contratista");

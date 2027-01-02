@@ -27,7 +27,6 @@
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosCentros> Textos
 @inject ToastService ToastService
-@inject ICurrentUserService CurrentUserService
 @inject ContextWorkspaceService WorkspaceService
 
 <LimiteDeErrores Pagina="this">
@@ -176,9 +175,9 @@
     {
         @* Con alcance cero no se invita a crear lo que quizá ya existe fuera de la cartera (P0-9a, FS-05). *@
         <VacioSegunAlcance @bind-AlcanceCero="_alcanceCero">
-            <EstadoVacio SinIcono="true" Titulo="Todavía no hay centros" Descripcion="Antes de dar de alta un Centro hace falta un Cliente.">
+            <EstadoVacio SinIcono="true" Titulo="@Textos["ListaSinCentros"]" Descripcion="@Textos["ListaRequisitoCliente"]">
                 <Accion>
-                    <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirCrearAsync">+ Nuevo centro</Boton></SoloConEscritura>
+                    <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirCrearAsync">@Textos["ListaNuevoCentro"]</Boton></SoloConEscritura>
                 </Accion>
             </EstadoVacio>
         </VacioSegunAlcance>

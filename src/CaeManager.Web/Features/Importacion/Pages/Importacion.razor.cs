@@ -237,6 +237,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     private int _step = 1;
     private int _pasoMaximoAlcanzado = 1;
     private string _plantillaId = "cae";
+    private bool _plantillaElegida;
 
     /// <summary>
     /// Plantilla con la que se llegó desde Clientes: sus enlaces «Importar
@@ -460,6 +461,12 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
 
             if (version != _versionHistorial) return;
             _historial = historial;
+
+            // Con una Asignación de Cartera acotada solo se ven las importaciones propias.
+            // Proponemos la Combinada solo si la lectura inicial termina sin entradas visibles.
+            if (version == 1 && historial.Count == 0 && PlantillaInicial is null &&
+                !_plantillaElegida && _step == 1 && _nombreArchivo is null)
+                _plantillaId = IdPlantillaCombinada;
         }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
@@ -490,6 +497,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
 
     private void SeleccionarPlantilla(string plantillaId)
     {
+        _plantillaElegida = true;
         if (plantillaId == _plantillaId) return;
 
         // Un plan pertenece a la plantilla con la que se analizó: cambiarla lo
@@ -586,6 +594,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     private void ContinuarAAnalizar()
     {
         if (!PuedeContinuarAAnalizar) return;
+        _plantillaElegida = true;
         _step = 2;
         _pasoMaximoAlcanzado = Math.Max(_pasoMaximoAlcanzado, 2);
     }

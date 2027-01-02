@@ -10,17 +10,26 @@
 <section data-pieza="conciliacion" aria-label="@Textos["ConciliarAccesos"]">
     <Boton Variante="VarianteBoton.Secundario" OnClick="ConsultarAsync" Cargando="_cargando"
            data-accion="conciliar-accesos">@Textos["ConciliarAccesos"]</Boton>
+    <div role="status" aria-atomic="true">
+        @if (_resultado is { } resumen)
+        {
+            <p>@Textos["ConciliacionResumen", Fecha(resumen.Dia), resumen.Presentes]</p>
+            @if (resumen.EntradasNoAutorizadasDelDia.Count == 0 && resumen.Incidencias.Count == 0)
+            {
+                <p data-pieza="sin-discrepancias">@Textos["ConciliacionSinDiscrepancias"]</p>
+            }
+            else
+            {
+                <p>@Textos["ConciliacionRecuentos", resumen.EntradasNoAutorizadasDelDia.Count, resumen.Incidencias.Count]</p>
+            }
+        }
+    </div>
     @if (_fallo)
     {
         <p role="alert">@Textos["ConciliacionNoDisponible"]</p>
     }
     else if (_resultado is { } lista)
     {
-        <p role="status">@Textos["ConciliacionResumen", Fecha(lista.Dia), lista.Presentes]</p>
-        @if (lista.EntradasNoAutorizadasDelDia.Count == 0 && lista.Incidencias.Count == 0)
-        {
-            <p data-pieza="sin-discrepancias">@Textos["ConciliacionSinDiscrepancias"]</p>
-        }
         @if (lista.EntradasNoAutorizadasDelDia.Count > 0)
         {
             <h3>@Textos["ConciliacionEntradas"]</h3>

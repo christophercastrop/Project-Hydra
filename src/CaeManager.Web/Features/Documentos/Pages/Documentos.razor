@@ -47,7 +47,7 @@
         <Primaria>
             @if (!_sinEmpresaSeleccionada && !_resolviendoEmpresa && !_alcanceCero)
             {
-                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _drawerGestion.AbrirCrearAsync()">+ Nuevo documento</Boton></SoloConEscritura>
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _drawerGestion.AbrirCrearAsync()">@Textos["ListaNuevoDocumento"]</Boton></SoloConEscritura>
             }
         </Primaria>
     </CabeceraListado>
@@ -402,7 +402,7 @@
                     <VacioSegunAlcance @bind-AlcanceCero="_alcanceCero">
                         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["VacioTituloDesign"]" Descripcion="@Textos["VacioDescripcionDesign"]">
                             <Accion>
-                                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _drawerGestion.AbrirCrearAsync()">+ Nuevo documento</Boton></SoloConEscritura>
+                                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _drawerGestion.AbrirCrearAsync()">@Textos["ListaNuevoDocumento"]</Boton></SoloConEscritura>
                             </Accion>
                         </EstadoVacio>
                     </VacioSegunAlcance>
@@ -500,9 +500,9 @@
         </AuthorizeView>
         <SoloConEscritura>
             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConCargaMasivaCsv">
-                <ItemMenuAccion OnClick='() => NavigationManager.NavigateTo("/documentos/importar")'>Importar documentos</ItemMenuAccion>
+                <ItemMenuAccion OnClick='() => NavigationManager.NavigateTo("/documentos/importar")'>@Textos["MenuImportarDocumentos"]</ItemMenuAccion>
             </AuthorizeView>
-            <ItemMenuAccion OnClick='() => NavigationManager.NavigateTo("/documentos/subida-masiva")'>Subida múltiple</ItemMenuAccion>
+            <ItemMenuAccion OnClick='() => NavigationManager.NavigateTo("/documentos/subida-masiva")'>@Textos["MenuSubidaMultiple"]</ItemMenuAccion>
         </SoloConEscritura>
     };
 }

@@ -140,7 +140,7 @@
     <value>Mai reclamat</value>
   </data>
   <data name="RecHistorialVacioDetalle" xml:space="preserve">
-    <value>Encara no s'ha demanat res des de TALVEG. Els lots que enviïs des de la pestanya "+ Nueva reclamación" apareixeran aquí.</value>
+    <value>Encara no s'ha demanat res des de TALVEG. Els lots que enviïs des de la pestanya «+ Nova reclamació» apareixeran aquí.</value>
   </data>
   <data name="RecHistorialErrorTitulo" xml:space="preserve">
     <value>No s'ha pogut carregar l'historial.</value>
@@ -437,7 +437,7 @@
   <data name="QuitarFiltroPropietario" xml:space="preserve"><value>Treu el filtre de propietari</value></data>
   <data name="AgruparTituloMenu" xml:space="preserve"><value>Agrupa</value></data>
   <data name="SinAgrupar" xml:space="preserve"><value>Sense agrupar</value></data>
-  <data name="VacioDescripcionDesign" xml:space="preserve"><value>Puja el primer o fes servir «Subida múltiple», al menú d'accions.</value></data>
+  <data name="VacioDescripcionDesign" xml:space="preserve"><value>Puja el primer document o fes servir «Pujada múltiple», al menú d'accions.</value></data>
   <data name="VacioFiltroQuitarDesign" xml:space="preserve"><value>Treu els filtres</value></data>
   <data name="VacioFiltroTituloDesign" xml:space="preserve"><value>Cap resultat amb aquests filtres</value></data>
   <data name="VacioTituloDesign" xml:space="preserve"><value>Encara no hi ha documents</value></data>
@@ -854,4 +854,25 @@
   <data name="PrimerosVencimientosEspecificos" xml:space="preserve">
     <value>Es mostren els {0} primers per data de venciment.</value>
   </data>
+  <data name="MenuImportarDocumentos" xml:space="preserve"><value>Importa documents</value></data>
+  <data name="MenuSubidaMultiple" xml:space="preserve"><value>Pujada múltiple</value></data>
+  <data name="RecGrupo" xml:space="preserve"><value>Reclamacions</value></data>
+  <data name="RecEnviadas" xml:space="preserve"><value>Enviades</value></data>
+  <data name="RecNueva" xml:space="preserve"><value>+ Nova reclamació</value></data>
+  <data name="RecTabla" xml:space="preserve"><value>Reclamacions enviades</value></data>
+  <data name="RecDestinatario" xml:space="preserve"><value>Destinatari</value></data>
+  <data name="RecEnviada" xml:space="preserve"><value>Enviada</value></data>
+  <data name="RecDocumentos" xml:space="preserve"><value>Documents</value></data>
+  <data name="RecEstado" xml:space="preserve"><value>Estat</value></data>
+  <data name="RecAccion" xml:space="preserve"><value>Acció</value></data>
+  <data name="RecSinBuzon" xml:space="preserve"><value>Sense bústia connectada</value></data>
+  <data name="RecSinRespuesta" xml:space="preserve"><value>Sense resposta</value></data>
+  <data name="RecRespondida" xml:space="preserve"><value>Resposta rebuda</value></data>
+  <data name="RecHilo" xml:space="preserve"><value>Mostra el fil</value></data>
+  <data name="RecAccionContexto" xml:space="preserve"><value>{0} · {1} · {2}</value></data>
+  <data name="RecUnidad" xml:space="preserve"><value>reclamacions</value></data>
+  <data name="RecErrorDetalle" xml:space="preserve"><value>Torna-ho a provar d’aquí a uns segons.</value></data>
+  <data name="RecReintentar" xml:space="preserve"><value>Torna-ho a provar</value></data>
+  <data name="RecErrorTitulo" xml:space="preserve"><value>No hem pogut carregar les reclamacions</value></data>
+  <data name="ListaNuevoDocumento" xml:space="preserve"><value>+ Nou document</value></data>
 </root>

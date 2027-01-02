@@ -49,6 +49,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
     [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes { get; set; } = default!;
 
     [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Comunicaciones.Recursos.TextosListaConversaciones> Lista { get; set; } = default!;
+    [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Comunicaciones.Recursos.TextosComposer> Redaccion { get; set; } = default!;
 
     private IReadOnlyList<ConexionIntegracionListaDto> _conexiones = [];
     private Guid? _conexionSeleccionadaId;
@@ -443,7 +444,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
         if (destinatarios.Count == 0)
         {
-            _redactarError = "Indica al menos un destinatario.";
+            _redactarError = Redaccion["FaltaDestinatario"].Value;
             return;
         }
 
@@ -462,7 +463,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
                 return;
             }
 
-            ToastService.Mostrar("Mensaje enviado.", TonoToast.Exito);
+            ToastService.Mostrar(Redaccion["EnvioCorrecto"].Value, TonoToast.Exito);
             if (apertura == _redactarApertura)
                 CambiarVisibilidadRedactar(false);
         }
@@ -476,7 +477,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
             Logger.LogError(
                 "Error al enviar un mensaje nuevo desde la conexión {ConexionId}. {Diagnostico}",
                 _conexionSeleccionadaId, DiagnosticoExcepcion.Describir(ex));
-            AvisarDelFallo("No pudimos enviar el mensaje. Intenta nuevamente.");
+            AvisarDelFallo(Redaccion["EnvioFallido"].Value);
         }
         finally
         {

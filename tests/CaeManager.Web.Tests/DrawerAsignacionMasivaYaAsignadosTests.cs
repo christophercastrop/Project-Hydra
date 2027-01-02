@@ -30,6 +30,9 @@ public class DrawerAsignacionMasivaYaAsignadosTests : BunitContext
     {
         private readonly List<CrearAsignacionesCommand> _altas = [];
         public IReadOnlyList<CrearAsignacionesCommand> AltasEnviadas => _altas;
+        public int ConsultasDeFaltantes { get; private set; }
+        public TaskCompletionSource? Espera { get; set; }
+        public TaskCompletionSource? EsperaAlta { get; set; }
 
         // Como la lectura real, no sabe de Asignaciones: devuelve lo que falta a cada pareja (Trabajador, Centro) pedida.
         private static IReadOnlyList<DocumentoFaltanteDto> Faltantes(ObtenerDocumentosFaltantesParaAsignacionQuery consulta) =>
@@ -39,8 +42,17 @@ public class DrawerAsignacionMasivaYaAsignadosTests : BunitContext
                     t == YaAsignado ? "Aptitud médica" : "Formación PRL específica")))
                 .ToList();
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            Task.FromResult((TResponse)(object)(request switch
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is ObtenerDocumentosFaltantesParaAsignacionQuery)
+            {
+                ConsultasDeFaltantes++;
+                if (Espera is { } espera) await espera.Task;
+            }
+            if (request is CrearAsignacionesCommand && EsperaAlta is { } esperaAlta)
+                await esperaAlta.Task;
+
+            return (TResponse)(object)(request switch
             {
                 ObtenerTrabajadoresParaSelectorQuery => new[]
                 {
@@ -55,7 +67,8 @@ public class DrawerAsignacionMasivaYaAsignadosTests : BunitContext
                 ObtenerDocumentosFaltantesParaAsignacionQuery consulta => Faltantes(consulta),
                 CrearAsignacionesCommand alta => Registrar(alta),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
-            }));
+            });
+        }
 
         private Result<ResultadoAsignacionLoteDto> Registrar(CrearAsignacionesCommand alta)
         {
@@ -161,6 +174,119 @@ public class DrawerAsignacionMasivaYaAsignadosTests : BunitContext
 
     private static string AvisoDeFaltantes(IRenderedComponent<DrawerAsignacionMasiva> cut) =>
         string.Join(' ', cut.Find(".alerta-preflight-asignacion").TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    [Fact]
+    public async Task Marcar_ambas_paginas_consulta_una_vez_por_lote_y_muestra_el_aviso_sin_guardar()
+    {
+        var (cut, mediador) = await AbrirAsync(conYaAsignados: false);
+        Trabajadores(cut).Find("[data-marcar-pagina]").Click();
+        Trabajadores(cut).Instance.Seleccionados.Should().BeEquivalentTo(new[] { YaAsignado, Nuevo });
+        Trabajadores(cut).Find("[data-marcar-pagina]").HasAttribute("disabled").Should().BeTrue();
+        mediador.ConsultasDeFaltantes.Should().Be(1);
+        Centros(cut).Find("[data-marcar-pagina]").Click();
+        Centros(cut).Instance.Seleccionados.Should().BeEquivalentTo(new[] { CentroId, OtroCentroId });
+        mediador.ConsultasDeFaltantes.Should().Be(2);
+        AvisoDeFaltantes(cut).Should().Contain("4 documento(s)");
+        cut.Find(".drawer-pie button:last-child").TextContent.Should().Contain("Asignar igualmente");
+        mediador.AltasEnviadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Marcar_la_pagina_filtrada_al_Centro_anfitrion_excluye_las_altas_ya_activas()
+    {
+        var (cut, mediador) = await AbrirAsync(conYaAsignados: true);
+        await cut.InvokeAsync(() => Centros(cut).Instance.OnAlternar.InvokeAsync((CentroId, false)));
+        Trabajadores(cut).Find("[data-marcar-pagina]").Click();
+        Trabajadores(cut).Instance.Seleccionados.Should().BeEquivalentTo(new[] { YaAsignado, Nuevo });
+
+        await cut.InvokeAsync(() => Centros(cut).FindComponent<CampoTexto>().Instance.ValorChanged.InvokeAsync("Zaragoza"));
+        Centros(cut).Find("[data-marcar-pagina]").Click();
+
+        Centros(cut).Instance.Seleccionados.Should().Equal(CentroId);
+        Trabajadores(cut).Instance.Seleccionados.Should().Equal(Nuevo);
+        cut.FindAll("input[data-bloqueado]").Should().ContainSingle();
+        mediador.ConsultasDeFaltantes.Should().Be(1);
+        mediador.AltasEnviadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_comprobacion_tardia_no_sustituye_el_aviso_de_la_ultima_pagina_marcada(bool fallaLaPrimera)
+    {
+        var (cut, mediador) = await AbrirAsync(conYaAsignados: true);
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.Espera = espera;
+        var primera = Trabajadores(cut).Find("[data-marcar-pagina]").ClickAsync(new());
+        cut.WaitForAssertion(() => cut.Find(".drawer-pie button:last-child").HasAttribute("disabled").Should().BeTrue());
+        Trabajadores(cut).Instance.Seleccionados.Should().Equal(Nuevo);
+        await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
+        mediador.AltasEnviadas.Should().BeEmpty();
+
+        mediador.Espera = null;
+        Centros(cut).Find("[data-marcar-pagina]").Click();
+        if (fallaLaPrimera)
+            espera.SetException(new TimeoutException());
+        else
+            espera.SetResult();
+        await primera;
+
+        AvisoDeFaltantes(cut).Should().Contain("2 documento(s)").And.NotContain("Ana Ya Asignada");
+        cut.Find(".drawer-pie button:last-child").HasAttribute("disabled").Should().BeFalse();
+        mediador.AltasEnviadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_falla_la_ultima_consulta_solo_se_puede_guardar_tras_volver_a_comprobar()
+    {
+        var (cut, mediador) = await AbrirAsync(conYaAsignados: false);
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        espera.SetException(new TimeoutException());
+        mediador.Espera = espera;
+        Trabajadores(cut).Find("[data-marcar-pagina]").Click();
+
+        var formulario = cut.FindComponent<DrawerFormulario>();
+        formulario.Instance.MensajeError.Should().Contain("No se pudieron comprobar");
+        cut.Find(".drawer-pie button:last-child").HasAttribute("disabled").Should().BeTrue();
+        await cut.InvokeAsync(() => formulario.Instance.OnGuardar.InvokeAsync());
+        mediador.AltasEnviadas.Should().BeEmpty();
+
+        mediador.Espera = null;
+        Centros(cut).Find("[data-marcar-pagina]").Click();
+        formulario.Instance.MensajeError.Should().BeNull();
+        AvisoDeFaltantes(cut).Should().Contain("4 documento(s)");
+        cut.Find(".drawer-pie button:last-child").Click();
+        mediador.AltasEnviadas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Al_guardar_la_matriz_no_se_admiten_mas_paginas_ni_cambios_en_los_lotes_pendientes()
+    {
+        var (cut, mediador) = await AbrirAsync(conYaAsignados: false);
+        Trabajadores(cut).Find("[data-marcar-pagina]").Click();
+        Centros(cut).Find("[data-marcar-pagina]").Click();
+        var pestanas = cut.FindComponent<Pestanas>().Instance;
+        await cut.InvokeAsync(() => pestanas.PestanaActivaChanged.InvokeAsync("Matriz"));
+        cut.Find(".matriz-asignaciones input[aria-label*='Bea Nueva'][aria-label*='Planta Huesca']").Change(false);
+        await cut.InvokeAsync(() => pestanas.PestanaActivaChanged.InvokeAsync("Lista"));
+
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.EsperaAlta = espera;
+        var guardado = cut.Find(".drawer-pie button:last-child").ClickAsync(new());
+        cut.WaitForAssertion(() => cut.FindComponent<DrawerFormulario>().Instance.Guardando.Should().BeTrue());
+        await cut.InvokeAsync(() => Trabajadores(cut).Instance.OnAlternar.InvokeAsync((Nuevo, false)));
+        await cut.InvokeAsync(() => Centros(cut).Instance.OnAlternar.InvokeAsync((OtroCentroId, false)));
+        await cut.InvokeAsync(() => Trabajadores(cut).Instance.OnMarcarPagina.InvokeAsync(new[] { Nuevo }));
+        await cut.InvokeAsync(() => Centros(cut).Instance.OnMarcarPagina.InvokeAsync(new[] { OtroCentroId }));
+        espera.SetResult();
+        await guardado;
+
+        mediador.ConsultasDeFaltantes.Should().Be(2);
+        mediador.AltasEnviadas.Should().HaveCount(2);
+        mediador.AltasEnviadas.SelectMany(a => a.CentroIds).Should().BeEquivalentTo(new[] { CentroId, OtroCentroId });
+        mediador.AltasEnviadas.Single(a => a.CentroIds.Contains(OtroCentroId)).TrabajadorIds.Should().Equal(YaAsignado);
+        mediador.AltasEnviadas.Single(a => a.CentroIds.Contains(CentroId)).TrabajadorIds.Should().BeEquivalentTo(new[] { YaAsignado, Nuevo });
+    }
 
     [Fact]
     public async Task Con_otro_Centro_marcado_el_ya_asignado_se_puede_asignar_y_el_aviso_solo_cuenta_su_pareja_nueva()
