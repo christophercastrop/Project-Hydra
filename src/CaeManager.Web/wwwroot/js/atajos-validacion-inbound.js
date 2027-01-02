@@ -5,6 +5,7 @@
 import { hayDialogoModalAbierto } from './atajos-contexto.js';
 
 const TECLAS = new Set([' ', 'v', 'r', 'i', 'j', 'k', '?', 'Escape', 'Enter', '1', '2', '3', '4', '5', '6', '7']);
+const VENTANA_PREFIJO_GLOBAL_MS = 900; // Misma ventana que en atajos-globales.js.
 
 const TIPOS_INPUT_NO_TEXTO = new Set([
     'checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'
@@ -185,18 +186,34 @@ export function llevarAlFormulario(id) {
 export function registrarAtajosValidacion(dotNetRef) {
     // Va antes que los demás oyentes de captura: lo que se retiene no les llega.
     const retencion = retenerHastaElTexto();
+    let temporizadorPrefijo = null;
+    const limpiarPrefijo = () => {
+        if (temporizadorPrefijo !== null) clearTimeout(temporizadorPrefijo);
+        temporizadorPrefijo = null;
+    };
 
     const manejador = async (evento) => {
+        // Si esta pantalla se registró primero, dejar la segunda tecla de navegación al oyente global.
+        if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
+        const trasPrefijo = temporizadorPrefijo !== null;
+        limpiarPrefijo();
         // Una tecla mantenida (repeat) no repite el veredicto, y con un diálogo modal abierto solo Escape pasa.
-        if (evento.repeat || evento.ctrlKey || evento.metaKey || evento.altKey || evento.defaultPrevented || evento.isComposing) return;
+        if (evento.defaultPrevented || evento.isComposing) return;
         const tecla = evento.key.length === 1 ? evento.key.toLowerCase() : evento.key;
-        if (!TECLAS.has(tecla)) return;
+        if (!TECLAS.has(tecla) && evento.key !== 'g') return;
         if (tecla !== 'Escape' && hayDialogoModalAbierto()) return;
         // Escape dentro de un diálogo lo atiende el diálogo: si además llegara aquí, reabriría la pregunta que acaba de cerrar.
         if (tecla === 'Escape' && evento.target?.closest?.('[aria-modal="true"]')) return;
 
         const activo = document.activeElement;
         if (esCampoDeTexto(activo) && tecla !== 'Escape') return;
+        if (evento.key === 'g') {
+            // Como el atajo global, medir tiempo transcurrido aunque se ajuste el reloj del equipo.
+            if (!trasPrefijo && activo?.tagName !== 'INPUT')
+                temporizadorPrefijo = setTimeout(limpiarPrefijo, VENTANA_PREFIJO_GLOBAL_MS);
+            return;
+        }
+        if (evento.repeat || (trasPrefijo && (tecla === 'v' || tecla === 'i'))) return;
 
         const enElementoInteractivo = activo && activo !== document.body && activo.matches?.(SELECTOR_INTERACTIVO);
         if ((tecla === ' ' || tecla === 'Enter') && enElementoInteractivo) return;
@@ -222,6 +239,7 @@ export function registrarAtajosValidacion(dotNetRef) {
 
     return {
         dispose: () => {
+            limpiarPrefijo();
             document.removeEventListener('keydown', manejador);
             soltarFreno();
             soltarClics();

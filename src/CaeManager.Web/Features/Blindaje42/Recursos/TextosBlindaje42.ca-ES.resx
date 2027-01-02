@@ -21,4 +21,7 @@
   <data name="ErrorLeerJustificante" xml:space="preserve">
     <value>No s'ha pogut llegir el fitxer. Tria'n un altre, o prem «Cancelar» i torna a obrir la resposta per registrar-la sense justificant.</value>
   </data>
+  <data name="ErrorRegistro" xml:space="preserve">
+    <value>No s'ha pogut confirmar el registre. Revisa l'historial abans de tornar-ho a provar.</value>
+  </data>
 </root>

@@ -18,6 +18,7 @@ using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Proyectos;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -142,13 +143,66 @@ public class AlertasEnRevisionIaTests
         private string GuardarArchivo() =>
             Almacen.GuardarAsync(new MemoryStream("%PDF-1.4\n%%EOF"u8.ToArray()), "lectura.pdf").Result;
 
-        public AplicarDeteccionIaDocumentoCommandHandler Individual(IAlcanceDatosService? alcance = null) => new(
+        public AplicarDeteccionIaDocumentoCommandHandler Individual(IAlcanceDatosService? alcance = null, IPublisher? publisher = null) => new(
             Revisiones, Documentos, Aprobaciones, Auditorias, _tipos,
             alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid()),
-            Almacen, new PublisherFalso(), UnitOfWork);
+            Almacen, publisher ?? new PublisherFalso(), UnitOfWork);
 
-        public AceptarDeteccionesIaEnBloqueCommandHandler Bloque(IAlcanceDatosService? alcance = null) => new(
-            new MediadorDirecto(Individual(alcance)), new DescarteFalso(), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
+        public AceptarDeteccionesIaEnBloqueCommandHandler Bloque(IAlcanceDatosService? alcance = null, IPublisher? publisher = null) => new(
+            new MediadorDirecto(Individual(alcance, publisher)), new DescarteFalso(), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Aceptar_solo_reinicia_las_acreditaciones_si_cambian_los_datos(bool cambiaVigencia)
+    {
+        var escenario = new Escenario();
+        var emision = new DateOnly(2025, 1, 1);
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: emision,
+            vencimientoGuardado: emision.AddMonths(12), vencimientoLeido: emision.AddMonths(cambiaVigencia ? 6 : 12));
+        var acreditacion = new AcreditacionDocumentoPlataforma(documento.Id, Guid.NewGuid());
+        acreditacion.MarcarSubida();
+        var acreditaciones = new AcreditacionDocumentoPlataformaRepositorioFalso();
+        acreditaciones.Acreditaciones.Add(acreditacion);
+        await using var proveedor = PublicacionRevisionIa.Crear(acreditaciones);
+        var version = acreditacion.Version;
+        var esperado = cambiaVigencia ? EstadoAcreditacion.PendienteDeSubir : EstadoAcreditacion.Subida;
+        escenario.UnitOfWork.AlGuardar = () => acreditacion.Estado.Should().Be(esperado);
+
+        var resultado = await escenario.Individual(publisher: proveedor.GetRequiredService<IPublisher>())
+            .Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(1);
+        acreditacion.Estado.Should().Be(esperado);
+        (acreditacion.Version != version).Should().Be(cambiaVigencia);
+    }
+
+    [Fact]
+    public async Task En_bloque_solo_se_reinicia_la_acreditacion_de_la_lectura_aceptada_antes_de_guardar()
+    {
+        var escenario = new Escenario();
+        var aceptable = escenario.Sembrar("Confianza baja (62%)");
+        var sinArchivo = escenario.Sembrar("Confianza baja (62%)", archivo: ArchivoSembrado.SinClave);
+        var propia = new AcreditacionDocumentoPlataforma(aceptable.Documento.Id, Guid.NewGuid());
+        var ajena = new AcreditacionDocumentoPlataforma(sinArchivo.Documento.Id, Guid.NewGuid());
+        propia.MarcarSubida();
+        ajena.MarcarSubida();
+        var acreditaciones = new AcreditacionDocumentoPlataformaRepositorioFalso();
+        acreditaciones.Acreditaciones.AddRange([propia, ajena]);
+        await using var proveedor = PublicacionRevisionIa.Crear(acreditaciones);
+        escenario.UnitOfWork.AlGuardar = () => propia.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+
+        var resultado = await escenario.Bloque(publisher: proveedor.GetRequiredService<IPublisher>()).Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([sinArchivo.Revision.Id, aceptable.Revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1);
+        escenario.UnitOfWork.VecesGuardado.Should().Be(1);
+        sinArchivo.Revision.Resuelta.Should().BeFalse();
+        ajena.Estado.Should().Be(EstadoAcreditacion.Subida);
+        aceptable.Revision.Resuelta.Should().BeTrue();
+        propia.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
     }
 
     [Theory]

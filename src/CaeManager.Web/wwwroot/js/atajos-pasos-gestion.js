@@ -4,17 +4,9 @@
 // porque el foco puede estar en cualquier sitio (o en ninguno). Lo que hace cada tecla lo decide la página en C#.
 //
 // Debe coincidir con AtajosPasosGestion.Teclas (AtajosPasosGestionSincronizadoConJsTests).
-import { hayDialogoModalAbierto } from './atajos-contexto.js';
+import { hayDialogoModalAbierto, TIPOS_INPUT_NO_TEXTO } from './atajos-contexto.js';
 
 const TECLAS = ['ArrowRight', 'ArrowLeft', 's', '1', '2'];
-
-// Donde se escribe o se elige de una lista, la tecla es del campo: una cifra en la fecha «Válido hasta», una «s» en el
-// motivo del rechazo, una flecha en el select de la causa. Una casilla o un botón no consumen texto ni flechas: con el
-// foco en «No lo sé» o en una opción de «¿Cómo ha quedado?» (la maqueta tampoco los excluye) los atajos siguen
-// funcionando. Misma lista que atajos-lista.js, que la aprendió de un fallo real en CI.
-const TIPOS_INPUT_NO_TEXTO = new Set([
-    'checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'
-]);
 
 // Superficies con teclado propio que no son de la pantalla: un menú o una lista de opciones, o un panel o diálogo no
 // modal. Con el foco dentro, ninguna tecla es de la pantalla.

@@ -5,8 +5,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
 /// Los ingresos de los Trabajadores del Tenant TEC en los Centros de los Tenants TCE con los que tiene contrato de acceso
-/// (tarjeta 44, AF-15): entradas y salidas entre dos días peninsulares, ambos incluidos. La pantalla no filtra ni empareja nada:
-/// lo que llega ya viene acotado por la consulta y por la función de la base.
+/// (tarjeta 44, AF-15). La consulta acota las entradas y salidas a dos fechas peninsulares, ambas incluidas.
+/// La pantalla filtra los resultados por Centro de Trabajo y por el texto de búsqueda.
 /// </summary>
 public interface IIngresosTenantTec
 {

@@ -32,12 +32,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Versión exacta, alineada con tests/CaeManager.E2ETests (1.62.0,
-         revisión de navegador 1234) — REC-196 § 6.3: antes iba en 1.61.0
-         (revisión 1228), un segundo consumidor de la biblioteca de
-         automatización divergente del primero sin que nadie lo hubiera
-         declarado. -->
-    <PackageReference Include="Microsoft.Playwright" Version="1.62.0" />
+    <!-- Misma versión que CaeManager.E2ETests y CargaLibreOfficeChromium (REC-196 § 6.3). -->
+    <PackageReference Include="Microsoft.Playwright" Version="1.63.0" />
     <!-- Versión exacta — antes "10.*" resolvía a lo último publicado el día
          del restore, así que dos mediciones de capacidad en fechas distintas
          podían estar corriendo contra Npgsql distinto sin que el informe lo

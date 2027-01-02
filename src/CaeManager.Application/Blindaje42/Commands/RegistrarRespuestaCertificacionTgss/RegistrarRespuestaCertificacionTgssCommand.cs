@@ -64,6 +64,9 @@ public class RegistrarRespuestaCertificacionTgssCommandHandler(
             !ValidadorFirmaArchivo.EsDocumentoValido(request.EvidenciaContenido, request.EvidenciaNombreArchivo))
             return Result.Fallo(Error.Crear("CertificacionTgss.EvidenciaNoValida", ValidadorFirmaArchivo.MensajeDocumentoNoValido));
 
+        if (solicitud.Resultado is null && request.FechaRespuesta < solicitud.FechaSolicitud)
+            return Result.Fallo(Error.Crear("CertificacionTgss.RespuestaAnterior", "La respuesta no puede ser anterior a la solicitud."));
+
         try
         {
             solicitud.RegistrarRespuesta(request.Resultado, request.FechaRespuesta, usuarioId.Value);

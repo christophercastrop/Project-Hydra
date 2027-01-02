@@ -67,6 +67,8 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         await Task.Delay(esperaRealMs);
     }
 
+    private int Apertura => (int)_moduloEntorno.Invocations["iniciar"].Last().Arguments[3]!;
+
     private (int Base, bool Corriendo, int Tope) UltimaSincronizacion()
     {
         var argumentos = _moduloReloj.Invocations["sincronizar"].Last().Arguments;
@@ -107,9 +109,28 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         JSInterop.Invocations["import"].Should().ContainSingle("tampoco carga el del reloj");
     }
 
+    [Fact]
+    public async Task Cambiar_de_conversacion_mientras_llega_el_reloj_no_pierde_el_segundo_arranque()
+    {
+        var cargado = new TaskCompletionSource();
+        _js.RelojCargado = cargado.Task;
+        var cut = Render<MedidorTiempoGestion>(p => p.Add(c => c.ConversacionId, Conversacion));
+        _moduloEntorno.Invocations["iniciar"].Should().ContainSingle();
+        var primera = Apertura;
+        cut.Render(p => p.Add(c => c.ConversacionId, Guid.NewGuid()));
+        _moduloReloj.Invocations["sincronizar"].Should().BeEmpty();
+
+        await cut.InvokeAsync(() => cargado.SetResult());
+        await cut.InvokeAsync(() => { });
+        _moduloEntorno.Invocations["iniciar"].Should().HaveCount(2);
+        Apertura.Should().NotBe(primera);
+        UltimaSincronizacion().Corriendo.Should().BeTrue();
+    }
+
     private sealed class ImportacionRetenible(IJSRuntime real) : IJSRuntime
     {
         public Task Cargado { get; set; } = Task.CompletedTask;
+        public Task RelojCargado { get; set; } = Task.CompletedTask;
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
             InvokeAsync<TValue>(identifier, CancellationToken.None, args);
@@ -117,7 +138,11 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
         {
             var valor = await real.InvokeAsync<TValue>(identifier, cancellationToken, args);
-            if (identifier == "import") await Cargado;
+            if (identifier == "import")
+            {
+                await Cargado;
+                if (args is [ModuloReloj]) await RelojCargado;
+            }
             return valor;
         }
     }
@@ -190,10 +215,10 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         var cut = Montar();
         await AvanzarAsync(25);
 
-        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("oculta"));
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("oculta", Apertura));
         cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 25, false, SegundosPrevios + Tope)));
         await AvanzarAsync(40);
-        await cut.InvokeAsync(() => cut.Instance.ReanudadoPorEntorno(null));
+        await cut.InvokeAsync(() => cut.Instance.ReanudadoPorEntorno(null, Apertura));
         cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 25, true, SegundosPrevios + Tope)));
         await AvanzarAsync(10);
         await cut.InvokeAsync(() => cut.Instance.RegistrarAccionCompletadaAsync());
@@ -207,12 +232,54 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         var cut = Montar();
         await AvanzarAsync(25);
 
-        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("inactividad"));
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("inactividad", Apertura));
 
         cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 25, false, SegundosPrevios + 25 + Tope)));
         var tramo = _mediador.Tramos.Should().ContainSingle().Subject;
         tramo.SegundosActivos.Should().Be(25);
         tramo.Motivo.Should().Be(MotivoCierreSesionGestion.Inactividad);
+    }
+
+    [Fact]
+    public async Task Reanudar_tras_inactividad_pide_confirmar_el_foco_y_no_cuenta_la_pausa()
+    {
+        var cut = Montar();
+        await AvanzarAsync(25);
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("inactividad", Apertura));
+        await AvanzarAsync(40);
+
+        cut.Find("button").TextContent.Trim().Should().Be("Reanudar");
+        cut.Find("button").Click();
+        _moduloEntorno.Invocations["marcarInteraccion"].Should().ContainSingle();
+        UltimaSincronizacion().Corriendo.Should().BeFalse();
+        await cut.InvokeAsync(() => cut.Instance.ReanudadoPorEntorno(null, Apertura));
+        UltimaSincronizacion().Should().Be((SegundosPrevios + 25, true, SegundosPrevios + 25 + Tope));
+    }
+
+    [Fact]
+    public async Task Cambiar_de_conversacion_tras_inactividad_vuelve_a_armar_el_temporizador()
+    {
+        var cut = Montar();
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("inactividad", Apertura));
+        cut.Render(p => p.Add(c => c.ConversacionId, Guid.NewGuid()));
+
+        _moduloEntorno.Invocations["iniciar"].Should().HaveCount(2);
+        UltimaSincronizacion().Corriendo.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_pausa_y_la_reanudacion_tardias_no_se_aplican_a_otra_apertura()
+    {
+        var cut = Montar();
+        var anterior = Apertura;
+        cut.Render(p => p.Add(c => c.ConversacionId, Guid.NewGuid()));
+        Apertura.Should().NotBe(anterior);
+
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("inactividad", anterior));
+        UltimaSincronizacion().Corriendo.Should().BeTrue();
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("oculta", Apertura));
+        await cut.InvokeAsync(() => cut.Instance.ReanudadoPorEntorno(null, anterior));
+        UltimaSincronizacion().Corriendo.Should().BeFalse();
     }
 
     [Fact]

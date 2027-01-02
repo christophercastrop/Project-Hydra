@@ -9,10 +9,9 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerProximaVisitaPorCentro;
 /// <summary>
 /// Alimenta el badge "Visita dd/mm–dd/mm" del acordeón de Centro 360
 /// (Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.3) — proyección de Visitas, sin modelo nuevo.
-/// Por cada Centro de la lista, la visita activa (no cancelada y <c>FechaFin >= hoy</c>,
-/// cubre "en curso" y "próxima") con el <c>FechaInicio</c> más cercano; si
-/// hay varias en curso a la vez para el mismo centro, se prioriza la que
-/// antes termina (la ventana de riesgo más apremiante).
+/// Para cada Centro de Trabajo con Visitas activas devuelve todas las Visitas
+/// sin cancelar cuya fecha de fin es hoy o posterior. Las ordena por fecha de
+/// fin ascendente y, en caso de empate, por fecha de inicio ascendente.
 ///
 /// <para>
 /// Solo de los Centros visibles (<see cref="IAlcanceDatosService.ObtenerCentroIdsVisiblesAsync"/>): los Ids que llegan
@@ -58,16 +57,7 @@ public class ObtenerProximaVisitaPorCentroQueryHandler(IVisitasQueryContext visi
             .Select(g => new { VisitaId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.VisitaId, g => g.Count, cancellationToken);
 
-        // Se devuelven TODAS las visitas activas, no solo la primera.
-        //
-        // Las visitas NO se fusionan en un rango (DDL-035, OD-18): dos visitas
-        // del 12 al 14 y del 20 al 22 no son "del 12 al 22". Un rango fusionado
-        // dice que el centro está visitado once días seguidos, que es falso, y
-        // borra la información que el gestor necesita — cuántas visitas hay y
-        // cuándo es cada una.
-        //
-        // El handler ya cargaba todas y descartaba el resto con .First(); solo
-        // deja de tirarlas.
+        // Cada Visita conserva su intervalo (DDL-035, OD-18). Unirlos podría incluir días sin Visita.
         return visitasActivas
             .GroupBy(v => v.CentroId)
             .ToDictionary(

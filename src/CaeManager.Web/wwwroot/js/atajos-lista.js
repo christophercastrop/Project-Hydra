@@ -3,7 +3,7 @@
 // sin interop porque el foco puede estar en cualquier elemento. Se ignora
 // el evento si el foco está en un campo de texto/contenteditable, para no
 // interceptar "j"/"k" mientras el usuario escribe en un filtro.
-import { hayDialogoModalAbierto, atajosDeLista } from './atajos-contexto.js';
+import { hayDialogoModalAbierto, atajosDeLista, TIPOS_INPUT_NO_TEXTO } from './atajos-contexto.js';
 
 // Debe coincidir con CatalogoAtajos.Lista (CatalogoAtajosSincronizadoConJsTests).
 const TECLAS_ADMITIDAS = ['j', 'k', 'x', 'Enter', 'f', 'e'];
@@ -20,21 +20,10 @@ const VENTANA_PREFIJO_GLOBAL_MS = 900;
 // página no lo tiene, la tecla sigue su curso normal.
 const SELECTOR_FILTRO_PANTALLA = '[data-filtro-pantalla]';
 
-// <input> cuyo type NO consume texto libre (checkbox, radio, los distintos
-// botones...) — un Tab que aterriza en "Solo críticos" o en un checkbox de
-// fila no debe bloquear j/k/x/Enter igual que lo haría un campo de
-// búsqueda. Bug real encontrado en CI (P3-31/Bandeja E2E): tagName === 'INPUT'
-// por sí solo también es cierto para esos controles, así que la primera "j"
-// tras un Tab desde el buscador caía siempre en el checkbox siguiente y se
-// descartaba en silencio, sin ningún error visible.
-const TIPOS_INPUT_NO_TEXTO = new Set([
-    'checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'
-]);
-
 // Elementos con acción nativa propia al pulsar Enter (activar un botón,
 // seguir un enlace, abrir un <select>/<summary>...). j/k/x se siguen
 // interceptando aunque el foco esté aquí — no tienen acción nativa que
-// perder y es el comportamiento ya buscado por TIPOS_INPUT_NO_TEXTO arriba
+// perder y es el comportamiento ya buscado por TIPOS_INPUT_NO_TEXTO
 // (un Tab que aterriza en un botón no debe romper la navegación por
 // teclado de la lista) — pero Enter sí tiene una y before-fix se cancelaba
 // siempre con preventDefault(), así que un Tab a "+ Nueva empresa",

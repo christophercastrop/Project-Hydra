@@ -159,7 +159,7 @@ public static class ConversorArchivosPdf
         // nada lo mirase. El tope de 10 MB de la subida no acota esto, y el
         // presupuesto del lote tampoco: cuenta bytes de fichero, y el daño
         // está en los píxeles declarados.
-        if (!DimensionesImagen.EstaDentroDelLimite(imagen))
+        if (!DimensionesImagen.EstaDentroDelLimite(imagen, out var orientacion))
             throw new InvalidDataException(
                 "La imagen declara más píxeles de los admitidos y no se puede procesar.");
 
@@ -174,13 +174,29 @@ public static class ConversorArchivosPdf
         var anchoImagen = xImagen.PixelWidth * 72.0 / xImagen.HorizontalResolution;
         var altoImagen = xImagen.PixelHeight * 72.0 / xImagen.VerticalResolution;
 
-        var factor = Math.Min(1.0, Math.Min(anchoDisponible / anchoImagen, altoDisponible / altoImagen));
+        var intercambiaEjes = orientacion >= 5;
+        var anchoOrientado = intercambiaEjes ? altoImagen : anchoImagen;
+        var altoOrientado = intercambiaEjes ? anchoImagen : altoImagen;
+        var factor = Math.Min(1.0, Math.Min(anchoDisponible / anchoOrientado, altoDisponible / altoOrientado));
         var anchoFinal = anchoImagen * factor;
         var altoFinal = altoImagen * factor;
-        var x = MargenPuntos + (anchoDisponible - anchoFinal) / 2;
-        var y = MargenPuntos + (altoDisponible - altoFinal) / 2;
+        var x = pagina.Width.Point / 2;
+        var y = pagina.Height.Point / 2;
 
-        graficos.DrawImage(xImagen, x, y, anchoFinal, altoFinal);
+        // En coordenadas de página, con Y hacia abajo. Girar o reflejar alrededor del
+        // centro mantiene los márgenes sin descomprimir y recodificar el JPEG.
+        graficos.MultiplyTransform(orientacion switch
+        {
+            2 => new XMatrix(-1, 0, 0, 1, x, y),
+            3 => new XMatrix(-1, 0, 0, -1, x, y),
+            4 => new XMatrix(1, 0, 0, -1, x, y),
+            5 => new XMatrix(0, 1, 1, 0, x, y),
+            6 => new XMatrix(0, 1, -1, 0, x, y),
+            7 => new XMatrix(0, -1, -1, 0, x, y),
+            8 => new XMatrix(0, -1, 1, 0, x, y),
+            _ => new XMatrix(1, 0, 0, 1, x, y),
+        });
+        graficos.DrawImage(xImagen, -anchoFinal / 2, -altoFinal / 2, anchoFinal, altoFinal);
 
         using var salida = new MemoryStream();
         documento.Save(salida);

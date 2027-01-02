@@ -329,25 +329,6 @@ public partial class Gestiones : CaeManager.Web.Components.PaginaInteractiva, ID
         !string.IsNullOrWhiteSpace(_busqueda) || !string.IsNullOrWhiteSpace(_filtroEstado);
 
     /// <summary>
-    /// Cuántas coinciden. Sin filtros no habla de ninguno; con filtros dice que
-    /// el número es el de las que coinciden, no el de la cartera.
-    /// </summary>
-    private string TextoConteo
-    {
-        get
-        {
-            var clave = (HayFiltrosActivos, _totalElementos == 1) switch
-            {
-                (true, true) => "ConteoFiltradoUno",
-                (true, false) => "ConteoFiltradoVarios",
-                (false, true) => "ConteoUno",
-                (false, false) => "ConteoVarios",
-            };
-            return Textos[clave, _totalElementos];
-        }
-    }
-
-    /// <summary>
     /// Quita los dos filtros en una sola recarga y en una sola navegación. Los
     /// dos viven además en la URL y se limpian allí: <see cref="OnParametersSet"/>
     /// re-sincroniza desde ella en cada navegación dentro de la página, y un
@@ -405,14 +386,6 @@ public partial class Gestiones : CaeManager.Web.Components.PaginaInteractiva, ID
     {
         _busqueda = string.Empty;
         NavigationManager.ActualizarFiltroEnUrl("q", string.Empty);
-        await RecargarAsync();
-    }
-
-    /// <summary>Mismo motivo que <see cref="LimpiarFiltrosAsync"/>: el estado se quita también de la URL.</summary>
-    private async Task QuitarFiltroEstadoAsync()
-    {
-        _filtroEstado = string.Empty;
-        NavigationManager.ActualizarFiltroEnUrl("estado", string.Empty);
         await RecargarAsync();
     }
 

@@ -22,9 +22,8 @@ namespace CaeManager.Web.Features.Inbound;
 
 /// <summary>
 /// Registro de los servicios de Web de las pantallas de Inbound. La línea Inbound vigente se lee del Producto Contratado
-/// (<see cref="LineaInboundVigenteDelProductoContratado"/>). Las lecturas que todavía no tienen backend fusionado
-/// (por ejemplo, la actividad de un contrato) llevan aquí su implementación vacía, con la marca
-/// «shortcut: sin backend, cablear cuando entre B-xx» en la propia implementación.
+/// (<see cref="LineaInboundVigenteDelProductoContratado"/>). La actividad de los contratos de acceso
+/// usa <c>ActividadDeContratoAccesoConBackend</c>. Gobierno de Inbound conserva su implementación sin backend.
 /// </summary>
 public static class InboundServicios
 {

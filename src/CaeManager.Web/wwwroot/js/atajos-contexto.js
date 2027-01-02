@@ -1,3 +1,9 @@
+// Los atajos siguen activos cuando el foco llega a una casilla o a un botón
+// al pulsar Tab. Los campos donde se escribe conservan sus pulsaciones.
+export const TIPOS_INPUT_NO_TEXTO = new Set([
+    'checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'
+]);
+
 // Modal, Drawer y la paleta declaran su modalidad en el DOM. Se comprueba
 // aunque el foco todavía esté fuera: la apertura y el interop no son atómicos.
 export function hayDialogoModalAbierto() {

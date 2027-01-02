@@ -6,6 +6,8 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
+using SkiaSharp;
+using UglyToad.PdfPig.Graphics.Operations.SpecialGraphicsState;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -28,6 +30,62 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class ConversorArchivosPdfTests
 {
+    // Dirección de la derecha y de la parte superior de la foto en la página PDF (Y crece hacia arriba).
+    [Theory]
+    [InlineData(1, 1, 0, 0, 1)]
+    [InlineData(2, -1, 0, 0, 1)]
+    [InlineData(3, -1, 0, 0, -1)]
+    [InlineData(4, 1, 0, 0, -1)]
+    [InlineData(5, 0, -1, -1, 0)]
+    [InlineData(6, 0, -1, 1, 0)]
+    [InlineData(7, 0, 1, 1, 0)]
+    [InlineData(8, 0, 1, -1, 0)]
+    [InlineData(9, 1, 0, 0, 1)]
+    [InlineData(0, 1, 0, 0, 1)] // APP1 truncado
+    public async Task La_foto_se_dibuja_segun_el_exif_y_centrada(int orientacion, int dx, int dy, int arribaX, int arribaY)
+    {
+        using var bitmap = orientacion == 6 ? new SKBitmap(2400, 1200) : new SKBitmap(80, 40);
+        bitmap.Erase(SKColors.White);
+        using var imagen = SKImage.FromBitmap(bitmap);
+        using var datos = imagen.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var jpeg = datos.ToArray();
+        var valor = (byte)orientacion;
+        byte[] tiff = orientacion % 2 == 0
+            ? [0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, valor, 0, 0, 0, 0, 0, 0]
+            : [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, valor, 0, 0, 0, 0, 0, 0, 0];
+        if (orientacion == 0) tiff = tiff[..18];
+        byte[] foto = [0xFF, 0xD8, 0xFF, 0xE1, 0, (byte)(8 + tiff.Length), .. "Exif\0\0"u8, .. tiff, .. jpeg.AsSpan(2)];
+
+        var pdf = await ConversorArchivosPdf.UnificarAsync([(foto, "foto.jpg")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
+
+        using var documento = UglyToad.PdfPig.PdfDocument.Open(pdf.Contenido);
+        var pagina = documento.GetPage(1);
+        pagina.GetImages().Should().ContainSingle();
+        // El PDF de una sola foto concatena las transformaciones de página e imagen antes de dibujarla.
+        var matrices = pagina.Operations.TakeWhile(op => op.Operator != "Do").OfType<ModifyCurrentTransformationMatrix>().Reverse();
+        (double X, double Y) EnPagina(double x, double y)
+        {
+            foreach (var m in matrices.Select(op => op.Value))
+                (x, y) = (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+            return (x, y);
+        }
+
+        var centro = EnPagina(0.5, 0.5);
+        centro.X.Should().BeApproximately(pagina.Width / 2, 0.1);
+        centro.Y.Should().BeApproximately(pagina.Height / 2, 0.1);
+        var derecha = EnPagina(1, 0.5);
+        var arriba = EnPagina(0.5, 1);
+        (Math.Sign(derecha.X - centro.X), Math.Sign(derecha.Y - centro.Y)).Should().Be((dx, dy));
+        (Math.Sign(arriba.X - centro.X), Math.Sign(arriba.Y - centro.Y)).Should().Be((arribaX, arribaY));
+        if (orientacion == 6)
+        {
+            // La foto grande girada debe agotar el alto disponible y mantener la proporción 2:1.
+            var altoDisponible = pagina.Height - 2 * 20;
+            (2 * Math.Abs(derecha.Y - centro.Y)).Should().BeApproximately(altoDisponible, 0.1);
+            (2 * Math.Abs(arriba.X - centro.X)).Should().BeApproximately(altoDisponible / 2, 0.1);
+        }
+    }
+
     /// <summary>PDF con el número de páginas pedido, todas en blanco — el coste que se mide es el de copiarlas, no el de dibujar nada en ellas.</summary>
     private static byte[] CrearPdfConPaginas(int numeroPaginas)
     {

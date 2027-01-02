@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { registrarAtajosGlobales } from '../../../src/CaeManager.Web/wwwroot/js/atajos-globales.js';
 import { enfocarAlFinal, llevarAlFormulario, registrarAtajosValidacion } from '../../../src/CaeManager.Web/wwwroot/js/atajos-validacion-inbound.js';
 
 test('La tecla E queda libre, sin cambios de foco ni llamadas a Blazor', async (t) => {
@@ -63,6 +64,44 @@ function escenaTeclado(t, invocar) {
     };
     return { acciones, emitir, oyentes, suscripcion };
 }
+
+for (const globalPrimero of [true, false]) {
+    test(`g v y g i navegan sin emitir un veredicto con el registro global ${globalPrimero ? 'antes' : 'después'}`, async (t) => {
+        const { acciones, emitir, suscripcion } = escenaTeclado(t);
+        document.querySelector = () => null;
+        if (globalPrimero) suscripcion.dispose();
+        const navegacion = registrarAtajosGlobales({ invokeMethodAsync: (metodo, tecla) => acciones.push([metodo, tecla]) });
+        if (globalPrimero) registrarAtajosValidacion({ invokeMethodAsync: (_, tecla) => acciones.push(tecla) });
+        for (const key of ['g', 'v', 'g', 'i', 'v', 'i']) await emitir('keydown', { key });
+        navegacion.dispose();
+        assert.deepEqual(acciones, [['IrA', 'v'], ['IrA', 'i'], 'v', 'i']);
+    });
+}
+
+test('Un ajuste del reloj de pared no transforma la navegación en un veredicto', async (t) => {
+    const { acciones, emitir } = escenaTeclado(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+    document.querySelector = () => null;
+    const navegacion = registrarAtajosGlobales({ invokeMethodAsync: (metodo, tecla) => acciones.push([metodo, tecla]) });
+    await emitir('keydown', { key: 'g' });
+    t.mock.timers.setTime(30000);
+    await emitir('keydown', { key: 'v' });
+    navegacion.dispose();
+    assert.deepEqual(acciones, [['IrA', 'v']]);
+});
+
+test('La g escrita en un campo no reserva la v y el prefijo caduca', async (t) => {
+    const { acciones, emitir } = escenaTeclado(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+    document.activeElement = { tagName: 'INPUT', type: 'text' };
+    await emitir('keydown', { key: 'g' });
+    document.activeElement = null;
+    await emitir('keydown', { key: 'v' });
+    await emitir('keydown', { key: 'g' });
+    t.mock.timers.tick(901);
+    await emitir('keydown', { key: 'v' });
+    assert.deepEqual(acciones, ['v', 'v']);
+});
 
 // El servidor contesta cuando la prueba quiere: entre la tecla y el foco pasa una ida y vuelta.
 function servidorQueTarda(t) {

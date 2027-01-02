@@ -21,4 +21,7 @@
   <data name="ErrorLeerJustificante" xml:space="preserve">
     <value>No se pudo leer el archivo. Elige otro, o pulsa «Cancelar» y vuelve a abrir la respuesta para registrarla sin justificante.</value>
   </data>
+  <data name="ErrorRegistro" xml:space="preserve">
+    <value>No se pudo confirmar el registro. Revisa el historial antes de volver a intentarlo.</value>
+  </data>
 </root>

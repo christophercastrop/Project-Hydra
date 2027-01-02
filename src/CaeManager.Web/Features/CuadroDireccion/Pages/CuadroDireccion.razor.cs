@@ -917,23 +917,6 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
 
     private static string Paleta_(int i) => Paleta[i % Paleta.Length];
 
-    private IReadOnlyList<SerieGrafico> SeriesFacturacionPorConcepto()
-    {
-        var moneda = Moneda;
-        var lineas = PuntosSerie.SelectMany(p => p.Facturacion ?? []).Where(l => l.MonedaIso == moneda).ToList();
-        return lineas
-            .Select(l => l.Concepto)
-            .Distinct()
-            .OrderBy(c => c)
-            .Select((concepto, i) => new SerieGrafico(
-                lineas.First(l => l.Concepto == concepto).ConceptoNombre,
-                Paleta_(i),
-                PuntosSerie
-                    .Select(p => (double?)p.Facturacion!.Where(l => l.Concepto == concepto && l.MonedaIso == moneda).Sum(l => (double)l.Importe))
-                    .ToList()))
-            .ToList();
-    }
-
     private IReadOnlyList<SerieGrafico> BarraFacturacion() =>
         [new(Textos["SerieFacturacion"].Value, Paleta_(0), PuntosSerie.Select(p => (double?)ImporteDe(p)).ToList())];
 
@@ -1135,8 +1118,6 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
     private int ConversacionesAbiertas => EstadosAbiertos.Sum(e => e.Conversaciones);
 
     private int SolicitudesPorCanal => Canales.Sum(c => c.Solicitudes);
-
-    private int ConteoEstado(EstadoConversacion estado) => EstadosAbiertos.Where(e => e.Estado == estado).Sum(e => e.Conversaciones);
 
     private int ConteoCanal(CanalConversacion canal) => Canales.Where(c => c.Canal == canal).Sum(c => c.Solicitudes);
 
@@ -1489,11 +1470,6 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
     private string SinDato => Textos["SinDato"].Value;
 
     private string CeldaNumero(int? valor) => valor is { } v ? Numero(v) : SinDato;
-
-    private Task ExportarBorradorAsync() => DescargarCsvAsync("borrador",
-        new[] { (IReadOnlyList<string>)[Textos["ColumnaEmpresa"].Value, Textos["ColumnaFacturable"].Value, Textos["ColumnaAltasCentro"].Value] }
-            .Concat(FilasEmpresas().Select(f => (IReadOnlyList<string>)[
-                f.Empresa.TenantNombre, ImporteOSinDato(f.Facturacion), Numero(f.Empresa.Cifras.AltasCentros.Valor)])));
 
     /// <summary>Sin tarifas visibles (o sin autoridad sobre ellas) el importe no se inventa: sale «—».</summary>
     private string ImporteOSinDato(decimal importe) => HayTarifas ? Importe(importe) : Textos["SinDato"].Value;
