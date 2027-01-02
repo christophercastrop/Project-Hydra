@@ -1120,6 +1120,33 @@ WHERE k.contype = 'f' AND nh.nspname = 'public' AND nm.nspname = 'public'
     }
 
     /// <summary>
+    /// Una tabla creada fuera del modelo en la base desechable tiene que aparecer en el mismo diagnóstico
+    /// que se usa en el barrido completo. El segundo pase distingue la falta de RLS de la falta de una política.
+    /// </summary>
+    [Fact]
+    public async Task El_barrido_detecta_una_tabla_nueva_con_Tenant_sin_RLS()
+    {
+        await using var contexto = CrearContexto();
+        await contexto.Database.ExecuteSqlRawAsync("""CREATE TABLE public."PruebaSinRls" ("TenantId" uuid NOT NULL)""");
+        var (inventario, _) = await InventarioCompletoDeTablasConTenantAsync(contexto);
+        var estado = await LeerEstadoRlsAsync(inventario.Keys);
+        estado.Should().ContainKey("PruebaSinRls");
+        TablasSinRls(inventario, estado).Should().Contain(t => t.StartsWith("PruebaSinRls (", StringComparison.Ordinal));
+
+        await contexto.Database.ExecuteSqlRawAsync("""ALTER TABLE public."PruebaSinRls" ENABLE ROW LEVEL SECURITY""");
+        estado = await LeerEstadoRlsAsync(inventario.Keys);
+        TablasSinRls(inventario, estado).Should().NotContain(t => t.StartsWith("PruebaSinRls (", StringComparison.Ordinal));
+    }
+
+    private static List<string> TablasSinRls(
+        SortedDictionary<string, string> inventario,
+        Dictionary<string, (bool Habilitado, bool Forzado, List<PoliticaRls> Politicas)> estado) =>
+        inventario.Keys
+            .Where(t => (!estado.TryGetValue(t, out var e) || !e.Habilitado) && !TablasConTenantSinRlsPendientes.ContainsKey(t))
+            .Select(t => $"{t} ({inventario[t]})")
+            .ToList();
+
+    /// <summary>
     /// El barrido que cierra el hueco de los dos de arriba y del de abajo: <see cref="Toda_entidad_con_TenantId_del_modelo_tiene_RLS_activo_forzado_y_con_la_politica_de_aislamiento"/>
     /// parte de <see cref="EntidadConTenant"/>, y <see cref="Toda_tabla_con_RLS_lleva_FORCE_salvo_las_excepciones_con_su_camino"/>
     /// parte de las tablas que ya tienen RLS, así que una tabla nueva fuera de esa jerarquía y sin RLS no la veía
@@ -1146,10 +1173,7 @@ WHERE k.contype = 'f' AND nh.nspname = 'public' AND nm.nspname = 'public'
 
         var estado = await LeerEstadoRlsAsync(inventario.Keys);
 
-        var sinRls = inventario.Keys
-            .Where(t => (!estado.TryGetValue(t, out var e) || !e.Habilitado) && !TablasConTenantSinRlsPendientes.ContainsKey(t))
-            .Select(t => $"{t} ({inventario[t]})")
-            .ToList();
+        var sinRls = TablasSinRls(inventario, estado);
 
         var sinForce = inventario.Keys
             .Where(t => estado.TryGetValue(t, out var e) && e.Habilitado && !e.Forzado && !TablasConRlsSinForce.ContainsKey(t))

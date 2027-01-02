@@ -91,11 +91,15 @@
                 }
             </div>
 
-            @if (_items.Count == 0 && _aceptadas.Count == 0)
+            @if (_plazosDerechosNoDisponibles)
+            {
+                <p class="campana-vacio" role="status">@TextosNotificacion["PlazosDerechosNoDisponibles"]</p>
+            }
+            else if (_items.Count == 0 && _aceptadas.Count == 0)
             {
                 <p class="campana-vacio" role="status">@Textos["CabeceraAvisosVacio"]</p>
             }
-            else
+            @if (_items.Count > 0 || _aceptadas.Count > 0)
             {
                 <ul class="campana-lista">
                     @foreach (var aceptada in _aceptadas)
@@ -234,6 +238,7 @@
         Guid? TenantId = null, string? EtiquetaAceptar = null, string? EtiquetaRechazar = null);
 
     private IReadOnlyList<ItemAviso> _items = [];
+    private bool _plazosDerechosNoDisponibles;
 
     /// <summary>
     /// Las propuestas de apoyo que quien mira acaba de aceptar en este panel: ya no están pendientes
@@ -379,6 +384,7 @@
             }
 
             _items = items;
+            _plazosDerechosNoDisponibles = avisos.PlazosDerechosNoDisponibles;
             CargaNoDisponible = false;
         }
         catch (Exception ex) when (ExcepcionDeCircuitoDesconectado.Es(ex))

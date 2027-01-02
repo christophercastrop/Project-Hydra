@@ -6,6 +6,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerOperacionesSinPrincipal;
 using CaeManager.Application.Common;
 using CaeManager.Application.DerechosInteresado;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 
@@ -24,6 +25,7 @@ namespace CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 /// las cuatro comparten una sola espera de puerta y una sola conexión con su contexto RLS firmado, en vez de
 /// cuatro. En la misma operación, IAlertasPlazoDerechos comprueba la autoridad del Tenant propietario
 /// antes de consultar únicamente los vencimientos abiertos. No se envían datos de la ficha a la campana.
+/// Si esta lectura falla, la campana indica que faltan los plazos y conserva los demás avisos.
 /// </para>
 ///
 /// <para>
@@ -49,9 +51,14 @@ public record AvisosCampanaDto(
     AlertaDePrincipal SinPrincipal)
 {
     public AvisosPlazoDerechos PlazosDerechos { get; init; }
+    public bool PlazosDerechosNoDisponibles { get; init; }
 }
 
-public class ObtenerAvisosCampanaQueryHandler(ISender mediador, PuertaAccesoDatos puerta, IAlertasPlazoDerechos alertasDerechos)
+public class ObtenerAvisosCampanaQueryHandler(
+    ISender mediador,
+    PuertaAccesoDatos puerta,
+    IAlertasPlazoDerechos alertasDerechos,
+    ILogger<ObtenerAvisosCampanaQueryHandler> logger)
     : IRequestHandler<ObtenerAvisosCampanaQuery, AvisosCampanaDto>
 {
     public async Task<AvisosCampanaDto> Handle(ObtenerAvisosCampanaQuery request, CancellationToken cancellationToken)
@@ -70,10 +77,17 @@ public class ObtenerAvisosCampanaQueryHandler(ISender mediador, PuertaAccesoDato
             : [];
 
         SiLaPuertaSeCerroCancelar();
-        return new AvisosCampanaDto(notificaciones, resolubles, propuestas, sinPrincipal)
+        var avisos = new AvisosCampanaDto(notificaciones, resolubles, propuestas, sinPrincipal);
+        try
         {
-            PlazosDerechos = await alertasDerechos.LeerAsync(cancellationToken)
-        };
+            return avisos with { PlazosDerechos = await alertasDerechos.LeerAsync(cancellationToken) };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested && !puerta.Cerrada)
+        {
+            // Las demás fuentes ya comprobaron sus permisos. Nunca reutilizar plazos de una lectura previa.
+            logger.LogError("No se pudieron consultar los plazos de derechos del interesado. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return avisos with { PlazosDerechosNoDisponibles = true };
+        }
     }
 
     /// <summary>

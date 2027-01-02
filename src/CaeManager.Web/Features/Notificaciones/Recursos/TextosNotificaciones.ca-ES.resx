@@ -27,4 +27,7 @@
   <data name="PlazosDerechos" xml:space="preserve">
     <value>Vençudes ({0}) · Vencen avui ({1}) · Pròxims 7 dies ({2})</value>
   </data>
+  <data name="PlazosDerechosNoDisponibles" xml:space="preserve">
+    <value>No s’han pogut consultar els terminis de drets de la persona interessada.</value>
+  </data>
 </root>

@@ -5,6 +5,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Application.Notificaciones.Commands.MarcarNotificacionLeida;
+using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 using CaeManager.Application.Notificaciones.Queries.ObtenerNotificacionesPendientes;
 using CaeManager.Application.Operaciones.ApoyoCartera;
 using CaeManager.Application.Operaciones.ApoyoCartera.Commands;
@@ -567,6 +568,38 @@ public class CabeceraRedisenadaTests : BunitContext
         cut.Find("[data-testid=campana-contador]").TextContent.Should().Be("1");
         var aviso = cut.Find("a[href='/derechos-interesado']").TextContent;
         aviso.Should().Contain("Vencidas (1)").And.Contain("Vencen hoy (2)").And.Contain("Próximos 7 días (3)");
+    }
+
+    [Fact]
+    public void Si_fallan_los_plazos_se_retira_su_recuento_y_se_conservan_los_demas_avisos()
+    {
+        var mediador = RegistrarCampana(notificaciones: [Notificacion("Visita mañana")]);
+        mediador.Plazos = new(1, 2, 3);
+        var cut = Render<CampanaAvisos>();
+        cut.Find("[data-testid=campana-contador]").TextContent.Should().Be("2");
+
+        mediador.FallanPlazos = true;
+        cut.Find("button.campana-boton").Click();
+
+        cut.Find("[data-testid=campana-contador]").TextContent.Should().Be("1");
+        cut.Find(".campana-item").TextContent.Should().Contain("Visita mañana");
+        cut.FindAll("a[href='/derechos-interesado']").Should().BeEmpty();
+        cut.Find(".campana-vacio").TextContent.Should().Contain("No se han podido consultar los plazos");
+    }
+
+    [Fact]
+    public void Una_carga_parcial_sin_otros_avisos_no_afirma_que_no_haya_pendientes()
+    {
+        var mediador = RegistrarCampana();
+        mediador.FallanPlazos = true;
+        var cut = Render<CampanaAvisos>();
+        cut.Find(".campana-vacio").TextContent.Should().Contain("No se han podido consultar los plazos");
+        cut.Markup.Should().NotContain("No tienes avisos pendientes");
+        cut.FindAll("[data-testid=campana-contador]").Should().BeEmpty();
+
+        mediador.FallanPlazos = false;
+        cut.Find("button.campana-boton").Click();
+        cut.Find(".campana-vacio").TextContent.Should().Contain("No tienes avisos pendientes");
     }
 
     [Fact]
@@ -1227,7 +1260,10 @@ public class CabeceraRedisenadaTests : BunitContext
     private sealed class MediatorFalso(Func<object, object?> responder) : IMediator, IAlertasPlazoDerechos
     {
         public AvisosPlazoDerechos Plazos { get; set; }
-        public Task<AvisosPlazoDerechos> LeerAsync(CancellationToken cancellationToken) => Task.FromResult(Plazos);
+        public bool FallanPlazos { get; set; }
+        public Task<AvisosPlazoDerechos> LeerAsync(CancellationToken cancellationToken) => FallanPlazos
+            ? Task.FromException<AvisosPlazoDerechos>(new InvalidOperationException())
+            : Task.FromResult(Plazos);
 
         public ListaSegura<object> Enviadas { get; } = [];
 
@@ -1238,9 +1274,10 @@ public class CabeceraRedisenadaTests : BunitContext
             if (request is CaeManager.Application.Marco.Queries.ObtenerContextoMarco.ObtenerContextoMarcoQuery)
                 return (Task<TResponse>)(object)ContextoMarcoDePrueba.ComponerAsync(responder, cancellationToken);
             // Igual la campana: compone sus fuentes con el handler real, y cada fuente pasa por este falso.
-            if (request is CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana.ObtenerAvisosCampanaQuery avisos)
-                return (Task<TResponse>)(object)new CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana
-                    .ObtenerAvisosCampanaQueryHandler(this, new CaeManager.Application.Common.PuertaAccesoDatos(), this).Handle(avisos, cancellationToken);
+            if (request is ObtenerAvisosCampanaQuery avisos)
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(
+                    this, new CaeManager.Application.Common.PuertaAccesoDatos(), this,
+                    NullLogger<ObtenerAvisosCampanaQueryHandler>.Instance).Handle(avisos, cancellationToken);
             return Task.FromResult((TResponse)responder(request)!);
         }
 

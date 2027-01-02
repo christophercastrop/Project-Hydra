@@ -146,6 +146,12 @@
         _permitido = permitido;
     }
 
+    private static readonly Dictionary<string, string> ClavesSegundoFactor = new()
+    {
+        [ContextoAltaTenant.SinDobleFactor.Codigo] = "AltaDobleFactor",
+        [ContextoAltaTenant.TotpNoVerificado.Codigo] = "AperturaTotp",
+    };
+
     // Solo los rechazos conocidos anteriores al COMMIT permiten asegurar que no se creó nada.
     private static readonly Dictionary<string, string> ClavesDeError = new()
     {
@@ -203,7 +209,8 @@
             var resultado = await Mediator.Send(GenerarActivacionUsuarioCommand.DesdePlataforma(nombre, correo));
             if (resultado.EsFallido || resultado.Valor.UsuarioInicialId is not { } id)
             {
-                _error = Textos["RenovacionRechazada"];
+                _error = resultado.EsFallido && ClavesSegundoFactor.TryGetValue(resultado.Error.Codigo, out var clave)
+                    ? Textos[clave] : Textos["RenovacionRechazada"];
                 return;
             }
 
@@ -241,7 +248,8 @@
                 _nombre.Trim(), _razon.Trim(), _cif.Trim(), _correo.Trim(), _persona.Trim()));
             if (resultado.EsFallido)
             {
-                if (ClavesDeError.TryGetValue(resultado.Error.Codigo, out var clave))
+                if (ClavesSegundoFactor.TryGetValue(resultado.Error.Codigo, out var clave)
+                    || ClavesDeError.TryGetValue(resultado.Error.Codigo, out clave))
                     _error = Textos[clave];
                 else
                     _incierta = true;

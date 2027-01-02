@@ -28,6 +28,81 @@ namespace CaeManager.IntegrationTests.Tenants;
 
 public partial class CrearOperadorCaeExternoBajoRuntimeTests
 {
+    [Theory]
+    [InlineData(false, true, "AltaTenant.SinDobleFactor")]
+    [InlineData(true, false, "AltaTenant.TotpNoVerificado")]
+    public async Task Ambas_altas_y_la_reemision_exigen_segundo_factor_activo_y_reciente(
+        bool activo, bool reciente, string codigo)
+    {
+        var alta = (await CrearPropietarioAsync(AltaPropietario())).Valor;
+        var antes = await ContarAsync();
+        _sesion.DobleFactorActivo = activo;
+        _sesion.TotpReciente = () => reciente;
+
+        var propietario = await CrearPropietarioAsync(AltaPropietario("otra@ejemplo.test") with { NombreOrganizacion = "Otra" });
+        var externo = await EjecutarAsync(_actorPlataforma, "externo@ejemplo.test");
+        propietario.Error.Codigo.Should().Be(codigo);
+        externo.Error.Codigo.Should().Be(codigo);
+        (await RenovarInicialAsync()).Error.Codigo.Should().Be(codigo);
+        (await RenovarInicialAsync(nombre: "Inexistente")).Error.Codigo.Should().Be(codigo);
+        (await ContarAsync()).Should().Be(antes);
+        await ComprobarSinReemisionAsync(alta.PrimerAdministradorUsuarioId);
+    }
+
+    // El primer TOTP sigue siendo reciente, pero se desactiva el factor antes de emitir.
+    private bool DesactivarFactorTrasVerificarTotp()
+    {
+        _sesion.DobleFactorActivo = false;
+        return true;
+    }
+
+    [Fact]
+    public async Task Si_se_desactiva_el_segundo_factor_durante_el_alta_del_Operador_CAE_externo_se_revierte_el_alta()
+    {
+        var antes = await ContarAsync();
+        _sesion.TotpReciente = DesactivarFactorTrasVerificarTotp;
+
+        var resultado = await EjecutarAsync(_actorPlataforma, EmailAdministrador);
+
+        resultado.Error.Codigo.Should().Be("AltaTenant.SinDobleFactor");
+        (await ContarAsync()).Should().Be(antes);
+    }
+
+    [Fact]
+    public async Task Si_se_desactiva_el_segundo_factor_durante_la_reemision_se_conserva_el_rechazo_generico()
+    {
+        var alta = (await CrearPropietarioAsync(AltaPropietario())).Valor;
+        _sesion.TotpReciente = DesactivarFactorTrasVerificarTotp;
+
+        (await RenovarInicialAsync()).Error.Should().Be(AutoridadSobreCuentas.NoEncontrado);
+        await ComprobarSinReemisionAsync(alta.PrimerAdministradorUsuarioId);
+    }
+
+    [Fact]
+    public async Task Si_el_codigo_deja_de_ser_reciente_antes_de_emitir_el_enlace_se_revierte_el_alta()
+    {
+        var antes = await ContarAsync();
+        var comprobaciones = 0;
+        _sesion.TotpReciente = () => ++comprobaciones == 1;
+
+        var resultado = await CrearPropietarioAsync(AltaPropietario());
+
+        resultado.Error.Codigo.Should().Be("AltaTenant.TotpNoVerificado");
+        (await ContarAsync()).Should().Be(antes);
+    }
+
+    [Fact]
+    public async Task Si_el_codigo_deja_de_ser_reciente_mientras_se_espera_el_candado_no_se_reemite()
+    {
+        var alta = (await CrearPropietarioAsync(AltaPropietario())).Valor;
+        var comprobaciones = 0;
+        _sesion.TotpReciente = () => ++comprobaciones == 1;
+
+        (await RenovarInicialAsync()).Error.Should().Be(AutoridadSobreCuentas.NoEncontrado);
+        comprobaciones.Should().Be(2);
+        await ComprobarSinReemisionAsync(alta.PrimerAdministradorUsuarioId);
+    }
+
     [Fact]
     public async Task Reemitir_invalida_el_enlace_del_alta_audita_al_actor_real_y_se_cierra_tras_activar()
     {

@@ -14,11 +14,13 @@ public sealed class CurrentUserServiceMutable : ICurrentUserService
     public Guid? UsuarioId { get; set; }
     public Guid? TenantOrigenId { get; set; }
     public string? Rol { get; set; }
+    public bool DobleFactorActivo { get; set; } = true;
+    public Func<bool> TotpReciente { get; set; } = () => true;
 
     public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult(UsuarioId);
     public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(Rol);
     public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult(Rol);
     public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult(TenantOrigenId);
-    public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
-    public Task<bool> SuperoTotpEnSesionAsync() => Task.FromResult(true);
+    public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(DobleFactorActivo);
+    public Task<bool> SuperoTotpEnSesionAsync() => Task.FromResult(TotpReciente());
 }

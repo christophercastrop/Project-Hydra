@@ -265,6 +265,9 @@
   <data name="RenovacionAnterior" xml:space="preserve">
     <value>L’enllaç anterior ja no funciona. No s’ha enviat cap correu.</value>
   </data>
+  <data name="AltaDobleFactor" xml:space="preserve">
+    <value>Activa la verificació en dos passos per generar l’enllaç d’activació.</value>
+  </data>
   <data name="RenovacionRechazada" xml:space="preserve">
     <value>No s’ha pogut generar l’enllaç. Comprova les dades de l’alta, l’estat del compte i els teus permisos.</value>
   </data>

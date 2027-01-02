@@ -234,7 +234,7 @@ public class PlazoRetencionDocumentosCommandsTests
             new TenantActualFijo(tenant.Id), new CurrentUserServiceFalso(Usuario), new AdministradorFalso(tenant.Id),
             tenants, new CaeManager.Application.Tests.Reportes.ConfiguracionQueryContextFalso(),
             new CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso());
-        var consulta = new ObtenerSolicitudesPurgaQueryHandler(null!, null!, lectura);
+        var consulta = new ObtenerSolicitudesPurgaQueryHandler(null!, null!, lectura, null!);
 
         var resultado = await consulta.Handle(new ObtenerSolicitudesPurgaQuery(SoloPlazos: true), default);
 

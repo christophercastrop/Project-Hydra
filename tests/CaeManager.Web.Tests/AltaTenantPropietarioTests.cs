@@ -226,6 +226,18 @@ public class AltaTenantPropietarioTests : BunitContext
     }
 
     [Theory]
+    [InlineData("AltaTenant.SinDobleFactor", "Activa la verificación en dos pasos")]
+    [InlineData("AltaTenant.TotpNoVerificado", "Vuelve a iniciar sesión")]
+    public async Task Un_rechazo_del_segundo_factor_permite_reintentar_sin_anunciar_un_alta_incierta(string codigo, string aviso)
+    {
+        _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(Error.Crear(codigo, "detalle privado")));
+        var pagina = await RellenarAsync();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.Find("[role=alert]").TextContent.Should().Contain(aviso).And.NotContain("detalle privado");
+        pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("AltaTenant.FueraDeOrigen", "Vuelve a tu organización", "equipo técnico")]
     [InlineData("TenantPropietario.PrimerAdministradorNoCreado", "Revisa el correo", "equipo técnico")]
     [InlineData("TenantPropietario.FalloTecnico", "Avisa al equipo técnico", "Revisa el correo")]
@@ -331,6 +343,11 @@ public class AltaTenantPropietarioTests : BunitContext
             await Pulsar(generar);
             pagina.Find("[role=alert]").TextContent.Should().NotContain("detalle privado");
             pagina.FindAll(".alta-enlace").Should().BeEmpty();
+            _mediador.RechazoRenovacion = ContextoAltaTenant.TotpNoVerificado;
+            await Pulsar(generar);
+            pagina.Find("[role=alert]").TextContent.Should().Contain(cultura == "ca-ES"
+                ? "Torna a iniciar la sessió" : "Vuelve a iniciar sesión");
+            pagina.FindAll(".alta-enlace").Should().BeEmpty();
             _mediador.AutorizaEmision = true;
             await Pulsar(generar);
             _mediador.Altas.Should().BeEmpty();
@@ -367,6 +384,7 @@ public class AltaTenantPropietarioTests : BunitContext
         public bool Simulado { get; set; }
         public List<CrearTenantPropietarioCommand> Altas { get; } = [];
         public GenerarActivacionUsuarioCommand? Renovacion { get; private set; }
+        public Error RechazoRenovacion { get; set; } = Error.Crear("Prueba.Rechazada", "detalle privado");
         public bool AutorizaEmision { get; set; }
         public Task<Result<TenantPropietarioCreado>>? Respuesta { get; set; }
 
@@ -382,7 +400,7 @@ public class AltaTenantPropietarioTests : BunitContext
                 Renovacion = renovacion;
                 return (TResponse)(object)(AutorizaEmision
                     ? Result.Exito(new ActivacionEmitida("nuevo-prueba", Guid.NewGuid(), Guid.NewGuid()) { UsuarioInicialId = Usuario })
-                    : Result.Fallo<ActivacionEmitida>(Error.Crear("Prueba.Rechazada", "detalle privado")));
+                    : Result.Fallo<ActivacionEmitida>(RechazoRenovacion));
             }
             if (request is not CrearTenantPropietarioCommand alta)
                 throw new NotSupportedException();

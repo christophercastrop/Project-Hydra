@@ -9,12 +9,10 @@ namespace CaeManager.Application.Common;
 /// errores, lanza ValidationException — un middleware/behavior de más alto
 /// nivel en Web la traduce a microcopy en español (ver Project-Hydra-Negocio/tecnico/docs/archive/design/UX_PATTERNS.md).
 ///
-/// Es el último behavior antes del handler (ver el orden en
-/// ApplicationServiceCollectionExtensions), así que <c>next(cancellationToken)</c>
-/// es lo más cerca que este pipeline llega de invocar directamente el
-/// handler y de que MediatR resuelva lo que le falte del contenedor. Por eso
-/// es aquí, y no en un behavior más externo, donde se distingue la carrera
-/// documentada en <see cref="EjecutarSiElScopeSigueVivoAsync"/>.
+/// Tras validar, <c>next(cancellationToken)</c> continúa con el historial de
+/// acreditación, el registro de lectura bajo Sesión Privilegiada y la elevación
+/// de escritura antes de llegar al manejador. Al resolver esos servicios o el
+/// manejador puede darse la carrera que trata <see cref="EjecutarSiElScopeSigueVivoAsync"/>.
 /// </summary>
 public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TRequest>> validadores)
     : IPipelineBehavior<TRequest, TResponse>

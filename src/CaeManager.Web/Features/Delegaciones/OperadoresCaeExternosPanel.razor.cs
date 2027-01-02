@@ -157,8 +157,15 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
 
                 if (alta.EsFallido)
                 {
-                    _errorFormulario = alta.Error.Codigo == ContextoAltaTenant.FueraDeOrigen.Codigo
-                        ? TextosAutorizar["AltaFueraDeOrigen"].Value : alta.Error.Mensaje;
+                    var codigo = alta.Error.Codigo;
+                    if (codigo == ContextoAltaTenant.FueraDeOrigen.Codigo)
+                        _errorFormulario = TextosAutorizar["AltaFueraDeOrigen"].Value;
+                    else if (codigo == ContextoAltaTenant.SinDobleFactor.Codigo)
+                        _errorFormulario = TextosAutorizar["AltaDobleFactor"].Value;
+                    else if (codigo == ContextoAltaTenant.TotpNoVerificado.Codigo)
+                        _errorFormulario = TextosAutorizar["AltaTotp"].Value;
+                    else
+                        _errorFormulario = alta.Error.Mensaje;
                     return;
                 }
 

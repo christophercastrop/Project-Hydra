@@ -9,6 +9,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerOperacionesSinPrincipal;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Notificaciones;
@@ -135,6 +136,17 @@ public class ObtenerAvisosCampanaQueryTests
     }
 
     [Fact]
+    public async Task Cancelar_la_lectura_de_plazos_cancela_la_campana()
+    {
+        var mediador = new MediadorConPuerta(RespuestasDe("Gestor CAE con cartera")) { CancelarPlazos = true };
+
+        var carga = () => mediador.Send(new ObtenerAvisosCampanaQuery());
+
+        await carga.Should().ThrowAsync<OperationCanceledException>();
+        mediador.LecturasDerechos.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Si_el_circuito_se_cierra_tras_la_ultima_consulta_no_se_leen_los_plazos_de_derechos()
     {
         var mediador = new MediadorConPuerta(RespuestasDe("Gestor CAE con cartera"));
@@ -171,9 +183,11 @@ public class ObtenerAvisosCampanaQueryTests
     private sealed class MediadorConPuerta(Dictionary<Type, object> respuestas) : ISender, IAlertasPlazoDerechos
     {
         public int LecturasDerechos { get; private set; }
+        public bool CancelarPlazos { get; init; }
         public Task<AvisosPlazoDerechos> LeerAsync(CancellationToken cancellationToken)
         {
             LecturasDerechos++;
+            if (CancelarPlazos) throw new OperationCanceledException(cancellationToken);
             return Task.FromResult(new AvisosPlazoDerechos(1, 2, 3));
         }
 
@@ -194,7 +208,8 @@ public class ObtenerAvisosCampanaQueryTests
         private Task<TResponse> ResponderAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken)
         {
             if (request is ObtenerAvisosCampanaQuery agrupada)
-                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(this, _puerta, this).Handle(agrupada, cancellationToken);
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(
+                    this, _puerta, this, NullLogger<ObtenerAvisosCampanaQueryHandler>.Instance).Handle(agrupada, cancellationToken);
 
             _puerta.RetenerHastaSalir(_conexion, () => Aperturas++, () => ValueTask.CompletedTask);
             AlResponder?.Invoke(_puerta);

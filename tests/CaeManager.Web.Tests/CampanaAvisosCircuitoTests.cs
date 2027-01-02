@@ -91,7 +91,9 @@ public class CampanaAvisosCircuitoTests : BunitContext
             // La Query de la campana se compone con el handler real sobre otro falso, para que aquí solo se
             // cuenten los despachos del componente.
             if (request is ObtenerAvisosCampanaQuery avisos)
-                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(new MediatorQueFalla(null), new CaeManager.Application.Common.PuertaAccesoDatos(), this).Handle(avisos, cancellationToken);
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(
+                    new MediatorQueFalla(null), new CaeManager.Application.Common.PuertaAccesoDatos(), this,
+                    NullLogger<ObtenerAvisosCampanaQueryHandler>.Instance).Handle(avisos, cancellationToken);
             object respuesta = request switch
             {
                 ObtenerNotificacionesPendientesQuery => (IReadOnlyList<NotificacionDto>)[],

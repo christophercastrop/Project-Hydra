@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Configuracion;
@@ -9,7 +10,8 @@ namespace CaeManager.Application.Retencion.Queries;
 
 /// <summary>
 /// En modo SoloPlazos consulta únicamente la configuración del Administrador del Tenant propietario.
-/// Por defecto devuelve las propuestas de purga del Tenant propietario, las abiertas primero. Incluye las ya
+/// Por defecto solo el Administrador con rol efectivo puede consultar las propuestas de purga del
+/// Tenant propietario, las abiertas primero. Incluye las ya
 /// resueltas —ejecutadas y canceladas— porque son el registro de qué se
 /// destruyó, cuándo y con qué autorización: es lo que se enseña si alguien
 /// pregunta.
@@ -45,7 +47,8 @@ public record SolicitudPurgaDto(
 }
 
 public class ObtenerSolicitudesPurgaQueryHandler(
-    IRetencionQueryContext dbContext, ISolicitudPurgaRepository repositorio, LecturaPlazosConservacion plazos)
+    IRetencionQueryContext dbContext, ISolicitudPurgaRepository repositorio, LecturaPlazosConservacion plazos,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerSolicitudesPurgaQuery, ResumenRetencionDto>
 {
     public async Task<ResumenRetencionDto> Handle(
@@ -55,6 +58,9 @@ public class ObtenerSolicitudesPurgaQueryHandler(
         // solo pide plazos y nunca recibe el historial de solicitudes ni los motivos.
         if (request.SoloPlazos)
             return new ResumenRetencionDto([], await plazos.LeerAsync(cancellationToken));
+
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(usuario))
+            return new ResumenRetencionDto([], null);
 
         var solicitudes = await dbContext.SolicitudesPurga
             .OrderBy(s => s.Estado == EstadoSolicitudPurga.Ejecutada || s.Estado == EstadoSolicitudPurga.Cancelada)

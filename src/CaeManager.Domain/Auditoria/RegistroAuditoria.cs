@@ -177,8 +177,10 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionEntradaRegistrada = "EntradaRegistrada";
 
     /// <inheritdoc cref="AccionEntradaRegistrada"/>
-    public const string AccionEntradaRectificada = "EntradaRectificada";
     public const string AccionSalidaRegistrada = "SalidaRegistrada";
+
+    /// <summary>Rectificación de una entrada en la bitácora de control de acceso físico.</summary>
+    public const string AccionEntradaRectificada = "EntradaRectificada";
 
     /// <summary>
     /// La <b>comprobación</b> de una credencial de acceso físico en un Centro (<c>ComprobarCredencialQuery</c>, O0-1): una
