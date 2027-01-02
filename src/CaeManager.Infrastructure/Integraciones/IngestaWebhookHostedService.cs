@@ -173,7 +173,7 @@ public class IngestaWebhookHostedService(
                 {
                     await ingesta.ProcesarAsync(evento, stoppingToken);
 
-                    // Con el apagado ya pedido no se confirma: el acuse, que sale después y atiende al apagado, se perdería.
+                    // Si el apagado ya se pidió, devolvemos el reclamo antes de iniciar el guardado final.
                     stoppingToken.ThrowIfCancellationRequested();
                 }
                 catch (Exception ex) when (stoppingToken.IsCancellationRequested)
@@ -205,12 +205,16 @@ public class IngestaWebhookHostedService(
                     continue;
                 }
 
+                var salidas = new SalidasIngesta(ambito.ServiceProvider, ambitoFactory, tenantId, evento.ConexionIntegracionId, logger);
                 try
                 {
+                    foreach (var acuse in ingesta.AcusesPendientes)
+                        salidas.RegistrarAcuse(acuse);
                     await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
                 }
                 catch (Exception ex)
                 {
+                    await salidas.EntregarConfirmadasAsync();
                     // Los adjuntos ya subidos no deben quedar huérfanos si el registro que los referenciaría no se guardó. Si no
                     // consta que no se guardó, se conservan: ver CompensacionBlobsHuerfanosIngesta.
                     await CompensacionBlobsHuerfanosIngesta.CompensarGuardadoFallidoAsync(
@@ -245,8 +249,9 @@ public class IngestaWebhookHostedService(
                 }
 
                 // Tras confirmar, dentro del ámbito de este Tenant y del actor de sistema: ver AcuseAutomaticoBuzonService.
-                await ambito.ServiceProvider.GetRequiredService<AcuseAutomaticoBuzonService>()
-                    .EnviarAsync(ingesta.AcusesPendientes, stoppingToken);
+                var envio = ambito.ServiceProvider.GetRequiredService<AcuseAutomaticoBuzonService>();
+                envio.IntentoDeAcuse = salidas.IntentoDeAcuse;
+                await envio.EnviarAsync(ingesta.AcusesPendientes, CancellationToken.None);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

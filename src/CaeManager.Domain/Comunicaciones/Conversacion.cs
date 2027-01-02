@@ -246,6 +246,12 @@ public class Conversacion : EntidadBase, CaeManager.Domain.Auditoria.IPropiedade
         FechaUltimoMensajeEntranteUtc is { } ultimoEntrante &&
         ahoraUtc - ultimoEntrante < DuracionVentanaServicio;
 
+    public bool PuedeRecuperarTriaje(Guid mensajeId, DateTime ahoraUtc) =>
+        Estado != EstadoConversacion.Cerrada && VentanaServicioAbierta(ahoraUtc)
+        && !Mensajes.Any(m => m.Direccion == DireccionMensaje.Saliente)
+        && Mensajes.Any(m => m.Id == mensajeId && m.Direccion == DireccionMensaje.Entrante
+            && ahoraUtc - m.FechaUtc < DuracionVentanaServicio);
+
     /// <summary>
     /// Ata el hilo a un buzón conectado (P3-33) — se llama en el flujo de
     /// ingesta de webhook y en el envío de un mensaje nuevo saliente.

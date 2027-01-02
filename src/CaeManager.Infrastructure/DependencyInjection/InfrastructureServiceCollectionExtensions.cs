@@ -1201,6 +1201,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, RegistroDeEventos>();
         services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
         services.AgregarCumplimientoInbound();
+        services.AgregarSuscriptor<SuscriptorSalidasIngesta>();
         services.AgregarSuscriptor<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.SuscriptorConclusionAptitudCorregida>();
         services.AddHostedService<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalidaHostedService>();
 

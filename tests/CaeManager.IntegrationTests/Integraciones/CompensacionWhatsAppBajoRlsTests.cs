@@ -1,13 +1,16 @@
 using System.Data.Common;
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Integraciones;
+using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
@@ -33,6 +36,133 @@ namespace CaeManager.IntegrationTests.Integraciones;
 public class CompensacionWhatsAppBajoRlsTests
 {
     public enum FalloGuardado { Concurrencia, Integridad, Consulta, ConfirmacionIncierta, Intermedio }
+
+    [Fact]
+    public async Task Solo_una_reserva_gana_bajo_Rls_y_otro_Tenant_propietario_no_ve_ni_reserva_el_evento()
+    {
+        var propietario = new Tenant("Tenant propietario de la salida");
+        var otro = new Tenant("Otro Tenant propietario");
+        var avisos = new AvisosPublicados();
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
+        {
+            servicios.AddSingleton<IPublisher>(avisos);
+            servicios.AddSingleton<IRegistroAutomatizacionesService>(new RegistroDeFallos());
+            servicios.AddScoped<ITransaccionDeComando>(sp => new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()));
+            servicios.AddScoped<ISuscriptorEventoBandejaSalida, SuscriptorSalidasIngesta>();
+            servicios.Configure<WhatsAppCloudApiOptions>(opciones =>
+            {
+                opciones.AppSecret = "prueba";
+                opciones.VerifyToken = "prueba";
+            });
+        });
+        await CrearTenantsAsync(arnes, propietario, otro);
+        var ambitos = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var lectura = arnes.Servicios.CreateAsyncScope();
+        var bd = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var salida = new SalidaIngesta(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), EfectoIngesta.Aviso);
+        new BandejaSalidaEventos(bd, TimeProvider.System).Registrar(salida);
+        await bd.SaveChangesAsync();
+        var id = await bd.EventosBandejaSalida.Where(e => e.AgregadoId == salida.ConversacionId).Select(e => e.Id).SingleAsync();
+
+        using (AmbitoTenantExplicito.Establecer(otro.Id))
+        {
+            await using var ajeno = arnes.Servicios.CreateAsyncScope();
+            var otroContexto = ajeno.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            (await otroContexto.EventosBandejaSalida.AnyAsync(e => e.Id == id)).Should().BeFalse();
+            Func<Task> entregar = () => SalidasIngesta.EntregarAsync(ambitos, otro.Id, id, salida);
+            await entregar.Should().ThrowAsync<InvalidOperationException>();
+            var ajena = new SalidasIngesta.IntentoSalida(ambitos, otro.Id, () => Task.FromResult<Guid?>(id));
+            Func<Task> reservar = () => ajena.ReservarAsync();
+            var rechazo = await reservar.Should().ThrowAsync<DbUpdateException>();
+            rechazo.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState
+                .Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+        }
+
+        var comenzar = new TaskCompletionSource<Guid?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var primero = new SalidasIngesta.IntentoSalida(ambitos, propietario.Id, () => comenzar.Task);
+        var segundo = new SalidasIngesta.IntentoSalida(ambitos, propietario.Id, () => comenzar.Task);
+        var carrera = Task.WhenAll(primero.ReservarAsync(), segundo.ReservarAsync());
+        comenzar.SetResult(id);
+        var ganadores = await carrera;
+        ganadores.Should().BeEquivalentTo(new[] { true, false });
+        var ganador = ganadores[0] ? primero : segundo;
+        var perdedor = ganadores[0] ? segundo : primero;
+        Func<Task> finalizarSinReserva = perdedor.FinalizarAsync;
+        await finalizarSinReserva.Should().ThrowAsync<InvalidOperationException>();
+
+        var despacho = new DespachadorBandejaSalida(ambitos, TimeProvider.System, NullLogger<DespachadorBandejaSalida>.Instance);
+        await despacho.DespacharEventoAsync(propietario.Id, id, CancellationToken.None);
+        var pendiente = await bd.EventosBandejaSalida.AsNoTracking().SingleAsync(e => e.Id == id);
+        pendiente.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
+        pendiente.UltimoError.Should().Contain(nameof(ResultadoSalidaInciertoException));
+        avisos.Publicados.Should().Be(0);
+
+        await ganador.FinalizarAsync();
+        (await bd.ProcesamientosEventoBandejaSalida.Where(m => m.EventoId == id)
+            .Select(m => m.Suscriptor).ToListAsync()).Should().BeEquivalentTo(
+                new[] { SalidasIngesta.Intento, SalidasIngesta.Fin });
+        await despacho.DespacharEventoAsync(propietario.Id, id, CancellationToken.None);
+        (await bd.EventosBandejaSalida.AsNoTracking().SingleAsync(e => e.Id == id)).Estado
+            .Should().Be(EstadoEventoBandejaSalida.Despachado);
+        avisos.Publicados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Confirmacion_incierta_tras_el_commit_del_primer_entrante_no_pierde_ni_repite_el_triaje_ni_el_aviso()
+    {
+        var propietario = new Tenant("Tenant propietario de la línea");
+        var almacen = new AlmacenamientoFalso { ConClavesUnicas = true };
+        var whatsApp = new WhatsAppFalso();
+        var avisos = new AvisosPublicados();
+        var cortes = 0;
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
+        {
+            RegistrarConsulta(servicios);
+            RegistrarIngesta(servicios, almacen, whatsApp, new RegistroDeFallos(), avisos);
+            servicios.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+            servicios.AddScoped<ITransaccionDeComando>(sp =>
+                new CorteTrasConfirmar(sp.GetRequiredService<CaeManagerDbContext>(), () => cortes++));
+        });
+        await CrearTenantsAsync(arnes, propietario);
+        var responsable = await CrearAdministradorAsync(arnes, propietario.Id);
+        var evento = await CrearEventoAsync(arnes, propietario.Id, gestorFijo: responsable);
+        var ambitos = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
+
+        await EjecutarUnCicloAsync(ambitos, new RegistroDeAvisos());
+
+        cortes.Should().Be(1);
+        using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var lectura = arnes.Servicios.CreateAsyncScope();
+        var bd = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        (await bd.Mensajes.CountAsync(m => m.MensajeExternoId == "wamid.1")).Should().Be(1, "el COMMIT sí llegó");
+        whatsApp.Envios.Should().Be(1);
+        avisos.Publicados.Should().Be(1);
+        almacen.Borradas.Should().BeEmpty();
+
+        // Meta reentrega el mismo lote. Solo queda por incorporar y avisar el segundo entrante.
+        bd.EventosWebhook.Add(new EventoWebhook(evento.ConexionIntegracionId, evento.PayloadCrudo));
+        await bd.SaveChangesAsync();
+        await EjecutarUnCicloAsync(ambitos, new RegistroDeAvisos());
+
+        (await bd.Mensajes.Select(m => m.MensajeExternoId).ToListAsync()).Should().BeEquivalentTo(
+            new[] { "wamid.1", "wamid.2", "wamid.respuesta" });
+        whatsApp.Envios.Should().Be(1);
+        avisos.Publicados.Should().Be(2);
+    }
+
+    private sealed class CorteTrasConfirmar(CaeManagerDbContext bd, Action corte) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await new TransaccionDeComando(bd).EjecutarConRecuperacionAsync(operacion, cancellationToken);
+            if (resultado.EsFallido) return resultado;
+            bd.ChangeTracker.Clear();
+            corte();
+            throw new ConfirmacionDeComandoInciertaException(new TimeoutException());
+        }
+    }
 
     [Theory]
     [InlineData(FalloGuardado.Concurrencia, null)]

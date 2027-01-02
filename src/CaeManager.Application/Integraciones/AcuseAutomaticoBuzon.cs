@@ -20,7 +20,11 @@ public static class PlantillaAcuseBuzon
 
 /// <summary>Acuse decidido durante la ingesta, que sale cuando el correo que lo origina ya está confirmado.</summary>
 public sealed record AcusePendiente(
-    ConexionIntegracion Conexion, Conversacion Conversacion, string MensajeExternoId, string Destinatario);
+    ConexionIntegracion Conexion, Conversacion Conversacion, string MensajeExternoId, string Destinatario)
+{
+    public Guid MensajeId { get; init; }
+    public Guid ConversacionId => Conversacion.Id;
+}
 
 /// <summary>Qué correos admiten acuse, salvo la cadencia por remitente, que necesita mirar la base.</summary>
 public static class ReglaAcuseBuzon

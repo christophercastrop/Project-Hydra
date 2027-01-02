@@ -35,7 +35,8 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         "MacrosRespuesta", "Visitas", "Empresas", "Centros", "Trabajadores", "ClasificacionesRuidoMensaje",
         "ClasificacionesRuidoDetalleGestion", "SugerenciasVisitaCorreo", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
         "Asignaciones", "Gestiones", "AlertasCriticasConversacion", "Incidencias", "NotificacionesUsuario",
-        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook", "AsignacionesOperacion", "DelegacionesTenant"
+        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook", "AsignacionesOperacion", "DelegacionesTenant",
+        "EventosBandejaSalida", "ProcesamientosEventoBandejaSalida"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.
@@ -67,6 +68,12 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         await _conexion.OpenAsync();
         // La usa una restricción de Conversaciones; es de PostgreSQL. El número de ticket lo pone allí un disparador.
         _conexion.CreateFunction("num_nonnulls", (object?[] valores) => valores.Count(v => v is not null and not DBNull), isDeterministic: true);
+        _conexion.CreateFunction("btrim", (string valor) => valor.Trim(), isDeterministic: true);
+        _conexion.CreateFunction("jsonb_typeof", (string valor) =>
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(valor);
+            return json.RootElement.ValueKind.ToString().ToLowerInvariant();
+        }, isDeterministic: true);
         await EjecutarAsync("PRAGMA ignore_check_constraints = ON");
 
         await using var contexto = CrearContexto(_tenant);

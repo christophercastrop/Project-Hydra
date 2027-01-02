@@ -1,3 +1,4 @@
+global using MarcaDeProcesamiento = CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida;
 using EventoTransaccional = CaeManager.Domain.BandejaSalida.EventoBandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
@@ -564,7 +565,7 @@ public partial class CaeManagerDbContext(
     public DbSet<EventoTransaccional> EventosBandejaSalida => Set<EventoTransaccional>();
     internal IQueryable<EventoTransaccional> EventosDeTipo(string tipo) =>
         Set<EventoTransaccional>().Where(e => e.Tipo == tipo);
-    public DbSet<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida> ProcesamientosEventoBandejaSalida => Set<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida>();
+    public DbSet<MarcaDeProcesamiento> ProcesamientosEventoBandejaSalida => Set<MarcaDeProcesamiento>();
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosEntidad => EstadosEntidad;
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosRequisito => EstadosRequisito;
     IQueryable<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.VersionesEstadoTenant => VersionesEstadoTenant;

@@ -39,10 +39,9 @@ namespace CaeManager.Application.Integraciones;
 /// Si no se puede comprobar, el evento se reintenta. En el último intento la conversación entra sin asignar,
 /// se deja constancia y se sigue procesando el mensaje completo.
 ///
-/// Devuelve los avisos de mensaje nuevo para que el hosted service los
-/// publique DESPUÉS de SaveChanges — la ingesta no publica ni conoce a los
-/// suscriptores (§ 6.5). Si falla a mitad, descarta lo que no llegó a
-/// guardarse: el contexto solo conserva el evento, con su fallo.
+/// Devuelve los avisos de mensaje nuevo y los anota para que el consumidor
+/// los publique tras confirmar la escritura, incluso si se perdió la respuesta
+/// del COMMIT. La ingesta no conoce a los suscriptores (§ 6.5).
 /// </summary>
 public class IngestaWebhookWhatsAppService(
     IConexionIntegracionRepository conexionRepositorio,
@@ -97,6 +96,8 @@ public class IngestaWebhookWhatsAppService(
     /// deshace: el llamador no repite enseguida la ingesta aunque su guardado choque.
     /// </summary>
     public bool RespuestaAutomaticaIntentada { get; private set; }
+
+    public ISalidasWhatsApp? Salidas { private get; set; }
 
     /// <summary>
     /// Avisos de los mensajes que ya constan por un guardado previo al final. Se publican pase lo que pase después: al retomar
@@ -412,9 +413,10 @@ public class IngestaWebhookWhatsAppService(
         if (alcance == Alcance.Entero && mensaje.MediaId is not null)
             await DescargarYGuardarMediaAsync(evento, linea, mensajeCreado, mensaje, cancellationToken);
 
+        Salidas?.RegistrarAviso(mensajeCreado.Id, conversacion.Id);
         _avisosPorGuardar.Add(new MensajeWhatsAppRecibidoEvent(evento.TenantId, conversacion.Id));
 
-        if (alcance == Alcance.Entero && esNueva && conversacion.ClienteId is null && linea.MensajeAutoTriage is { } autoMensaje)
+        if (alcance == Alcance.Entero && esNueva && AdmiteTriaje(conversacion) && linea.MensajeAutoTriage is { } autoMensaje)
         {
             // La misma regla que la respuesta de una persona: un aviso que llega con mucho retraso ya no se puede contestar.
             if (!conversacion.VentanaServicioAbierta(DateTime.UtcNow))
@@ -434,12 +436,13 @@ public class IngestaWebhookWhatsAppService(
             // persistido y el reintento dispararía el auto-mensaje real por
             // segunda vez.
             //
-            // Desde aquí no se atiende al apagado: el mensaje ya consta y al
-            // retomar el evento se salta, así que cortar ahora dejaría la
-            // respuesta sin enviar, o enviada y sin registrar.
+            // La intención se guarda con el entrante. A partir de la reserva
+            // ya no se puede repetir el envío, ni siquiera tras un apagado.
             cancellationToken.ThrowIfCancellationRequested();
+            var intento = Salidas?.RegistrarTriaje(mensajeCreado.Id, conversacion.Id);
             await GuardarLoIngeridoAsync(evento);
-            await EnviarAutoTriageAsync(evento, linea, conversacion, autoMensaje);
+            if (intento is null || await intento.ReservarAsync())
+                await EnviarAutoTriageAsync(evento, linea, conversacion, autoMensaje, intento);
         }
     }
 
@@ -591,9 +594,30 @@ public class IngestaWebhookWhatsAppService(
         _ => string.Empty,
     };
 
-    /// <summary>Mejor esfuerzo — si el auto-mensaje falla, la conversación queda en triage igualmente y un Gestor CAE la atenderá a mano.</summary>
+    private static bool AdmiteTriaje(Conversacion conversacion) => conversacion.ClienteId is null;
+
+    /// <summary>En un ámbito nuevo. La ventana la abre el mensaje original, nunca uno posterior del mismo teléfono.</summary>
+    public async Task RecuperarTriajeAsync(Guid conexionId, Guid conversacionId, Guid mensajeId, IIntentoSalidaIngesta intento)
+    {
+        var conexion = await conexionRepositorio.ObtenerPorIdAsync(conexionId, CancellationToken.None);
+        if (conexion is not { Proveedor: ProveedorIntegracion.WhatsApp, Estado: EstadoConexionIntegracion.Habilitada })
+            return;
+
+        var linea = await lineaRepositorio.ObtenerPorConexionAsync(conexionId, CancellationToken.None);
+        if (linea?.MensajeAutoTriage is not { } texto || linea.TenantId != conexion.TenantId)
+            return;
+
+        var hilo = await conversacionRepositorio.ObtenerPorIdAsync(conversacionId, CancellationToken.None);
+        if (hilo is null || hilo.TenantId != conexion.TenantId || hilo.ConexionIntegracionId != conexionId
+            || !AdmiteTriaje(hilo) || !hilo.PuedeRecuperarTriaje(mensajeId, DateTime.UtcNow))
+            return;
+
+        if (await intento.ReservarAsync())
+            await EnviarAutoTriageAsync(null, linea, hilo, texto, intento);
+    }
+
     private async Task EnviarAutoTriageAsync(
-        EventoWebhook evento, LineaWhatsApp linea, Conversacion conversacion, string autoMensaje)
+        EventoWebhook? evento, LineaWhatsApp linea, Conversacion conversacion, string autoMensaje, IIntentoSalidaIngesta? salida)
     {
         RespuestaAutomaticaIntentada = true;
         var envio = await whatsAppClient.EnviarTextoAsync(
@@ -619,18 +643,21 @@ public class IngestaWebhookWhatsAppService(
                     ?? throw new InvalidOperationException("La conversación de la respuesta automática ya no está.");
                 // Un guardado cuya confirmación se perdió ya lo dejó registrado. Por su Id: Meta puede no dar el wamid.
                 if (destino.Mensajes.Any(m => m.Id == registroId))
-                    return;
+                    break;
 
                 destino.AgregarMensaje(
                         DireccionMensaje.Saliente, destino.Canal, linea.NumeroTelefono, autoMensaje, aceptadoEnUtc, envio.Valor,
                         esAutomatico: true, mensajeId: registroId)
                     .ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
-                return;
+                break;
             }
             catch (Exception ex)
             {
-                SoltarLoNoGuardado(evento);
+                if (evento is null)
+                    descarteCambios.DescartarCambiosPendientes();
+                else
+                    SoltarLoNoGuardado(evento);
                 if (intento < MaximoRegistrosDeLaRespuesta)
                     continue;
 
@@ -645,6 +672,10 @@ public class IngestaWebhookWhatsAppService(
                 return;
             }
         }
+
+        // Fuera de los reintentos de registro. Un fallo de esta marca nunca justifica otro envío.
+        if (salida is not null)
+            await salida.FinalizarAsync();
     }
 
     private async Task AplicarEstadoAsync(Guid conexionId, EstadoMensajeWhatsAppDto estado, CancellationToken cancellationToken)

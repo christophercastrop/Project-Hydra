@@ -1380,6 +1380,10 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
     /// si la transacción que lo escribió se deshace.
     /// </summary>
     private static Task ImitarXminAsync(CaeManagerDbContext contexto) => contexto.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX "UX_ProcesamientosEventoBandejaSalida_EventoSuscriptor"
+            ON "ProcesamientosEventoBandejaSalida" ("TenantId", "EventoId", "Suscriptor");
+        CREATE UNIQUE INDEX "UX_EventosBandejaSalida_Clave"
+            ON "EventosBandejaSalida" ("TenantId", "Tipo", "ClaveIdempotencia");
         ALTER TABLE "EventosWebhook" ADD COLUMN "XminImitado" TEXT NOT NULL DEFAULT '';
         CREATE TRIGGER "CambiaElXminImitado" AFTER UPDATE ON "EventosWebhook" WHEN NEW."XminImitado" = OLD."XminImitado"
         BEGIN
@@ -1539,7 +1543,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             }))
             .AddScoped<ITenantActual>(_ => new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual })
             .AddScoped(_ => CrearContexto(
-                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync, () => _alConfirmarLoIngerido()), new SinBloqueoDeFila(_antesDeBloquearElEvento), new AlAplazar(() => _noSePuedeAplazar)], []))
+                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual },
+                [new AlGuardarLoIngerido(AlGuardarAsync, () => _alConfirmarLoIngerido()), new SinBloqueoDeFila(_antesDeBloquearElEvento),
+                    new AlAplazar(() => _noSePuedeAplazar), new CorteDeLectura(() => _sinLecturaDeSalidas), _corteDeReserva], []))
             .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>())
             .AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(
                 sp => sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync)
@@ -1551,6 +1557,7 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
                 sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
                 _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null,
                 _seDeshaceElPrimerGuardado ? new PrimerGuardadoDeshecho(sp.GetRequiredService<CaeManagerDbContext>(), () => _guardadosDeshechos++ == 0)
+                    : _perderConfirmacion ? new ConfirmadaSinRespuesta(sp.GetRequiredService<CaeManagerDbContext>(), () => _cortesTrasCommit++)
                     : _noSeSabeSiSeGuardo ? new ResultadoDesconocido(sp.GetRequiredService<CaeManagerDbContext>())
                     : _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>())
                     : _cortesDelGuardado > 0 ? new GuardadoRepetido(sp.GetRequiredService<CaeManagerDbContext>(), () => _cortesDelGuardado-- > 0)

@@ -10,7 +10,7 @@ namespace CaeManager.Application.Integraciones;
 /// Envía los acuses que dejó <see cref="IngestaWebhookService"/>. <c>IngestaWebhookHostedService</c> lo llama después de
 /// confirmar la ingesta, en el mismo ámbito de Tenant, por dos razones: el reintento de un evento ve el mensaje ya
 /// guardado y no repite el acuse, y el registro de salida se niega a guardar con cambios pendientes en el contexto.
-/// La consecuencia es que un acuse sale como mucho una vez: si el proceso cae justo después de confirmar, no sale.
+/// La intención se confirma con el entrante. El despacho inmediato y la recuperación comparten la reserva por mensaje.
 ///
 /// <para>
 /// El tope por remitente se reserva y se confirma antes de enviar, y la reserva no se devuelve: Graph puede dar un fallo
@@ -48,6 +48,13 @@ public class AcuseAutomaticoBuzonService(
     /// </summary>
     public static readonly TimeSpan IntervaloMinimoPorRemitente = TimeSpan.FromHours(24);
 
+    public Func<Guid, IIntentoSalidaIngesta>? IntentoDeAcuse { private get; set; }
+
+    // La recuperación procesa un solo acuse en un ámbito propio. Los fallos previos a la reserva
+    // deben llegar al despachador para que la intención siga pendiente.
+    public Task RecuperarAsync(AcusePendiente acuse, IIntentoSalidaIngesta intento) =>
+        EnviarUnoAsync(acuse, intento, CancellationToken.None);
+
     public async Task EnviarAsync(IReadOnlyList<AcusePendiente> pendientes, CancellationToken cancellationToken)
     {
         for (var i = 0; i < pendientes.Count; i++)
@@ -65,11 +72,11 @@ public class AcuseAutomaticoBuzonService(
                     continue;
                 }
 
-                await EnviarUnoAsync(vigente, cancellationToken);
+                await EnviarUnoAsync(vigente, IntentoDeAcuse?.Invoke(vigente.MensajeId), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // El correo ya está guardado y el evento cerrado: un apagado solo pierde este acuse.
+                // Los acuses sin reserva siguen disponibles para el despachador.
                 throw;
             }
             catch (Exception ex)
@@ -109,7 +116,7 @@ public class AcuseAutomaticoBuzonService(
             : null;
     }
 
-    private async Task EnviarUnoAsync(AcusePendiente acuse, CancellationToken cancellationToken)
+    private async Task EnviarUnoAsync(AcusePendiente acuse, IIntentoSalidaIngesta? intento, CancellationToken cancellationToken)
     {
         var (conexion, conversacion, mensajeExternoId, destinatario) = acuse;
 
@@ -125,26 +132,15 @@ public class AcuseAutomaticoBuzonService(
             return;
         }
 
-        var reservado = await conversacionRepositorio.ReservarAcuseAsync(
-            conexion.TenantId, conexion.Id, destinatario, DateTime.UtcNow, IntervaloMinimoPorRemitente, cancellationToken);
-        if (!reservado)
-        {
-            logger.LogInformation(
-                "La conversación {ConversacionId} no lleva acuse: su remitente ya tiene uno de este buzón en el intervalo.",
-                conversacion.Id);
-            return;
-        }
-
-        // Antes de pedir el token, que puede dejar la credencial pendiente de guardar: ver RegistroSalidaComunicaciones.
-        await registroSalida.RegistrarSalidaAsync(
-            OrigenSalidaComunicacion.AcuseAutomatico, conexion.Id, [destinatario], copia: null, adjuntos: null, cancellationToken);
-
+        // Todavía no hay intento de envío. Una renovación fallida no debe consumir ninguna de las dos reservas.
         var token = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
         if (token.EsFallido)
         {
             logger.LogWarning(
                 "No se envió el acuse de la conversación {ConversacionId}: sin token de acceso ({CodigoError}).",
                 conversacion.Id, token.Error.Codigo);
+            if (intento is not null)
+                throw new InvalidOperationException("No se pudo preparar el acuse de la ingesta.");
             return;
         }
 
@@ -152,6 +148,25 @@ public class AcuseAutomaticoBuzonService(
         // no lo revoca al usarlo, pero caduca), y una excepción del envío descarta todo lo pendiente. Sin el token de parada,
         // por lo mismo: la renovación ya ocurrió.
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
+
+        if (intento is not null && !await intento.ReservarAsync())
+            return;
+
+        var reservado = await conversacionRepositorio.ReservarAcuseAsync(
+            conexion.TenantId, conexion.Id, destinatario, DateTime.UtcNow, IntervaloMinimoPorRemitente, cancellationToken);
+        if (!reservado)
+        {
+            logger.LogInformation(
+                "La conversación {ConversacionId} no lleva acuse: su remitente ya tiene uno de este buzón en el intervalo.",
+                conversacion.Id);
+            if (intento is not null)
+                await intento.FinalizarAsync();
+            return;
+        }
+
+        // La renovación ya se guardó y el contexto está limpio para registrar la salida.
+        await registroSalida.RegistrarSalidaAsync(
+            OrigenSalidaComunicacion.AcuseAutomatico, conexion.Id, [destinatario], copia: null, adjuntos: null, cancellationToken);
 
         // Puerta justo antes de enviar: la conexión del acuse es la instancia que cargó la ingesta. Si entre medias
         // otro proceso la pasó a ConError o la desconectó (y quizá otro Tenant ya reclamó el buzón), no sale nada.
@@ -178,5 +193,7 @@ public class AcuseAutomaticoBuzonService(
 
         // El correo ya salió: el registro no atiende al token de parada.
         await registroAcuse.RegistrarAsync(conversacion, conexion.BuzonEmail, PlantillaAcuseBuzon.CuerpoHtml, autorizadoPor);
+        if (intento is not null)
+            await intento.FinalizarAsync();
     }
 }

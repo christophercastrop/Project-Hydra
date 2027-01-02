@@ -173,6 +173,38 @@ public class AcuseAutomaticoBuzonServiceTests
     }
 
     [Fact]
+    public async Task La_recuperacion_sin_token_no_gasta_ninguna_reserva_y_se_puede_reintentar()
+    {
+        var acuse = Pendiente();
+        var intento = new IntentoDePrueba();
+        var servicio = Servicio();
+        _graph.FallaRefresco = true;
+        Func<Task> recuperar = () => servicio.RecuperarAsync(acuse, intento);
+        await recuperar.Should().ThrowAsync<InvalidOperationException>();
+        intento.Reservas.Should().Be(0);
+        _conversaciones.ReservasAcuse.Should().BeEmpty();
+        _graph.VecesEnviado.Should().Be(0);
+
+        _graph.FallaRefresco = false;
+        await recuperar();
+        intento.Reservas.Should().Be(1);
+        intento.Finalizaciones.Should().Be(1);
+        _graph.VecesEnviado.Should().Be(1);
+    }
+
+    private sealed class IntentoDePrueba : IIntentoSalidaIngesta
+    {
+        public int Reservas { get; private set; }
+        public int Finalizaciones { get; private set; }
+        public Task<bool> ReservarAsync() => Task.FromResult(++Reservas == 1);
+        public Task FinalizarAsync()
+        {
+            Finalizaciones++;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task Un_envio_fallido_no_deja_mensaje_y_el_token_renovado_ya_esta_guardado()
     {
         _graph.FallaEnvio = true;

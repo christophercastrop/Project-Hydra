@@ -24,10 +24,9 @@ public enum OrigenSalidaComunicacion
 /// que ya separa Actor real y Usuario simulado. Así un informe enviado por correo no elude el
 /// rastro que deja su descarga.
 /// <para>
-/// Se llama <b>antes</b> de pedir el token de Graph y de enviar: el correo a un tercero no se
-/// deshace, así que si la fila no se puede guardar la excepción sube y no sale nada (fallo
-/// cerrado). Antes del token por una razón concreta: en el acuse automático, al refrescarlo la credencial queda
-/// modificada en el contexto, y el registro se niega a guardar con cambios pendientes ajenos.
+/// Se llama <b>antes</b> de enviar. Si la fila no se puede guardar la excepción sube y no sale nada.
+/// El acuse automático guarda primero la renovación de la credencial para dejar el contexto limpio
+/// y poder reintentar la preparación sin consumir la reserva de envío.
 /// La fila atestigua la orden de salida autorizada, no la entrega: un fallo posterior de Graph
 /// deja la fila sin correo, nunca correo sin fila. Lo mismo la guarda de envío C-04 del correo y un reintento:
 /// cada intento autorizado es una fila. Para las prioridades y las reclamaciones identificadas,

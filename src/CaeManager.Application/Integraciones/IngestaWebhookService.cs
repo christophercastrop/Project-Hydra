@@ -64,6 +64,24 @@ public class IngestaWebhookService(
     /// </summary>
     public IReadOnlyList<AcusePendiente> AcusesPendientes => _acusesPendientes;
 
+    /// <summary>Solo se recupera una intención creada por Procede. La dirección se relee del mismo entrante.</summary>
+    public async Task<AcusePendiente?> RecuperarAcuseAsync(Guid conexionId, Guid conversacionId, Guid mensajeId)
+    {
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId, CancellationToken.None);
+        if (conexion is not { Proveedor: ProveedorIntegracion.Microsoft365 } || !ReglaAcuseBuzon.LoEnviaElBuzon(conexion))
+            return null;
+
+        var hilo = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionId, CancellationToken.None);
+        if (hilo is null || hilo.TenantId != conexion.TenantId || hilo.ConexionIntegracionId != conexionId
+            || hilo.Canal != CanalConversacion.Correo || hilo.Mensajes.Any(m => m.Direccion == DireccionMensaje.Saliente))
+            return null;
+
+        var mensaje = hilo.Mensajes.SingleOrDefault(m => m.Id == mensajeId && m.Direccion == DireccionMensaje.Entrante);
+        return mensaje?.MensajeExternoId is { } externo && DateTime.UtcNow - mensaje.FechaUtc <= ReglaAcuseBuzon.AntiguedadMaxima
+            ? new AcusePendiente(conexion, hilo, externo, mensaje.Remitente) { MensajeId = mensaje.Id }
+            : null;
+    }
+
     /// <summary>
     /// Conversaciones creadas en ESTE <see cref="ProcesarAsync"/>, por conexión e hilo. El repositorio busca en la base, que
     /// no las conoce hasta el guardado único del evento: sin esto, otro correo del mismo hilo abriría una segunda.
@@ -438,7 +456,10 @@ public class IngestaWebhookService(
 
         if (primerCorreoDelHilo
             && ReglaAcuseBuzon.Procede(conexion, mensaje, dominioDePlataformaCae: candidatos.Count > 0))
-            _acusesPendientes.Add(new AcusePendiente(conexion, conversacion, mensaje.MensajeExternoId, mensaje.Remitente));
+            _acusesPendientes.Add(new AcusePendiente(conexion, conversacion, mensaje.MensajeExternoId, mensaje.Remitente)
+            {
+                MensajeId = mensajeCreado.Id,
+            });
 
         var tratado = await TratarAsync(conversacion, mensajeCreado, clasificacionMensaje, mensaje.Participantes, cancellationToken);
         if (!tratado)
