@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
@@ -7,6 +8,7 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Plataforma;
@@ -452,7 +454,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
 
     /// <summary>
     /// El caso peor de la búsqueda: cada candidato es de otra Empresa contratista y ninguno tiene ya la asignación, así que no se
-    /// para hasta agotar el tope. Una lectura por Tenant TEC, y ninguna más al pasar de los 200 candidatos que se miran.
+    /// para hasta agotar el tope. Se cuentan las consultas y los filtros de origen enviados hasta los 200 candidatos que se miran.
     /// </summary>
     [Fact]
     public async Task La_busqueda_de_Trabajadores_con_muchas_Empresas_contratistas_publica_su_coste_y_no_pasa_de_su_tope()
@@ -471,7 +473,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             WHERE molde."Id" = @molde;
             """;
         var consultas = new List<string>();
-        await using var contexto = ContextoTce(consultas);
+        var filtrosPorCotejo = new List<int>();
+        await using var contexto = ContextoTce(consultas, filtrosPorCotejo);
         var vigentes = contexto.ContratosAcceso.Where(c => c.Estado == EstadoContratoAcceso.Activo)
             .Where(ContratoAcceso.EstaVigenteEn(DiaDeNegocio.Hoy()))
             .Where(c => contexto.Centros.Any(x => x.Id == c.CentroId && !x.EstaEliminado)).Select(c => c.Id);
@@ -492,6 +495,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             foreach (var empresas in new[] { 10, 100, 210 })
             {
                 consultas.Clear();
+                filtrosPorCotejo.Clear();
                 var reloj = Stopwatch.StartNew();
                 var resultado = await BuscarAsync(
                     contexto, $"Zzcoste{empresas}x", new AlcanceDatosServiceFalso(), fixture.Siembra.TenantTceId);
@@ -501,7 +505,13 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
 
                 resultado.Should().BeEquivalentTo(
                     TrabajadoresConAccesoDto.Vacio with { Incompleta = empresas > candidatosQueSeMiran });
-                consultas.Count.Should().BeInRange(Math.Min(empresas, candidatosQueSeMiran), Math.Min(empresas, candidatosQueSeMiran) + 20);
+                consultas.Count(sql => sql.Contains("app_inbound_tce_coteja_identidad(") && !sql.Contains("jsonb_to_recordset("))
+                    .Should().Be(0, "la búsqueda agrupa los cotejos incluso en el último tramo");
+                filtrosPorCotejo.Sum().Should().Be(Math.Min(empresas, candidatosQueSeMiran));
+                // Seis plazas por lectura, en tramos de 25. El último tramo se corta al llegar a 200.
+                var cotejos = empresas switch { 10 => 2, 100 => 20, _ => 40 };
+                filtrosPorCotejo.Should().HaveCount(cotejos);
+                consultas.Count.Should().BeInRange(cotejos, cotejos + 20);
             }
         }
         finally
@@ -643,6 +653,78 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     }
 
     [Fact]
+    public async Task La_actividad_del_Centro_mayor_lee_el_cupo_de_todos_los_origenes_en_una_sentencia()
+    {
+        var consultas = new List<string>();
+        await using var db = ContextoTce(consultas);
+        var centro = await db.Centros.Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var ids = await db.ContratosAcceso.Where(c => c.CentroId == centro).Select(c => c.Id).ToArrayAsync();
+        ids.Should().HaveCount(PerfilVolumenInbound.TenantsTec);
+        var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(db, tenant, TimeProvider.System))
+            .BuildServiceProvider();
+        var handler = new ObtenerActividadContratosAccesoQueryHandler(db, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), tenant, new Mediator(servicios));
+
+        consultas.Clear();
+        var actividad = await handler.Handle(new ObtenerActividadContratosAccesoQuery(ids), CancellationToken.None);
+
+        actividad.Should().BeEquivalentTo(ids.ToDictionary(id => id, _ => PerfilVolumenInbound.TrabajadoresPorTec));
+        consultas.Count(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas_para_cupo(")).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Las_asignaciones_de_uno_y_varios_origenes_conservan_las_filas_y_el_numero_de_sentencias(
+        bool cotejar, bool cupo)
+    {
+        var consultas = new List<string>();
+        await using var db = ContextoTce(consultas);
+        var centro = await db.Centros.Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var contratos = await db.ContratosAcceso.Where(c => c.CentroId == centro && c.TenantContratistaId != null)
+            .Select(c => new { c.Id, Tec = c.TenantContratistaId!.Value }).ToListAsync();
+        contratos.Should().HaveCount(PerfilVolumenInbound.TenantsTec);
+        var filtros = contratos.Select(c => new FiltroAsignacionesConfirmadas(c.Tec, centro, null, [c.Id])).ToArray();
+        IContratosAccesoQueryContext contexto = db;
+        var esperadas = new List<AsignacionIndividualConfirmada>();
+        foreach (var filtro in filtros)
+        {
+            var filas = await contexto.ListarAsignacionesConfirmadasAsync(filtro.TenantTecId, centro, null, CancellationToken.None,
+                cotejar, contratosVisibles: filtro.ContratosVisibles, conEmpresaDeBaja: cupo);
+            filas.Should().NotBeEmpty();
+            esperadas.AddRange(filas.Select(a => a with { TenantTecDelLote = filtro.TenantTecId }));
+        }
+
+        async Task<IReadOnlyList<AsignacionIndividualConfirmada>> Medir(IReadOnlyList<FiltroAsignacionesConfirmadas> lote)
+        {
+            consultas.Clear();
+            var filas = await contexto.ListarConfirmadasPorLoteAsync(lote, CancellationToken.None, cotejar, cupo);
+            consultas.Should().HaveCount(cupo ? 1 : 2);
+            return filas;
+        }
+
+        (await Medir([filtros[0]])).Should().BeEquivalentTo(esperadas.Where(a => a.TenantTecDelLote == filtros[0].TenantTecId));
+        (await Medir(filtros)).Should().BeEquivalentTo(esperadas);
+        // El contrato del primer origen no autoriza a traerlo si solo se pidió en el filtro del segundo.
+        var una = esperadas.First(a => a.TenantTecDelLote == filtros[1].TenantTecId);
+        var restringidas = await Medir([
+            filtros[0] with { ContratosVisibles = filtros[1].ContratosVisibles },
+            filtros[1] with { TrabajadorId = una.TrabajadorId, ContratosVisibles = [contratos[0].Id, contratos[1].Id] },
+            filtros[1] with { CentroId = Guid.NewGuid() },
+            filtros[2] with { ContratosVisibles = [] }
+        ]);
+        restringidas.Should().ContainSingle().Which.Should().Be(una);
+        consultas.Clear();
+        (await contexto.ListarConfirmadasPorLoteAsync([], CancellationToken.None, cotejar, cupo)).Should().BeEmpty();
+        consultas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Informe_y_reclamacion_conservan_el_Centro_mayor_sin_mas_lecturas_al_incluir_los_demas_Centros()
     {
         Guid mayor;
@@ -666,7 +748,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             int Lecturas(string nombre)
             {
                 // El Centro mayor ya tiene evidencias de Trabajadores de los siete Tenants TEC.
-                consultas.Count(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas")).Should().Be(PerfilVolumenInbound.TenantsTec);
+                consultas.Count(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas(")).Should().Be(1);
+                consultas.Count(sql => sql.Contains("WITH RECURSIVE cadena AS")).Should().Be(1);
                 Publicar($"H-5 {nombre} con {centroIds?.Count ?? PerfilVolumenInbound.Centros} Centros y " +
                     $"{PerfilVolumenInbound.TenantsTec} Tenants TEC, {consultas.Count} consultas EF.");
                 LeenLasEvidenciasSoloConLoQueValoran(consultas);
@@ -808,7 +891,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         new(fixture.Siembra.GestoraCaeId, Roles.GestorCae, tenantOrigenId: fixture.Siembra.TenantTceId);
 
     /// <summary>cae_app_runtime con contexto firmado: el Tenant TCE y su Gestora CAE, como una petición suya.</summary>
-    private CaeManagerDbContext ContextoTce(List<string>? consultas = null)
+    private CaeManagerDbContext ContextoTce(List<string>? consultas = null, List<int>? filtrosPorCotejo = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
@@ -816,7 +899,17 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         if (consultas is not null)
             opciones.LogTo((evento, _) => evento == RelationalEventId.CommandExecuted,
-                datos => consultas.Add(((CommandExecutedEventData)datos).Command.CommandText));
+                datos =>
+                {
+                    var comando = ((CommandExecutedEventData)datos).Command;
+                    consultas.Add(comando.CommandText);
+                    if (filtrosPorCotejo is not null && comando.CommandText.Contains("app_inbound_tce_coteja_identidad(")
+                        && comando.CommandText.Contains("jsonb_to_recordset("))
+                    {
+                        using var lote = JsonDocument.Parse((string)comando.Parameters[0].Value!);
+                        filtrosPorCotejo.Add(lote.RootElement.GetArrayLength());
+                    }
+                });
         opciones.AddInterceptors(
             new TenantSelladoInterceptor(tenant),
             new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), UsuarioGestora(), BaseDatosPostgresDePruebas.FirmanteContextoRls),

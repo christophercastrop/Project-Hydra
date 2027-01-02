@@ -52,6 +52,10 @@ public interface IEvaluacionDeAccesoPorCentroService
 {
     /// <param name="centroIds">Limita la evaluación a estos Centros; <c>null</c> = todos los visibles.</param>
     Task<EvaluacionDeAccesoPorCentro> EvaluarAsync(IReadOnlyCollection<Guid>? centroIds, CancellationToken cancellationToken);
+
+    /// <summary>Solo las Asignaciones activas de ese Trabajador en los Centros visibles solicitados.</summary>
+    Task<EvaluacionDeAccesoPorCentro> EvaluarTrabajadorAsync(
+        Guid trabajadorId, IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -121,6 +125,11 @@ public class EvaluacionDeAccesoPorCentroService(
     public async Task<EvaluacionDeAccesoPorCentro> EvaluarAsync(
         IReadOnlyCollection<Guid>? centroIds, CancellationToken cancellationToken) =>
         await EvaluarEnAlcanceAsync(centroIds, await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), cancellationToken);
+
+    public async Task<EvaluacionDeAccesoPorCentro> EvaluarTrabajadorAsync(
+        Guid trabajadorId, IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken) =>
+        await EvaluarEnAlcanceAsync(centroIds, await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
+            cancellationToken, trabajadorId);
 
     public Task<EvaluacionDeAccesoPorCentro> EvaluarCentrosAsync(
         IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken) =>
@@ -273,7 +282,8 @@ public class EvaluacionDeAccesoPorCentroService(
     }
 
     private async Task<EvaluacionDeAccesoPorCentro> EvaluarEnAlcanceAsync(
-        IReadOnlyCollection<Guid>? centroIds, IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
+        IReadOnlyCollection<Guid>? centroIds, IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken,
+        Guid? soloTrabajadorId = null)
     {
         var hoy = DiaDeNegocio.Hoy();
 
@@ -283,8 +293,11 @@ public class EvaluacionDeAccesoPorCentroService(
 
         var centrosConRequisitos = requisitos.Select(r => r.CentroId).Distinct().ToList();
 
+        var candidatas = asignacionesContext.Asignaciones;
+        if (soloTrabajadorId is { } id)
+            candidatas = candidatas.Where(a => a.TrabajadorId == id);
         var asignaciones = await (
-            from asignacion in asignacionesContext.Asignaciones
+            from asignacion in candidatas
             where asignacion.FechaBaja == null && centrosConRequisitos.Contains(asignacion.CentroId)
             join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
             select new
@@ -307,7 +320,7 @@ public class EvaluacionDeAccesoPorCentroService(
             .ToList();
 
         return new EvaluacionDeAccesoPorCentro(
-            asignacionesEvaluadas, await EvaluarAsignacionesAsync(asignacionesEvaluadas, requisitos, hoy, cancellationToken));
+            asignacionesEvaluadas, await EvaluarAsignacionesAsync(asignacionesEvaluadas, requisitos, hoy, cancellationToken, soloTrabajadorId));
     }
 
     /// <summary>
@@ -317,7 +330,7 @@ public class EvaluacionDeAccesoPorCentroService(
     /// </summary>
     private async Task<IReadOnlyList<RequisitoEvaluado>> EvaluarAsignacionesAsync(
         IReadOnlyList<AsignacionEvaluada> asignacionesEvaluadas, IReadOnlyList<RequisitoBloqueanteDelCentro> requisitos,
-        DateOnly hoy, CancellationToken cancellationToken)
+        DateOnly hoy, CancellationToken cancellationToken, Guid? soloTrabajadorId = null)
     {
         if (asignacionesEvaluadas.Count == 0)
             return [];
@@ -329,7 +342,8 @@ public class EvaluacionDeAccesoPorCentroService(
         // CalculoBloqueoDeAccesoDeTrabajadores. Un Centro sin plataforma no devuelve ninguno.
         var pendientes = (await PendientesEnPlataformaDeCentros.CargarAsync(
                 centrosContext, documentosContext, tiposDocumentoContext, trabajadoresContext, asignacionesContext.Asignaciones,
-                centrosConRequisitos, hoy, cancellationToken))
+                centrosConRequisitos, hoy, cancellationToken, soloTrabajadorId is { } id ? [id] : null,
+                soloTrabajadorId is null ? null : asignacionesEvaluadas[0].EmpresaDelTrabajadorId))
             .Select(p => new PendienteParaBloqueo(p.CentroId, p.TrabajadorId, p.EmpresaId, p.TipoDocumentoId, p.EstadoAcreditacion))
             .ToList();
 

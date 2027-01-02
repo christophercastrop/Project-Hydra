@@ -186,7 +186,9 @@ public partial class Proyecto360PaginaTests : BunitContext
                 ObtenerTecnicosProyectoQuery when FallarTecnicos => throw new InvalidOperationException("fallo simulado de los técnicos"),
                 ObtenerTecnicosProyectoQuery => Tecnicos(),
                 CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador.ObtenerDocumentacionPorCentroDeTrabajadorQuery when FallarDocumentacionPorCentro => throw new InvalidOperationException("fallo simulado de la documentación por Centro"),
-                CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador.ObtenerDocumentacionPorCentroDeTrabajadorQuery q => DocumentacionPorCentro(q.TrabajadorId),
+                CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador.ObtenerDocumentacionPorCentroDeTrabajadorQuery q =>
+                    q.TrabajadorIdsAdicionales.Prepend(q.TrabajadorId)
+                        .SelectMany(id => DocumentacionPorCentro(id).Select(f => f with { TrabajadorId = id })).ToList(),
                 ObtenerEmpresasProyectoQuery q => Empresas.GetValueOrDefault(q.ProyectoId) ?? [],
                 ObtenerVisitasProyectoQuery q => Visitas.GetValueOrDefault(q.ProyectoId) ?? [],
                 ObtenerVehiculosProyectoQuery q => Vehiculos.GetValueOrDefault(q.ProyectoId) ?? [],
@@ -619,7 +621,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public async Task Dar_de_baja_pide_confirmacion_y_envia_la_fecha_de_hoy()
     {
-        using var reloj = RelojDePrueba.FijarEn(DateTimeOffset.UtcNow);
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Renderizar(AbiertoId);
 
         await BotonConTexto(cut, "[data-pieza=fila] button", "Dar de baja").ClickAsync(new MouseEventArgs());
@@ -639,7 +641,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public async Task Asignar_sin_tecnico_avisa_y_con_tecnico_envia_el_alta_de_hoy()
     {
-        using var reloj = RelojDePrueba.FijarEn(DateTimeOffset.UtcNow);
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Renderizar(AbiertoId);
         await BotonConTexto(cut, "[data-pieza=cabecera-identidad] button", "Asignar técnico").ClickAsync(new MouseEventArgs());
 
@@ -727,7 +729,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public async Task Cerrar_muestra_el_aviso_de_facturacion_y_envia_la_fecha_de_hoy()
     {
-        using var reloj = RelojDePrueba.FijarEn(DateTimeOffset.UtcNow);
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Renderizar(AbiertoId);
         await ElegirDelMenuAsync(cut, "Cerrar proyecto…");
 
@@ -784,6 +786,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public async Task Reabrir_un_evento_terminado_pide_la_nueva_fecha_de_fin_y_la_envia()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var eventoId = Guid.NewGuid();
         _mediador.Detalles[eventoId] = EventoDe(eventoId, hoy.AddDays(-10), hoy.AddDays(-3), hoy.AddDays(-3));
@@ -825,6 +828,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public async Task Reabrir_un_evento_cerrado_a_mano_antes_de_su_fin_no_pide_fecha_de_fin()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var eventoId = Guid.NewGuid();
         _mediador.Detalles[eventoId] = EventoDe(eventoId, hoy.AddDays(-10), hoy.AddDays(4), hoy.AddDays(-1));
@@ -848,6 +852,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public void El_plazo_de_un_evento_abierto_pasado_de_su_fin_dice_cerrado_el_dia_del_fin()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var fin = hoy.AddDays(-3);
         var eventoId = Guid.NewGuid();
@@ -862,6 +867,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public void El_plazo_de_una_obra_abierta_pasada_de_su_fin_sigue_diciendo_fin_superado()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var obraId = Guid.NewGuid();
         _mediador.Detalles[obraId] = EventoDe(obraId, hoy.AddDays(-10), hoy.AddDays(-3), cierre: null) with { Tipo = TipoProyecto.Obra };
@@ -1391,6 +1397,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public void El_plazo_de_un_evento_terminado_y_sin_cerrar_en_la_ficha_se_queda_en_la_duracion_del_evento()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         _mediador.Detalles[AbiertoId] = Abierto with
         {
@@ -1409,6 +1416,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public void El_plazo_de_un_evento_cerrado_antes_de_su_fin_cuenta_hasta_el_cierre_y_no_lleva_la_nota_de_facturacion()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         _mediador.Detalles[AbiertoId] = Abierto with
         {
@@ -1429,6 +1437,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public void El_plazo_de_un_evento_futuro_dice_que_todavia_no_ha_empezado()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         _mediador.Detalles[AbiertoId] = Abierto with
         {
@@ -1447,6 +1456,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Fact]
     public void Una_obra_pasada_de_su_fin_previsto_sigue_sumando_dias_en_la_ficha()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         _mediador.Detalles[AbiertoId] = Abierto with
         {

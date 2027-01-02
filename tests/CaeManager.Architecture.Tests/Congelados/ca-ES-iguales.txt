@@ -274,7 +274,6 @@ src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: NoHac
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: NoHaceVencimiento = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: NotaColumnasPlantilla = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: NotaColumnasPlantillaDocumentos = 1
-src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: NotaHojasCombinada = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: NotaReporte = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: OpcionReemplazar = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: OrigenPlantillaClientes = 1

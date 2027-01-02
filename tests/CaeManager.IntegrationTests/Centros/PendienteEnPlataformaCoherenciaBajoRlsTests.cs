@@ -15,6 +15,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -94,6 +95,7 @@ public class PendienteEnPlataformaCoherenciaBajoRlsTests : IAsyncLifetime
         var opcionesRuntime = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(
+                ArnesPilotoOutbound.Contador,
                 new TenantSelladoInterceptor(tenantDeLaPeticion),
                 new TenantRlsConnectionInterceptor(tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
@@ -319,12 +321,42 @@ public class PendienteEnPlataformaCoherenciaBajoRlsTests : IAsyncLifetime
 
         var alcance = new AlcanceDatosServiceFalso();
         var c = _runtime;
+        var usuario = new CurrentUserServiceMutable { Rol = "Administrador" };
         var handler = new ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             c, c, c, c, c, c, c, alcance,
-            new SituacionDocumentosEnCentrosService(c, c, c, c, c, alcance, new CurrentUserServiceMutable { Rol = "Administrador" }));
+            new SituacionDocumentosEnCentrosService(c, c, c, c, c, alcance, usuario));
 
         var deAna = (await handler.Handle(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(ana), CancellationToken.None)).Single();
         var deBeto = (await handler.Handle(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(beto), CancellationToken.None)).Single();
+
+        using (AmbitoTenantExplicito.Establecer(_tenantId))
+        {
+            var otroCentro = new Centro(_clienteId, _empresaId, "Otro Centro de Trabajo");
+            _propietario.Centros.Add(otroCentro);
+            await _propietario.SaveChangesAsync();
+            _propietario.Asignaciones.Add(new Asignacion(ana, otroCentro.Id, _hoy));
+            await _propietario.SaveChangesAsync();
+        }
+        (await handler.Handle(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(ana), CancellationToken.None))
+            .Should().HaveCount(2);
+        var uno = await ArnesPilotoOutbound.Contador.ContarAsync(() => handler.Handle(
+            new ObtenerDocumentacionPorCentroDeTrabajadorQuery(ana) { CentroId = _centroId }, CancellationToken.None));
+        var ambos = await ArnesPilotoOutbound.Contador.ContarAsync(() => handler.Handle(
+            new ObtenerDocumentacionPorCentroDeTrabajadorQuery(ana) { CentroId = _centroId, TrabajadorIdsAdicionales = [beto] },
+            CancellationToken.None));
+        uno.Sentencias.Should().BePositive();
+        uno.Resultado.Should().ContainSingle().Which.Should().BeEquivalentTo(deAna with { TrabajadorId = ana });
+        ambos.Sentencias.Should().Be(uno.Sentencias);
+        ambos.Resultado.Should().BeEquivalentTo(new[] { deAna with { TrabajadorId = ana }, deBeto with { TrabajadorId = beto } });
+
+        var cartera = new AlcanceDatosServiceFalso(trabajadorIds: [beto], centroIds: [_centroId]);
+        var restringido = new ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
+            c, c, c, c, c, c, c, cartera,
+            new SituacionDocumentosEnCentrosService(c, c, c, c, c, cartera, usuario));
+        var visibles = await restringido.Handle(
+            new ObtenerDocumentacionPorCentroDeTrabajadorQuery(ana) { CentroId = _centroId, TrabajadorIdsAdicionales = [beto] },
+            CancellationToken.None);
+        visibles.Should().ContainSingle().Which.TrabajadorId.Should().Be(beto);
 
         deAna.CumplimientoEnElCentro.Should().Be(new FraccionCumplimiento(1, 2),
             "la Formación bloqueante de Ana está sin subir: no está al día en este Centro");
@@ -370,6 +402,9 @@ public class PendienteEnPlataformaCoherenciaBajoRlsTests : IAsyncLifetime
         bloqueos.Should().ContainSingle(b => b.TrabajadorId == otro).Which.Resultado.Situacion.Should().Be(
             SituacionDeRequisitoBloqueante.Ausente,
             "el otro Trabajador es de otra Empresa, sin RNT: bloquea por ausente, nunca por el pendiente de la subcontrata");
+
+        var ficha = await Evaluacion().EvaluarTrabajadorAsync(ana, [_centroId], CancellationToken.None);
+        ficha.Requisitos.Should().BeEquivalentTo(evaluacion.Requisitos.Where(r => r.TrabajadorId == ana));
 
         var estado = (await Calculo().CalcularAsync([_centroId], CancellationToken.None))[_centroId];
         estado.Causas.Should().ContainSingle(c => c.PendienteEnPlataforma && c.Ambito == AmbitoCausa.Empresa).Which.Descripcion

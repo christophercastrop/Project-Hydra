@@ -123,22 +123,39 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
             var leidos = await candidatos.Skip(tramo * CandidatosPorTramo).Take(CandidatosPorTramo).ToListAsync(cancellationToken);
             quedan = leidos.Count == CandidatosPorTramo;
 
-            // La lectura de asignaciones es una por Empresa contratista y Centro: solo se hace al llegar a un candidato suyo.
-            var confirmados = new Dictionary<(Guid Tec, Guid Centro), IReadOnlySet<Candidato>>();
+            // Solo se adelanta el cotejo de candidatos que caben en las plazas restantes, incluida la fila de «hay más».
+            // Si el mismo origen y Centro reaparecen, ya se comprobaron todos sus contratos del tramo.
+            var consultados = new HashSet<(Guid Tec, Guid Centro)>();
+            var confirmados = new HashSet<Candidato>();
             var pendientes = new Queue<Candidato>(leidos);
             while (pendientes.Count > 0 && evaluados.Count <= Limite)
             {
                 var elegidas = new List<(Guid TrabajadorId, Guid CentroId)>();
-                while (elegidas.Count <= Limite - evaluados.Count && pendientes.TryDequeue(out var candidato))
+                while (pendientes.Count > 0 && elegidas.Count <= Limite - evaluados.Count)
                 {
-                    if (vistas.Contains((candidato.TrabajadorId, candidato.CentroId)))
-                        continue;
-                    var clave = (candidato.TenantTecId, candidato.CentroId);
-                    if (!confirmados.TryGetValue(clave, out var delLote))
-                        confirmados[clave] = delLote = await ConfirmadosAsync(
-                            leidos.Where(c => (c.TenantTecId, c.CentroId) == clave).ToList(), cancellationToken);
-                    if (delLote.Contains(candidato) && vistas.Add((candidato.TrabajadorId, candidato.CentroId)))
-                        elegidas.Add((candidato.TrabajadorId, candidato.CentroId));
+                    var plazas = Limite + 1 - evaluados.Count - elegidas.Count;
+                    var siguientes = new List<Candidato>();
+                    while (siguientes.Count < plazas && pendientes.TryPeek(out var candidato))
+                    {
+                        // Si se confirma el primero, el recorrido individual omite los demás orígenes
+                        // de la misma pareja. Esperar al resultado antes de consultar el siguiente.
+                        if (siguientes.Any(c => c.TrabajadorId == candidato.TrabajadorId
+                            && c.CentroId == candidato.CentroId && c.TenantTecId != candidato.TenantTecId))
+                            break;
+                        pendientes.Dequeue();
+                        if (!vistas.Contains((candidato.TrabajadorId, candidato.CentroId)))
+                            siguientes.Add(candidato);
+                    }
+
+                    var nuevos = siguientes.Select(c => (c.TenantTecId, c.CentroId)).Where(consultados.Add).ToHashSet();
+                    if (nuevos.Count > 0)
+                    {
+                        var lote = leidos.Where(c => nuevos.Contains((c.TenantTecId, c.CentroId))).ToList();
+                        confirmados.UnionWith(await ConfirmadosAsync(lote, cancellationToken));
+                    }
+                    foreach (var fila in siguientes)
+                        if (confirmados.Contains(fila) && vistas.Add((fila.TrabajadorId, fila.CentroId)))
+                            elegidas.Add((fila.TrabajadorId, fila.CentroId));
                 }
 
                 if (elegidas.Count > 0)

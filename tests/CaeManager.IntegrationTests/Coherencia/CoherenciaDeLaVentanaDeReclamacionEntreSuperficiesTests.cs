@@ -43,7 +43,7 @@ public class CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests : IAsyncLif
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
-    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy(RelojDePrueba.Fijo);
 
     private Guid _clienteId;
     private Guid _empresaId;
@@ -62,6 +62,7 @@ public class CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests : IAsyncLif
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var limite = VentanaReclamacion.Limite(_hoy);
         // Control: las fechas de la tabla cuelgan del límite de la regla; este control fija el valor de la regla
         // (3 meses, VentanaReclamacionTests lo fija con fechas absolutas) para que la tabla no sea circular.
@@ -130,6 +131,7 @@ public class CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests : IAsyncLif
     [Fact]
     public async Task El_plazo_del_Centro_en_el_limite_entra_en_la_ventana_del_lote_y_del_envio()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var c = CrearContexto();
         var centro = await c.Centros.SingleAsync(x => x.ClienteId == _clienteId);
         var limite = VentanaReclamacion.Limite(_hoy);
@@ -161,6 +163,7 @@ public class CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests : IAsyncLif
     [Fact]
     public async Task La_misma_fecha_de_vencimiento_da_el_mismo_veredicto_en_todas_las_superficies()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var fallos = new List<string>();
 
         void Comprobar(string superficie, Caso caso, bool observado)
@@ -221,6 +224,7 @@ public class CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests : IAsyncLif
     [Fact]
     public async Task Lo_que_se_pide_sin_fecha_se_ofrece_exactamente_donde_se_acepta()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var fallos = new List<string>();
 
         void Comprobar(string superficie, string que, bool esperado, bool observado)

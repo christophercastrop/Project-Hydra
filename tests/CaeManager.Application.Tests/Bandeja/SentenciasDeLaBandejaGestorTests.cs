@@ -262,6 +262,10 @@ public class SentenciasDeLaBandejaGestorTests
     {
         public Task<EvaluacionDeAccesoPorCentro> EvaluarAsync(IReadOnlyCollection<Guid>? centroIds, CancellationToken cancellationToken) =>
             Task.FromResult(evaluacion);
+
+        public Task<EvaluacionDeAccesoPorCentro> EvaluarTrabajadorAsync(
+            Guid trabajadorId, IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("La bandeja requiere la evaluación de todos los Trabajadores visibles.");
     }
 
     [Theory]

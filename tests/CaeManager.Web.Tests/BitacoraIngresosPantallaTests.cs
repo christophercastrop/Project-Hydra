@@ -43,7 +43,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
         this.ConRolDeEscritura();
     }
 
-    private static DateOnly HastaPorDefecto => DiaDeNegocio.Hoy();
+    // Las fechas editadas en noviembre deben diferir de ambos extremos iniciales.
+    private static readonly DateOnly HastaPorDefecto = new(2026, 12, 23);
+    private static readonly DateTime EntradaUtc = RelojDePrueba.Fijo.GetUtcNow().UtcDateTime;
 
     private static DateOnly DesdePorDefecto => HastaPorDefecto.AddDays(-29);
 
@@ -151,10 +153,10 @@ public class BitacoraIngresosPantallaTests : BunitContext
         return mediador;
     }
 
-    private IRenderedComponent<BitacoraIngresos> Cargada()
+    private async Task<IRenderedComponent<BitacoraIngresos>> CargadaAsync()
     {
         var cut = Render<BitacoraIngresos>();
-        cut.WaitForState(() => !cut.Markup.Contains("esqueleto-lista"), TimeSpan.FromSeconds(5));
+        await cut.WaitForStateAsync(() => !cut.Markup.Contains("esqueleto-lista"), TimeSpan.FromSeconds(5));
         return cut;
     }
 
@@ -162,7 +164,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
     private static async Task Cambiar(IRenderedComponent<BitacoraIngresos> cut, Func<Task> cambio)
     {
         await cut.InvokeAsync(cambio);
-        cut.WaitForState(() => !cut.Markup.Contains("esqueleto-lista"), TimeSpan.FromSeconds(5));
+        await cut.WaitForStateAsync(() => !cut.Markup.Contains("esqueleto-lista"), TimeSpan.FromSeconds(5));
     }
 
     private static IRenderedComponent<CampoTexto> Buscador(IRenderedComponent<BitacoraIngresos> cut) =>
@@ -177,14 +179,15 @@ public class BitacoraIngresosPantallaTests : BunitContext
     // ------------------------------------------------------------ Lectura
 
     [Fact]
-    public void Pinta_las_filas_con_las_horas_y_marca_la_entrada_sin_salida()
+    public async Task Pinta_las_filas_con_las_horas_y_marca_la_entrada_sin_salida()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // Invierno: la hora peninsular es UTC+1.
         var cerrada = Ingreso("Ana Pérez", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 20, 15, 5, 0, DateTimeKind.Utc));
         var abierta = Ingreso("Luis Gil", new DateTime(2026, 11, 20, 9, 30, 0, DateTimeKind.Utc), null, empresa: null);
         Preparar([abierta, cerrada], total: 2, sinSalida: 1).NombreEmpresa = null;
 
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(2);
@@ -202,8 +205,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Theory]
     [InlineData("es-ES")]
     [InlineData("ca-ES")]
-    public void La_tabla_distingue_la_medianoche_y_las_dos_horas_iguales_de_otono(string idioma)
+    public async Task La_tabla_distingue_la_medianoche_y_las_dos_horas_iguales_de_otono(string idioma)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var anterior = CultureInfo.CurrentUICulture;
         try
         {
@@ -216,7 +220,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
                 Ingreso("Luis Gil", cambio, cambio.AddHours(1))
             ]);
 
-            var filas = Cargada().FindAll("tbody tr");
+            var filas = (await CargadaAsync()).FindAll("tbody tr");
             filas[0].QuerySelectorAll("td").Take(4).Select(c => c.TextContent.Trim())
                 .Should().Equal("20/11/2026", "23:59", "21/11/2026 00:00", "0 h 01");
             filas[1].QuerySelectorAll("td").Take(4).Select(c => c.TextContent.Trim())
@@ -229,21 +233,23 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Una_salida_registrada_sin_carne_sale_rotulada_y_sigue_completa()
+    public async Task Una_salida_registrada_sin_carne_sale_rotulada_y_sigue_completa()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var entrada = new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc);
         Preparar([Ingreso("Ana Pérez", entrada, entrada.AddHours(8)) with { SalidaSinCarne = true }], total: 1);
 
-        Cargada().FindComponents<EstadoFila>().Select(e => (e.Instance.Texto, e.Instance.Correcto, e.Instance.Motivo))
+        (await CargadaAsync()).FindComponents<EstadoFila>().Select(e => (e.Instance.Texto, e.Instance.Correcto, e.Instance.Motivo))
             .Should().Equal(("Completo", true, "Salida sin carné"));
     }
 
     [Fact]
-    public void Al_abrir_pide_los_ultimos_30_dias_y_el_rango_se_ve_y_se_puede_editar()
+    public async Task Al_abrir_pide_los_ultimos_30_dias_y_el_rango_se_ve_y_se_puede_editar()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
 
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
             Desde: DesdePorDefecto, Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
@@ -263,16 +269,16 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Del 24/11/2026 al 23/12/2026 · Registros: 2 · Entradas sin salida: 1")]
     [InlineData("ca-ES", "Del 24/11/2026 al 23/12/2026 · Registres: 2 · Entrades sense sortida: 1")]
-    public void El_recuento_dice_el_periodo_que_cuenta(string idioma, string texto)
+    public async Task El_recuento_dice_el_periodo_que_cuenta(string idioma, string texto)
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojQueAvanza(new(2026, 12, 23, 11, 0, 0, TimeSpan.Zero)));
+        using var reloj = RelojDePrueba.FijarDia();
         var anterior = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
             Preparar([Ingreso("Ana Pérez", new DateTime(2026, 12, 22, 7, 0, 0, DateTimeKind.Utc), null)], total: 2, sinSalida: 1);
 
-            Cargada().Find("[data-pieza=resumen-bitacora]").TextContent.Should().Be(texto);
+            (await CargadaAsync()).Find("[data-pieza=resumen-bitacora]").TextContent.Should().Be(texto);
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
     }
@@ -288,7 +294,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var reloj = new RelojQueAvanza(new(2026, 12, 23, 22, 59, 0, TimeSpan.Zero));
         using var fijado = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
         var mediador = Preparar([Ingreso("Ana Pérez", new DateTime(2026, 12, 22, 7, 0, 0, DateTimeKind.Utc), null)]);
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         mediador.UltimaConsulta.Should().Match<ObtenerBitacoraIngresosQuery>(q =>
             q.Desde == new DateOnly(2026, 11, 24) && q.Hasta == new DateOnly(2026, 12, 23));
         if (campo is not null)
@@ -312,12 +318,13 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [InlineData("Hasta", true)]
     public async Task Una_fecha_borrada_se_pide_y_no_se_consulta_ni_se_ofrece_exportar(string campo, bool resumen)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         if (resumen)
         {
-            cut.Find("button[data-vista=resumen]").Click();
-            cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+            await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
+            cut.Find("table[data-tabla=resumen]");
         }
         var enviadas = mediador.Enviadas.Count;
 
@@ -329,18 +336,19 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("sin las dos fechas tampoco se ofrece el CSV");
         mediador.Enviadas.Should().HaveCount(enviadas, "sin las dos fechas no se lee nada");
 
-        cut.Find("button.limpiar-filtros-barra").Click();
+        await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().NotBeEmpty(), TimeSpan.FromSeconds(5));
+        cut.FindAll("tbody tr").Should().NotBeEmpty();
         Campo(cut, campo).Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(campo == "Desde" ? DesdePorDefecto : HastaPorDefecto));
     }
 
     [Fact]
-    public void Sin_registros_y_sin_filtros_lo_dice_y_con_filtros_ofrece_quitarlos()
+    public async Task Sin_registros_y_sin_filtros_lo_dice_y_con_filtros_ofrece_quitarlos()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Preparar();
 
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         cut.Markup.Should().Contain("Sin registros en estas fechas").And.NotContain("Quitar los filtros");
     }
@@ -348,8 +356,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Con_filtros_y_sin_coincidencias_dice_sin_resultados_y_ofrece_quitarlos()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = Preparar();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("nadie"));
 
@@ -363,9 +372,10 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [InlineData(false)]
     public async Task Una_respuesta_que_llega_tarde_no_pisa_la_del_filtro_actual(bool retrasarOpciones)
     {
-        var suelta = new TaskCompletionSource();
-        var mediador = Preparar([Ingreso("Base", DateTime.UtcNow, null)]);
-        mediador.Selector = q => [Ingreso(q.Trabajador == "lenta" ? "Fila Lenta" : "Fila Rapida", DateTime.UtcNow, null)];
+        using var reloj = RelojDePrueba.FijarDia();
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = Preparar([Ingreso("Base", EntradaUtc, null)]);
+        mediador.Selector = q => [Ingreso(q.Trabajador == "lenta" ? "Fila Lenta" : "Fila Rapida", EntradaUtc, null)];
         var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         mediador.Compuerta = q =>
         {
@@ -374,15 +384,23 @@ public class BitacoraIngresosPantallaTests : BunitContext
             retenida.TrySetResult();
             return suelta.Task;
         };
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
+        List<string> centros;
+        int enviadas;
         var lenta = cut.InvokeAsync(() => Buscador(cut).Instance.ValorChanged.InvokeAsync("lenta"));
-        await retenida.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("rapida"));
-        var centros = Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Valor).ToList();
-        var enviadas = mediador.Enviadas.Count;
-        suelta.SetResult();
-        await lenta;
+        try
+        {
+            await retenida.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("rapida"));
+            centros = Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Valor).ToList();
+            enviadas = mediador.Enviadas.Count;
+        }
+        finally
+        {
+            suelta.TrySetResult();
+            await lenta;
+        }
 
         mediador.Enviadas.Should().HaveCount(enviadas, "las opciones tardías no deben lanzar otra lectura de filas");
         cut.Markup.Should().Contain("Fila Rapida").And.NotContain("Fila Lenta");
@@ -392,9 +410,10 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Una_pagina_que_ya_no_existe_vuelve_a_pedir_la_ultima()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 30);
-        mediador.Selector = q => q.Pagina > 2 ? [] : [Ingreso("Ana Pérez", DateTime.UtcNow, null)];
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)], total: 30);
+        mediador.Selector = q => q.Pagina > 2 ? [] : [Ingreso("Ana Pérez", EntradaUtc, null)];
+        var cut = await CargadaAsync();
 
         await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(4));
 
@@ -405,8 +424,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Una_fecha_a_medias_no_consulta_avisa_y_no_ofrece_exportar_la_bitacora_entera()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
         var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
 
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.FechaNoValidaChanged.InvokeAsync(true));
@@ -424,22 +444,22 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_consulta_falla_enseña_el_error_y_no_una_lista_vacia()
+    public async Task Si_la_consulta_falla_enseña_el_error_y_no_una_lista_vacia()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = Preparar();
         mediador.FallaLaBitacora = true;
 
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         cut.Markup.Should().Contain("La bitácora no está disponible").And.NotContain("Sin registros en estas fechas");
         cut.FindAll("a[download]").Should().BeEmpty("sin tabla no se ofrece un fichero que la pantalla no enseña");
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("tampoco el CSV");
 
         mediador.FallaLaBitacora = false;
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().StartWith(BitacoraIngresosEndpoints.RutaExcel),
-            TimeSpan.FromSeconds(5));
+        cut.Find("a[download]").GetAttribute("href").Should().StartWith(BitacoraIngresosEndpoints.RutaExcel);
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().NotBeNull("al volver a cargar, la exportación vuelve");
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Should().NotBeEmpty("al volver a cargar, también vuelven los filtros");
     }
@@ -454,12 +474,13 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Si_solo_fallan_las_opciones_conserva_los_ingresos_y_ofrece_reintentar()
+    public async Task Si_solo_fallan_las_opciones_conserva_los_ingresos_y_ofrece_reintentar()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var ingreso = Ingreso("Ana Pérez", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), null);
         PrepararConFalloDeOpciones(ingreso);
 
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         cut.Find($"tr[data-ingreso='{ingreso.EntradaId}']").TextContent.Should().Contain("Ana Pérez");
         cut.Markup.Should().NotContain("La bitácora no está disponible");
@@ -470,21 +491,19 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Reintentar_las_opciones_recupera_ambos_selectores_sin_volver_a_pedir_los_ingresos()
+    public async Task Reintentar_las_opciones_recupera_ambos_selectores_sin_volver_a_pedir_los_ingresos()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var ingreso = Ingreso("Ana Pérez", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), null);
         var mediador = PrepararConFalloDeOpciones(ingreso);
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         mediador.Compuerta = null;
-        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Reintentar").Which.Click();
+        await cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Reintentar").Which.ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() =>
-        {
-            Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
-            Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
-            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
-        }, TimeSpan.FromSeconds(5));
+        Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
+        Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
         cut.Find($"tr[data-ingreso='{ingreso.EntradaId}']").TextContent.Should().Contain("Ana Pérez");
         mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Select(q => q.SoloOpciones).Should().Equal(true, false, true);
     }
@@ -492,8 +511,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Dos_pulsaciones_de_reintento_con_la_primera_pendiente_solo_consultan_una_vez()
     {
-        var mediador = PrepararConFalloDeOpciones(Ingreso("Ana Pérez", DateTime.UtcNow, null));
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = PrepararConFalloDeOpciones(Ingreso("Ana Pérez", EntradaUtc, null));
+        var cut = await CargadaAsync();
         var reintentar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Reintentar")).Instance.OnClick;
         var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var soltar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -521,8 +541,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Los_filtros_llegan_a_la_consulta_y_vuelven_a_la_primera_pagina()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 75);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)], total: 75);
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(3));
         mediador.UltimaConsulta.Pagina.Should().Be(3);
 
@@ -540,10 +561,11 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Las_opciones_de_Centro_y_Empresa_incluyen_ingresos_que_no_estan_en_la_pagina()
+    public async Task Las_opciones_de_Centro_y_Empresa_incluyen_ingresos_que_no_estan_en_la_pagina()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 25);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)], total: 25);
+        var cut = await CargadaAsync();
 
         Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
@@ -553,9 +575,10 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Un_rango_de_mas_de_366_dias_no_consulta_dice_por_que_y_no_ofrece_exportar()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
-        var hoy = DiaDeNegocio.Hoy();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
+        var hoy = HastaPorDefecto;
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(hoy.AddDays(-365))));
         cut.FindAll("[data-pieza=error-rango-amplio]").Should().BeEmpty("366 días, los dos extremos incluidos, sí se admiten");
         var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
@@ -572,12 +595,13 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Un_rango_imposible_no_consulta_dice_por_que_y_no_ofrece_exportar()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
         var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
 
-        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DiaDeNegocio.Hoy().AddDays(-10))));
-        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DiaDeNegocio.Hoy().AddDays(-20))));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(HastaPorDefecto.AddDays(-10))));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(HastaPorDefecto.AddDays(-20))));
 
         cut.Find("[data-pieza=error-rango]").TextContent.Should().Contain("Desde no puede ser posterior a Hasta");
         cut.FindAll("tbody tr").Should().BeEmpty();
@@ -592,23 +616,25 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Quitar_los_filtros_vuelve_a_los_ultimos_30_dias()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-01"));
 
-        cut.Find("button.limpiar-filtros-barra").Click();
+        await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
-            Desde: DesdePorDefecto, Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true)), TimeSpan.FromSeconds(5));
+        mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
+            Desde: DesdePorDefecto, Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
     }
 
     [Fact]
     public async Task Quitar_un_chip_quita_solo_su_filtro_y_vuelve_a_la_primera_pagina()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 75);
-        var cut = Cargada();
-        var desde = DiaDeNegocio.Hoy().AddDays(-55);
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)], total: 75);
+        var cut = await CargadaAsync();
+        var desde = HastaPorDefecto.AddDays(-55);
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(desde)));
@@ -632,8 +658,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task El_texto_del_Trabajador_se_recorta_igual_en_la_tabla_y_en_la_exportacion()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
 
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("  ana  "));
 
@@ -653,22 +680,23 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Limpiar_todo_repone_tambien_la_fecha_a_medias_que_el_campo_sigue_enseñando()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await cut.Find("input[data-campo-fecha]").InputAsync(new ChangeEventArgs { Value = "15/1" });
         await cut.Find("input[data-campo-fecha]").BlurAsync(new FocusEventArgs());
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=error-fecha-incompleta]"), TimeSpan.FromSeconds(5));
+        cut.Find("[data-pieza=error-fecha-incompleta]");
         cut.FindAll("a[download]").Should().BeEmpty();
         // El texto tecleado vive en el navegador, no en el marcado: lo que el campo deja ver de él es su propio aviso.
         cut.FindAll(".campo-mensaje-error").Should().Contain(e => e.TextContent.Contains("dd/mm/aaaa"));
 
-        cut.Find("button.limpiar-filtros-barra").Click();
+        await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => mediador.UltimaConsulta.Trabajador.Should().BeNull(), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=error-fecha-incompleta]").Should().BeEmpty(), TimeSpan.FromSeconds(5));
+        mediador.UltimaConsulta.Trabajador.Should().BeNull();
+        cut.FindAll("[data-pieza=error-fecha-incompleta]").Should().BeEmpty();
         cut.FindAll(".campo-mensaje-error").Should().BeEmpty("el campo recreado ya no enseña el texto a medias, que es lo que la tabla y la exportación usan");
-        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().Contain("desde=" + BitacoraIngresosUi.Dia(DesdePorDefecto)), TimeSpan.FromSeconds(5));
+        cut.Find("a[download]").GetAttribute("href").Should().Contain("desde=" + BitacoraIngresosUi.Dia(DesdePorDefecto));
     }
 
     // ------------------------------------------------------------ Exportación
@@ -676,8 +704,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task El_enlace_de_exportacion_lleva_los_mismos_filtros_que_la_tabla()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
         await Cambiar(cut, () => Pastilla(cut, "Empresa contratista").Instance.ValorChanged.InvokeAsync(EmpresaId.ToString()));
@@ -694,11 +723,12 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_filtros_el_enlace_de_exportacion_lleva_el_rango_de_la_tabla()
+    public async Task Sin_filtros_el_enlace_de_exportacion_lleva_el_rango_de_la_tabla()
     {
-        Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        using var reloj = RelojDePrueba.FijarDia();
+        Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
 
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
         ConsultaDelEnlace(cut.Find("a[download]").GetAttribute("href")!).Should().Be(
             new ObtenerBitacoraIngresosQuery(Desde: DesdePorDefecto, Hasta: HastaPorDefecto) { ConRecuentos = false });
@@ -707,12 +737,13 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task El_CSV_del_menu_lleva_los_mismos_filtros_que_el_Excel()
     {
-        Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
-        var cut = Cargada();
+        using var reloj = RelojDePrueba.FijarDia();
+        Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
-        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DiaDeNegocio.Hoy().AddDays(-55))));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(HastaPorDefecto.AddDays(-55))));
 
-        cut.Find("button[aria-haspopup=menu]").Click();
+        await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
         var csv = cut.FindAll("a").Select(a => a.GetAttribute("href")).First(h => h is not null && h.StartsWith(BitacoraIngresosEndpoints.RutaCsv, StringComparison.Ordinal))!;
         var excel = cut.Find("a[download]").GetAttribute("href")!;
 
@@ -733,7 +764,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
     private MediadorDePrueba PrepararInforme()
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var mediador = Preparar([Ingreso("Ana Pérez", EntradaUtc, null)]);
         mediador.Informe = new InformePermanenciaDto(
             new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), 10,
             [Resumen("Ana Pérez", 4, 0.4m, 32, 4, 1), Resumen("Luis Gil", 0, 0m, 0, 0, 2)],
@@ -744,17 +775,18 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
     private async Task<IRenderedComponent<BitacoraIngresos>> ResumenConFechasAsync()
     {
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
         await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
-        cut.Find("button[data-vista=resumen]").Click();
-        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
+        cut.Find("table[data-tabla=resumen]");
         return cut;
     }
 
     [Fact]
     public async Task El_resumen_enseña_las_columnas_de_la_maqueta_y_las_cifras_del_informe()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
 
         var cut = await ResumenConFechasAsync();
@@ -774,6 +806,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task En_el_resumen_dos_Trabajadores_con_el_mismo_nombre_se_distinguen_por_su_Empresa_contratista_y_su_Centro()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
         mediador.Informe = mediador.Informe with
         {
@@ -797,23 +830,24 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task El_resumen_admite_un_rango_que_el_listado_rechaza_y_al_volver_al_listado_se_avisa_de_nuevo()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
-        var cut = Cargada();
-        var desde = DiaDeNegocio.Hoy().AddDays(-400);
+        var cut = await CargadaAsync();
+        var desde = HastaPorDefecto.AddDays(-400);
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(desde)));
         cut.Find("[data-pieza=error-rango-amplio]");
         var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
 
-        cut.Find("button[data-vista=resumen]").Click();
-        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
+        cut.Find("table[data-tabla=resumen]");
 
         mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(new ObtenerInformePermanenciaQuery(desde, HastaPorDefecto));
         cut.FindAll("[data-pieza=error-rango-amplio]").Should().BeEmpty("el informe recorta el rango y lo dice");
         cut.Find("a[download]").GetAttribute("href").Should().StartWith(BitacoraIngresosEndpoints.RutaResumenPdf);
 
-        cut.Find("button[data-vista=registros]").Click();
+        await cut.Find("button[data-vista=registros]").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=error-rango-amplio]"), TimeSpan.FromSeconds(5));
+        cut.Find("[data-pieza=error-rango-amplio]");
         var opciones = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>()
             .Skip(consultas).Should().ContainSingle().Which;
         opciones.SoloOpciones.Should().BeTrue();
@@ -824,6 +858,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task La_agrupacion_por_Empresa_o_por_Centro_cambia_las_filas_sin_volver_a_consultar()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
         var cut = await ResumenConFechasAsync();
         var consultas = mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Count();
@@ -843,13 +878,14 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task El_resumen_se_descarga_en_PDF_con_los_mismos_filtros_y_la_agrupacion_elegida()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
         await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
-        cut.Find("button[data-vista=resumen]").Click();
-        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
+        cut.Find("table[data-tabla=resumen]");
         await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
 
         var opciones = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Last();
@@ -857,7 +893,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         opciones.CentroId.Should().Be(CentroId);
         opciones.Trabajador.Should().BeNull("el resumen no filtra por el Trabajador escrito en Registros");
 
-        cut.Find("button[data-agrupar=empresa]").Click();
+        await cut.Find("button[data-agrupar=empresa]").ClickAsync(new MouseEventArgs());
 
         var enlace = cut.Find("a[download]");
         enlace.GetAttribute("aria-label").Should().Be("Descargar resumen en PDF");
@@ -873,14 +909,15 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void El_resumen_abre_con_el_mismo_rango_que_el_listado()
+    public async Task El_resumen_abre_con_el_mismo_rango_que_el_listado()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
 
-        cut.Find("button[data-vista=resumen]").Click();
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        cut.Find("table[data-tabla=resumen]");
         mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Should().ContainSingle()
             .Which.Should().Be(new ObtenerInformePermanenciaQuery(DesdePorDefecto, HastaPorDefecto));
     }
@@ -893,6 +930,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [InlineData("centro", "Planta Zaragoza Norte", "—", true)]
     public async Task La_media_por_dia_del_resumen_solo_tiene_cifra_por_Trabajador(string agrupar, string fila, string media, bool conNotaDeMedia)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         PrepararInforme();
         var cut = await ResumenConFechasAsync();
         await cut.Find($"button[data-agrupar={agrupar}]").ClickAsync(new MouseEventArgs());
@@ -905,77 +943,81 @@ public class BitacoraIngresosPantallaTests : BunitContext
     [Fact]
     public async Task Un_resumen_sin_filas_por_un_filtro_de_Centro_ofrece_quitar_solo_ese_filtro_y_conserva_fechas_y_Trabajador()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
         await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
         await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
         mediador.Informe = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
 
-        cut.Find("button[data-vista=resumen]").Click();
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días."), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días.");
         var quitar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().ContainSingle().Subject;
 
-        quitar.Click();
+        await quitar.ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
-            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)), "solo se quitó el Centro"), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)), "solo se quitó el Centro");
         Pastilla(cut, "Centro").Instance.Valor.Should().BeEmpty();
         Campo(cut, "Desde").Instance.Valor.Should().Be("2026-11-02");
         Campo(cut, "Hasta").Instance.Valor.Should().Be("2026-11-13");
-        cut.Find("button[data-vista=registros]").Click();
-        cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
+        await cut.Find("button[data-vista=registros]").ClickAsync(new MouseEventArgs());
+        Buscador(cut).Instance.Valor.Should().Be("ana");
     }
 
     // El Trabajador es del listado: en el resumen no se ve, no lleva chip y «Limpiar todo» no lo borra a escondidas.
     [Fact]
     public async Task En_el_resumen_el_Trabajador_escrito_no_pinta_chip_y_Limpiar_todo_no_lo_borra()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         PrepararInforme();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
         await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
-        cut.Find("button[data-vista=resumen]").Click();
-        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
+        cut.Find("table[data-tabla=resumen]");
 
         cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta).Should().NotContain(e => e.Contains("ana"), "el informe no filtra por Trabajador");
         cut.FindComponents<ChipFiltro>().Should().HaveCount(2, "solo las dos fechas");
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Limpiar todo").Click();
-        cut.WaitForAssertion(() => Campo(cut, "Desde").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(DesdePorDefecto)), TimeSpan.FromSeconds(5));
-        cut.Find("button[data-vista=registros]").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Limpiar todo").ClickAsync(new MouseEventArgs());
+        Campo(cut, "Desde").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(DesdePorDefecto));
+        await cut.Find("button[data-vista=registros]").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
+        Buscador(cut).Instance.Valor.Should().Be("ana");
     }
 
     [Fact]
     public async Task Un_resumen_sin_filas_sin_filtro_de_Centro_ni_de_Empresa_dice_sin_resultados_y_no_ofrece_quitar_nada()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = PrepararInforme();
-        var cut = Cargada();
+        var cut = await CargadaAsync();
         await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
         await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
         mediador.Informe = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
 
-        cut.Find("button[data-vista=resumen]").Click();
+        await cut.Find("button[data-vista=resumen]").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días."), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días.");
         cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().BeEmpty("solo las fechas no se quitan: son el rango del informe");
     }
 
     [Fact]
     public async Task En_el_resumen_el_buscador_de_Trabajador_no_se_pinta_y_al_volver_al_listado_reaparece()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         PrepararInforme();
         var cut = await ResumenConFechasAsync();
 
         cut.FindComponents<CampoTexto>().Should().NotContain(c => c.Instance.Placeholder == "Filtrar por Trabajador");
 
-        cut.Find("button[data-vista=registros]").Click();
-        cut.WaitForAssertion(() => Buscador(cut), TimeSpan.FromSeconds(5));
+        await cut.Find("button[data-vista=registros]").ClickAsync(new MouseEventArgs());
+        Buscador(cut);
         cut.Find("button[data-vista=registros]").GetAttribute("aria-pressed").Should().Be("true");
     }
 

@@ -82,6 +82,36 @@ public class AltasDeCentroTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void La_Visita_en_el_instante_del_alta_o_de_la_baja_cuenta_como_actividad(bool enElAlta)
+    {
+        var visita = Registro("Visita", new { CentroId = Centro }, fecha: enElAlta ? Alta : Baja);
+
+        var alta = Resultado(Historia(visita));
+
+        alta.Motivo.Should().Be(MotivoAltaCentro.ConActividad);
+        alta.Cobrable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void La_restauracion_tras_un_alta_exenta_entra_exactamente_al_llegar_al_corte()
+    {
+        var febrero = new MesCuadroDireccion(2027, 2);
+        var restauracion = febrero.InicioUtc.AddDays(2);
+        var historia = Historia(new ActoCentro("Restauracion", Centro, restauracion));
+        var sede = Sede(Alta, null);
+
+        AltasDeCentro.Resolver(new MesAMedir(febrero, restauracion.AddTicks(-1)), [sede], historia)!
+            .Should().BeEmpty();
+        var alta = AltasDeCentro.Resolver(new MesAMedir(febrero, restauracion), [sede], historia)!
+            .Should().ContainSingle().Which;
+        alta.AltaUtc.Should().Be(restauracion);
+        alta.Motivo.Should().Be(MotivoAltaCentro.Ordinaria);
+        alta.Cobrable.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("Asignacion")]
     [InlineData("Visita")]
     [InlineData("Gestion")]

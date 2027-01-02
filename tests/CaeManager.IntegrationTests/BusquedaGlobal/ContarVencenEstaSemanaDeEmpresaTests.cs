@@ -29,6 +29,7 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         await using var contexto = CrearContexto();
         await contexto.Database.MigrateAsync();
 
@@ -71,6 +72,7 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
     [Fact]
     public async Task Cuenta_de_hoy_al_domingo_la_empresa_y_sus_trabajadores_en_cartera()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var recuento = await ContarAsync(new AlcanceDatosServiceFalso(
             empresaIds: [_empresa], trabajadorIds: [_trabajadorEnCartera]));
 
@@ -80,6 +82,7 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
     [Fact]
     public async Task El_limite_de_la_semana_es_el_domingo_y_el_lunes_queda_fuera()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         // Control: con el Trabajador fuera de cartera también visible suma su documento de hoy; el del lunes
         // siguiente y el de ayer siguen sin contar.
         var recuento = await ContarAsync(new AlcanceDatosServiceFalso(
@@ -91,6 +94,7 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
     [Fact]
     public async Task Una_empresa_fuera_de_cartera_no_se_calcula()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var recuento = await ContarAsync(new AlcanceDatosServiceFalso(
             clienteIds: [], empresaIds: [Guid.NewGuid()], subcontrataIds: [], trabajadorIds: [_trabajadorEnCartera]));
 
@@ -107,6 +111,7 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
     [InlineData(8)]
     public async Task Cuenta_lo_que_vence_antes_en_un_Centro_visible(int otrasPeriodicidades)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         const int meses = 48; // Cuatro años justos: devuelve siempre el mismo día.
         var hoy = DiaDeNegocio.Hoy();
         Guid centroId;

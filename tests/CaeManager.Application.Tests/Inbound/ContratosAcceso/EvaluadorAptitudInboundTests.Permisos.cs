@@ -106,6 +106,35 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
+    public async Task El_permiso_exige_que_la_identidad_corresponda_al_Trabajador_y_al_contrato()
+    {
+        var pilar = PilarAcreditada();
+        var otro = OtroContratoDelCentro();
+        Dar(pilar, "Pilar", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        Dar(pilar, "Pilar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, otro);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván", _formacion, new DateOnly(2026, 6, 1));
+        Dar(ivan, "Iván", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var hoy = await Evaluar(null);
+        var participacion = _contrato.Participaciones.Single();
+        bool Acredita(EvaluacionAptitudCentro resultado) => resultado.AcreditaParaPermiso(
+            _centro, pilar, _contrato.Id, participacion.Id, participacion.EmpresaContratistaId, HoyDelCentro);
+
+        Acredita(hoy).Should().BeTrue("la presencia de otro Trabajador no impide acreditar a Pilar");
+        // Cambia solo el valor bajo la clave de Pilar. Su estado en el contrato sigue siendo Apto.
+        var identidades = hoy.Identidades.ToDictionary();
+        identidades[(pilar, _contrato.Id)] = hoy.Identidades[(pilar, otro.Id)];
+        Acredita(hoy with { Identidades = identidades }).Should().BeFalse("es Pilar en otro contrato");
+        identidades[(pilar, _contrato.Id)] = hoy.Identidades[(ivan, _contrato.Id)];
+        Acredita(hoy with { Identidades = identidades }).Should().BeFalse("es otra persona en el mismo contrato");
+
+        var soloIvan = hoy.Trabajadores.Where(t => t.Dto.TrabajadorId == ivan).ToList();
+        soloIvan.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        Acredita(hoy with { Trabajadores = soloIvan }).Should().BeFalse("la aptitud de Iván no acredita a Pilar");
+    }
+
+    [Fact]
     public async Task El_permiso_exige_vinculo_propio_y_pierde_la_acreditacion_al_retirar_la_asignacion()
     {
         var trabajador = Guid.NewGuid();

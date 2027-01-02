@@ -1249,6 +1249,21 @@ public partial class EvaluadorAptitudInboundTests
         (fila.TrabajadorId, fila.Estado).Should().Be((pilar, EstadoAptitudInbound.Apto));
     }
 
+    [Fact]
+    public async Task Un_contrato_incompleto_no_cuenta_como_otro_ni_afecta_a_otro_Trabajador_del_mismo_Tenant_TEC()
+    {
+        var pilar = PilarAcreditada();
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván", _formacion, new DateOnly(2026, 6, 1));
+        var otro = OtroContratoDelCentro();
+
+        var evaluacion = await Evaluar(null);
+
+        evaluacion.TieneOtroSinCompletar(_tenantContratista, ivan, otro.Id).Should().BeTrue();
+        evaluacion.TieneOtroSinCompletar(_tenantContratista, ivan, _contrato.Id).Should().BeFalse();
+        evaluacion.TieneOtroSinCompletar(_tenantContratista, pilar, otro.Id).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

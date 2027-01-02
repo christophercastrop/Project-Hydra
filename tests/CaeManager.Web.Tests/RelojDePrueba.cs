@@ -10,12 +10,17 @@ namespace CaeManager.Web.Tests;
 ///
 /// <para>
 /// El reloj es del flujo asíncrono (<c>AsyncLocal</c>): se llama dentro del cuerpo de cada test y se libera con
-/// <c>using</c>. El instante lo captura el test UNA vez (<see cref="DateTimeOffset.UtcNow"/> al empezar). Solo vale para
+/// <c>using</c>. Usa <see cref="FijarDia"/> para un día reproducible o <see cref="FijarEn"/> para un instante concreto. Solo vale para
 /// código que corre en el flujo del test (bUnit, filtros llamados directamente); un servidor Kestrel real no lo ve.
 /// </para>
 /// </summary>
 internal static class RelojDePrueba
 {
+    // Miércoles en Madrid, todavía martes en UTC. El reloj no tiene estado mutable entre pruebas.
+    public static TimeProvider Fijo { get; } = new RelojFijo(new DateTimeOffset(2026, 12, 22, 23, 30, 0, TimeSpan.Zero));
+
+    public static IDisposable FijarDia() => DiaDeNegocio.FijarRelojEnEsteFlujo(Fijo);
+
     /// <summary>Fija <see cref="DiaDeNegocio.Hoy()"/> en <paramref name="instante"/> hasta liberar el valor devuelto.</summary>
     public static IDisposable FijarEn(DateTimeOffset instante) =>
         DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(instante));

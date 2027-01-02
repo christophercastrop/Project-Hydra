@@ -76,6 +76,25 @@ public sealed partial class EvaluadorAptitudInboundTests
         }
     }
 
+    [Fact]
+    public async Task Para_levantar_el_No_apto_un_mismo_certificado_debe_ser_posterior_y_seguir_vigente()
+    {
+        var (otro, _) = OtroQuePideElCertificado();
+        var emision = new DateOnly(2026, 9, 1);
+        Dar(_persona, "Pilar", _aptitud, emision.AddDays(-1), ConclusionAptitud.Apto, otro);
+        Dar(_persona, "Pilar", _aptitud, emision, ConclusionAptitud.NoApto, otro);
+        Dar(_persona, "Pilar", _aptitud, emision.AddDays(2), ConclusionAptitud.Apto, otro, venc: HoyDelCentro.AddDays(-1));
+
+        var sinRelevo = await Evaluar(_persona);
+        sinRelevo.Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto,
+            "el certificado vigente es anterior y el posterior venció ayer");
+
+        Dar(_persona, "Pilar", _aptitud, emision.AddDays(1), ConclusionAptitud.AptoConRestricciones, otro, venc: HoyDelCentro);
+        var conRelevo = await Evaluar(_persona);
+        conRelevo.Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto,
+            "el certificado intermedio cumple ambas condiciones aunque el más reciente haya vencido");
+    }
+
     /// <summary>
     /// «El nuevo manda» (decisión del 2026-12-26), con el contrato que pide el certificado contando o suspendido. La persona entra por
     /// otro que no lo pide, así que solo la frena el «No apto» del 2026-09-01.

@@ -31,6 +31,24 @@ public partial class Trabajador360Gen2Tests
         return (id, mediador, centro);
     }
 
+    [Fact]
+    public void La_ficha_pide_una_sola_evaluacion_del_Trabajador_para_los_Centros_con_documentos()
+    {
+        var (id, mediador, norte) = ConBloqueo(SituacionDeRequisitoBloqueante.Vencido, EstadoDocumento.Vencido, 0, null);
+        var sur = Centro("Centro Sur", "Refrielectric S.A.", EstadoDocumento.Vencido, Documento("Curso", EstadoDocumento.Vencido));
+        var sinDocumentos = Centro("Centro Este", "Refrielectric S.A.", EstadoDocumento.Vencido);
+        mediador.Centros[id] = [norte, sinDocumentos, sur];
+
+        var cut = Renderizar(id);
+
+        cut.WaitForAssertion(() =>
+        {
+            var consulta = mediador.Enviadas.OfType<ObtenerDocumentacionBloqueantePendienteQuery>().Should().ContainSingle().Which;
+            consulta.TrabajadorId.Should().Be(id);
+            consulta.CentroIds.Should().Equal([norte.CentroId, sur.CentroId]);
+        });
+    }
+
     private static void AbrirCentroYSusDocumentos(IRenderedComponent<TrabajadorDetalle> cut)
     {
         cut.FindAll("[role=tab]").Single(t => t.FirstChild!.TextContent.Trim() is "Centros" or "Centres").Click();

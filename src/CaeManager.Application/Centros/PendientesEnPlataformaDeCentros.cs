@@ -74,19 +74,28 @@ internal static class PendientesEnPlataformaDeCentros
         IQueryable<CaeManager.Domain.Asignaciones.Asignacion> asignaciones,
         IReadOnlyCollection<Guid> centroIds,
         DateOnly hoy,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<Guid>? soloTrabajadores = null,
+        Guid? incluirEmpresaId = null)
     {
         if (centroIds.Count == 0)
             return [];
 
         var estadosPendientes = ReglaPendienteEnPlataforma.EstadosPendientes.ToArray();
+        var documentos = documentosContext.Documentos.Operativos();
+        if (soloTrabajadores is not null)
+        {
+            asignaciones = asignaciones.Where(a => soloTrabajadores.Contains(a.TrabajadorId));
+            documentos = documentos.Where(d => (d.TrabajadorId != null && soloTrabajadores.Contains(d.TrabajadorId.Value))
+                || (d.TrabajadorId == null && incluirEmpresaId != null && d.EmpresaId == incluirEmpresaId));
+        }
         var filas = await (
             from acreditacion in documentosContext.AcreditacionesDocumentoPlataforma
             where estadosPendientes.Contains(acreditacion.Estado)
             join canal in centrosContext.CanalesGestionDocumental
                 on acreditacion.CanalGestionDocumentalId equals canal.Id
             where canal.Tipo == TipoCanalGestion.Plataforma && centroIds.Contains(canal.CentroId)
-            join documento in documentosContext.Documentos.Operativos()
+            join documento in documentos
                 on acreditacion.DocumentoId equals documento.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento
                 on documento.TipoDocumentoId equals tipoDocumento.Id

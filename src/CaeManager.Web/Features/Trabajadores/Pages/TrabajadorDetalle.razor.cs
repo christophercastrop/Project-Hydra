@@ -603,14 +603,22 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             _centros = centros;
 
             // Por qué está bloqueado en cada Centro (regla única por Centro): el mismo texto que las pantallas del Centro.
-            // Es contexto, no la ficha (como en CentroDetalle): si falla, la ficha se pinta sin esa línea. En serie: el DbContext
-            // del circuito no admite consultas concurrentes. Cada consulta evalúa el Centro entero (deuda de coste conocida).
+            // Si falla este contexto opcional, la ficha se pinta sin esa línea.
             var bloqueos = new List<DocumentacionBloqueantePendienteDto>();
             try
             {
-                foreach (var centro in centros.Where(c => c.Documentos.Count > 0))
-                    bloqueos.AddRange((await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(centro.CentroId), _ciclo.Token))
-                        .Where(b => b.TrabajadorId == trabajadorId));
+                var conDocumentos = centros.Where(c => c.Documentos.Count > 0).Select(c => c.CentroId).ToArray();
+                if (conDocumentos.Length > 0)
+                {
+                    var filas = await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery
+                    {
+                        TrabajadorId = trabajadorId,
+                        CentroIds = conDocumentos
+                    }, _ciclo.Token);
+                    var porCentro = filas.Where(b => b.TrabajadorId == trabajadorId).ToLookup(b => b.CentroId);
+                    foreach (var centroId in conDocumentos)
+                        bloqueos.AddRange(porCentro[centroId]);
+                }
             }
             catch (Exception) when (!_ciclo.IsCancellationRequested)
             {

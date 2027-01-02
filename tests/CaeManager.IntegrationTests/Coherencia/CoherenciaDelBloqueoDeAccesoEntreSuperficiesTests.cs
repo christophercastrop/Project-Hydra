@@ -15,6 +15,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -517,6 +518,7 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(
+                ArnesPilotoOutbound.Contador,
                 new TenantSelladoInterceptor(tenantDeLaPeticion),
                 new TenantRlsConnectionInterceptor(tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
@@ -649,6 +651,51 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
         }
 
         fallos.Should().BeEmpty("todas las superficies tienen que dar lo mismo que la tabla:\n" + string.Join("\n", fallos));
+    }
+
+    [Fact]
+    public async Task Trabajador_360_conserva_los_bloqueos_con_las_mismas_sentencias_para_un_Centro_y_para_varios()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var db = Runtime(_tenantA);
+        var todos = await MiTrabajo(db);
+        var trabajador = todos.Where(b => b.TrabajadorId.HasValue && b.TipoDocumentoId == _tipoCertificado)
+            .GroupBy(b => b.TrabajadorId!.Value)
+            .First(g => g.Any(b => b.CentroId == _centroA1) && g.Any(b => b.CentroId == _centroA2) && g.Any(b => b.CentroId == _centroA4)).Key;
+        var centros = new[] { _centroA1, _centroA2, _centroA4, _centroB };
+        // La ficha anterior pedía cada Centro por separado y después filtraba las filas del Trabajador.
+        var anterior = new ObtenerDocumentacionBloqueantePendienteQueryHandler(db, db, db, new VoluntariosInactivos(db, db),
+            new EvaluacionDeAccesoPorCentroService(db, db, db, db, db, new AlcanceDatosServiceFalso()));
+        var esperados = new List<DocumentacionBloqueantePendienteDto>();
+        foreach (var centro in centros)
+        {
+            var filas = await anterior.Handle(new ObtenerDocumentacionBloqueantePendienteQuery(centro), CancellationToken.None);
+            esperados.AddRange(filas.Where(b => b.TrabajadorId == trabajador));
+        }
+        esperados.Should().BeEquivalentTo(todos.Where(b => b.TrabajadorId == trabajador && centros.Contains(b.CentroId)));
+        esperados.Should().NotContain(b => b.CentroId == _centroB);
+
+        Task<(IReadOnlyList<DocumentacionBloqueantePendienteDto> Resultado, int Sentencias)> Medir(
+            IReadOnlyCollection<Guid> ids, IReadOnlyList<Guid>? cartera = null)
+        {
+            var evaluacion = new EvaluacionDeAccesoPorCentroService(db, db, db, db, db, new AlcanceDatosServiceFalso(centroIds: cartera));
+            var handler = new ObtenerDocumentacionBloqueantePendienteQueryHandler(db, db, db, new VoluntariosInactivos(db, db), evaluacion);
+            return ArnesPilotoOutbound.Contador.ContarAsync(() => handler.Handle(
+                new ObtenerDocumentacionBloqueantePendienteQuery { TrabajadorId = trabajador, CentroIds = ids }, CancellationToken.None));
+        }
+
+        var uno = await Medir([_centroA1]);
+        var varios = await Medir(centros);
+        uno.Sentencias.Should().BePositive();
+        varios.Sentencias.Should().Be(uno.Sentencias);
+        uno.Resultado.Should().BeEquivalentTo(esperados.Where(b => b.CentroId == _centroA1));
+        varios.Resultado.Should().BeEquivalentTo(esperados);
+        foreach (var centro in centros)
+            varios.Resultado.Where(b => b.CentroId == centro).Should().Equal(esperados.Where(b => b.CentroId == centro));
+        (await Medir(centros, [_centroA2])).Resultado.Should().BeEquivalentTo(esperados.Where(b => b.CentroId == _centroA2));
+        var vacio = await Medir([]);
+        vacio.Resultado.Should().BeEmpty();
+        vacio.Sentencias.Should().Be(0);
     }
 
     /// <summary>

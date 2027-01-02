@@ -895,7 +895,7 @@
     <value>Altas de Centros para la cuota</value>
   </data>
   <data name="FactKpiCentrosAyuda" xml:space="preserve">
-    <value>Altas que entran en el cálculo de la cuota según el periodo de gestión. Solo se cobran si la tarifa está activa. Desde enero de 2027 se excluyen las altas con baja ese mismo mes cuando el historial completo confirma que no hubo actividad.</value>
+    <value>Altas que entran en el cálculo de la cuota según el periodo de gestión. Solo se cobran si la tarifa está activa. Desde enero de 2027 se excluyen las altas con baja ese mismo mes cuando el historial completo confirma que no hubo actividad. Si se restaura un Centro tras un alta exenta, puede contar para la cuota sin sumarse a los Centros nuevos.</value>
   </data>
   <data name="FactKpiCentrosSub" xml:space="preserve">
     <value>{0} se cobran · el número se muestra siempre</value>
@@ -1174,7 +1174,7 @@
     <value>Por Trabajador y Visita: un recurrente que va a 3 Centros en el mes cuenta 3. Cuenta el Pasaporte; el NIE no.</value>
   </data>
   <data name="TarifasAyudaCentro" xml:space="preserve">
-    <value>Centro dado de alta en el mes. El número de Centros nuevos se muestra siempre, se cobre o no.</value>
+    <value>Centro dado de alta en el mes. El número de Centros nuevos se muestra siempre, se cobre o no. Desde enero de 2027, si se restaura un Centro tras un alta exenta, puede contar para la cuota sin sumarse a los Centros nuevos.</value>
   </data>
   <data name="TarifasAyudaObra" xml:space="preserve">
     <value>Proyecto de tipo Obra. Los Eventos no se cobran.</value>

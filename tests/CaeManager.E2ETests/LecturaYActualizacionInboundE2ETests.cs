@@ -71,31 +71,11 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             await Expect(asignaciones.GetByRole(AriaRole.Row, new() { Name = Laura })).ToBeVisibleAsync();
             await Expect(nueva).ToHaveCountAsync(0);
 
-            _paso = "Dar de alta a Nuria en el Tenant TEC";
             var identidadNuria = Ayudas.GenerarDniValido(88_100_974);
-            await ComprobarAusenciaDeNuriaAsync(tenantTec, identidadNuria);
-            _limpiezas.Add(() => EliminarNuriaAsync(tenantTec, contrato, identidadNuria));
             var tec = await EntrarAsync(contextoTec, AdministradorTec);
-            await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/trabajadores");
-            await Boton(tec.Locator(".cabecera-listado-primaria"), "+ Nuevo trabajador").ClickAsync();
-            var panel = tec.GetByRole(AriaRole.Dialog);
-            await Ayudas.SeleccionarEmpresaEnDrawerTrabajadorAsync(panel, "Montajes Moncayo S.L.");
-            await panel.GetByLabel("Documento de identidad (DNI, NIE, TIE o pasaporte)").FillAsync(identidadNuria);
-            await panel.GetByLabel("Nombre", new() { Exact = true }).FillAsync(Nombre);
-            await panel.GetByLabel("Apellidos").FillAsync(Apellidos);
-            await Boton(panel.Locator(".drawer-pie"), "Guardar y terminar").ClickAsync();
-            await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-
-            _paso = "Asignar a Nuria desde el Tenant TEC";
-            await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/inbound/mis-contratos-acceso/{contrato}");
-            await tec.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores", Exact = true }).ClickAsync();
-            var alta = tec.GetByRole(AriaRole.Dialog);
-            var casillaNuria = $"Seleccionar a {Nuria} · DNI ****{identidadNuria[^4..]} · Montajes Moncayo S.L.";
-            await alta.GetByRole(AriaRole.Checkbox, new() { Name = casillaNuria, Exact = true }).CheckAsync();
-            await Boton(alta, "Asignar 1 Trabajador").ClickAsync();
+            await AsignarNuriaAsync(tec, tenantTec, contrato, identidadNuria);
             var listaTec = tec.Locator(".ct-lista");
             var filaTec = listaTec.GetByRole(AriaRole.Row, new() { Name = Nuria });
-            await Expect(filaTec).ToContainTextAsync(Pendiente, new() { Timeout = EsperaMs });
 
             _paso = "Cotejar en la ficha de la Empresa contratista sin ampliar la lista";
             await Expect(filaTec).ToContainTextAsync($"DNI ****{identidadNuria[^4..]}");
@@ -114,19 +94,120 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             await Expect(Boton(nueva, $"Confirmar asignación de {Nuria}")).ToBeEnabledAsync();
             Assert.Equal(documento, await DocumentoAsync(ficha));
 
-            _paso = "Retirar la asignación de Nuria desde el Tenant TEC";
-            await Boton(filaTec, $"Retirar asignación de {Nuria}").ClickAsync();
-            var dialogo = tec.GetByRole(AriaRole.Dialog, new() { Name = $"¿Retirar a {Nuria} de este contrato?", Exact = true });
-            await Boton(dialogo, "Retirar asignación").ClickAsync();
-            await Expect(dialogo).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-            await Expect(listaTec).ToContainTextAsync(Laura, new() { Timeout = EsperaMs });
-            await Expect(filaTec).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+            await RetirarNuriaAsync(tec, confirmada: false);
 
             _paso = "La retirada corta el cotejo en el contrato del Cliente empresarial";
             await ActualizarListaAsync(asignaciones);
             await Expect(nueva).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
             await Expect(asignaciones).Not.ToContainTextAsync(identidadNuria);
         });
+
+    [Fact]
+    public Task Documentacion_pendiente_cuenta_al_Trabajador_sin_documentos_solo_mientras_la_asignacion_esta_confirmada() =>
+        SinDatosSensiblesAsync(async () =>
+        {
+            var (contrato, _, tenantTec) = await ContratoZaragozaAsync();
+            await using var contextoTec = await fixture.Browser.NewContextAsync();
+            await using var contextoTce = await fixture.Browser.NewContextAsync();
+            var tec = await EntrarAsync(contextoTec, AdministradorTec);
+            var identidadNuria = Ayudas.GenerarDniValido(88_100_976);
+            await AsignarNuriaAsync(tec, tenantTec, contrato, identidadNuria);
+            var tce = await EntrarAsync(contextoTce, GestoraTce);
+
+            // En Zaragoza la siembra confirma a Javier y Laura. Solo Laura tiene evidencias.
+            // La plantilla exige dos requisitos bloqueantes por Trabajador. La entrega de EPI no bloquea.
+            _paso = "Comprobar el recuento antes de confirmar la asignación";
+            var enlace = await ComprobarDocumentacionPendienteAsync(tce, contrato, identidadNuria, trabajadores: 1, requisitos: 2);
+
+            _paso = "Confirmar la asignación desde el contrato enlazado";
+            await enlace.ClickAsync();
+            await Expect(tce).ToHaveURLAsync($"{fixture.BaseUrl}/inbound/contratos/{contrato}", new() { Timeout = EsperaMs });
+            await Ayudas.SeleccionarPestanaAsync(tce, tce.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }), "Trabajadores");
+            var fila = tce.Locator("[data-pieza=asignaciones]").GetByRole(AriaRole.Row, new() { Name = Nuria });
+            await Expect(fila).ToContainTextAsync(Pendiente, new() { Timeout = EsperaMs });
+            await Boton(fila, $"Confirmar asignación de {Nuria}").ClickAsync();
+            await Expect(fila.Locator(".asig-confirmada")).ToHaveTextAsync("Confirmada", new() { Timeout = EsperaMs });
+
+            _paso = "Comprobar que la nueva asignación suma solo sus dos requisitos";
+            await ComprobarDocumentacionPendienteAsync(tce, contrato, identidadNuria, trabajadores: 2, requisitos: 4);
+
+            // La retirada comprueba el estado visto. Volver a leer la asignación tras la decisión del Tenant TCE.
+            await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/inbound/mis-contratos-acceso/{contrato}");
+            await RetirarNuriaAsync(tec, confirmada: true);
+            _paso = "Comprobar que la retirada resta solo los requisitos de la asignación retirada";
+            await ComprobarDocumentacionPendienteAsync(tce, contrato, identidadNuria, trabajadores: 1, requisitos: 2);
+        });
+
+    private async Task<ILocator> ComprobarDocumentacionPendienteAsync(
+        IPage tce, string contrato, string identidadNuria, int trabajadores, int requisitos)
+    {
+        await Ayudas.NavegarYEsperarAsync(tce, $"{fixture.BaseUrl}/inbound/documentacion-pendiente");
+        var empresa = tce.Locator("tbody[data-empresa]").Filter(new()
+        {
+            Has = tce.GetByRole(AriaRole.Rowheader, new() { Name = "Montajes Moncayo S.L.", Exact = true }),
+        });
+        // El resumen suma todos los contratos de la Empresa contratista. El recuento exacto es el de Zaragoza.
+        var resumen = empresa.Locator("[data-celda=pendientes]");
+        await Expect(resumen).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(resumen).ToContainTextAsync("requisitos de Trabajadores sin documentos validados en su contrato",
+            new() { UseInnerText = true });
+        await Boton(empresa, "Ver documentos de Montajes Moncayo S.L.").ClickAsync();
+        var linea = empresa.Locator("[data-pieza=sin-documentos] li").Filter(new()
+        {
+            Has = tce.Locator($"a[href='/inbound/contratos/{contrato}']"),
+        });
+        var recuento = linea.Locator(".dpe-requisito");
+        await Expect(recuento).ToBeVisibleAsync();
+        await Expect(recuento).ToHaveTextAsync($"Trabajadores: {trabajadores} · Requisitos pendientes: {requisitos}");
+        var enlace = linea.GetByRole(AriaRole.Link);
+        await Expect(enlace).ToBeVisibleAsync();
+        await Expect(enlace).ToContainTextAsync("Ver contrato", new() { UseInnerText = true });
+        await Expect(empresa).Not.ToContainTextAsync(Nombre);
+        await Expect(empresa).Not.ToContainTextAsync(Apellidos);
+        await Expect(empresa).Not.ToContainTextAsync(identidadNuria);
+        await Expect(empresa).Not.ToContainTextAsync($"****{identidadNuria[^4..]}");
+        return enlace;
+    }
+
+    private async Task AsignarNuriaAsync(IPage tec, string tenantTec, string contrato, string identidadNuria)
+    {
+        _paso = "Dar de alta a Nuria en el Tenant TEC";
+        await ComprobarAusenciaDeNuriaAsync(tenantTec, identidadNuria);
+        _limpiezas.Add(() => EliminarNuriaAsync(tenantTec, contrato, identidadNuria));
+        await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/trabajadores");
+        await Boton(tec.Locator(".cabecera-listado-primaria"), "+ Nuevo trabajador").ClickAsync();
+        var panel = tec.GetByRole(AriaRole.Dialog);
+        await Ayudas.SeleccionarEmpresaEnDrawerTrabajadorAsync(panel, "Montajes Moncayo S.L.");
+        await panel.GetByLabel("Documento de identidad (DNI, NIE, TIE o pasaporte)").FillAsync(identidadNuria);
+        await panel.GetByLabel("Nombre", new() { Exact = true }).FillAsync(Nombre);
+        await panel.GetByLabel("Apellidos").FillAsync(Apellidos);
+        await Boton(panel.Locator(".drawer-pie"), "Guardar y terminar").ClickAsync();
+        await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+
+        _paso = "Asignar a Nuria desde el Tenant TEC";
+        await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/inbound/mis-contratos-acceso/{contrato}");
+        await tec.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores", Exact = true }).ClickAsync();
+        var alta = tec.GetByRole(AriaRole.Dialog);
+        var casillaNuria = $"Seleccionar a {Nuria} · DNI ****{identidadNuria[^4..]} · Montajes Moncayo S.L.";
+        await alta.GetByRole(AriaRole.Checkbox, new() { Name = casillaNuria, Exact = true }).CheckAsync();
+        await Boton(alta, "Asignar 1 Trabajador").ClickAsync();
+        var filaTec = tec.Locator(".ct-lista").GetByRole(AriaRole.Row, new() { Name = Nuria });
+        await Expect(filaTec).ToContainTextAsync(Pendiente, new() { Timeout = EsperaMs });
+    }
+
+    private async Task RetirarNuriaAsync(IPage tec, bool confirmada)
+    {
+        _paso = "Retirar la asignación de Nuria desde el Tenant TEC";
+        var listaTec = tec.Locator(".ct-lista");
+        var filaTec = listaTec.GetByRole(AriaRole.Row, new() { Name = Nuria });
+        await Boton(filaTec, $"Retirar asignación de {Nuria}").ClickAsync();
+        var dialogo = tec.GetByRole(AriaRole.Dialog, new() { Name = $"¿Retirar a {Nuria} de este contrato?", Exact = true });
+        await Expect(dialogo.Locator(confirmada ? "[data-retirar-confirmada]" : "[data-retirar-pendiente]")).ToBeVisibleAsync();
+        await Boton(dialogo, "Retirar asignación").ClickAsync();
+        await Expect(dialogo).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await Expect(listaTec).ToContainTextAsync(Laura, new() { Timeout = EsperaMs });
+        await Expect(filaTec).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+    }
 
     [Fact]
     public Task Actualizar_la_lista_trae_la_nueva_serie_de_la_credencial_regenerada_en_otra_sesion() =>

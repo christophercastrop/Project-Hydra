@@ -116,6 +116,7 @@ public class ProyectoTecnicoActivoUnicoTests : IAsyncLifetime
     [InlineData(false, true)]
     public async Task Eliminar_y_asignar_a_la_obra_a_la_vez_no_deja_un_tecnico_activo(bool altaPrimero, bool enLote)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         async Task<Result> EjecutarAsync(CaeManagerDbContext db, bool alta)
         {
@@ -161,6 +162,7 @@ public class ProyectoTecnicoActivoUnicoTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Reabrir_y_eliminar_a_la_vez_no_deja_un_tecnico_activo(bool reabrirPrimero)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cierre = DiaDeNegocio.Hoy().AddDays(-3);
         await using (var db = CrearContexto())
         {
@@ -215,13 +217,12 @@ public class ProyectoTecnicoActivoUnicoTests : IAsyncLifetime
         {
             // La primera sesión ya guardó, pero todavía no confirmó. Sin protección la segunda
             // puede acabar con una lectura anterior al COMMIT y dejar al técnico activo.
-            var limite = DateTime.UtcNow.AddSeconds(10);
-            while (!otra.IsCompleted && DateTime.UtcNow < limite)
+            var esperaDeBloqueo = System.Diagnostics.Stopwatch.StartNew();
+            while (!otra.IsCompleted && esperaDeBloqueo.Elapsed < TimeSpan.FromSeconds(10))
             {
                 bloqueada = await observador.Database
                     .SqlQuery<bool>($"SELECT {retiene} = ANY(pg_blocking_pids({espera})) AS \"Value\"").SingleAsync();
                 if (bloqueada) break;
-                await Task.Delay(25);
             }
         }
         finally

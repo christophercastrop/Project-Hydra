@@ -872,6 +872,42 @@ public class InformacionCentroHandlersTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_acuse_exige_identificadores_no_vacios_del_actor_y_del_Tenant_de_origen(bool actorVacio)
+    {
+        var actor = actorVacio ? Guid.Empty : _usuario;
+        var origen = actorVacio ? Guid.NewGuid() : Guid.Empty;
+        var usuario = new UsuarioConPapel(PapelActivo.Outbound, Administrador, actor, origen);
+        var lector = new LectorFalso();
+        lector.Cuentas.Con(actor, origen);
+
+        var resultado = await new AcusarInformacionCentroCommandHandler(new AutorizacionInbound(usuario), usuario, lector)
+            .Handle(new(Guid.NewGuid(), "Ana", "Gerente"), default);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        lector.Cuentas.Consultas.Should().Be(0);
+        lector.Acuses.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cuenta_administradora_debe_seguir_correspondiendo_al_actor_y_al_Tenant_de_origen(bool cambiaActor)
+    {
+        var origen = Guid.NewGuid();
+        var cuentas = new AdministradoresDelTenantFalsos().Con(_usuario, origen);
+        var usuario = new UsuarioConPapel(PapelActivo.Outbound, Administrador,
+            cambiaActor ? Guid.NewGuid() : _usuario, cambiaActor ? origen : Guid.NewGuid());
+
+        var autorizado = await AutorizacionLecturaAutoridad.SigueSiendoAdministradorAsync(
+            usuario, cuentas, _usuario, origen, default);
+
+        autorizado.Should().BeFalse();
+        cuentas.Consultas.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(PapelActivo.TenantDeOrigen)]
     [InlineData(PapelActivo.Outbound)]
     public async Task Una_cuenta_retirada_tras_listar_no_acusa_aunque_conserve_el_rol_de_sesion(PapelActivo papel)

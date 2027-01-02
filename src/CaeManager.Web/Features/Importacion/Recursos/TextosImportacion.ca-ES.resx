@@ -217,7 +217,7 @@
     <value>DNI, NIE o CIF con dígito de control válido. La Empresa tiene que existir en el sistema o en la hoja 2.</value>
   </data>
   <data name="NotaHojasCombinada" xml:space="preserve">
-    <value>Cada referencia se busca en lo que ya existe y en la hoja de este mismo libro que la declara: un Centro puede apuntar a un Cliente que todavía no existe si viene en la hoja {0}. Las fechas, en celda de fecha o escritas como dd/mm/aaaa. Tu organización solo puede tener una Empresa propia: las demás filas de Empresas nuevas se omiten.</value>
+    <value>Cada referència es busca a les dades existents i al full d’aquest llibre on es declara. Un Centre pot fer referència a un Client que encara no existeix si figura al full {0}. Introdueix les dates en cel·les de data o escriu-les en format dd/mm/aaaa. La teva organització només pot tenir una Empresa pròpia. S’ometen les altres files d’Empreses noves.</value>
   </data>
   <data name="BotonCambiarPlantilla" xml:space="preserve">
     <value>← Cambiar plantilla</value>

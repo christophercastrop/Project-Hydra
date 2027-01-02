@@ -245,6 +245,8 @@ public partial class CuadroDireccionTests
         }, Roles.DireccionCae, out _);
 
         cut.Find("[data-fact-kpi=centros]").TextContent.Should().Contain("Altas de Centros para la cuota");
+        cut.Find("[data-fact-kpi=centros] .fact-kpi-etiqueta").GetAttribute("title").Should()
+            .Contain("sin sumarse a los Centros nuevos");
         cut.Find("[data-fact-kpi=centros] b").TextContent.Trim().Should().Be("0");
         cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-enlace").Click();
         cut.WaitForAssertion(() => cut.Find("[data-fact=centros-empresa] .fact-linea b").TextContent.Trim().Should().Be("1"));
