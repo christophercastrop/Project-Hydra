@@ -566,6 +566,8 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
         public object? Execute(Expression expression) => interno.Execute(expression);
         public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
         public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            typeof(TResult) == typeof(Task<bool>)
+                ? (TResult)(object)Task.FromResult(interno.Execute<bool>(expression))
+                : throw new NotSupportedException();
     }
 }

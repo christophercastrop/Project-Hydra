@@ -272,10 +272,10 @@ src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound
 src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs :: BandejaSalida = 1
 src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs :: BandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs :: bandeja = 2
-src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: BandejaSalida = 3
+src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: BandejaSalida = 2
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: EventoBandejaSalida = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: EventosBandejaSalida = 1
-src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ProcesamientoEventoBandejaSalida = 2
+src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ProcesamientoEventoBandejaSalida = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ProcesamientosEventoBandejaSalida = 1
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: AK_EventosBandejaSalida_TenantId_Id = 1
