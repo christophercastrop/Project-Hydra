@@ -140,16 +140,18 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(todos).ToHaveAttributeAsync("aria-selected", "true");
 
         // El filtro busca por tipo o por Trabajador. Cruzamos ambas consultas por identificador.
-        var filtro = pagina.Locator("[data-filtro-pantalla]");
-        var barra = pagina.Locator("section:has([data-filtro-pantalla])");
+        // Solo cuenta el panel activo: al cambiar de pestaña, .pestanas-eco guarda un momento una copia inerte del anterior.
+        var panel = pagina.Locator(".pestanas-panel");
+        var filtro = panel.Locator("[data-filtro-pantalla]");
+        var barra = panel.Locator("section:has([data-filtro-pantalla])");
         await filtro.FillAsync(tipo);
         await Expect(barra).ToContainTextAsync(tipo);
-        var ids = await pagina.Locator("[data-requerimiento]").EvaluateAllAsync<string[]>(
+        var ids = await panel.Locator("[data-requerimiento]").EvaluateAllAsync<string[]>(
             "filas => filas.map(fila => fila.dataset.requerimiento)");
         Assert.NotEmpty(ids);
         await filtro.FillAsync(Javier);
         await Expect(barra).ToContainTextAsync(Javier);
-        var fila = pagina.Locator(string.Join(",", ids.Select(id => $"[data-requerimiento='{Guid.Parse(id)}']")));
+        var fila = panel.Locator(string.Join(",", ids.Select(id => $"[data-requerimiento='{Guid.Parse(id)}']")));
         await Expect(fila).ToHaveCountAsync(1);
         await Expect(fila.Locator("[data-celda=documento] button")).ToHaveTextAsync(tipo);
         await Expect(fila.Locator("[data-celda=de-quien]")).ToContainTextAsync(Javier);
