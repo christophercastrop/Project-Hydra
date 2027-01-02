@@ -8,14 +8,9 @@ namespace CaeManager.E2ETests.Rendimiento;
 /// un fichero por fixture desde REC-216).
 ///
 /// <para>
-/// <b>Qué mide y qué no.</b> Mide comandos SQL ejecutados por el proceso, sin
-/// distinguir si vinieron de la pasada de prerender o del circuito: esa
-/// distinción es precisamente lo que el patrón de estado persistido cambia, y
-/// medirla por separado exigiría un identificador de petición que el log de EF
-/// no lleva. Por eso la métrica de cada pantalla se acota a la consulta propia
-/// de la pantalla (<see cref="Contar"/> con un fragmento de SQL de su tabla
-/// principal): el resto —layout, notificaciones, servicios de fondo— es ruido
-/// de fondo que no cambia con el patrón y se separa así.
+/// Conserva todos los comandos para contrastarlos con Serilog. Solo separa
+/// del presupuesto los que el observador identifica como trabajo de Sistema.
+/// Cuentan las peticiones, los circuitos y cualquier origen sin identificar.
 /// </para>
 ///
 /// <para>
@@ -33,6 +28,7 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
     /// <summary>Una entrada «Executed DbCommand»: su SQL (lo que sigue al primer salto tras la cabecera).</summary>
     public sealed record ComandoSql(string Sql)
     {
+        public bool EsDeFondo { get; init; }
         public bool EsAjustePorTenant => Sql.Contains("set_config", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -115,25 +111,28 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
 
             // EF parte el SQL en varias líneas; se compacta para que un
             // fragmento como «SELECT count(*)::int FROM "Empresas"» case.
-            comandos.Add(new ComandoSql(EspaciosRepetidos().Replace(string.Join(' ', lineas.Skip(1)), " ").Trim()));
+            comandos.Add(new ComandoSql(EspaciosRepetidos().Replace(string.Join(' ', lineas.Skip(1)), " ").Trim())
+            {
+                EsDeFondo = CabeceraDeSistema().IsMatch(lineas[0]),
+            });
         }
 
         return comandos;
     }
 
     /// <summary>
-    /// Comandos SQL cuyo texto contiene <paramref name="fragmentoSql"/>,
+    /// Comandos de navegación cuyo texto contiene <paramref name="fragmentoSql"/>,
     /// sin contar los <c>set_config</c> del tenant.
     /// </summary>
     public static int Contar(IEnumerable<ComandoSql> comandos, string fragmentoSql) =>
-        comandos.Count(c => !c.EsAjustePorTenant && c.Sql.Contains(fragmentoSql, StringComparison.Ordinal));
+        comandos.Count(c => !c.EsDeFondo && !c.EsAjustePorTenant && c.Sql.Contains(fragmentoSql, StringComparison.Ordinal));
 
     /// <summary>
-    /// Todos los comandos SQL, <b>con</b> los <c>set_config</c> del Tenant: cada uno es una ida y vuelta a la base. Es la
+    /// Todos los comandos de navegación, <b>con</b> los <c>set_config</c> del Tenant. Cada uno es una ida y vuelta a la base. Es la
     /// cuenta del presupuesto de comandos totales por navegación (R-14); <see cref="Contar"/>, en cambio, acota a la
     /// consulta de una pantalla y los excluye.
     /// </summary>
-    public static int ContarTotal(IEnumerable<ComandoSql> comandos) => comandos.Count();
+    public static int ContarTotal(IEnumerable<ComandoSql> comandos) => comandos.Count(c => !c.EsDeFondo);
 
     /// <summary>Si el total de comandos supera el presupuesto (el límite exacto cabe: <c>total == techo</c> no excede).</summary>
     public static bool Excede(IEnumerable<ComandoSql> comandos, int techo) => ContarTotal(comandos) > techo;
@@ -145,6 +144,7 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
     /// excedido enseña para saber QUÉ se añadió, y lo que se mira para calibrar el techo.
     /// </summary>
     public static string Desglose(IEnumerable<ComandoSql> comandos, int largo = 70) => string.Join(" | ", comandos
+        .Where(c => !c.EsDeFondo)
         .GroupBy(c => c.EsAjustePorTenant ? "set_config(tenant)" : FormaDe(c.Sql, largo))
         .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
         .Select(g => $"{g.Count()}x {g.Key}"));
@@ -177,6 +177,11 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
     // Las líneas de una traza, que van debajo, no empiezan así.
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} ", RegexOptions.Multiline)]
     private static partial Regex InicioDeEntrada();
+
+    // Solo la cabecera del observador puede declarar el origen. Una marca
+    // dentro del SQL o la ausencia de contexto HTTP nunca excluyen un comando.
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2} \[INF\] \[Actor=Sistema\] Executed DbCommand$")]
+    private static partial Regex CabeceraDeSistema();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex EspaciosRepetidos();

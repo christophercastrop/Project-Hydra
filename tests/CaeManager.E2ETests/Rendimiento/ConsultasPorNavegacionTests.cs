@@ -64,9 +64,10 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
     };
 
     // Presupuesto de comandos SQL TOTALES por navegación mejorada (R-14 del inventario de rendimiento, 2026-11-30): todo lo
-    // que el servidor ejecuta entre el clic y el silencio del log —lista de la pantalla, contexto del marco, guard de la
-    // cuenta, puertas de términos, campana de avisos, islotes— contado con los set_config del Tenant incluidos, porque cada
-    // uno es una ida y vuelta a la base. Es el único guardián de una regresión del MARCO (MainLayout, islotes, selector de
+    // que el servidor ejecuta entre el clic y el silencio del log salvo el trabajo declarado de Sistema. La lista,
+    // el contexto del marco, el guard de la cuenta, las puertas de términos, la campana de avisos y los islotes
+    // cuentan con los set_config del Tenant incluidos, porque cada uno es una ida y vuelta a la base.
+    // Es el único guardián de una regresión del MARCO (MainLayout, islotes, selector de
     // Tenant beneficiario activo, gates): el techo de la lista de arriba no la ve.
     //
     // CÓMO SE FIJÓ (HUECO, INFERENCE): NO es un valor medido. Este test solo corre en CI y desde 2026-12-01 GitHub Actions está
@@ -74,8 +75,8 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
     // 2026-11-09 (INFERENCE). El valor es una cota superior inferida contando en el código los despachos del marco de una
     // navegación mejorada (solo el circuito: el GET crudo se mide aparte y no entra en este total; contexto del marco: 7
     // Queries; guard y actividad de MainLayout; selector; gates; CampanaAvisos: hasta 6; BuscadorGlobal, asistente) y
-    // holgura generosa para los set_config y para el ruido de fondo de la ventana (servicios de fondo y el circuito de la
-    // página anterior, que el total no filtra). Con ese número el test detecta una regresión grande del marco; una pequeña
+    // holgura generosa para los set_config y para el ruido de la ventana (el circuito de la página anterior y cualquier
+    // trabajo sin un actor declarado). Con ese número el test detecta una regresión grande del marco; una pequeña
     // no, hasta que se calibre, y la cota puede estar inflada (tiende al falso verde) o, si el total real la supera, dar un
     // primer rojo: ambas cosas se resuelven calibrando. CALIBRARLO en la primera ejecución en CI: cada ejecución, verde o roja
     // una vez medida la navegación, escribe al resultado del test (trx) el total y el desglose por forma de comando; fija
@@ -128,26 +129,41 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
         await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Email, Ayudas.ContrasenaUsuariosPrueba);
         await Ayudas.NavegarYEsperarAsync(page, fixture.BaseUrl);
 
-        var medidor = new MedidorConsultasSql(fixture.DirectorioLogs, fixture.PatronFicheroLog);
-        await medidor.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
+        var serilog = new MedidorConsultasSql(fixture.DirectorioLogs, fixture.PatronFicheroLog);
+        var medidor = new MedidorConsultasSql(fixture.DirectorioLogs, fixture.LogConContexto);
+        await serilog.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
+
+        // El observador debe cubrir al menos la ventana de Serilog, incluidos los
+        // comandos de fondo. Si deja de recibir eventos, falla también el GET crudo.
+        IReadOnlyList<MedidorConsultasSql.ComandoSql> Leer(
+            MedidorConsultasSql.Marca inicio, MedidorConsultasSql.Marca control)
+        {
+            var esperados = serilog.ComandosDesde(control).Count;
+            var comandos = medidor.ComandosDesde(inicio);
+            Assert.True(comandos.Count >= esperados,
+                $"Registro con contexto incompleto. EF registró {comandos.Count} comandos y Serilog {esperados}.");
+            return comandos;
+        }
 
         // GET crudo, sin circuito: sin prerender no debe consultar la lista.
         var marcaPrerender = medidor.MarcarAhora();
+        var controlPrerender = serilog.MarcarAhora();
         var respuesta = await contexto.APIRequest.GetAsync($"{fixture.BaseUrl}/{ruta}");
         Assert.Equal(200, respuesta.Status);
-        await medidor.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
-        var comandosDelGetCrudo = medidor.ComandosDesde(marcaPrerender);
+        await serilog.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
+        var comandosDelGetCrudo = Leer(marcaPrerender, controlPrerender);
 
         // Navegación mejorada (NavLink): solo el circuito. Incidencias vuelve a tener su entrada del menú en Operación (PR8, P-6:
         // sin barra de pestañas en Documentos), así que se llega como las demás pantallas.
         var marcaNavegacion = medidor.MarcarAhora();
+        var controlNavegacion = serilog.MarcarAhora();
         var enlace = page.Locator($"a.nav-item[href='{ruta}']").First;
         await Assertions.Expect(enlace).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
         await enlace.ClickAsync();
         await Assertions.Expect(page).ToHaveURLAsync(
             new Regex($"/{ruta}$"), new PageAssertionsToHaveURLOptions { Timeout = 15_000 });
-        await medidor.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
-        var comandosDeLaNavegacion = medidor.ComandosDesde(marcaNavegacion);
+        await serilog.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
+        var comandosDeLaNavegacion = Leer(marcaNavegacion, controlNavegacion);
 
         // Al resultado del test en cuanto hay medición (también en verde, y antes de la espera de la fila, que puede fallar):
         // es la medición con la que se calibra el presupuesto. Si falla antes (login, GET crudo, clic o silencio del log), no
@@ -155,6 +171,7 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
         salida.WriteLine(
             $"/{ruta}: {MedidorConsultasSql.ContarTotal(comandosDeLaNavegacion)} comandos SQL en la navegación " +
             $"(techo {PresupuestoComandosPorNavegacion}); GET crudo: {MedidorConsultasSql.ContarTotal(comandosDelGetCrudo)}. " +
+            $"Fondo en la navegación: {comandosDeLaNavegacion.Count(c => c.EsDeFondo)}. " +
             $"Desglose: {MedidorConsultasSql.Desglose(comandosDeLaNavegacion)}");
 
         await Assertions.Expect(page.Locator(selectorFila).First).ToBeVisibleAsync(
