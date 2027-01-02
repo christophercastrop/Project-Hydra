@@ -36,7 +36,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
             new(puerta, matrices, cartera ?? new AlcanceDatosServiceFalso(), invalidar, tenant, usuario,
                 new Linea(linea), new TransaccionDeComando(db), TimeProvider.System);
         var lector = new ObtenerConcurrenciaCentroQueryHandler(db, db, new AlcanceDatosServiceFalso(),
-            puerta, new Linea(true), invalidar, tenant, usuario, TimeProvider.System, matrices);
+            puerta, new Linea(true), invalidar, tenant, usuario, new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow), matrices);
 
         var inicial = new ConfigurarMatrizConcurrenciaCentroCommand(centro, null,
             [new(corte.Id, pintura.Id), new(pintura.Id, corte.Id)]);

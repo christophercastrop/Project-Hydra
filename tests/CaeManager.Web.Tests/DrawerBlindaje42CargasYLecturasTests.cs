@@ -167,6 +167,7 @@ public class DrawerBlindaje42CargasYLecturasTests : BunitContext
     [Fact]
     public async Task Solicitud_futura_muestra_el_motivo_y_conserva_las_observaciones()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var empresa = Guid.NewGuid();
         _m.Historiales[empresa] = new();
         _m.Historiales[empresa].SetResult([]);
@@ -184,6 +185,7 @@ public class DrawerBlindaje42CargasYLecturasTests : BunitContext
     [Fact]
     public async Task Respuesta_futura_conserva_el_resultado_y_el_justificante_para_corregir_solo_la_fecha()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = await AbrirRespuestaAsync();
         await Soltar(cut, new Archivo("a.pdf", Task.FromResult("%PDF-"u8.ToArray())));
         var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de respuesta");

@@ -216,6 +216,7 @@ public class VisitasVistaPreviaAltaTests : BunitContext
     [Fact]
     public async Task La_vista_previa_dice_quien_queda_asignado_y_que_gestiones_se_abren()
     {
+        using var reloj = RelojDePrueba.FijarEn(DiaDeNegocio.InicioEnUtc(Hoy));
         var mediator = new MediatorAlta { Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true) };
 
         var cut = await NuevaVisitaConTrabajadoraAsync(mediator);

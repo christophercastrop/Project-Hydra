@@ -37,13 +37,15 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var contexto = AbrirContexto();
         var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
         var retiro = new RetirarInforme(tenant);
-        var periodo = new ObtenerRendimientoTceQuery(_hoy, _hoy);
+        var reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var periodo = new ObtenerRendimientoTceQuery(hoy, hoy);
         ObtenerRendimientoTceQueryHandler Crear(AlcanceDatosServiceFalso alcance, ActorAuditoria? actor = null) =>
             new(new AutorizacionInboundQuePermite(), alcance, retiro, contexto, contexto, contexto, contexto, Usuario(),
                 new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(_usuarioLector)), tenant,
-                TimeProvider.System);
-        (await Crear(new()).Handle(new(_hoy, _hoy.AddDays(1)), default)).Should().BeNull();
-        (await Crear(new()).Handle(new(_hoy, _hoy.AddDays(-1)), default)).Should().BeNull();
+                reloj);
+        (await Crear(new()).Handle(new(hoy, hoy.AddDays(1)), default)).Should().BeNull();
+        (await Crear(new()).Handle(new(hoy, hoy.AddDays(-1)), default)).Should().BeNull();
         (await Crear(new(), ActorAuditoria.SinResolver).Handle(periodo, default)).Should().BeNull();
         (await Crear(new(), ActorAuditoria.Normal(_relevoLector)).Handle(periodo, default)).Should().BeNull();
         (await Crear(new()).Handle(periodo, default)).Should().BeNull();
@@ -52,7 +54,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var restringido = new ObtenerRendimientoTceQueryHandler(new AutorizacionInboundQuePermite(),
             Alcance(), new InvalidadorAlcanceInerte(), contexto, contexto, contexto, contexto, Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)),
-            new TenantActualAmbiental { TenantId = _lector.Id }, TimeProvider.System);
+            new TenantActualAmbiental { TenantId = _lector.Id }, reloj);
         (await restringido.Handle(periodo, default)).Should().BeNull();
     }
 

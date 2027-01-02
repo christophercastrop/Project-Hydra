@@ -123,6 +123,7 @@ public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
     [Fact]
     public async Task Una_aceptada_solo_sale_cuando_se_piden_las_aceptadas()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         Guid acreditacionId;
         var vence = new DateOnly(2027, 4, 30);
 

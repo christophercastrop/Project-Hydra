@@ -237,6 +237,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Al_desmarcar_el_Centro_se_descartan_su_nota_y_su_periodo_incompleto()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = ConGeneral();
         var cut = await AbrirAltaAsync(mediador);
         await ElegirEmpresaYContactoAsync(cut);
@@ -258,6 +259,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Se_puede_acotar_la_Participacion_en_un_general_sin_cambiar_su_inicio_comun()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = ConGeneral();
         var cut = await AbrirAltaAsync(mediador);
         await ElegirEmpresaYContactoAsync(cut);
@@ -278,6 +280,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Con_contrato_general_en_el_Centro_se_asigna_a_el_sin_pedir_fechas_ni_condiciones()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = ConGeneral();
         var cut = await AbrirAltaAsync(mediador);
         await ElegirEmpresaYContactoAsync(cut);
@@ -322,6 +325,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task En_un_Centro_con_contrato_general_se_puede_crear_uno_propio_que_no_es_general()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = ConGeneral();
         var cut = await AbrirAltaAsync(mediador);
         await ElegirEmpresaYContactoAsync(cut);
@@ -341,6 +345,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Un_alta_mixta_asigna_en_un_Centro_y_crea_el_contrato_en_el_otro()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = ConGeneral(dosCentros: true);
         var cut = await AbrirAltaAsync(mediador);
         await RellenarSoloPropioAsync(cut);
@@ -371,6 +376,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task La_Empresa_contratista_que_ya_esta_en_el_general_solo_puede_tener_otro_propio()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = ConGeneral();
         mediador.Contratos = [mediador.Contratos[0] with { EmpresaContratistaId = EmpresaId }];
         var cut = await AbrirAltaAsync(mediador);
@@ -385,6 +391,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Un_segundo_contrato_en_el_mismo_Centro_pide_un_nombre_que_los_distinga()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediador = new MediadorDePrueba { Contratos = [Contrato(fin: new DateOnly(2099, 12, 31))], CentrosAlta = [DosCentros()[0]] };
         var cut = await AbrirAltaAsync(mediador);
         await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
@@ -488,6 +495,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Dejar_de_exigir_no_admite_un_fin_anterior_al_inicio_del_contrato()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = await AbrirAltaAsync(ConRequisitos());
         await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
         await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new ChangeEventArgs { Value = "01/03/2099" });

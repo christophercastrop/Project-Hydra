@@ -42,9 +42,13 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
     private CaeManagerDbContext _propietario = null!;
     private CaeManagerDbContext _runtime = null!;
     private Guid _tenant, _clienteA1, _centroA1, _centroB, _trabajadorNuevo, _trabajadorAntiguo, _trabajadorB;
+    private Guid _trabajadorEnElCorte;
+    private DateTime _corteDeLaSiembra;
+    private readonly DateTimeOffset _instanteVisitas = DateTimeOffset.UtcNow;
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarEn(_instanteVisitas);
         var tenantPorAmbito = new TenantActualPorAmbito();
         var opcionesPropietario = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
@@ -119,6 +123,7 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
 
     private async Task<KpisDashboardDto> LeerAsync(IAlcanceDatosService alcance)
     {
+        using var reloj = RelojDePrueba.FijarEn(_instanteVisitas);
         var servicios = new ServiceCollection();
         servicios.AddApplication();
         servicios.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -145,13 +150,46 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         await using var proveedor = servicios.BuildServiceProvider();
 
         _medidor.Reiniciar();
-        return await proveedor.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery());
+        var mediator = proveedor.GetRequiredService<IMediator>();
+        var kpis = await mediator.Send(new ObtenerKpisDashboardQuery());
+
+        // El handler obtiene el corte de DateTime.UtcNow directamente. Si cambió de
+        // mes desde la siembra, reconstruimos las dos altas en el mes nuevo antes
+        // de medir de nuevo. Una de ellas tiene que caer justo en el límite.
+        var ahora = DateTime.UtcNow;
+        var (anyo, mes) = CorteDeMesDeNegocio.MesDe(ahora);
+        var corte = CorteDeMesDeNegocio.InicioEnUtc(anyo, mes);
+        if (corte == _corteDeLaSiembra)
+            return kpis;
+
+        // El cambio de mes solo afecta a las altas. La primera lectura también tiene
+        // que respetar el número de sentencias y el resto de recuentos.
+        _medidor.SentenciasCon(ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoTrabajadores).Should().Be(1);
+        _medidor.SentenciasCon(ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoCentros).Should().Be(1);
+        _medidor.SentenciasCon(ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoVisitas).Should().Be(1);
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+        {
+            (await _propietario.Trabajadores.Where(t => t.Id == _trabajadorNuevo)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, ahora))).Should().Be(1);
+            (await _propietario.Trabajadores.Where(t => t.Id == _trabajadorEnElCorte)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, corte))).Should().Be(1);
+        }
+        _medidor.Reiniciar();
+        var segunda = await mediator.Send(new ObtenerKpisDashboardQuery());
+        kpis.TrabajadoresActivos.Should().Be(segunda.TrabajadoresActivos);
+        kpis.Centros.Should().Be(segunda.Centros);
+        kpis.ClientesEmpresarialesEnAlcance.Should().Be(segunda.ClientesEmpresarialesEnAlcance);
+        kpis.VisitasProgramadas.Should().Be(segunda.VisitasProgramadas);
+        kpis.VisitasUrgentes.Should().Be(segunda.VisitasUrgentes);
+        return segunda;
     }
 
     /// <summary>Dos Clientes empresariales con tres Centros; tres Trabajadores (uno antiguo) y uno de baja; cinco Visitas.</summary>
     private async Task SembrarTenantMedidoAsync()
     {
         using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var (anyo, mes) = CorteDeMesDeNegocio.MesDe(DateTime.UtcNow);
+        _corteDeLaSiembra = CorteDeMesDeNegocio.InicioEnUtc(anyo, mes);
         var hoy = DiaDeNegocio.Hoy();
 
         _propietario.ParametrosSistema.Add(new ParametroSistema(30, 15, horasAvisoVisita: 48, horasCriticasVisita: 24));
@@ -191,10 +229,9 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         var actualizados = await _propietario.Trabajadores.Where(t => t.Id == antiguo.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, haceDosMeses));
         actualizados.Should().Be(1, "control de la siembra: el alta del antiguo se mueve al pasado");
-        var (anyo, mes) = CorteDeMesDeNegocio.MesDe(DateTime.UtcNow);
-        var corte = CorteDeMesDeNegocio.InicioEnUtc(anyo, mes); // justo en el corte del mes: cuenta como nuevo
+        _trabajadorEnElCorte = otroNuevo.Id;
         (await _propietario.Trabajadores.Where(t => t.Id == otroNuevo.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, corte))).Should().Be(1);
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, _corteDeLaSiembra))).Should().Be(1);
     }
 
     /// <summary>Un registro de cada tipo contado, en el otro Tenant: ninguno debe aparecer en las cifras del medido.</summary>

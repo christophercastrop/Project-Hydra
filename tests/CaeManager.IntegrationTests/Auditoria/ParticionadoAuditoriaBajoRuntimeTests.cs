@@ -232,13 +232,24 @@ public class ParticionadoAuditoriaBajoRuntimeTests
         var servicio = new ParticionesEventosHostedService(
             configuracion, new EntornoDePrueba("Production"), NullLogger<ParticionesEventosHostedService>.Instance);
 
-        var resultado = await servicio.AsegurarAsync(CancellationToken.None);
-
-        resultado.EventosEnDefecto.Should().Be(0);
         await using var propietario = new NpgsqlConnection(arnes.CadenaPropietario);
         await propietario.OpenAsync();
+        // La función toma el mes de now() en UTC al abrir la transacción.
+        // Si cambia entre las dos lecturas, comprobamos también el margen del nuevo mes.
+        const string mesUtc = "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')";
+        var mes = await EscalarAsync<DateTime>(propietario, mesUtc);
+        var resultado = await servicio.AsegurarAsync(CancellationToken.None);
+        resultado.EventosEnDefecto.Should().Be(0);
+        var despues = await EscalarAsync<DateTime>(propietario, mesUtc);
+        if (mes != despues)
+        {
+            (await ParticionesAsync(propietario, "RegistrosAuditoria"))
+                .Should().Contain($"RegistrosAuditoria_p{mes.AddMonths(ParticionesEventosHostedService.MesesPorDelante):yyyyMM}",
+                    "el primer margen se comprueba antes de que la segunda ejecución pueda completarlo");
+            (await servicio.AsegurarAsync(CancellationToken.None)).EventosEnDefecto.Should().Be(0);
+        }
         (await ParticionesAsync(propietario, "RegistrosAuditoria"))
-            .Should().Contain($"RegistrosAuditoria_p{DateTime.UtcNow.AddMonths(ParticionesEventosHostedService.MesesPorDelante):yyyyMM}",
+            .Should().Contain($"RegistrosAuditoria_p{despues.AddMonths(ParticionesEventosHostedService.MesesPorDelante):yyyyMM}",
                 "la llamada como runtime deja creado el último mes del margen");
     }
 

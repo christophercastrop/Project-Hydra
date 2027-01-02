@@ -117,6 +117,7 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
     [Fact]
     public async Task Corregir_con_una_emision_futura_se_rechaza_con_su_mensaje_sin_resolver_la_revision()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var (documento, revision, resultado) = await CorregirConVencimientoGuardadoAsync(
             "2026-12-01", emision: DiaDeNegocio.Hoy().AddDays(1));
 
@@ -129,6 +130,7 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
     [Fact]
     public async Task Corregir_con_la_emision_de_hoy_se_guarda()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var (documento, revision, resultado) = await CorregirConVencimientoGuardadoAsync(
             "2099-12-01", emision: DiaDeNegocio.Hoy());
 
@@ -261,6 +263,7 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
     [Fact]
     public async Task Fuera_de_alcance_una_emision_futura_responde_como_una_revision_inexistente()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
         var documento = Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
         var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");

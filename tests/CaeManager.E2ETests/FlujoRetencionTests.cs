@@ -88,8 +88,24 @@ public class FlujoRetencionTests(WebAppFixtureConRetencionActiva fixture)
 
         var modalAutorizar = page.GetByRole(AriaRole.Dialog, new() { Name = "Autorizar la destrucción", Exact = true });
         await modalAutorizar.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-        await Ayudas.RellenarFechaAsync(modalAutorizar.GetByLabel("Fecha de ejecución"), Ayudas.HoyDeNegocio());
-        await modalAutorizar.Locator(".modal-pie").GetByRole(AriaRole.Button, new() { Name = "Autorizar", Exact = true }).ClickAsync();
+        var fecha = modalAutorizar.GetByLabel("Fecha de ejecución");
+        var autorizar = modalAutorizar.Locator(".modal-pie").GetByRole(AriaRole.Button, new() { Name = "Autorizar", Exact = true });
+        var hoy = Ayudas.HoyDeNegocio();
+        await Ayudas.RellenarFechaAsync(fecha, hoy);
+        await autorizar.ClickAsync();
+
+        // Solo se vuelve a autorizar si el servidor rechazó la fecha y entre
+        // rellenarla y validarla cambió el día de negocio en Madrid.
+        await EsperarCierreAsync(page, modalAutorizar.Filter(new() { HasNot = page.GetByRole(AriaRole.Alert) }));
+        if (await modalAutorizar.IsVisibleAsync())
+        {
+            var alerta = modalAutorizar.GetByRole(AriaRole.Alert);
+            Assert.Contains("La fecha de ejecución no puede ser anterior a hoy.", await alerta.InnerTextAsync());
+            var nuevoDia = Ayudas.HoyDeNegocio();
+            Assert.Equal(hoy.AddDays(1), nuevoDia);
+            await Ayudas.RellenarFechaAsync(fecha, nuevoDia);
+            await autorizar.ClickAsync();
+        }
         await EsperarCierreAsync(page, modalAutorizar);
 
         await AsegurarTextoEnFilaAsync(page, filaDocumentos, "Lista para ejecutar");

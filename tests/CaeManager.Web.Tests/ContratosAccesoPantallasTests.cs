@@ -319,7 +319,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public void La_cobertura_del_Gestor_CAE_deja_el_listado_y_la_ficha_del_Administrador_sin_acciones_de_configuracion()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
         Services.AddSingleton<ILineaInboundVigente>(new LineaContratosDePrueba(retirada: true));
         var lista = Cargada(Render<ContratosAccesoLista>());
         lista.FindAll("tbody tr").Should().ContainSingle();
@@ -336,6 +336,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var contrato = GeneralDeDosEmpresas().Item1 with
         {
             FechaInicio = new DateOnly(2026, 1, 1),
+            FechaFin = new DateOnly(2099, 12, 31),
             InicioGeneralSiAcotado = new DateOnly(2025, 1, 1),
             FinGeneralSiAcotado = new DateOnly(2100, 12, 30)
         };
@@ -347,7 +348,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public void El_listado_enseña_una_fila_por_contrato_con_su_Centro_su_Empresa_contratista_su_limite_y_su_ficha()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
@@ -373,8 +374,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     private (ContratoAccesoDto Primero, ContratoAccesoDto Segundo) GeneralDeDosEmpresas(bool segundaVinculada = true)
     {
-        var primero = Contrato(fin: new DateOnly(2099, 12, 31)) with { ContratoGeneralId = ContratoId };
-        var segundo = Contrato(fin: new DateOnly(2099, 12, 31), id: Guid.NewGuid(), vinculado: segundaVinculada)
+        var primero = Contrato(fin: FinFuturo) with { ContratoGeneralId = ContratoId };
+        var segundo = Contrato(fin: FinFuturo, id: Guid.NewGuid(), vinculado: segundaVinculada)
             with
         { ContratoGeneralId = ContratoId, EmpresaContratistaId = EmpresaNuevaId };
         return (primero, segundo);
@@ -496,7 +497,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Con_un_filtro_sin_resultados_no_invita_a_crear_el_primero()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         await cut.Find("input[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "no existe" });
@@ -522,7 +523,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public void Consulta_no_ve_las_acciones_de_escritura()
     {
         this.ConRolDeEscritura(Roles.Consulta);
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
@@ -533,7 +534,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public void El_listado_usa_la_cabecera_sin_antetitulo()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
@@ -566,7 +567,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public void El_detalle_enseña_la_cabecera_los_indicadores_y_las_pestañas_como_proximamente()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
 
         var cut = DetalleEnSolicitudes();
 
@@ -763,7 +764,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Finalizar_pide_confirmacion_y_envia_el_cierre_con_la_version_leida()
     {
-        var mediador = Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        var mediador = Preparar(Contrato(fin: FinFuturo));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
@@ -781,7 +782,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public void Consulta_no_ve_las_acciones_del_detalle()
     {
         this.ConRolDeEscritura(Roles.Consulta);
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
 
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
@@ -793,7 +794,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Un_contrato_Suspendido_ya_empezado_se_renueva_y_se_finaliza_sin_prometer_que_deja_de_dar_acceso()
     {
-        var mediador = Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: new DateOnly(2099, 12, 31)));
+        var mediador = Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: FinFuturo));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         var botones = cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
@@ -812,7 +813,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public void Un_contrato_Suspendido_que_aun_no_ha_empezado_no_se_finaliza()
     {
-        Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: FinFuturo, inicio: InicioFuturo));
 
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
@@ -829,7 +830,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Un_contrato_Pendiente_que_aun_no_ha_empezado_se_elimina_y_ya_no_se_cancela_desde_el_menu()
     {
-        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
+        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: InicioFuturo));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Finalizar");
@@ -842,7 +843,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Eliminar_pide_confirmacion_y_envia_la_baja_con_la_version_leida()
     {
-        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
+        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: InicioFuturo));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
@@ -858,7 +859,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Si_la_relectura_tras_un_fallo_ya_no_encuentra_el_contrato_la_ficha_no_conserva_sus_acciones()
     {
-        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
+        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: InicioFuturo));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
         await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
         await cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
@@ -876,7 +877,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public void Con_el_inicio_ya_pasado_un_contrato_Activo_no_se_cancela_ni_se_elimina()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
 
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
@@ -887,7 +888,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public void Consulta_no_abre_el_drawer_de_condiciones_con_editar_en_la_URL()
     {
         this.ConRolDeEscritura(Roles.Consulta);
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        Preparar(Contrato(fin: FinFuturo));
         Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?editar=true");
 
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
@@ -897,10 +898,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     // ------------------------------------------------------------ Vincular (maqueta del 2026-12-05, tableros 1 a 6)
 
-    private static readonly DateOnly FinFuturo = new(2099, 12, 31);
+    private static readonly DateOnly InicioFuturo = DiaDeNegocio.Hoy(TimeProvider.System).AddYears(1);
+    private static readonly DateOnly FinFuturo = InicioFuturo.AddYears(1);
 
     private static ContratoAccesoDto SinVincular(EstadoContratoAcceso estado = EstadoContratoAcceso.PendienteDeConfirmar) =>
-        Contrato(estado, fin: FinFuturo, inicio: new DateOnly(2098, 1, 1), vinculado: false);
+        Contrato(estado, fin: FinFuturo, inicio: InicioFuturo, vinculado: false);
 
     private IRenderedComponent<ContratoAccesoDetalle> DetalleSinVincular(MediadorDePrueba? mediador = null)
     {
@@ -1085,7 +1087,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task Tras_vincular_el_contrato_queda_Pendiente_de_confirmar_sin_boton_principal()
     {
         var mediador = new MediadorDePrueba { Contratos = [SinVincular()] };
-        mediador.AlVincular = () => mediador.Contratos = [Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: new DateOnly(2098, 1, 1), vinculado: true)];
+        mediador.AlVincular = () => mediador.Contratos = [Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: InicioFuturo, vinculado: true)];
         var cut = DetalleSinVincular(mediador);
         await AbrirVincularAsync(cut);
 
@@ -1309,7 +1311,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     // ---- Salida para corregir un vínculo: el texto manda a lo que la pantalla ofrece de verdad en el estado del contrato (ronda 1, hallazgo 1)
 
-    private static DateOnly InicioDelContrato(bool empezado) => empezado ? new DateOnly(2020, 1, 1) : new DateOnly(2098, 1, 1);
+    private static DateOnly InicioDelContrato(bool empezado) => empezado ? new DateOnly(2020, 1, 1) : InicioFuturo;
 
     private const string NingunaSalida = "finaliz|finalitz|elimin|rechaz|rebutj";
 
@@ -1470,7 +1472,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         using var _ = new CulturaTemporal(cultura);
         var mediador = new MediadorDePrueba { Contratos = [SinVincular()] };
-        mediador.AlVincular = () => mediador.Contratos = [Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: new DateOnly(2098, 1, 1), vinculado: true)];
+        mediador.AlVincular = () => mediador.Contratos = [Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: FinFuturo, inicio: InicioFuturo, vinculado: true)];
         var cut = DetalleSinVincular(mediador);
         await AbrirDialogoDelContratoAsync(cut);
 
@@ -2778,7 +2780,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task Tras_un_conflicto_de_version_el_cajon_recarga_las_condiciones_vigentes_antes_de_volver_a_guardar(bool recargaDisponible)
     {
         var versionNueva = Guid.Parse("eeeeeeee-0000-0000-0000-000000000002");
-        var contratoInicial = Contrato(fin: new DateOnly(2099, 12, 31));
+        var contratoInicial = Contrato(fin: FinFuturo);
         var contratoVigente = contratoInicial with
         {
             Version = versionNueva,
@@ -2861,7 +2863,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Si_al_recargar_tras_un_conflicto_el_contrato_ya_no_se_ve_el_cajon_se_cierra_y_la_ficha_lo_dice()
     {
-        ContratoAccesoDto? vigente = Contrato(fin: new DateOnly(2099, 12, 31));
+        ContratoAccesoDto? vigente = Contrato(fin: FinFuturo);
         Preparar(new MediadorDePrueba
         {
             LeerContratoAsync = id => Task.FromResult(id == ContratoId ? vigente : null),
@@ -2890,7 +2892,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         var noVisible = false;
         var lecturasSinContrato = 0;
-        ContratoAccesoDto contrato = vinculando ? SinVincular() : Contrato(fin: new DateOnly(2099, 12, 31));
+        ContratoAccesoDto contrato = vinculando ? SinVincular() : Contrato(fin: FinFuturo);
         Preparar(new MediadorDePrueba
         {
             LeerContratoAsync = _ => !noVisible ? Task.FromResult<ContratoAccesoDto?>(contrato)

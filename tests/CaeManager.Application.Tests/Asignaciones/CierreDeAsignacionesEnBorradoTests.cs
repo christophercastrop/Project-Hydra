@@ -153,6 +153,7 @@ public class CierreDeAsignacionesEnBorradoTests
     [Fact]
     public async Task Eliminar_un_trabajador_cierra_sus_asignaciones_activas()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var trabajador = CrearTrabajador();
         var trabajadores = new TrabajadorRepositorioFalso();
         trabajadores.Agregar(trabajador);
@@ -206,6 +207,7 @@ public class CierreDeAsignacionesEnBorradoTests
     [Fact]
     public async Task Eliminar_un_trabajador_adelanta_las_bajas_que_tenia_con_fecha_futura()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = DiaDeNegocio.Hoy();
         var trabajador = CrearTrabajador();
         var trabajadores = new TrabajadorRepositorioFalso();
@@ -238,6 +240,7 @@ public class CierreDeAsignacionesEnBorradoTests
     [Fact]
     public async Task Eliminar_un_centro_adelanta_la_baja_futura_de_sus_asignaciones()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var asignaciones = new AsignacionRepositorioFalso();
         var centroId = Guid.NewGuid();
         var futura = Asignar(asignaciones, Guid.NewGuid(), centroId);

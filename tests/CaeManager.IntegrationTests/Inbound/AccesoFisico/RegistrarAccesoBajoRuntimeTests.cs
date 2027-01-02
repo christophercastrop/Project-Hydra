@@ -577,9 +577,11 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
             new AlcanceDatosServiceFalso(), new AutorizacionInbound(usuario), new Mediator(servicios),
             new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tceX.Id }, usuario);
         var consulta = new ObtenerConciliacionAccesoQuery(_asignado.CentroId);
+        // Cada consulta conserva su instante de corte, y la segunda ya debe incluir la salida.
+        var reloj = new RelojDePrueba.RelojActualizable();
         var concurrencia = new ObtenerConcurrenciaCentroQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
             new AutorizacionInbound(usuario), new Mediator(servicios), new InvalidadorAlcanceInerte(),
-            new TenantActualAmbiental { TenantId = _tceX.Id }, usuario, TimeProvider.System,
+            new TenantActualAmbiental { TenantId = _tceX.Id }, usuario, reloj,
             new CaeManager.Infrastructure.Inbound.Persistence.MatricesConcurrenciaCentro(contexto));
         var simular = new ObtenerConcurrenciaCentroQuery(_asignado.CentroId, []);
         (await concurrencia.Handle(simular, default))!.Presencias.Single().Presentes.Should().Be(1);
@@ -599,6 +601,7 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         await using (var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
             (await Salida(puesto, _asignado.CentroId, Guid.NewGuid())).EsExitoso.Should().BeTrue();
         (await handler.Handle(consulta, default))!.Presentes.Should().Be(0);
+        reloj.Actualizar();
         (await concurrencia.Handle(simular, default))!.Presencias.Should().BeEmpty();
         (await contexto.RegistrosAcceso.CountAsync()).Should().Be(2);
     }

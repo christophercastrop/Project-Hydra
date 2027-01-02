@@ -120,6 +120,7 @@ public partial class TrabajadoresContratistasPantallaTests
     [InlineData("participación futura")]
     public async Task El_alta_sin_asignar_no_usa_un_contrato_que_no_admite_escritura(string caso)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var noAdmite = caso switch
         {
             "no vigente" => Norte with { FechaInicio = new DateOnly(2098, 1, 1), VigenteHoy = false },

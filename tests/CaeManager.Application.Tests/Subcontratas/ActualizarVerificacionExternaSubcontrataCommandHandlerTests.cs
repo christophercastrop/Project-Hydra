@@ -196,6 +196,7 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandlerTests
     [Fact]
     public void El_validador_rechaza_una_fecha_futura_y_una_evidencia_sin_nombre()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var validador = new ActualizarVerificacionExternaSubcontrataCommandValidator();
 
         validador.Validate(new ActualizarVerificacionExternaSubcontrataCommand(

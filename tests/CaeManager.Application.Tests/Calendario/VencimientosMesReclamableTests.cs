@@ -26,7 +26,7 @@ namespace CaeManager.Application.Tests.Calendario;
 /// </summary>
 public class VencimientosMesReclamableTests
 {
-    private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
+    private static readonly DateOnly Hoy = DiaDeNegocio.Hoy(RelojDePrueba.Fijo);
     private static readonly DateOnly PrimeroDelMes = new(Hoy.Year, Hoy.Month, 1);
 
     private readonly ConfiguracionQueryContextFalso _configuracion = new();
@@ -51,9 +51,12 @@ public class VencimientosMesReclamableTests
         _centros.ListaCentros.Add(_centro);
     }
 
-    private Task<IReadOnlyList<VencimientoCalendarioDto>> Consultar(DateOnly mes, AlcanceDatosServiceFalso? alcance = null) =>
-        new ObtenerVencimientosMesQueryHandler(_configuracion, _documentos, _tipos, _trabajadores, _empresas, _proyectos, _asignaciones, _centros, alcance ?? new())
+    private async Task<IReadOnlyList<VencimientoCalendarioDto>> Consultar(DateOnly mes, AlcanceDatosServiceFalso? alcance = null)
+    {
+        using var reloj = RelojDePrueba.FijarDia();
+        return await new ObtenerVencimientosMesQueryHandler(_configuracion, _documentos, _tipos, _trabajadores, _empresas, _proyectos, _asignaciones, _centros, alcance ?? new())
             .Handle(new ObtenerVencimientosMesQuery(mes.Year, mes.Month), default);
+    }
 
     private Empresa Empresa(string nombre = "Montajes Ebro")
     {

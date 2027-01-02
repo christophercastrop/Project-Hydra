@@ -2079,11 +2079,14 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     {
         // IN-44, parte 2b3 (D3). Con la identidad propietaria y en una transacción que se deshace. El contrato no cambia en
         // toda la prueba: Activo, en fechas, con la línea Inbound y con su columna "TenantContratistaId" en el Tenant TEC.
-        var manana = _hoy.AddDays(1);
         var otroTec = Guid.NewGuid();
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
+        // El disparador solo permite anular si el alta es posterior al día de Madrid de esta transacción.
+        await using var reloj = new NpgsqlCommand("SELECT pg_catalog.now()", conexion, transaccion);
+        var hoy = DiaDeNegocio.De((DateTime)(await reloj.ExecuteScalarAsync())!);
+        var manana = hoy.AddDays(1);
 
         async Task Participaciones(string sql, int filas = 1)
         {
@@ -2091,7 +2094,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             var valores = new Dictionary<string, object>
             {
                 ["contrato"] = _vigente.Id,
-                ["hoy"] = _hoy,
+                ["hoy"] = hoy,
                 ["manana"] = manana,
                 ["inicio"] = _vigente.FechaInicio,
                 ["otroTec"] = otroTec,
@@ -2102,10 +2105,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             (await comando.ExecuteNonQueryAsync()).Should().Be(filas, sql);
         }
 
-        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "control: la participación del alta, Activa y empezada");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, hoy)).Should().Be(_contratista.Id, "control: la participación del alta, Activa y empezada");
 
         await Participaciones("""UPDATE public."ParticipacionesContratoAcceso" SET "FechaAlta" = @manana WHERE "ContratoAccesoId" = @contrato""");
-        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().BeNull("una participación que aún no ha empezado no da lectura");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, hoy)).Should().BeNull("una participación que aún no ha empezado no da lectura");
         (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().Be(_contratista.Id, "el día de su alta ya cuenta");
 
         await Participaciones(
@@ -2115,7 +2118,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                    "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
              WHERE "ContratoAccesoId" = @contrato
             """);
-        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "una Retirada cuenta hasta la víspera de su retirada");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, hoy)).Should().Be(_contratista.Id, "una Retirada cuenta hasta la víspera de su retirada");
         (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().BeNull("el día de su retirada ya no da lectura (D3)");
 
         // Otra participación vigente con otro Tenant TEC. La base no lo admite hoy (el disparador de la parte 2b1 solo deja
@@ -2131,7 +2134,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
               FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato
             """);
         await Participaciones("""ALTER TABLE public."ParticipacionesContratoAcceso" ENABLE TRIGGER "TR_ParticipacionesContratoAcceso_TenantContratista";""", -1);
-        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().BeNull(
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, hoy)).Should().BeNull(
             "con participaciones vigentes de dos Tenants TEC la auxiliar no elige: la lectura del Tenant TCE se cierra");
         (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().Be(otroTec,
             "cuando solo queda una vigente, el Tenant TEC es el de esa participación y no el de la columna del contrato");
@@ -2139,7 +2142,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         await Participaciones(
             """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Activa'""");
         (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().BeNull("una participación eliminada no da lectura");
-        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "y deja de contar como segundo Tenant TEC");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, hoy)).Should().Be(_contratista.Id, "y deja de contar como segundo Tenant TEC");
 
         // Una Anulada cuyo día de alta ya llegó: la deja fuera su estado, no su fecha. Se anula con el alta en mañana (la
         // base solo deja anular antes del alta) y se lee el día de mañana.

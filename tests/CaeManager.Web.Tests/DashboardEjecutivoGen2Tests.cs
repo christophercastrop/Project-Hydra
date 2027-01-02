@@ -447,10 +447,16 @@ public class DashboardEjecutivoGen2Tests : BunitContext
     [Fact]
     public void El_periodo_dice_el_rango_consultado_y_cuantas_organizaciones_suma()
     {
-        var cut = Renderizar(new Escenario()).Cut;
-
-        var hoy = DiaDeNegocio.Hoy();
-        var mes = new DateOnly(hoy.Year, hoy.Month, 1);
+        // La página elige el mes con el instante UTC al cargar. Al leer el rótulo ya puede ser otro mes.
+        var antes = DateTime.UtcNow;
+        var (cut, mediador, _, _) = Renderizar(new Escenario());
+        var despues = DateTime.UtcNow;
+        var consultado = mediador.Enviadas.Select(e => e.Peticion).OfType<ObtenerDashboardEjecutivoQuery>()
+            .Should().ContainSingle().Which.Periodo;
+        var inicio = DiaDeNegocio.De(consultado.InicioUtc);
+        var mes = new DateOnly(inicio.Year, inicio.Month, 1);
+        consultado.InicioUtc.Should().Be(DiaDeNegocio.InicioEnUtc(mes)).And.BeOnOrBefore(despues);
+        consultado.FinUtc.Should().Be(DiaDeNegocio.InicioEnUtc(mes.AddMonths(1))).And.BeAfter(antes);
         var ultimoDia = mes.AddMonths(1).AddDays(-1);
         var esperado = $"Del {mes:d 'de' MMMM 'de' yyyy} al {ultimoDia:d 'de' MMMM 'de' yyyy} · 2 organizaciones";
 

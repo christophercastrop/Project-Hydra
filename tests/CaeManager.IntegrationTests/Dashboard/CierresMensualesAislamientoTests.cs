@@ -74,11 +74,12 @@ public class CierresMensualesAislamientoTests
         // Composición real (AddApplication + AddInfrastructure): el cierre resuelve la medición de Application.
         await using var arnes = await ArnesPilotoOutbound.CrearAsync();
         var tenant = await PrimerTenantAsync(arnes);
-        var servicio = CrearServicio(arnes, TimeProvider.System);
+        var instante = DateTime.UtcNow;
+        var servicio = CrearServicio(arnes, new RelojFijo(instante));
         await servicio.ProcesarAsync(CancellationToken.None);
         await servicio.ProcesarAsync(CancellationToken.None);
 
-        var ahora = DiaDeNegocio.De(DateTime.UtcNow);
+        var ahora = DiaDeNegocio.De(instante);
         var mesAnterior = new DateOnly(ahora.Year, ahora.Month, 1).AddMonths(-1);
         var cierre = await LeerCierreAsync(arnes, tenant, mesAnterior);
         cierre.TenantId.Should().Be(tenant.Id);

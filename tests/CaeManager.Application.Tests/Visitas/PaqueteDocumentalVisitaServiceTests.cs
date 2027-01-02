@@ -155,6 +155,7 @@ public class PaqueteDocumentalVisitaServiceTests
     [Fact]
     public async Task Un_documento_que_vence_hoy_todavia_es_vigente_y_uno_que_vencio_ayer_no()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
         // Frontera exacta de «Vencido» (FechaVencimiento < hoy): un mutante <= dejaría fuera el de hoy.
         DocumentoDeTrabajador(_ana, _reconocimiento, emision: Hoy.AddDays(-365), vigencia: VigenciaDocumento.VenceEl(Hoy), contenido: "vence-hoy");
         DocumentoDeTrabajador(_ana, _epi, emision: Hoy.AddDays(-365), vigencia: VigenciaDocumento.VenceEl(Hoy.AddDays(-1)), contenido: "vencio-ayer");
@@ -295,6 +296,7 @@ public class PaqueteDocumentalVisitaServiceTests
     [InlineData(false)]
     public async Task La_prevision_y_el_zip_avisan_segun_la_copia_elegida_aunque_haya_que_usar_la_reserva(bool conReserva)
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
         if (conReserva)
             DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-5), VigenciaDocumento.NoCaduca, "no-abre", archivoInexistente: true);
         DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-10), VigenciaDocumento.VenceEl(Hoy), "corta");
@@ -309,6 +311,7 @@ public class PaqueteDocumentalVisitaServiceTests
     [Fact]
     public async Task La_descarga_directa_avisa_cuando_solo_el_plazo_del_Centro_deja_la_copia_corta()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
         _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_epi.Id, _centro.Id, periodicidadEspecialMeses: 12));
         var emision = Hoy.AddYears(-1);
@@ -441,6 +444,7 @@ public class PaqueteDocumentalVisitaServiceTests
     [InlineData(false)]
     public async Task El_mismo_zip_con_aviso_de_cobertura_solo_sale_si_ya_se_mostro(bool visto)
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
         var emision = Hoy.AddYears(-1);
         if (emision.AddMonths(12) < Hoy) emision = emision.AddDays(1);
@@ -882,6 +886,7 @@ public class PaqueteDocumentalVisitaServiceTests
     [Fact]
     public async Task El_aviso_de_sin_confirmar_refleja_lo_que_viajo_si_la_elegida_no_se_pudo_abrir()
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
         // Ninguna acredita cobertura hasta el fin. La más reciente no se abre y viaja la confirmada.
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-5), VigenciaDocumento.SinConfirmar, "irrelevante", archivoInexistente: true);
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-50), VigenciaDocumento.VenceEl(Hoy), "confirmada-de-reserva");

@@ -39,6 +39,7 @@ public class SolicitudesDerechosTests : BunitContext
     [Fact]
     public async Task Se_puede_registrar_sin_ver_solicitudes_ni_consultar_la_ficha()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var cut = Render<SolicitudesDerechos>();
         cut.FindAll(".solicitudes-derechos").Should().BeEmpty();
         cut.FindAll(".registro-derecho select")[0].Change("Acceso");
@@ -216,6 +217,7 @@ public class SolicitudesDerechosTests : BunitContext
     public void El_aviso_previo_solo_se_muestra_en_la_ultima_semana_de_una_solicitud_abierta(
         int dias, EstadoSolicitudDerecho estado, bool visible)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         _registro.Fila = Recibida() with { PlazoVencimiento = DiaDeNegocio.Hoy().AddDays(dias), Estado = estado };
         var cut = Render<SolicitudesDerechos>();
         cut.Find(".solicitudes-derechos").TextContent.Contains("Vence en los próximos 7 días").Should().Be(visible);

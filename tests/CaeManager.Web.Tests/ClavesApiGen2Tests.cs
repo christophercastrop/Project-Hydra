@@ -552,9 +552,11 @@ public class ClavesApiGen2Tests : BunitContext
     [Fact]
     public async Task La_lista_muestra_la_caducidad_y_marca_como_caducada_la_clave_vencida()
     {
-        // Caduca al empezar el 05/03/2099 en Madrid: la lista muestra el último día en que vale.
-        var vigente = new ClaveApiDto(Guid.NewGuid(), "ERP vigente", "tlv_aaaaaa", DateTime.UtcNow, null, true, DiaDeNegocio.InicioEnUtc(new DateOnly(2099, 3, 5)));
-        var vencida = new ClaveApiDto(Guid.NewGuid(), "ERP vencido", "tlv_bbbbbb", DateTime.UtcNow.AddDays(-60), null, true, DateTime.UtcNow.AddDays(-1));
+        // La lista muestra el último día válido aunque la clave caduque al empezar el siguiente en Madrid.
+        var ahora = DateTime.UtcNow;
+        var ultimoDia = DiaDeNegocio.De(ahora).AddDays(30);
+        var vigente = new ClaveApiDto(Guid.NewGuid(), "ERP vigente", "tlv_aaaaaa", ahora, null, true, DiaDeNegocio.InicioEnUtc(ultimoDia.AddDays(1)));
+        var vencida = new ClaveApiDto(Guid.NewGuid(), "ERP vencido", "tlv_bbbbbb", ahora.AddDays(-60), null, true, ahora.AddDays(-1));
         var (cut, mediator) = Renderizar(m => m.Claves = [vigente, vencida]);
         await Seleccionar(cut, mediator.DelegacionId);
 
@@ -563,7 +565,7 @@ public class ClavesApiGen2Tests : BunitContext
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(2, "control positivo: el instrumento observa las dos claves");
         var filaVigente = filas.Single(f => f.TextContent.Contains("ERP vigente"));
-        filaVigente.TextContent.Should().Contain("04/03/2099").And.Contain("Activa");
+        filaVigente.TextContent.Should().Contain(ultimoDia.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)).And.Contain("Activa");
         filas.Single(f => f.TextContent.Contains("ERP vencido")).QuerySelector("[data-pieza=pastilla]")!.TextContent.Trim()
             .Should().Be("Caducada");
     }

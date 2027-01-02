@@ -41,6 +41,7 @@ public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
@@ -139,6 +140,7 @@ public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
     [Fact]
     public async Task Compone_faltantes_requisitos_visitas_urgentes_y_sugerencias_en_una_sola_cola_priorizada()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var mediator = _servicios.GetRequiredService<IMediator>();
 
         var resultado = await mediator.Send(new ObtenerBandejaGestorQuery());
@@ -165,6 +167,7 @@ public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Solo_el_Gestor_CAE_propietario_del_buzon_personal_ve_su_sugerencia_de_Visita(bool buzonPropio)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var buzon = new ConexionIntegracion("personal@ejemplo.test", "Buzón personal",
             gestorPropietarioId: buzonPropio ? _usuarioId : Guid.NewGuid());
         var conversacion = new Conversacion("Solicitud de entrada", clienteId: _centro.ClienteId);
@@ -194,6 +197,7 @@ public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
     [Fact]
     public async Task Ensena_las_Visitas_urgentes_de_mas_de_una_pagina_con_mas_de_una_pagina_en_curso()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var tamanoPagina = GestionesUrgentesDeVisita.ConsultaCandidatas().TamanoPagina;
         var hoy = DiaDeNegocio.Hoy();
         var manana = hoy.AddDays(1);

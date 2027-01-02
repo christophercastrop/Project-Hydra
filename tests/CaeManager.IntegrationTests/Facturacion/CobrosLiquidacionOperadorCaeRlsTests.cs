@@ -40,6 +40,9 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
 {
     private const string PermisoDenegado = "42501";
 
+    // El mes termina a medianoche de Madrid, antes que en UTC. La siembra y
+    // el comando comparten el instante aunque cambie el mes durante la prueba.
+    private readonly TimeProvider _reloj = new RelojDePrueba.RelojFijo(DateTimeOffset.UtcNow);
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly UsuarioConmutable _sesion = new();
     private ArnesDeArranqueRuntime _arnes = null!;
@@ -81,9 +84,10 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
         (_operadorA, _operadorB, _empresaX, _empresaY, _empresaW, _empresaZ) = (a.Id, b.Id, x.Id, y.Id, w.Id, z.Id);
         _empresaTerminada = terminada.Id;
 
-        var ahora = DateTime.UtcNow;
-        var mesPasado = ahora.AddMonths(-1);
-        var mesAntepasado = ahora.AddMonths(-2);
+        var ahora = _reloj.GetUtcNow().UtcDateTime;
+        var hoy = DiaDeNegocio.De(ahora);
+        var mesPasado = hoy.AddMonths(-1);
+        var mesAntepasado = hoy.AddMonths(-2);
         (_anyo, _mes) = (mesPasado.Year, mesPasado.Month);
         (_anyoAnterior, _mesAnterior) = (mesAntepasado.Year, mesAntepasado.Month);
         // Desde antes del mes antepasado: el Operador A tiene liquidación de X y de W en los dos meses terminados.
@@ -219,7 +223,7 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
             .Should().Be(AutorizacionCobrosLiquidacionOperadorCae.EmpresaNoGestionada,
                 "la gestión terminó después del mes: la liquidación que se exporta no la lleva y no se marca");
 
-        var hoy = DateTime.UtcNow;
+        var hoy = DiaDeNegocio.De(_reloj.GetUtcNow().UtcDateTime);
         (await MarcarAsync(_empresaX, EstadoCobroLiquidacion.Cobrada, null, hoy.Year, hoy.Month)).Error
             .Should().Be(AutorizacionCobrosLiquidacionOperadorCae.MesNoTerminado, "el mes en curso aún no tiene liquidación");
         (await ContarComoRuntimeAsync(_operadorA)).Should().Be(0);
@@ -457,7 +461,7 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
         formulario ??= await LeerAsync(anyo, mes);
         var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
         var handler = new MarcarCobroLiquidacionOperadorCaeCommandHandler(
-            _sesion, contexto, servicios.GetRequiredService<IFuenteLiquidacionOperadorCae>(), unidad, TimeProvider.System, contexto);
+            _sesion, contexto, servicios.GetRequiredService<IFuenteLiquidacionOperadorCae>(), unidad, _reloj, contexto);
         return await handler.Handle(
             new MarcarCobroLiquidacionOperadorCaeCommand(empresa, anyo ?? _anyo, mes ?? _mes, estado, referencia, formulario.De(empresa)?.Version),
             CancellationToken.None);

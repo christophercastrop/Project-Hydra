@@ -261,6 +261,7 @@ public class AlertasEnRevisionIaTests
     [InlineData(true)]
     public async Task Una_emision_leida_futura_se_rechaza_con_su_mensaje_sin_tocar_nada(bool enLote)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var escenario = new Escenario();
         var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy().AddDays(1));
 
@@ -278,6 +279,7 @@ public class AlertasEnRevisionIaTests
     [Fact]
     public async Task Una_emision_leida_de_hoy_se_acepta()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var escenario = new Escenario();
         var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy());
 
@@ -290,6 +292,7 @@ public class AlertasEnRevisionIaTests
     [Fact]
     public async Task Aceptar_fuera_de_cartera_una_emision_futura_responde_como_una_revision_inexistente()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var escenario = new Escenario();
         var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy().AddDays(1));
 

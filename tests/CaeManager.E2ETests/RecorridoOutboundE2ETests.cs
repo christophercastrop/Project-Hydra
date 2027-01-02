@@ -174,7 +174,16 @@ public class RecorridoOutboundE2ETests(WebAppFixtureEscenariosDireccion fixture)
         var empresa = page.Locator(".fct-lista-tarjeta").GetByRole(AriaRole.Option, new() { Name = Beneficiario });
         await empresa.ClickAsync();
         var detalle = page.Locator(".fct-detalle");
-        await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = Beneficiario, Exact = true })).ToBeVisibleAsync();
+        var cabecera = detalle.GetByRole(AriaRole.Heading, new() { Name = Beneficiario, Exact = true });
+        await Expect(cabecera).ToBeVisibleAsync();
+        // Si Madrid cambió de mes durante la carga, el mes seleccionado ya puede
+        // admitir cobros. Abrimos el nuevo mes en curso y mantenemos el cierre preparado.
+        if (Ayudas.HoyDeNegocio().Month != hoy.Month)
+        {
+            await Ayudas.NavegarYEsperarAsync(page, url);
+            await empresa.ClickAsync();
+            await Expect(cabecera).ToBeVisibleAsync();
+        }
         await Expect(page.Locator(".fct-estado [data-estado='en-curso']")).ToBeVisibleAsync();
         await Expect(detalle.Locator(".fct-cobro select")).ToHaveCountAsync(0);
 

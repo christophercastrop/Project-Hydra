@@ -58,6 +58,7 @@ public partial class DocumentosGen2Tests
     [InlineData(5, "en 5 días")]
     public void Vence_muestra_el_relativo_de_la_fecha_sin_repetir_el_motivo_del_estado(int dias, string relativo)
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
         var documento = DocumentoDeFila() with
         {
@@ -72,6 +73,7 @@ public partial class DocumentosGen2Tests
     [Fact]
     public async Task Ordenar_por_emision_la_muestra_y_volver_a_vencimiento_restaura_el_relativo()
     {
+        using var reloj = RelojDePrueba.FijarDia();
         var documento = DocumentoDeFila() with
         {
             FechaEmision = new DateOnly(2026, 1, 8),

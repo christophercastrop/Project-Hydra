@@ -72,9 +72,10 @@ public class InformacionCentroHandlersTests : IDisposable
 
     private static string Huella(byte[] contenido) => Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
 
-    private PublicarInformacionCentroCommandHandler Publicar(IAutorizacionInbound? puerta = null, IAlcanceDatosService? alcance = null) =>
+    private PublicarInformacionCentroCommandHandler Publicar(
+        IAutorizacionInbound? puerta = null, IAlcanceDatosService? alcance = null, TimeProvider? reloj = null) =>
         new(puerta ?? new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuario, Administrador, _tce), _centros,
-            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System,
+            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, reloj ?? TimeProvider.System,
             NullLogger<PublicarInformacionCentroCommandHandler>.Instance);
 
     private PublicarVersionInformacionCentroCommandHandler PublicarVersion(IAlcanceDatosService? alcance = null) =>
@@ -98,7 +99,8 @@ public class InformacionCentroHandlersTests : IDisposable
     [Fact]
     public async Task Publica_el_PDF_subido_en_una_clave_nueva_de_la_carpeta_del_Tenant_del_Centro_con_su_huella()
     {
-        var resultado = await Publicar().Handle(Comando(), CancellationToken.None);
+        using var reloj = RelojDePrueba.FijarDia();
+        var resultado = await Publicar(reloj: RelojDePrueba.Fijo).Handle(Comando(), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var documento = _repositorio.Documentos.Single();
@@ -114,6 +116,7 @@ public class InformacionCentroHandlersTests : IDisposable
             await guardado.CopyToAsync(memoria);
             memoria.ToArray().Should().Equal(Pdf);
         }
+        vigente.PublicadaEnUtc.Should().Be(RelojDePrueba.Fijo.GetUtcNow().UtcDateTime);
         vigente.PlazoAcuseHasta.Should().Be(DiaDeNegocio.Hoy().AddDays(DocumentoInformacionCentro.PlazoAcuseDias));
         _unidad.VecesGuardado.Should().Be(1);
     }
