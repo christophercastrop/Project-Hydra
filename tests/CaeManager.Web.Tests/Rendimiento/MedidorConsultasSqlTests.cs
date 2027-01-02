@@ -1,6 +1,10 @@
+using System.Diagnostics;
 using System.Text;
+using CaeManager.Application.Common;
 using CaeManager.E2ETests.Rendimiento;
 using CaeManager.Web.Services;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using Serilog.Events;
 using Serilog.Parsing;
 
@@ -87,7 +91,7 @@ public sealed class MedidorConsultasSqlTests : IDisposable
     }
 
     /// <summary>
-    /// R-14: el presupuesto de comandos totales por navegación cuenta TODO lo que el servidor ejecutó (también los
+    /// R-14: el presupuesto cuenta todos los comandos de navegación (también los
     /// <c>set_config</c> del Tenant, cada uno una ida y vuelta) y se excede con uno de más; el límite exacto cabe. Este
     /// test es la mitad local del guardián de <c>ConsultasPorNavegacionTests</c> (E2E, solo CI): comprueba que el
     /// comparador se pone en rojo exactamente al pasar el techo, con un log sintético.
@@ -110,6 +114,51 @@ public sealed class MedidorConsultasSqlTests : IDisposable
         Assert.Equal(5, MedidorConsultasSql.ContarTotal(comandos));
         Assert.Equal(3, MedidorConsultasSql.Contar(comandos, "SELECT 1"));
         Assert.Equal(excede, MedidorConsultasSql.Excede(comandos, techo));
+    }
+
+    [Theory]
+    [InlineData(81, true)]
+    [InlineData(80, false)]
+    public async Task Solo_el_trabajo_de_Sistema_queda_fuera_del_presupuesto(int navegacion, bool excede)
+    {
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        var observador = new ObservadorComandosSql(Path.Combine(_directorio, "log-20261025.txt"));
+        using var fuente = new DiagnosticListener("Microsoft.EntityFrameworkCore");
+        observador.OnNext(fuente);
+        // El mismo SQL en ambos contextos. La navegación ordinaria no declara actor.
+        using var comando = new NpgsqlCommand("SELECT 1");
+        void Ejecutar() => fuente.Write(RelationalEventId.CommandExecuted.Name!, new { Command = comando });
+
+        Ejecutar();
+        using (AmbitoActorAuditoria.EstablecerSistema())
+        {
+            await Task.Yield();
+            Ejecutar();
+            Ejecutar();
+        }
+        for (var i = 1; i < navegacion; i++)
+            Ejecutar();
+
+        var comandos = medidor.ComandosDesde(marca);
+        Assert.Equal(navegacion + 2, comandos.Count);
+        Assert.Equal(navegacion, MedidorConsultasSql.ContarTotal(comandos));
+        Assert.Equal(navegacion, MedidorConsultasSql.Contar(comandos, "SELECT 1"));
+        Assert.Equal($"{navegacion}x SELECT 1", MedidorConsultasSql.Desglose(comandos));
+        Assert.Equal(excede, MedidorConsultasSql.Excede(comandos, 80));
+    }
+
+    [Fact]
+    public void Un_comando_sin_contexto_cuenta_aunque_el_SQL_contenga_la_marca_de_fondo()
+    {
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        File.WriteAllText(Path.Combine(_directorio, "log-20261025.txt"),
+            Entrada("SELECT '[Actor=Sistema] Executed DbCommand'"));
+
+        var comandos = medidor.ComandosDesde(marca);
+        Assert.False(Assert.Single(comandos).EsDeFondo);
+        Assert.Equal(1, MedidorConsultasSql.ContarTotal(comandos));
     }
 
     [Fact]
