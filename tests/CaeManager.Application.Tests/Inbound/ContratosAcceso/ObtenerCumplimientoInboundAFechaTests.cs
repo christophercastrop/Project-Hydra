@@ -34,11 +34,15 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         tipos.ListaTiposDocumento.Add(tipo);
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, tipo.Id);
+        var previo = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, ayer)!;
         var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.SinDocumentoValidado),
             null, ayer)!;
+        var retirada = estado.Aplicar(null, null, null, hoy.AddDays(1))!;
+        // La revisión mayor corrige el día de hoy. La retirada de mañana sigue teniendo efecto.
+        var correccion = estado.Aplicar(nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.Vencido), ayer, hoy)!;
         var contratos = new ContratosAccesoQueryContextFalso();
         contratos.ListaContratos.Add(contrato);
-        var historial = new Historial(contrato, (estado, cambio));
+        var historial = new Historial(contrato, (estado, previo), (estado, retirada), (estado, correccion), (estado, cambio));
         var autor = Guid.NewGuid();
         var exportador = Guid.NewGuid();
         var medianoche = DiaDeNegocio.InicioEnUtc(hoy);
@@ -68,12 +72,18 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var consulta = new PrepararExpedienteInspeccionInboundQuery(contrato.Id, participacion.Id, null, ayer);
         var anterior = await handler.Handle(consulta, default);
         anterior!.VeredictosMaterializados.Should().BeEmpty();
+        anterior.EstadosObservados.Single().Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        anterior.EstadosObservados.Single().Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
         var posterior = await handler.Handle(consulta with { Fecha = hoy }, default);
         var veredicto = posterior!.VeredictosMaterializados.Should().ContainSingle().Which;
         veredicto.Id.Should().Be(propio.Id);
         veredicto.RegistradoPorUsuarioId.Should().Be(autor);
         veredicto.MaterializadoEnUtc.Should().Be(medianoche.AddSeconds(7));
         posterior.EstadosObservados.Single().Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        posterior.EstadosObservados.Single().ObservadoDesde.Should().Be(hoy);
+        posterior.EstadosObservados.Single().Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        posterior.EstadosObservados.Single().Vencimiento.Should().Be(ayer);
+        (await handler.Handle(consulta with { Fecha = hoy.AddDays(1) }, default)).Should().BeNull();
         registro.Filas.Select(f => f.Filas).Should().Equal(1, 2);
     }
 

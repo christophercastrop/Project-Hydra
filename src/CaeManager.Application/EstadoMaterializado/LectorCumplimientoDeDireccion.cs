@@ -98,19 +98,24 @@ public sealed class LectorCumplimientoDeDireccion(
 
         var trabajadores = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var empresas = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
-        var centroIds = centros.ToList();
+        var centroIds = centros.ToHashSet();
         var hoy = DiaDeNegocio.Hoy();
         const int versionDeLaRegla = CalculoEstadoMaterializado.VersionDeLaRegla;
 
         // En una sentencia, con el filtro del Tenant propietario y la RLS. La fila de versión, la cola vacía y la
         // cobertura de Centros se comprueban en la misma lectura que los pares y las posibles renuncias.
-        var pares = tablas.EstadosRequisito
-            .Where(p => centroIds.Contains(p.CentroId))
-            .Where(p => (p.AmbitoTitular == AmbitoAplicacion.Empresa && (empresas == null || empresas.Contains(p.TitularId)))
-                || (p.AmbitoTitular == AmbitoAplicacion.Trabajador && (trabajadores == null || trabajadores.Contains(p.TitularId))
-                    && trabajadoresContext.Trabajadores.Any(t => t.Id == p.TitularId)))
-            .Where(p => tablas.VersionesEstadoTenant.Any() && !tablas.RecalculosPendientes.Any()
-                && tablas.EstadosEntidad.Count(e => e.Ambito == AmbitoEstadoEntidad.Centro && centroIds.Contains(e.EntidadId)) == centroIds.Count);
+        // Hay una única fila de versión por Tenant propietario. La cobertura se comprueba una vez por versión.
+        var versiones = tablas.VersionesEstadoTenant.Where(v => !tablas.RecalculosPendientes.Any()
+            && tablas.EstadosEntidad.Count(e => e.Ambito == AmbitoEstadoEntidad.Centro && centroIds.Contains(e.EntidadId)) == centroIds.Count);
+        var pares = from p in tablas.EstadosRequisito
+                    join v in versiones on p.TenantId equals v.TenantId
+                    join t in trabajadoresContext.Trabajadores on p.TitularId equals t.Id into personas
+                    from t in personas.DefaultIfEmpty()
+                    where centroIds.Contains(p.CentroId)
+                        && ((p.AmbitoTitular == AmbitoAplicacion.Empresa && (empresas == null || empresas.Contains(p.TitularId)))
+                            || (p.AmbitoTitular == AmbitoAplicacion.Trabajador && t != null
+                                && (trabajadores == null || trabajadores.Contains(p.TitularId))))
+                    select p;
         var filas = await (
             from p in pares
             join centro in tablas.EstadosEntidad.Where(e => e.Ambito == AmbitoEstadoEntidad.Centro)

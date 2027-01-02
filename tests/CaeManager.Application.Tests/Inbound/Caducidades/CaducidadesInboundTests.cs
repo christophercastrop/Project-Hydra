@@ -807,6 +807,39 @@ public class CaducidadesInboundTests
         contexto.Historial.Should().HaveCount(hayHueco ? 2 : 1);
     }
 
+    [Fact]
+    public async Task Tras_el_hueco_solo_se_conserva_la_revision_exacta_observada_en_la_nueva_cobertura()
+    {
+        _contrato.Actualizar(Hoy.AddDays(2), CambioNotasContrato.Conservar, _usuario, AhoraUtc);
+        var contexto = new CumplimientoFalso();
+        var aviso = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoVigencia,
+            1, _contrato.Id, "{}", AhoraUtc);
+        await CrearSuscriptor(contexto).ProcesarAsync(aviso, default);
+        var dia = Hoy.AddDays(4);
+        var instante = DiaDeNegocio.InicioEnUtc(dia).AddHours(9);
+        _contrato.Renovar(Hoy.AddDays(20), _usuario, instante);
+        var participacion = _contrato.Participaciones.Single();
+        EstadoCumplimientoInbound Observar(DateOnly fecha)
+        {
+            var estado = new EstadoCumplimientoInbound(_contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+                Guid.Empty, Guid.NewGuid());
+            contexto.Agregar(estado);
+            contexto.Agregar(estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, fecha)!);
+            return estado;
+        }
+
+        var anterior = Observar(Hoy);
+        var vigente = Observar(dia);
+        var sinHistorialActual = Observar(dia);
+        sinHistorialActual.Aplicar(nameof(EstadoAptitudInbound.NoApto), null, null, dia, revelaSalud: true);
+
+        await CrearSuscriptor(contexto, instante).ProcesarAsync(aviso with { Id = Guid.NewGuid() }, default);
+
+        anterior.Estado.Should().BeNull();
+        vigente.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        sinHistorialActual.Estado.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

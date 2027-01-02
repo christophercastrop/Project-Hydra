@@ -1,0 +1,43 @@
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+
+@* El original que se puede sustituir no siempre es el validado. La apertura se pide expresamente,
+   también en salud. El servidor comprueba de nuevo la lectura y registra el acceso al archivo. *@
+@if (Requerimiento.OriginalConArchivo is { DocumentoId: var id, Fechas: var fechas })
+{
+    <div class="original-requerimiento">
+        @if (fechas.SubidoEnUtc != default)
+        {
+            <span>@Textos["DetOriginalFecha", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc)]</span>
+        }
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-ver-original
+               aria-expanded="@(_abierto ? "true" : "false")" OnClick="() => _abierto = !_abierto">
+            @Textos[_abierto ? "DetOcultarOriginal" : "DetVerOriginal"]
+        </Boton>
+        @if (_abierto)
+        {
+            var ruta = $"/documentos/{id}/archivo";
+            <iframe src="@ruta" title="@Textos["DetTituloOriginal", Requerimiento.TipoQueSeSube]"></iframe>
+            <a href="@ruta" target="_blank" rel="noopener noreferrer">@Textos["DetAbrirOriginal"]</a>
+        }
+    </div>
+}
+else
+{
+    <p class="original-no-disponible">@Textos["DetVisorNoDisponible"]</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public RequerimientoTec Requerimiento { get; set; } = default!;
+
+    private bool _abierto;
+
+    protected override void OnParametersSet()
+    {
+        // SinArchivo no interviene en la igualdad de la versión usada como clave.
+        if (Requerimiento.OriginalConArchivo is null)
+            _abierto = false;
+    }
+}

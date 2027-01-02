@@ -70,6 +70,8 @@ public record DocumentoPendienteInboundDto(
     DateTime SubidoUtc)
 {
     public GrupoValidacionInboundDto? GrupoElegible { get; init; }
+    /// <summary>Una validación de quien lee se descartó sin aplicarse al original de este contrato.</summary>
+    public bool ValidacionDescartada { get; init; }
     public IReadOnlyList<RevalidacionPendienteInboundDto> Revalidaciones { get; init; } = [];
     public PreviaPlazoValidacionInbound? PreviaPlazo { get; init; }
     /// <summary>CA-18. Indica sustitución. La aptitud actual sigue dependiendo de la vigencia de las evidencias.</summary>
@@ -175,11 +177,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // veredicto de su ventana en la misma transacción, así que la sentencia ve uno de los dos. Con dos lecturas, una
         // materialización confirmada entre ellas dejaría el par sin ninguno y lo devolvería a la cola.
         var hoy = DiaDeNegocio.Hoy();
-        var registros = await evidenciasContext.EvidenciasInbound
+        var lectura = await evidenciasContext.EvidenciasInbound
                 .Where(e => contratoIds.Contains(e.ContratoAccesoId))
                 .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion((e, bloquea) => new
                 {
                     EvidenciaId = e.Id,
+                    Descartada = false,
                     e.ContratoAccesoId,
                     e.DocumentoOrigenId,
                     e.TenantOrigenId,
@@ -198,10 +201,14 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     RecuperablePorCorte = e.SubidoEnUtc == null
                 }))
                 .Concat(veredictosContext.VeredictosInbound
-                    .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
+                    .Where(v => contratoIds.Contains(v.ContratoAccesoId)
+                        && (v.Estado == EstadoVeredictoInbound.EnVentana
+                            || (!request.SinAntecedentesNiLotes && v.Estado == EstadoVeredictoInbound.Descartado
+                                && v.Tipo == TipoVeredictoInbound.Validado && v.RegistradoPorUsuarioId == usuario)))
                     .Select(v => new
                     {
                         EvidenciaId = Guid.Empty,
+                        Descartada = v.Estado == EstadoVeredictoInbound.Descartado,
                         v.ContratoAccesoId,
                         v.DocumentoOrigenId,
                         v.TenantOrigenId,
@@ -220,6 +227,10 @@ public class ObtenerColaValidacionInboundQueryHandler(
                         RecuperablePorCorte = false
                     }))
                 .ToListAsync(cancellationToken);
+        // El descarte solo informa si el original vuelve a estar visible. Nunca cierra el par ni acredita una versión.
+        var descartadas = lectura.Where(e => e.Descartada)
+            .Select(e => (e.ContratoAccesoId, e.TenantOrigenId, e.DocumentoOrigenId)).ToHashSet();
+        var registros = lectura.Where(e => !e.Descartada);
         var conVeredictoPorContrato = registros.ToLookup(e => e.ContratoAccesoId);
         // La ventana de veredicto y las evidencias sin fecha de subida no acreditan una versión anterior.
         var anteriores = request.SinAntecedentesNiLotes ? null : registros.Where(e => e.SubidoEnUtc.HasValue && !e.SoloConclusionAptitud)
@@ -320,6 +331,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.SubidoUtc)
                 {
                     Revalidaciones = niveles ?? [],
+                    ValidacionDescartada = contrato.TenantContratistaId is { } tenantTec
+                        && descartadas.Contains((contrato.Id, tenantTec, documento.DocumentoId)),
                     NuevaVersionEnRevision = niveles is null && documento.EvidenciaAnteriorId is { } previa && previa != Guid.Empty
                         && tipo is { RevelaSalud: false, SoloConclusionAptitud: false } && !documento.SoloConclusionAptitud
                         && vigentes is [var actual] && contrato.TenantContratistaId is { } tec

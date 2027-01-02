@@ -219,6 +219,42 @@
   <data name="DetEmision" xml:space="preserve">
     <value>Emissió {0}</value>
   </data>
+  <data name="DetOriginalFecha" xml:space="preserve">
+    <value>Original pujat el {0}</value>
+  </data>
+  <data name="DetVerOriginal" xml:space="preserve">
+    <value>Veure el document original</value>
+  </data>
+  <data name="DetOcultarOriginal" xml:space="preserve">
+    <value>Amagar el document original</value>
+  </data>
+  <data name="DetAbrirOriginal" xml:space="preserve">
+    <value>Obrir el document en una altra pestanya</value>
+  </data>
+  <data name="DetTituloOriginal" xml:space="preserve">
+    <value>Document original de {0}</value>
+  </data>
+  <data name="DetVerHistorial" xml:space="preserve">
+    <value>Veure l’historial del document</value>
+  </data>
+  <data name="DetOcultarHistorial" xml:space="preserve">
+    <value>Amagar l’historial del document</value>
+  </data>
+  <data name="DetHistorialNoDisponible" xml:space="preserve">
+    <value>No hi ha versions disponibles per consultar.</value>
+  </data>
+  <data name="DetHistorialPropio" xml:space="preserve">
+    <value>Són les versions de la teva empresa. Que apareguin aquí no confirma el lliurament al centre.</value>
+  </data>
+  <data name="DetRegistroFecha" xml:space="preserve">
+    <value>Registre sense fitxer del {0}</value>
+  </data>
+  <data name="DetVencimientoFecha" xml:space="preserve">
+    <value>Venciment {0}</value>
+  </data>
+  <data name="DetSustitucionFecha" xml:space="preserve">
+    <value>Substituït el {0}</value>
+  </data>
   <data name="DetHistorial" xml:space="preserve">
     <value>Historial</value>
   </data>

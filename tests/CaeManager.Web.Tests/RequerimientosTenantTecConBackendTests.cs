@@ -61,10 +61,19 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         public bool AvisaSinPermiso { get; private set; }
         public QuienLeeDto? Panorama { get; set; } = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
         public bool FallaLectura { get; init; }
+        public List<ObtenerHistorialDocumentalTecQuery> ConsultasHistorial { get; } = [];
+        public IReadOnlyList<VersionDocumentalTecDto>? Versiones { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            if (request is ObtenerHistorialDocumentalTecQuery historial)
+            {
+                ConsultasHistorial.Add(historial);
+                return Versiones is { } versiones
+                    ? (TResponse)(object)versiones
+                    : throw new InvalidOperationException("Fallo de lectura del historial");
+            }
             if (request is ObtenerQuienLeeQuery lectura)
             {
                 SoloEntrega = lectura.SoloEntrega;
@@ -747,6 +756,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         detalle.TextContent.Contains("Todavía no has subido ningún documento.").Should().Be(sinDocumentos);
         detalle.TextContent.Contains("Sin documentos anteriores.").Should().Be(sinDocumentos);
+        detalle.QuerySelectorAll("[data-ver-original]").Length.Should().Be(conOriginal || aLaEspera ? 1 : 0);
+        detalle.QuerySelectorAll("iframe, .det-visor a").Should().BeEmpty();
     }
 
     [Fact]
@@ -1698,6 +1709,83 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         r.Id.Should().Be(dto.Id);
         r.Niveles.Select(n => n.Nivel).Should().Equal("Actividad", "Centro", "Exigencia del contrato");
+    }
+
+    [Fact]
+    public async Task Gestion_pide_el_historial_del_contrato_y_el_requerimiento_solo_al_abrir_y_no_reutiliza_las_versiones()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true);
+        var mediador = new MediadorDePrueba([dto])
+        {
+            Versiones =
+            [
+                new(Guid.NewGuid(), Guid.NewGuid(), FechaVeredicto, new DateOnly(2026, 9, 8), new DateOnly(2027, 9, 8), null, true),
+                new(Guid.NewGuid(), Guid.NewGuid(), FechaVeredicto.AddMonths(-1), new DateOnly(2026, 8, 8), null, FechaVeredicto, false),
+            ],
+        };
+        Services.AddSingleton<IMediator>(mediador);
+        var fila = (await Adaptador(mediador).ListarAsync()).Single();
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, fila)
+            .Add(x => x.EnPagina, true).Add(x => x.Visible, true));
+
+        mediador.ConsultasHistorial.Should().BeEmpty();
+        await cut.Find(".det-criterio [data-ver-historial]").ClickAsync(new MouseEventArgs());
+        mediador.ConsultasHistorial.Should().ContainSingle().Which.Should().Be(new ObtenerHistorialDocumentalTecQuery(ContratoId, dto.Id));
+        var versiones = cut.FindAll(".versiones-propias li");
+        versiones.Should().HaveCount(2);
+        versiones[0].TextContent.Should().Contain("08/09/2026").And.Contain("08/09/2027");
+        versiones[1].TextContent.Should().Contain("Registro sin archivo").And.Contain("Sustituido");
+        cut.FindAll(".versiones-propias a, iframe").Should().BeEmpty();
+        foreach (var version in mediador.Versiones!)
+            cut.Markup.Should().NotContain(version.DocumentoId.ToString()).And.NotContain(version.Version.ToString());
+
+        await cut.Find("[data-ver-historial]").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".versiones-propias").Should().BeEmpty();
+        mediador.Versiones = [];
+        await cut.Find("[data-ver-historial]").ClickAsync(new MouseEventArgs());
+        mediador.ConsultasHistorial.Should().HaveCount(2);
+        cut.Find(".det-criterio [role=status]").TextContent.Should().Contain("No hay versiones disponibles");
+        cut.Markup.Should().NotContain("08/09/2026");
+
+        await cut.Find("[data-ver-historial]").ClickAsync(new MouseEventArgs());
+        mediador.Versiones = null;
+        await cut.Find("[data-ver-historial]").ClickAsync(new MouseEventArgs());
+        mediador.ConsultasHistorial.Should().HaveCount(3);
+        cut.Find(".det-criterio [role=status]").TextContent.Should().Contain("No se han podido cargar los datos");
+        cut.FindAll(".versiones-propias").Should().BeEmpty();
+
+        cut.Render(p => p.Add(x => x.Requerimiento, fila with { DocumentoQueCubre = "Equivalente" })
+            .Add(x => x.EnPagina, true).Add(x => x.Visible, true));
+        cut.FindAll("[data-ver-historial], .versiones-propias").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cambiar_el_contrato_o_el_requerimiento_retira_las_versiones_hasta_otra_apertura(bool cambiaContrato)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true);
+        var mediador = new MediadorDePrueba([dto])
+        {
+            Versiones = [new(Guid.NewGuid(), Guid.NewGuid(), FechaVeredicto, new DateOnly(2026, 9, 8), null, null, true)],
+        };
+        Services.AddSingleton<IMediator>(mediador);
+        var fila = (await Adaptador(mediador).ListarAsync()).Single();
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, fila)
+            .Add(x => x.EnPagina, true).Add(x => x.Visible, true));
+        await cut.Find("[data-ver-historial]").ClickAsync(new MouseEventArgs());
+        cut.Find(".versiones-propias").TextContent.Should().Contain("08/09/2026");
+
+        var otra = cambiaContrato ? fila with { ContratoAccesoId = Guid.NewGuid() } : fila with { Id = Guid.NewGuid() };
+        mediador.Versiones = [];
+        cut.Render(p => p.Add(x => x.Requerimiento, otra).Add(x => x.EnPagina, true).Add(x => x.Visible, true));
+        cut.FindAll(".versiones-propias").Should().BeEmpty();
+        mediador.ConsultasHistorial.Should().ContainSingle();
+        await cut.Find("[data-ver-historial]").ClickAsync(new MouseEventArgs());
+        mediador.ConsultasHistorial.Should().Equal(
+            new ObtenerHistorialDocumentalTecQuery(ContratoId, dto.Id),
+            new ObtenerHistorialDocumentalTecQuery(otra.ContratoAccesoId, otra.Id));
+        cut.Find(".det-criterio [role=status]").TextContent.Should().Contain("No hay versiones disponibles");
     }
 
     [Fact]

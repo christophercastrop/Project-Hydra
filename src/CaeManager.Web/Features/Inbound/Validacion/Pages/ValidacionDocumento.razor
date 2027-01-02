@@ -399,6 +399,10 @@
                         <div class="vd-aviso-propio" role="alert">@TextosValidacion["SubidoPorTi"] @TextosValidacion["SubidoPorTiQuienValida"]</div>
                     }
 
+                    @if (!_resuelto && !_errorSelector && _cola?.Resumen(doc.Id)?.ValidacionDescartada == true)
+                    {
+                        <div class="vd-nota-version" role="note">@TextosValidacion["ValidacionDescartada"]</div>
+                    }
                     @if (!_resuelto && !_errorSelector && !doc.SoloConclusionAptitud && _cola?.Resumen(doc.Id)?.HayOtraMasReciente == true)
                     {
                         <div class="vd-nota-version" role="note">@TextosValidacion["OtraMasReciente"]</div>

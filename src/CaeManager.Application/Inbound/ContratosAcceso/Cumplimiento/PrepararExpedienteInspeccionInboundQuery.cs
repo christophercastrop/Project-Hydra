@@ -121,12 +121,13 @@ public sealed class PrepararExpedienteInspeccionInboundQueryHandler(
                               join c in cambios on e.Id equals c.EstadoCumplimientoId
                               where e.ContratoAccesoId == contrato.Id && e.ParticipacionId == participacion.Id
                                   && e.EmpresaContratistaId == participacion.EmpresaContratistaId
-                                  && e.TrabajadorOrigenId == sujeto && !e.SoloEstadoActual && c.Estado != null
-                                  && !cambios.Any(p => p.EstadoCumplimientoId == e.Id
-                                      && (p.FechaEfecto > c.FechaEfecto || (p.FechaEfecto == c.FechaEfecto && p.Revision > c.Revision)))
-                              orderby e.TipoDocumentoId
-                              select new { e.TipoDocumentoId, c.FechaEfecto, c.Estado, c.Causa, c.Vencimiento };
-                var filas = await estados.ToListAsync(dentro);
+                                  && e.TrabajadorOrigenId == sujeto && !e.SoloEstadoActual
+                              group new { e.TipoDocumentoId, c.FechaEfecto, c.Revision, c.Estado, c.Causa, c.Vencimiento }
+                                  by e.Id into historialEstado
+                              select historialEstado.OrderByDescending(c => c.FechaEfecto).ThenByDescending(c => c.Revision).First();
+                // Una retirada es también un cambio. Descartarla antes de elegir el último recuperaría el estado anterior.
+                var ultimos = await estados.ToListAsync(dentro);
+                var filas = ultimos.Where(c => c.Estado != null).OrderBy(c => c.TipoDocumentoId).ToList();
                 if (filas.Count == 0)
                     return null;
 

@@ -235,6 +235,25 @@ public class RetirarConFechaCommandsTests
     }
 
     [Fact]
+    public async Task Solo_el_N1_de_una_plantilla_que_alcanza_al_contrato_impide_la_rebaja()
+    {
+        var contrato = Empezado();
+        var tipo = Tipo();
+        var consulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var aviso = Inclusion with { BloqueaAcceso = false };
+        foreach (var centro in new[] { _centroAjeno, _centro })
+        {
+            var plantilla = PlantillaRequisitos.ParaCentro(centro);
+            _plantillas.Agregar(plantilla);
+            plantilla.AnadirRequisito(tipo, new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1),
+                Basicos with { Origen = OrigenRequisito.Actividad });
+
+            var rebaja = await RequisitosN1DelContrato.RebajaAlIncluirAsync(consulta, _contratosContext, contrato, tipo.Id, aviso, default);
+            rebaja.Should().Be(centro == contrato.CentroId);
+        }
+    }
+
+    [Fact]
     public async Task Una_inclusion_que_bloquea_respeta_la_vigencia_N1_de_este_contrato()
     {
         var contrato = Empezado();

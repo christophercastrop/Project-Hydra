@@ -1040,13 +1040,20 @@ public static class Ayudas
             await page.FillAsync("#email", email);
             await page.FillAsync("#password", password);
             await page.ClickAsync("button[type=\"submit\"]");
-            await EsperarCargaAsync(page, LoadState.NetworkIdle);
+
+            // El formulario intermedio de 2FA es HTML estático. Cuando ya ha llegado basta esperar al
+            // campo antes de pedir el código. Si el destino aún no se conoce, se conserva la espera
+            // completa y se vuelve a consultar la URL tras la redirección.
+            const string segundoFactor = "/cuenta/verificar-2fa";
+            if (!page.Url.Contains(segundoFactor))
+                await EsperarCargaAsync(page, LoadState.NetworkIdle);
 
             // Solo el Administrador inicial tiene 2FA activo hoy (P1-13 de
             // Project-Hydra-Negocio/MATURITY_REVIEW.md) — el resto de cuentas de prueba
             // pasan de largo por esta rama y siguen directas al dashboard.
-            if (page.Url.Contains("/cuenta/verificar-2fa"))
+            if (page.Url.Contains(segundoFactor))
             {
+                await page.Locator("#codigo").WaitForAsync();
                 await page.FillAsync("#codigo", await SiguienteCodigoTotpAsync(baseUrl, email));
                 await page.ClickAsync("button[type=\"submit\"]");
             }

@@ -96,9 +96,17 @@
                         <dd>@r.ClienteEmpresarial</dd>
                     </dl>
                 }
-                else if (r.HayDocumento)
+                else if (r.MostrarVisor)
                 {
-                    <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
+                    @* Si la lista cambia durante la edición, la subida sigue cotejando el original capturado. *@
+                    @if (r.Original == _original && _original is not { Fechas.SinArchivo: true })
+                    {
+                        <OriginalRequerimiento @key="claves.De(r)" Requerimiento="r" />
+                    }
+                    else
+                    {
+                        <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
+                    }
                 }
                 @if (r.AdmiteSubida)
                 {
@@ -312,9 +320,9 @@
                     {
                         <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
                     }
-                    else if (r.HayDocumento)
+                    else if (r.MostrarVisor)
                     {
-                        <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
+                        <OriginalRequerimiento @key="claves.De(r)" Requerimiento="r" />
                     }
                 </div>
             }

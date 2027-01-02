@@ -452,6 +452,76 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         (await TrazasDeLecturaEnLosTecAsync()).Should().Be(trazas, "como «Aptos hoy», lee la copia del Cliente empresarial");
     }
 
+    [Fact]
+    public async Task La_busqueda_de_Trabajadores_lee_la_ficha_aunque_una_escritura_del_Tenant_TEC_la_tenga_bloqueada()
+    {
+        await using var contexto = ContextoTce();
+        var centro = await contexto.Centros.Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var cartera = new AlcanceDatosServiceFalso(centroIds: [centro]);
+        var elegido = (await new ObtenerAptosHoyDelCentroQueryHandler(
+            contexto, contexto, contexto, contexto, cartera, new AutorizacionInboundQuePermite()).Handle(new(centro), default)).First();
+
+        // Retener una sola fila basta para detectar FOR SHARE sin depender del orden de un interbloqueo.
+        await using var conexion = new NpgsqlConnection(fixture.Arnes.CadenaPropietario);
+        await conexion.OpenAsync();
+        await using var escritura = await conexion.BeginTransactionAsync();
+        await using var bloqueo = new NpgsqlCommand(
+            """SELECT "TenantId" FROM public."Trabajadores" WHERE "Id" = @id FOR NO KEY UPDATE""", conexion, escritura);
+        bloqueo.Parameters.AddWithValue("id", elegido.TrabajadorId);
+        var tec = (Guid)(await bloqueo.ExecuteScalarAsync())!;
+
+        await contexto.Database.OpenConnectionAsync();
+        await contexto.Database.ExecuteSqlRawAsync("SET lock_timeout = '300ms'");
+        var resultado = await BuscarAsync(contexto, elegido.DocumentoIdentidad!, cartera, fixture.Siembra.TenantTceId);
+        var fila = resultado.Trabajadores.Should().ContainSingle().Subject;
+        (fila.TrabajadorId, fila.CentroId).Should().Be((elegido.TrabajadorId, centro));
+        fila.Estado.Should().Be(elegido.Estado);
+        contexto.Database.CurrentTransaction.Should().BeNull();
+        (await contexto.Database.SqlQuery<bool>($"""
+            SELECT current_user = 'cae_app_runtime' AND public.app_ctx_valido()
+               AND public.app_ctx_tenant_id() = {fixture.Siembra.TenantTceId}
+               AND public.app_ctx_usuario_id() = {fixture.Siembra.GestoraCaeId} AS "Value"
+            """).SingleAsync()).Should().BeTrue();
+
+        // Control en la misma conexión de runtime y con la misma fila retenida, fuera de la instantánea.
+        IContratosAccesoQueryContext contratos = contexto;
+        var control = await FluentActions.Awaiting(() => contratos.ListarConfirmadasPorLoteAsync(
+            [new FiltroAsignacionesConfirmadas(tec, centro, elegido.TrabajadorId, [elegido.ContratoAccesoId])],
+            CancellationToken.None, cotejarIdentidad: true)).Should().ThrowAsync<Exception>();
+        control.Which.GetBaseException().Should().BeOfType<PostgresException>().Which.SqlState
+            .Should().Be(PostgresErrorCodes.LockNotAvailable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_busqueda_de_Trabajadores_respeta_la_transaccion_del_llamante(bool conTransactionScope)
+    {
+        await using var contexto = ContextoTce();
+        Task<TrabajadoresConAccesoDto> Buscar() =>
+            BuscarAsync(contexto, "ar", new AlcanceDatosServiceFalso(), fixture.Siembra.TenantTceId);
+
+        var esperado = await Buscar();
+        esperado.Trabajadores.Should().NotBeEmpty();
+        if (conTransactionScope)
+        {
+            using var ambito = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+            var ambiente = System.Transactions.Transaction.Current
+                ?? throw new InvalidOperationException("Falta la transacción ambiente del llamante.");
+            (await Buscar()).Should().BeEquivalentTo(esperado, opciones => opciones.WithStrictOrdering());
+            System.Transactions.Transaction.Current.Should().BeSameAs(ambiente);
+            ambito.Complete();
+        }
+        else
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+            (await Buscar()).Should().BeEquivalentTo(esperado, opciones => opciones.WithStrictOrdering());
+            contexto.Database.CurrentTransaction.Should().BeSameAs(transaccion);
+            await transaccion.RollbackAsync();
+        }
+    }
+
     /// <summary>
     /// El caso peor de la búsqueda: cada candidato es de otra Empresa contratista y ninguno tiene ya la asignación, así que no se
     /// para hasta agotar el tope. Se cuentan las consultas y los filtros de origen enviados hasta los 200 candidatos que se miran.

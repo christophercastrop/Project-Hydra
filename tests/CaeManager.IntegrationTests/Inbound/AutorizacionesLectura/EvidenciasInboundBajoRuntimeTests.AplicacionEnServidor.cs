@@ -77,7 +77,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var cola = new ObtenerColaValidacionInboundQueryHandler(lectura, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(lectura),
             lectura, lectura, lectura, lectura, lectura, new AutorizacionInboundQuePermite(), lectura);
         (await cola.Handle(new(), CancellationToken.None)).Should().ContainSingle(d =>
-            d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _formacion);
+            d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _formacion)
+            .Which.ValidacionDescartada.Should().BeTrue();
     }
 
     private static readonly TimeSpan PlazoDelServidor =

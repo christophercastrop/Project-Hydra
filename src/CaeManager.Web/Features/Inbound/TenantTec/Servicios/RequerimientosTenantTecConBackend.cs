@@ -158,6 +158,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             TambienVale: f.TiposEquivalentesNombres is { Count: > 0 } tipos ? string.Join(", ", tipos) : null,
             SubidaTipoPedido: f.SubidaDelTipoPedido is { } pedido ? Mapear(pedido, entrega) : null)
         {
+            ContratoAccesoId = f.ContratoAccesoId,
             DocumentoEntidad = f.SujetoDocumento,
             DestinoPropuesto = f.DestinoPropuesto,
             NombreDestinatario = f.DestinoPropuesto is null ? null : f.TenantTceNombre,

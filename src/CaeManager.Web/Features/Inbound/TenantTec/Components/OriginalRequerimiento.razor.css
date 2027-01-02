@@ -1,0 +1,20 @@
+.original-no-disponible {
+    font: var(--font-body-sm);
+    color: var(--color-text-muted);
+}
+
+.original-requerimiento {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-block: var(--space-2);
+    overflow-wrap: anywhere;
+}
+
+.original-requerimiento iframe {
+    width: 100%;
+    aspect-ratio: 1 / 1.414;
+    border: 0;
+    border-radius: var(--radius-sm);
+}

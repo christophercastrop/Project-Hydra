@@ -1,5 +1,6 @@
 using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Tests.Centros;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -80,6 +81,29 @@ public class DocumentosHechosParaOtroClienteTests
 
         _plantillas.ListaDocumentosGenerados.Clear();
         (await SeApartaAsync(version, trabajadorId: null, _centroDeOtro.EmpresaId)).Should().BeFalse("el de la propia Empresa lleva sus propios datos");
+    }
+
+    [Fact]
+    public async Task El_lote_distingue_las_fuentes_de_cada_version_sin_abrir_mas_consultas_por_version()
+    {
+        var destino = Guid.NewGuid();
+        _centros.ListaCentros.Add(_centroDeOtro);
+        GenerarCon(_plantillas.AgregarExterna([]), _documentoId, _centroDeOtro.Id);
+        (await FiltrarAsync([_documentoId], destino)).Should().BeEmpty();
+        var lecturas = _plantillas.Lecturas;
+
+        var general = Guid.NewGuid();
+        var especifico = Guid.NewGuid();
+        var desconocido = Guid.NewGuid();
+        GenerarCon(_plantillas.AgregarExterna([FuenteDatoPlantilla.EmpresaRazonSocial, FuenteDatoPlantilla.TrabajadorDni]),
+            general, _centroDeOtro.Id);
+        GenerarCon(_plantillas.AgregarExterna([FuenteDatoPlantilla.TrabajadorDni, FuenteDatoPlantilla.CentroNombre]),
+            especifico, _centroDeOtro.Id);
+        GenerarCon(_plantillas.AgregarExterna([], origen: OrigenPlantilla.TalvegPropio), desconocido, _centroDeOtro.Id);
+
+        var ajenos = await FiltrarAsync([_documentoId, general, especifico, desconocido], destino);
+        ajenos.Should().BeEquivalentTo(new[] { especifico, desconocido });
+        (_plantillas.Lecturas - lecturas).Should().Be(lecturas);
     }
 
     [Fact]
@@ -241,6 +265,34 @@ public class DocumentosHechosParaOtroClienteTests
         var huella = control.Firmas[id]!.Huella;
         (await FirmaParaSalida.CoincideAsync(new MemoryStream([1, 2, 3]), huella, default)).Should().BeTrue();
         (await FirmaParaSalida.CoincideAsync(new MemoryStream([1, 2, 4]), huella, default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Dos_firmas_validas_del_mismo_Documento_no_cubren_otro_del_lote()
+    {
+        var otro = Guid.NewGuid();
+        var sinVerificacionPropia = Guid.NewGuid();
+        var ajeno = Guid.NewGuid();
+        foreach (var id in new[] { _documentoId, otro, sinVerificacionPropia })
+            _documentos.ListaVerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(id,
+                PerfilDocumentoOficial.Ita, NivelConfianzaDocumental.FirmaValida, null, null, null, null, null,
+                ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.RevisionRequerida, "Revisión", [1, 2, 3]));
+        TenantDeEntidad.Fijar(_documentos.ListaVerificacionesDocumentoOficial.Single(v => v.DocumentoId == sinVerificacionPropia), ajeno);
+        for (var i = 0; i < 2; i++)
+            _documentos.ListaFirmasDigitalesDocumento.Add(new FirmaDigitalDocumento(_documentoId, i, EstadoFirmaPdf.Valida, true,
+                ComprobacionRevocacion.ComprobadaEnLinea, "Emisor", "123", false, null, null, null, false, true, null));
+
+        foreach (var id in new[] { otro, sinVerificacionPropia })
+            _documentos.ListaFirmasDigitalesDocumento.Add(TenantDeEntidad.Fijar(new FirmaDigitalDocumento(id, 0,
+                EstadoFirmaPdf.Valida, true, ComprobacionRevocacion.ComprobadaEnLinea, "Emisor", "123", false,
+                null, null, null, false, true, null), id == otro ? ajeno : _centroDeOtro.TenantId));
+
+        var firmas = await FirmaParaSalida.ComprobarAsync(_documentos, _centroDeOtro.TenantId,
+            new Dictionary<Guid, string?> { [_documentoId] = null, [otro] = null, [sinVerificacionPropia] = null }, [], null, default);
+
+        firmas[_documentoId].Should().NotBeNull();
+        firmas[otro].Should().BeNull();
+        firmas[sinVerificacionPropia].Should().BeNull();
     }
 
     private Documento[] CadenaDeTres(MotivoSustitucionDocumento motivo)

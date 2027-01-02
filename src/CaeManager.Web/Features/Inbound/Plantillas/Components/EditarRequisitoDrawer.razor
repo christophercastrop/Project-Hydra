@@ -94,7 +94,7 @@
                         <div class="cfg-nuevo-fila">
                             <span><span class="cfg-dato-t">@Textos["CrearPropioTitulo", _busca.Trim()]</span><span class="cfg-dato-d">@Textos["CrearPropioAyuda"]</span></span>
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => { ElegirPropio(); CerrarSeleccion(); }"
-                                   aria-label="@Textos["CrearPropioAria", _busca.Trim()]">@Textos["BotonAnadir"]</Boton>
+                                   data-accion="crear-requisito-propio" aria-label="@Textos["CrearPropioAria", _busca.Trim()]">@Textos["BotonAnadir"]</Boton>
                         </div>
                     </div>
                 }
@@ -162,7 +162,7 @@
             <div class="cfg-seg" role="group" aria-labelledby="e-amb">
                 @foreach (var a in AmbitosDocumento)
                 {
-                    <button type="button" aria-pressed="@(AmbitoDocumentoElegido == a ? "true" : "false")" @onclick="() => _ambitoDocumento = a">@Textos[PlantillaRequisitosUi.ClaveAmbitoDocumento(a)]</button>
+                    <button type="button" data-ambito-documento="@a" aria-pressed="@(AmbitoDocumentoElegido == a ? "true" : "false")" @onclick="() => _ambitoDocumento = a">@Textos[PlantillaRequisitosUi.ClaveAmbitoDocumento(a)]</button>
                 }
             </div>
         }

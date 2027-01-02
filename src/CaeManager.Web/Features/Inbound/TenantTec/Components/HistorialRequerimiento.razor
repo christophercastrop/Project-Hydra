@@ -1,0 +1,96 @@
+@using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+@inject MediatR.IMediator Mediador
+@inject ILogger<HistorialRequerimiento> Registro
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+
+<section>
+    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-ver-historial
+           Cargando="_cargando" OnClick="AlternarAsync" aria-expanded="@(_abierto ? "true" : "false")">
+        @Textos[_abierto ? "DetOcultarHistorial" : "DetVerHistorial"]
+    </Boton>
+    @if (_abierto)
+    {
+        @if (_versiones.Count == 0)
+        {
+            <p role="status">@Textos[_fallo ? "ErrorCarga" : "DetHistorialNoDisponible"]</p>
+        }
+        else
+        {
+            <p>@Textos["DetHistorialPropio"]</p>
+            <ol class="versiones-propias">
+                @foreach (var version in _versiones)
+                {
+                    <li>
+                        <strong>@Textos[version.ConArchivo ? "DetOriginalFecha" : "DetRegistroFecha", PresentacionTenantTec.FechaHoraPeninsular(version.CreadoEnUtc)]</strong>
+                        <span>@Textos["DetEmision", PresentacionTenantTec.Fecha(version.FechaEmision)]</span>
+                        @if (version.FechaVencimiento is { } fin)
+                        {
+                            <span>@Textos["DetVencimientoFecha", PresentacionTenantTec.Fecha(fin)]</span>
+                        }
+                        @if (version.SustituidoEnUtc is { } sustitucion)
+                        {
+                            <span>@Textos["DetSustitucionFecha", PresentacionTenantTec.FechaHoraPeninsular(sustitucion)]</span>
+                        }
+                    </li>
+                }
+            </ol>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ContratoAccesoId { get; set; }
+    [Parameter, EditorRequired] public Guid RequerimientoId { get; set; }
+
+    private readonly CancellationTokenSource _salida = new();
+    private IReadOnlyList<VersionDocumentalTecDto> _versiones = [];
+    private bool _cargando;
+    private bool _abierto;
+    private bool _fallo;
+
+    private async Task AlternarAsync()
+    {
+        if (_cargando)
+            return;
+
+        _versiones = [];
+        if (_abierto)
+        {
+            _abierto = false;
+            return;
+        }
+
+        _cargando = true;
+        _fallo = false;
+        var ct = _salida.Token;
+        try
+        {
+            var versiones = await Mediador.Send(new ObtenerHistorialDocumentalTecQuery(ContratoAccesoId, RequerimientoId), ct);
+            if (!ct.IsCancellationRequested)
+                _versiones = versiones;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception excepcion)
+        {
+            _fallo = true;
+            Registro.LogWarning("No se ha podido consultar el historial del requerimiento. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
+        }
+        finally
+        {
+            _cargando = false;
+            _abierto = !ct.IsCancellationRequested;
+        }
+    }
+
+    public void Dispose()
+    {
+        _salida.Cancel();
+        _salida.Dispose();
+    }
+}

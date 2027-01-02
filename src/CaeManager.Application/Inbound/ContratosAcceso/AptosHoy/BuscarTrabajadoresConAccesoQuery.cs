@@ -104,9 +104,27 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
         if (documento is not null and not { EsValido: true, Tipo: TipoIdentificacion.Dni or TipoIdentificacion.Nie })
             return TrabajadoresConAccesoDto.Vacio;
 
-        // El circuito vive mucho: la cartera se vuelve a leer en cada búsqueda.
+        Task<TrabajadoresConAccesoDto> LeerAsync(CancellationToken ct) =>
+            BuscarEnTransaccionAsync(tenantId, termino, documento, ct);
+
+        // En una transacción propia, la confirmación y la evaluación evitan FOR SHARE en el Tenant TEC.
+        // Si el llamante ya abrió una transacción, conservamos su aislamiento, sus bloqueos y sus cambios.
+        var resultado = contratosContext.HayTransaccionAbierta
+            ? await LeerAsync(cancellationToken)
+            : await contratosContext.EnInstantaneaDeLecturaAsync(LeerAsync, cancellationToken);
+
+        // La conexión mantiene el Tenant propietario del inicio de la transacción aunque cambie la selección.
+        return tenantActual.TenantId == tenantId ? resultado : TrabajadoresConAccesoDto.Vacio;
+    }
+
+    private async Task<TrabajadoresConAccesoDto> BuscarEnTransaccionAsync(
+        Guid tenantId, string termino, DocumentoBuscado? documento, CancellationToken cancellationToken)
+    {
+        // El circuito vive mucho. La cartera se vuelve a leer en cada intento de la búsqueda.
         invalidador.Invalidar();
-        if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
+        if (tenantActual.TenantId != tenantId
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken)
+            || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return TrabajadoresConAccesoDto.Vacio;
 
         var puedeValidar = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
@@ -166,6 +184,8 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
 
         var incompleta = quedan && evaluados.Count <= Limite
             && await candidatos.Skip(MaximoDeTramos * CandidatosPorTramo).AnyAsync(cancellationToken);
+        if (tenantActual.TenantId != tenantId)
+            return TrabajadoresConAccesoDto.Vacio;
         var filas = await ConNombresAsync(evaluados.Take(Limite).ToList(), tenantId, puedeValidar, dia, cancellationToken);
         return new TrabajadoresConAccesoDto(filas, filas.Count > 0 && evaluados.Count > Limite) { Incompleta = incompleta };
     }

@@ -69,6 +69,33 @@ public class PlantillasQueAlcanzanContratoTests
     }
 
     [Fact]
+    public void La_edicion_general_cuenta_una_vez_cada_contrato_con_algun_vinculo_vigente()
+    {
+        var otro = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), Hoy, null, null);
+        _contratos.ListaContratos.Add(otro);
+        var actividad = ConActividad(_contrato, PlantillaRequisitos.ParaActividad(_soldadura));
+        _contratos.ListaActividades.Single().Cerrar(_contrato, Hoy, "Fin del tramo", _usuario, Ahora.UtcDateTime);
+        // Aislar el límite antes de añadir otro tramo que también alcance al contrato.
+        ContratosDePlantilla.Abiertos(_contratos, actividad, Hoy).Single().Id.Should().Be(_contrato.Id);
+        ContratosDePlantilla.Abiertos(_contratos, actividad, Hoy.AddDays(1)).Should().BeEmpty();
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(1), Hoy));
+        var anulada = ActividadContrato.Anadir(otro, _soldadura, _usuario, Hoy.AddDays(1), Hoy);
+        anulada.Anular(otro, "Error de alta", _usuario, Ahora.UtcDateTime);
+        _contratos.ListaActividades.Add(anulada);
+        var riesgo = ConRiesgo(_contrato, PlantillaRequisitos.ParaRiesgo(_altura), validado: true);
+        ConRiesgo(otro, riesgo, validado: false);
+
+        var abiertos = ContratosDePlantilla.AbiertosDelTenant(_contratos, Hoy).ToList();
+        var porActividad = abiertos.Where(c => _contratos.ListaActividades.Any(a => a.ContratoAccesoId == c.Id
+            && a.ActividadId == actividad.ActividadId && !a.EstaAnulada && (a.VigenteHasta == null || a.VigenteHasta >= Hoy)));
+        var porRiesgo = abiertos.Where(c => _contratos.ListaRiesgos.Any(r => r.ContratoAccesoId == c.Id
+            && r.Validado && r.RiesgoId == riesgo.RiesgoId));
+
+        ContratosDePlantilla.Abiertos(_contratos, actividad, Hoy).ToList().Should().Equal(porActividad);
+        ContratosDePlantilla.Abiertos(_contratos, riesgo, Hoy).ToList().Should().Equal(porRiesgo);
+    }
+
+    [Fact]
     public void La_suspension_y_el_ultimo_dia_del_contrato_aun_impiden_perder_el_N1()
     {
         var plantilla = PlantillaRequisitos.ParaCentro(_centro);

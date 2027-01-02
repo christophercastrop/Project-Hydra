@@ -595,6 +595,93 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La Empresa de alta no habilita a los Trabajadores de otro Tenant TEC del mismo contrato.
+    /// </summary>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task El_lote_separa_dos_Tenants_TEC_del_mismo_contrato_al_dar_de_baja_una_Empresa(int dia)
+    {
+        Guid segundaEmpresa;
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var empresa = Empresa.CrearComoContraparte("Segunda Empresa del contrato", "B10380202");
+            segundaEmpresa = empresa.Id;
+            tce.Empresas.Add(empresa);
+            await tce.SaveChangesAsync();
+            var contrato = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoSinFin);
+            var segunda = contrato.AnadirParticipacion(segundaEmpresa, contrato.FechaInicio);
+            await tce.SaveChangesAsync();
+
+            // IN-44, como en LecturaInboundBajoRuntimeTests. Todavía no hay comando para este segundo vínculo.
+            // Solo en la base desechable de esta prueba y con el disparador restaurado antes de confirmar.
+            await using var siembra = await tce.Database.BeginTransactionAsync();
+            await tce.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."ParticipacionesContratoAcceso" DISABLE TRIGGER "TR_ParticipacionesContratoAcceso_TenantContratista" """);
+            (await tce.Database.ExecuteSqlAsync($"""
+                UPDATE public."ParticipacionesContratoAcceso" SET "TenantContratistaId" = {_otroTec.Id}
+                 WHERE "Id" = {segunda.Id} AND "ContratoAccesoId" = {_contratoSinFin} AND "TenantId" = {_tce.Id}
+                   AND "TenantContratistaId" IS NULL
+                """)).Should().Be(1);
+            await tce.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."ParticipacionesContratoAcceso" ENABLE TRIGGER "TR_ParticipacionesContratoAcceso_TenantContratista" """);
+            await siembra.CommitAsync();
+        }
+        await using (var tec = Contexto(_otroTec.Id))
+        {
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _contratoSinFin, _centroSinFin, _deOtroTec, _usuarioOtroTec, Antes));
+            await tec.SaveChangesAsync();
+        }
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _otroTec.Id)).Should().Be(1);
+
+        var primero = new FiltroAsignacionesConfirmadas(_tec.Id, _centroSinFin, null, [_contratoSinFin]);
+        var segundo = primero with { TenantTecId = _otroTec.Id };
+        async Task<(Guid? Tec, Guid Trabajador)[]> LeerAsync(bool cotejar = false, bool cupo = false,
+            IReadOnlyList<FiltroAsignacionesConfirmadas>? filtros = null)
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var transaccion = await conexion.BeginTransactionAsync();
+            await ContextoRlsDePruebas.FijarAsync(conexion, _tce.Id, _tce.Id, _gestorTce, local: true, transaccion: transaccion);
+            await using var db = new CaeManagerDbContext(
+                new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options,
+                new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = _tce.Id });
+            await db.Database.UseTransactionAsync(transaccion);
+            var filas = await ((IContratosAccesoQueryContext)db).ListarConfirmadasPorLoteAsync(
+                filtros ?? [segundo, primero], CancellationToken.None, cotejar, cupo);
+            filas.Should().OnlyContain(a => a.ContratoAccesoId == _contratoSinFin && a.CentroId == _centroSinFin);
+            return filas.Select(a => (a.TenantTecDelLote, a.TrabajadorId)).ToArray();
+        }
+
+        var propios = new[] { _conCarne, _revocado, _reemitido, _credencialEliminada, _sinEvidencia }
+            .Select(id => (Tec: (Guid?)_tec.Id, Trabajador: id)).ToArray();
+        var todos = propios.Append(((Guid?)_otroTec.Id, _deOtroTec)).ToArray();
+        (await LeerAsync()).Should().BeEquivalentTo(todos);
+        (await LeerAsync(cotejar: true)).Should().BeEquivalentTo(todos);
+
+        // El mismo contrato y Centro en las dos filas. Si se agrupan los identificadores
+        // de Trabajador sin su Tenant TEC, la consulta devuelve también a _conCarne.
+        FiltroAsignacionesConfirmadas[] cruzados =
+        [
+            segundo with { TrabajadorId = _conCarne },
+            primero with { TrabajadorId = _revocado }
+        ];
+        var esperado = ((Guid?)_tec.Id, _revocado);
+        (await LeerAsync(filtros: cruzados)).Should().ContainSingle().Which.Should().Be(esperado);
+        (await LeerAsync(cotejar: true, filtros: cruzados)).Should().ContainSingle().Which.Should().Be(esperado);
+        (await LeerAsync(cupo: true, filtros: cruzados)).Should().ContainSingle().Which.Should().Be(esperado);
+
+        // La baja de hoy debe cortar el acceso por la pareja (Tenant TEC, contrato)
+        // sin esperar al filtro de días anteriores de la función de la empleadora.
+        await DarDeBajaEmpresaAsync(segundaEmpresa, dia, horaDeMadrid: "00:00");
+
+        (await LeerAsync()).Should().BeEquivalentTo(propios);
+        (await LeerAsync(cotejar: true)).Should().BeEquivalentTo(propios);
+        (await LeerAsync(cupo: true)).Should().BeEquivalentTo(todos, "la baja corta el acceso, pero conserva el cupo de cada origen");
+    }
+
+    /// <summary>
     /// Dar de baja la Empresa contratista en el Tenant TCE corta el acceso de inmediato, sin tocar el contrato.
     /// Restaurarla lo devuelve.
     /// </summary>

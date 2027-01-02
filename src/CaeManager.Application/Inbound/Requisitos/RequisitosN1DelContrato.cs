@@ -14,8 +14,9 @@ public static class RequisitosN1DelContrato
         Guid tipoId, AtributosInclusionRequisito atributos, CancellationToken ct)
     {
         var alcanzan = await PlantillasQueAlcanzanContrato.FiltrarAsync(plantillas.PlantillasRequisitos, contexto, contrato, ct);
-        var filas = await plantillas.RequisitosPlantilla.Where(r => r.Activo && r.TipoDocumentoId == tipoId
-            && r.NivelOrigen == NivelExigencia.N1 && alcanzan.Any(p => p.Id == r.PlantillaId)).ToListAsync(ct);
+        var filas = await plantillas.RequisitosPlantilla
+            .Where(r => r.Activo && r.TipoDocumentoId == tipoId && r.NivelOrigen == NivelExigencia.N1)
+            .Join(alcanzan, r => r.PlantillaId, p => p.Id, (r, _) => r).ToListAsync(ct);
         return filas.Any(r => !r.HistorialEdiciones.ParaContrato(r, contrato.OrdenAltaRequisitos).ConservaExigenciaN1(atributos));
     }
 

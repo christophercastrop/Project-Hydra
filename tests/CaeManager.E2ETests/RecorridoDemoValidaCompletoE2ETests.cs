@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using PdfSharp.Pdf.IO;
 using static Microsoft.Playwright.Assertions;
 
 namespace CaeManager.E2ETests;
@@ -144,9 +145,8 @@ public partial class AccesoFisicoRecorridoE2ETests
             await ComprobarAccesoDenegadoAsync(porteria, centro, token);
 
             paso = "Paso 32: aportar el documento que faltaba";
-            var original = PdfDemo("02-epi-nube-original.pdf", "Entrega de EPI · Referencia EPI-001");
-            // El catálogo da doce meses a la entrega de EPI y al certificado de aptitud, y la aplicación guarda siempre emisión más doce
-            // meses: las fechas cumplen esa regla, como las del guion del ensayo. Con otra, la lista enseñaría una distinta de la escrita.
+            var original = JustificanteDeOchoMiB();
+            // El catálogo da doce meses a la entrega de EPI. Aquí la fecha escrita coincide con la calculada.
             var vencimiento = hoy.AddDays(-45).AddMonths(12);
             await SubirDocumentoAsync(await RequerimientoAsync(contratista, EntregaEpi, "Pendiente de subir"), contratista,
                 original, hoy.AddDays(-45), vencimiento);
@@ -168,7 +168,8 @@ public partial class AccesoFisicoRecorridoE2ETests
 
             paso = "Paso 37: subir la renovación";
             var renovado = PdfDemo("03-epi-nube-renovado.pdf", "Entrega de EPI · Referencia EPI-002");
-            var vencimientoNuevo = hoy.AddDays(-5).AddMonths(12);
+            // #785. La fecha escrita en la renovación adelanta el máximo del catálogo y debe llegar así al relevo.
+            var vencimientoNuevo = hoy.AddDays(-5).AddMonths(12).AddDays(-15);
             await SubirDocumentoAsync(await RequerimientoAsync(contratista, EntregaEpi, "Validado"), contratista,
                 renovado, hoy.AddDays(-5), vencimientoNuevo,
                 $"Mientras {Demo.Cliente} no valide el nuevo, el documento validado sigue contando, como máximo hasta el {Fecha(vencimiento)}. El nuevo lo revisará cada Cliente que pida este documento.");
@@ -189,6 +190,22 @@ public partial class AccesoFisicoRecorridoE2ETests
             await ComprobarAptitudAsync(cliente, centro, Demo.Trabajador, Demo.Contratista, bloqueo: null);
             await ComprobarPuedeEntrarAsync(porteria, centro, token);
         }, () => paso, limpiezas);
+    }
+
+    private static FilePayload JustificanteDeOchoMiB()
+    {
+        var original = PdfDemo("02-epi-nube-original.pdf", "DOCUMENTO DE ENSAYO · Entrega de EPI · Referencia EPI-001");
+        using var entrada = new MemoryStream(original.Buffer);
+        using var pdf = PdfReader.Open(entrada, PdfDocumentOpenMode.Modify);
+        // El espacio en blanco forma parte de la página que se coteja tras la descarga. El PDF sigue teniendo una sola página.
+        pdf.Options.CompressContentStreams = false;
+        var espacios = new byte[8 * 1024 * 1024];
+        Array.Fill(espacios, (byte)' ');
+        pdf.Pages[0].Contents.AppendContent().CreateStream(espacios);
+        using var salida = new MemoryStream();
+        pdf.Save(salida, false);
+        Assert.True(salida.Length >= espacios.Length);
+        return new FilePayload { Name = original.Name, MimeType = original.MimeType, Buffer = salida.ToArray() };
     }
 
     private async Task<IPage> CrearYActivarOrganizacionAsync(
